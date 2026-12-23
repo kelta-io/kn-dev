@@ -180,4 +180,24 @@ impl UiCore {
             .map(|view| view.to_string())
             .map_err(|problem| JsError::new(&problem))
     }
+
+    /// Fills a view template (the row's `definition`, as JSON) of `kind` (`view` or
+    /// `detail.page`) against a collection definition (as for `defaultRecordView`): the JSON of
+    /// `{definition, omitted}` or `{unavailable, omitted}` (kn-dev spec p8/33 R7). Pure.
+    #[wasm_bindgen(js_name = fillViewTemplate)]
+    pub fn fill_view_template(
+        &self,
+        template: &str,
+        kind: &str,
+        collection: &str,
+    ) -> Result<String, JsError> {
+        let template = parse(template, "the template")?;
+        let kind = kn_ui_core::ViewTemplateKind::parse(kind)
+            .ok_or_else(|| JsError::new("the kind is `view` or `detail.page`"))?;
+        let collection = parse(collection, "the definition")?;
+        Ok(self
+            .core
+            .fill_view_template(&template, kind, &collection)
+            .to_string())
+    }
 }

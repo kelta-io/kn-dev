@@ -92,6 +92,12 @@ glob = ["kn-core/metadata/system/platform/setting-definitions.json"]
 rust = ["kn-core"]
 jobs = ["protocol", "tooling"]
 
+# The shipped view templates are also read by kn-ui-core's fill tests (kn-dev spec p8/33).
+[[path]]
+glob = ["kn-core/metadata/system/records/ui-view-templates.json"]
+rust = ["core-model", "kn-ui-core"]
+jobs = ["protocol"]
+
 # Core's system package: core-model embeds it (and every crate above core-model reads it), and
 # kn-protocol's check reads each collection's `agent` through the generated
 # system-collection-agents.json, so the agent surface never goes stale (kn-dev spec p8/04 R10).
@@ -122,6 +128,7 @@ jobs = ["protocol", "ui-core-wasm", "apple"]
 glob = [
   "kn-protocol/ui/conformance/render/**", "kn-protocol/schemas/ui/view-corpus.v1.json",
   "kn-protocol/ui/date-range-presets.json", "kn-protocol/ui/conformance/date-range/**",
+  "kn-protocol/ui/conformance/template/**",
 ]
 rust = ["kn-ui-core"]
 jobs = ["protocol", "ui-core-wasm", "apple"]

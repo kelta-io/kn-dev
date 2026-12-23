@@ -882,6 +882,7 @@ mod tests {
                 "quota.ui-record-actions",
                 "quota.ui-routes",
                 "quota.ui-slot-assignments",
+                "quota.ui-view-templates",
             ]
         );
         assert_eq!(catalog.by_collection.get("users").map(|r| r.len()), Some(2));

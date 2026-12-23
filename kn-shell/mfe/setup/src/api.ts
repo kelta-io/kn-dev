@@ -14,6 +14,7 @@ export const TENANT_MODULES = 'tenant-modules';
 export const THEMES = 'ui-themes';
 export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
 export const VIEWS = 'ui-views';
+export const VIEW_TEMPLATES = 'ui-view-templates';
 export const UI_ROUTES = 'ui-routes';
 // The vault's resources (kn-dev spec p3/05 C11, C15).
 export const CREDENTIALS = 'credentials';

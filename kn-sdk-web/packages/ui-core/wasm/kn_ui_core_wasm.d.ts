@@ -15,6 +15,12 @@ export class UiCore {
      */
     defaultRecordView(definition: string, body: string): string;
     /**
+     * Fills a view template (the row's `definition`, as JSON) of `kind` (`view` or
+     * `detail.page`) against a collection definition (as for `defaultRecordView`): the JSON of
+     * `{definition, omitted}` or `{unavailable, omitted}` (kn-dev spec p8/33 R7). Pure.
+     */
+    fillViewTemplate(template: string, kind: string, collection: string): string;
+    /**
      * Handles one `core-input.v1` document at `now` (an RFC 3339 instant; absent, the context's)
      * and answers `{patches, effects}`.
      */
@@ -50,6 +56,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_uicore_free: (a: number, b: number) => void;
     readonly uicore_defaultRecordView: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly uicore_fillViewTemplate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly uicore_handle: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly uicore_importHtml: (a: number, b: number, c: number) => [number, number];
     readonly uicore_matchRoute: (a: number, b: number, c: number) => [number, number];

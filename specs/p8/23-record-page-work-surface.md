@@ -202,7 +202,7 @@ shared across blocks, `kn.related-list` as a line grid with add, edit, delete an
 | F. Selection | A selection set on `kn.record-list` and a **bulk action bar** whose items are `ui-record-actions` with scope `selection`; one confirm, one result list | Act on many rows; today no row can be selected | Checkbox column + bulk bar | `update` and `flow` kinds extend from R12. |
 | G. Board | Drag to move: `kn.interval-tree` and the calendar or kanban modes send `move {key, to}`; the core turns it into one `PATCH` of the time, assignee or stage field, with `If-Match` and an undo toast | Schedule by dragging a shift onto a person or an hour | `dnd-kit` + optimistic update | Needs the rules the server already enforces (overlap, validation) to surface as the refusal. |
 | H. Nested create | Create a parent with its lines in one save, by JSON:API 1.1 atomic operations (rule 2 names JSON:API exactly) | An order with lines as one form | Form with a field array | Today the grid saves a row after the parent exists; `kn.wizard` can step it. |
-| I. Templates | The view builder (p2/35) offers composed page templates: queue + detail + timeline; summary strip + tabs + side rail | An admin starts from a good screen, not a blank canvas | Layout components | Seeded `ui-views` rows; no code. |
+| I. Templates | Built as [p8/33](33-page-templates.md): `ui-view-templates`, filled into an ordinary view. | An admin starts from a good screen, not a blank canvas | Layout components | p8/33 C1. |
 | J. Dynamic page | Component visibility by field value and profile; record types | Different pages for different states | Conditional render | `later` today (p2/34 §4). |
 
 Each becomes its own spec, in the order above, with a staging walkthrough as its first evidence,

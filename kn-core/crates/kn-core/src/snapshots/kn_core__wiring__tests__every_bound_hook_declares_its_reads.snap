@@ -1005,6 +1005,8 @@ ui-slot-assignments on AnyUpdate: ui-views.definition
 ui-slot-assignments on AnyUpdate: ui-views.name
 ui-slot-assignments on AnyUpdate: ui-views.published
 ui-slot-assignments on Delete: ui-slot-assignments.name
+ui-view-templates on write name: ui-view-templates.name
+ui-view-templates on Delete: ui-view-templates.name
 currencies on write code: currencies.code
 currencies on Delete: currencies.code
 fx-rates on AnyCreate: currencies.code

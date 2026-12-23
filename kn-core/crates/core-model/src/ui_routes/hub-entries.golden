@@ -47,4 +47,5 @@ core.snapshot-specs dataModel
 core.tenants administration
 core.themes userInterface
 core.users administration
+core.view-templates userInterface
 core.views userInterface

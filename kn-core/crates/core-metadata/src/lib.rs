@@ -93,6 +93,7 @@ pub mod unique_constraints;
 pub mod validate;
 pub mod value_display;
 pub mod value_format;
+pub mod view_templates;
 pub mod writable_by;
 
 #[cfg(test)]

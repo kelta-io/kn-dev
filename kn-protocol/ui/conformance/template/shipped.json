@@ -1,0 +1,2628 @@
+{
+  "cases": [
+    {
+      "collection": "bare",
+      "expect": {
+        "definition": {
+          "actions": {
+            "startNew": {
+              "kind": "setState",
+              "name": "creating",
+              "value": "new"
+            }
+          },
+          "nodes": [
+            {
+              "componentVersion": "1.1.0",
+              "events": {},
+              "id": "queue",
+              "kind": "component",
+              "props": {
+                "selectionState": "selected"
+              },
+              "slots": {
+                "detail": [
+                  {
+                    "componentVersion": "1.0.0",
+                    "events": {},
+                    "id": "pager",
+                    "kind": "component",
+                    "props": {
+                      "selectionState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-pager"
+                  },
+                  {
+                    "componentVersion": "1.6.0",
+                    "events": {},
+                    "id": "record",
+                    "kind": "component",
+                    "props": {
+                      "collection": "notes",
+                      "id": {
+                        "$state": "selected"
+                      },
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records",
+                        "new": "core.app.record-new"
+                      }
+                    },
+                    "slots": {
+                      "footer": [
+                        {
+                          "componentVersion": "1.0.0",
+                          "events": {},
+                          "id": "composer",
+                          "kind": "component",
+                          "props": {},
+                          "slots": {},
+                          "type": "kn.record-composer"
+                        }
+                      ],
+                      "header": [
+                        {
+                          "componentVersion": "1.3.0",
+                          "events": {},
+                          "id": "header",
+                          "kind": "component",
+                          "props": {},
+                          "slots": {},
+                          "type": "kn.record-header"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-detail"
+                  }
+                ],
+                "primary": [
+                  {
+                    "componentVersion": "1.1.0",
+                    "events": {
+                      "click": [
+                        "startNew"
+                      ]
+                    },
+                    "id": "new",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {
+                      "children": [
+                        {
+                          "id": "newText",
+                          "kind": "text",
+                          "value": {
+                            "$message": "blocks.template.new"
+                          }
+                        }
+                      ]
+                    },
+                    "type": "kn.button"
+                  },
+                  {
+                    "componentVersion": "1.13.0",
+                    "events": {},
+                    "id": "records",
+                    "kind": "component",
+                    "props": {
+                      "collection": "notes",
+                      "defaultSort": "-updatedAt",
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records"
+                      },
+                      "selectState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-list"
+                  }
+                ]
+              },
+              "type": "kn.split-view"
+            },
+            {
+              "componentVersion": "1.0.0",
+              "events": {},
+              "id": "create",
+              "kind": "component",
+              "props": {
+                "openState": "creating",
+                "title": {
+                  "$message": "blocks.template.new"
+                }
+              },
+              "slots": {
+                "children": [
+                  {
+                    "componentVersion": "1.5.0",
+                    "events": {},
+                    "id": "createForm",
+                    "kind": "component",
+                    "props": {
+                      "collection": "notes",
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records",
+                        "new": "core.app.record-new"
+                      },
+                      "savedState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-form"
+                  }
+                ]
+              },
+              "type": "kn.drawer"
+            }
+          ],
+          "schemaVersion": 1,
+          "sources": {},
+          "state": {
+            "creating": {
+              "default": null,
+              "schema": {
+                "maxLength": 64,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "selected": {
+              "default": null,
+              "schema": {
+                "maxLength": 64,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "omitted": [
+          {
+            "id": "stage",
+            "reason": "selector",
+            "selector": "stageField"
+          },
+          {
+            "id": "related",
+            "reason": "selector",
+            "selector": "referenceField"
+          }
+        ]
+      },
+      "name": "work-queue over bare",
+      "template": "core.templates.work-queue"
+    },
+    {
+      "collection": "full",
+      "expect": {
+        "definition": {
+          "actions": {
+            "startNew": {
+              "kind": "setState",
+              "name": "creating",
+              "value": "new"
+            }
+          },
+          "nodes": [
+            {
+              "componentVersion": "1.1.0",
+              "events": {},
+              "id": "queue",
+              "kind": "component",
+              "props": {
+                "selectionState": "selected"
+              },
+              "slots": {
+                "detail": [
+                  {
+                    "componentVersion": "1.0.0",
+                    "events": {},
+                    "id": "pager",
+                    "kind": "component",
+                    "props": {
+                      "selectionState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-pager"
+                  },
+                  {
+                    "componentVersion": "1.6.0",
+                    "events": {},
+                    "id": "record",
+                    "kind": "component",
+                    "props": {
+                      "collection": "deals",
+                      "id": {
+                        "$state": "selected"
+                      },
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records",
+                        "new": "core.app.record-new"
+                      }
+                    },
+                    "slots": {
+                      "footer": [
+                        {
+                          "componentVersion": "1.0.0",
+                          "events": {},
+                          "id": "composer",
+                          "kind": "component",
+                          "props": {},
+                          "slots": {},
+                          "type": "kn.record-composer"
+                        }
+                      ],
+                      "header": [
+                        {
+                          "componentVersion": "1.3.0",
+                          "events": {},
+                          "id": "header",
+                          "kind": "component",
+                          "props": {
+                            "highlightFields": [
+                              "amount",
+                              "dueAt",
+                              "createdAt"
+                            ],
+                            "statusField": "stage"
+                          },
+                          "slots": {},
+                          "type": "kn.record-header"
+                        },
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "stage",
+                          "kind": "component",
+                          "props": {
+                            "field": "stage"
+                          },
+                          "slots": {},
+                          "type": "kn.stage-path"
+                        },
+                        {
+                          "componentVersion": "1.0.0",
+                          "events": {},
+                          "id": "related",
+                          "kind": "component",
+                          "props": {
+                            "field": "account",
+                            "variant": "chip"
+                          },
+                          "slots": {},
+                          "type": "kn.related-record"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-detail"
+                  }
+                ],
+                "primary": [
+                  {
+                    "componentVersion": "1.1.0",
+                    "events": {
+                      "click": [
+                        "startNew"
+                      ]
+                    },
+                    "id": "new",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {
+                      "children": [
+                        {
+                          "id": "newText",
+                          "kind": "text",
+                          "value": {
+                            "$message": "blocks.template.new"
+                          }
+                        }
+                      ]
+                    },
+                    "type": "kn.button"
+                  },
+                  {
+                    "componentVersion": "1.13.0",
+                    "events": {},
+                    "id": "records",
+                    "kind": "component",
+                    "props": {
+                      "collection": "deals",
+                      "columns": [
+                        "title",
+                        "stage",
+                        "amount",
+                        "dueAt",
+                        "createdAt"
+                      ],
+                      "defaultSort": "-updatedAt",
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records"
+                      },
+                      "selectState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-list"
+                  }
+                ]
+              },
+              "type": "kn.split-view"
+            },
+            {
+              "componentVersion": "1.0.0",
+              "events": {},
+              "id": "create",
+              "kind": "component",
+              "props": {
+                "openState": "creating",
+                "title": {
+                  "$message": "blocks.template.new"
+                }
+              },
+              "slots": {
+                "children": [
+                  {
+                    "componentVersion": "1.5.0",
+                    "events": {},
+                    "id": "createForm",
+                    "kind": "component",
+                    "props": {
+                      "collection": "deals",
+                      "routes": {
+                        "detail": "core.app.record",
+                        "edit": "core.app.record-edit",
+                        "list": "core.app.records",
+                        "new": "core.app.record-new"
+                      },
+                      "savedState": "selected"
+                    },
+                    "slots": {},
+                    "type": "kn.record-form"
+                  }
+                ]
+              },
+              "type": "kn.drawer"
+            }
+          ],
+          "schemaVersion": 1,
+          "sources": {},
+          "state": {
+            "creating": {
+              "default": null,
+              "schema": {
+                "maxLength": 64,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "selected": {
+              "default": null,
+              "schema": {
+                "maxLength": 64,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "omitted": []
+      },
+      "name": "work-queue over full",
+      "template": "core.templates.work-queue"
+    },
+    {
+      "collection": "bare",
+      "expect": {
+        "definition": {
+          "actions": {},
+          "nodes": [
+            {
+              "componentVersion": "1.6.0",
+              "events": {},
+              "id": "record",
+              "kind": "component",
+              "props": {
+                "collection": "notes",
+                "id": {
+                  "$route": "id"
+                },
+                "routes": {
+                  "detail": "core.app.record",
+                  "edit": "core.app.record-edit",
+                  "list": "core.app.records",
+                  "new": "core.app.record-new"
+                }
+              },
+              "slots": {
+                "body": [
+                  {
+                    "componentVersion": "1.2.0",
+                    "events": {},
+                    "id": "fields",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "field-body",
+                          "kind": "component",
+                          "props": {
+                            "field": "body"
+                          },
+                          "slots": {},
+                          "type": "kn.record-field"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-section"
+                  }
+                ],
+                "header": [
+                  {
+                    "componentVersion": "1.3.0",
+                    "events": {},
+                    "id": "header",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {},
+                    "type": "kn.record-header"
+                  }
+                ],
+                "rail": [
+                  {
+                    "componentVersion": "1.0.0",
+                    "events": {},
+                    "id": "composer",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {},
+                    "type": "kn.record-composer"
+                  },
+                  {
+                    "componentVersion": "1.1.0",
+                    "events": {},
+                    "id": "timeline",
+                    "kind": "component",
+                    "props": {
+                      "activity": true
+                    },
+                    "slots": {},
+                    "type": "kn.timeline"
+                  },
+                  {
+                    "componentVersion": "2.2.0",
+                    "events": {},
+                    "id": "info",
+                    "kind": "component",
+                    "props": {
+                      "title": {
+                        "$message": "blocks.detail.recordInfo"
+                      }
+                    },
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "infoFields",
+                          "kind": "component",
+                          "props": {
+                            "columns": 1
+                          },
+                          "slots": {
+                            "children": [
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-createdAt",
+                                "kind": "component",
+                                "props": {
+                                  "field": "createdAt"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-createdBy",
+                                "kind": "component",
+                                "props": {
+                                  "field": "createdBy"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-updatedAt",
+                                "kind": "component",
+                                "props": {
+                                  "field": "updatedAt"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-updatedBy",
+                                "kind": "component",
+                                "props": {
+                                  "field": "updatedBy"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              }
+                            ]
+                          },
+                          "type": "kn.record-section"
+                        }
+                      ]
+                    },
+                    "type": "kn.card"
+                  }
+                ],
+                "tabs": []
+              },
+              "type": "kn.record-detail"
+            }
+          ],
+          "schemaVersion": 1,
+          "sources": {},
+          "state": {}
+        },
+        "omitted": [
+          {
+            "id": "summary",
+            "reason": "selector",
+            "selector": "fields.key"
+          },
+          {
+            "id": "more",
+            "reason": "selector",
+            "selector": "fields.key"
+          },
+          {
+            "id": "stage",
+            "reason": "selector",
+            "selector": "stageField"
+          },
+          {
+            "reason": "selector",
+            "selector": "relatedTabs"
+          }
+        ]
+      },
+      "name": "record-summary over bare",
+      "template": "core.templates.record-summary"
+    },
+    {
+      "collection": "full",
+      "expect": {
+        "definition": {
+          "actions": {},
+          "nodes": [
+            {
+              "componentVersion": "1.6.0",
+              "events": {},
+              "id": "record",
+              "kind": "component",
+              "props": {
+                "collection": "deals",
+                "id": {
+                  "$route": "id"
+                },
+                "routes": {
+                  "detail": "core.app.record",
+                  "edit": "core.app.record-edit",
+                  "list": "core.app.records",
+                  "new": "core.app.record-new"
+                }
+              },
+              "slots": {
+                "body": [
+                  {
+                    "componentVersion": "1.2.0",
+                    "events": {},
+                    "id": "summary",
+                    "kind": "component",
+                    "props": {
+                      "columns": 4
+                    },
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "field-amount",
+                          "kind": "component",
+                          "props": {
+                            "field": "amount"
+                          },
+                          "slots": {},
+                          "type": "kn.record-field"
+                        },
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "field-dueAt",
+                          "kind": "component",
+                          "props": {
+                            "field": "dueAt"
+                          },
+                          "slots": {},
+                          "type": "kn.record-field"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-section"
+                  },
+                  {
+                    "componentVersion": "1.1.0",
+                    "events": {},
+                    "id": "more",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {
+                      "items": [
+                        {
+                          "componentVersion": "1.1.0",
+                          "events": {},
+                          "id": "moreItem",
+                          "kind": "component",
+                          "props": {
+                            "key": "more",
+                            "title": {
+                              "$message": "blocks.template.otherFields"
+                            }
+                          },
+                          "slots": {
+                            "children": [
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "moreFields",
+                                "kind": "component",
+                                "props": {},
+                                "slots": {
+                                  "children": [
+                                    {
+                                      "componentVersion": "1.2.0",
+                                      "events": {},
+                                      "id": "field-title",
+                                      "kind": "component",
+                                      "props": {
+                                        "field": "title"
+                                      },
+                                      "slots": {},
+                                      "type": "kn.record-field"
+                                    },
+                                    {
+                                      "componentVersion": "1.2.0",
+                                      "events": {},
+                                      "id": "field-stage",
+                                      "kind": "component",
+                                      "props": {
+                                        "field": "stage"
+                                      },
+                                      "slots": {},
+                                      "type": "kn.record-field"
+                                    },
+                                    {
+                                      "componentVersion": "1.2.0",
+                                      "events": {},
+                                      "id": "field-account",
+                                      "kind": "component",
+                                      "props": {
+                                        "field": "account"
+                                      },
+                                      "slots": {},
+                                      "type": "kn.record-field"
+                                    },
+                                    {
+                                      "componentVersion": "1.2.0",
+                                      "events": {},
+                                      "id": "field-memo",
+                                      "kind": "component",
+                                      "props": {
+                                        "field": "memo"
+                                      },
+                                      "slots": {},
+                                      "type": "kn.record-field"
+                                    }
+                                  ]
+                                },
+                                "type": "kn.record-section"
+                              }
+                            ]
+                          },
+                          "type": "kn.accordion-item"
+                        }
+                      ]
+                    },
+                    "type": "kn.accordion"
+                  }
+                ],
+                "header": [
+                  {
+                    "componentVersion": "1.3.0",
+                    "events": {},
+                    "id": "header",
+                    "kind": "component",
+                    "props": {
+                      "statusField": "stage"
+                    },
+                    "slots": {},
+                    "type": "kn.record-header"
+                  },
+                  {
+                    "componentVersion": "1.2.0",
+                    "events": {},
+                    "id": "stage",
+                    "kind": "component",
+                    "props": {
+                      "field": "stage"
+                    },
+                    "slots": {},
+                    "type": "kn.stage-path"
+                  }
+                ],
+                "rail": [
+                  {
+                    "componentVersion": "1.0.0",
+                    "events": {},
+                    "id": "composer",
+                    "kind": "component",
+                    "props": {},
+                    "slots": {},
+                    "type": "kn.record-composer"
+                  },
+                  {
+                    "componentVersion": "1.1.0",
+                    "events": {},
+                    "id": "timeline",
+                    "kind": "component",
+                    "props": {
+                      "activity": true
+                    },
+                    "slots": {},
+                    "type": "kn.timeline"
+                  },
+                  {
+                    "componentVersion": "2.2.0",
+                    "events": {},
+                    "id": "info",
+                    "kind": "component",
+                    "props": {
+                      "title": {
+                        "$message": "blocks.detail.recordInfo"
+                      }
+                    },
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "infoFields",
+                          "kind": "component",
+                          "props": {
+                            "columns": 1
+                          },
+                          "slots": {
+                            "children": [
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-createdAt",
+                                "kind": "component",
+                                "props": {
+                                  "field": "createdAt"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-createdBy",
+                                "kind": "component",
+                                "props": {
+                                  "field": "createdBy"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-updatedAt",
+                                "kind": "component",
+                                "props": {
+                                  "field": "updatedAt"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              },
+                              {
+                                "componentVersion": "1.2.0",
+                                "events": {},
+                                "id": "field-updatedBy",
+                                "kind": "component",
+                                "props": {
+                                  "field": "updatedBy"
+                                },
+                                "slots": {},
+                                "type": "kn.record-field"
+                              }
+                            ]
+                          },
+                          "type": "kn.record-section"
+                        }
+                      ]
+                    },
+                    "type": "kn.card"
+                  }
+                ],
+                "tabs": [
+                  {
+                    "componentVersion": "1.2.0",
+                    "events": {},
+                    "id": "related-0",
+                    "kind": "component",
+                    "props": {
+                      "columns": 1,
+                      "count": {
+                        "$source": "related0",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "total"
+                        ]
+                      },
+                      "title": "Tasks"
+                    },
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "related-list-0",
+                          "kind": "component",
+                          "props": {
+                            "collection": "tasks",
+                            "columns": [
+                              "title"
+                            ],
+                            "field": "deal",
+                            "limit": 3,
+                            "title": "Tasks"
+                          },
+                          "slots": {},
+                          "type": "kn.related-list"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-section"
+                  },
+                  {
+                    "componentVersion": "1.2.0",
+                    "events": {},
+                    "id": "related-1",
+                    "kind": "component",
+                    "props": {
+                      "columns": 1,
+                      "count": {
+                        "$source": "related1",
+                        "path": [
+                          "data",
+                          "attributes",
+                          "total"
+                        ]
+                      },
+                      "title": "calls"
+                    },
+                    "slots": {
+                      "children": [
+                        {
+                          "componentVersion": "1.2.0",
+                          "events": {},
+                          "id": "related-list-1",
+                          "kind": "component",
+                          "props": {
+                            "collection": "calls",
+                            "field": "deal"
+                          },
+                          "slots": {},
+                          "type": "kn.related-list"
+                        }
+                      ]
+                    },
+                    "type": "kn.record-section"
+                  }
+                ]
+              },
+              "type": "kn.record-detail"
+            }
+          ],
+          "schemaVersion": 1,
+          "sources": {
+            "related0": {
+              "collection": "tasks",
+              "filter": {
+                "deal": {
+                  "eq": {
+                    "$route": "id"
+                  }
+                }
+              },
+              "kind": "aggregate"
+            },
+            "related1": {
+              "collection": "calls",
+              "filter": {
+                "deal": {
+                  "eq": {
+                    "$route": "id"
+                  }
+                }
+              },
+              "kind": "aggregate"
+            }
+          },
+          "state": {}
+        },
+        "omitted": [
+          {
+            "id": "fields",
+            "reason": "selector",
+            "selector": "fields.key"
+          }
+        ]
+      },
+      "name": "record-summary over full",
+      "template": "core.templates.record-summary"
+    }
+  ],
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "multiple": {
+            "default": false,
+            "type": "boolean"
+          },
+          "persist": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.accordion-item"
+          ],
+          "multiple": true,
+          "name": "items",
+          "x-kn-design": "expand-all"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion-item",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultOpen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "button"
+      },
+      "bundle": null,
+      "events": [
+        "click"
+      ],
+      "key": "kn.button",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "asChild": {
+            "default": false,
+            "type": "boolean"
+          },
+          "disabled": {
+            "default": false,
+            "type": "boolean",
+            "x-kn-bindable": true
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "icon",
+              "md",
+              "sm"
+            ]
+          },
+          "variant": {
+            "default": "primary",
+            "enum": [
+              "danger",
+              "ghost",
+              "link",
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.card",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emphasis": {
+            "default": "outline",
+            "enum": [
+              "outline",
+              "filled"
+            ],
+            "type": "string"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "route": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        }
+      ],
+      "surface": "runtime",
+      "version": "2.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "dialog"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.drawer",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "openState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "size": {
+            "default": "md",
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-composer",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "record": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.6.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              "format": {
+                "additionalProperties": false,
+                "properties": {
+                  "accounting": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "age": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "currencyDisplay": {
+                    "enum": [
+                      "symbol",
+                      "narrowSymbol",
+                      "code",
+                      "name"
+                    ],
+                    "type": "string"
+                  },
+                  "dateForm": {
+                    "enum": [
+                      "medium",
+                      "full",
+                      "time",
+                      "monthDay",
+                      "monthYear",
+                      "year",
+                      "weekday"
+                    ],
+                    "type": "string"
+                  },
+                  "digits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "grouping": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "unit",
+                      "datetime",
+                      "date",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "minDigits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notation": {
+                    "enum": [
+                      "standard",
+                      "compact"
+                    ],
+                    "type": "string"
+                  },
+                  "scale": {
+                    "default": "fraction",
+                    "enum": [
+                      "fraction",
+                      "points"
+                    ],
+                    "type": "string"
+                  },
+                  "signDisplay": {
+                    "enum": [
+                      "auto",
+                      "always",
+                      "exceptZero",
+                      "negative"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 40,
+                    "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                    "type": "string"
+                  },
+                  "unitDisplay": {
+                    "enum": [
+                      "short",
+                      "narrow",
+                      "long"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object",
+                "x-kn-value-format": true
+              },
+              "icon": {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string",
+                "x-kn-icon": true
+              },
+              "rules": {
+                "items": {
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "icon"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "icon": {
+                      "maxLength": 50,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-icon": true
+                    },
+                    "tone": {
+                      "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger",
+                        "neutral"
+                      ],
+                      "type": "string"
+                    },
+                    "when": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "when"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "valueIcon": {
+                "enum": [
+                  "flag"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "form"
+      },
+      "bundle": null,
+      "events": [
+        "saved"
+      ],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "fieldControls": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "choicesFrom": {
+                  "maxLength": 128,
+                  "pattern": "^/api/[a-z][a-z0-9-]*$",
+                  "type": "string"
+                },
+                "choicesLabel": {
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                  "type": "string"
+                },
+                "filter": {
+                  "additionalProperties": {
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ],
+                  "x-kn-bindable": true
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "savedState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.5.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "avatarField": {
+            "type": "string"
+          },
+          "highlightFields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "metaFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "statusField": {
+            "type": "string"
+          },
+          "titleFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultSort": {
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {},
+                "label": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {},
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {}
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fixedFilters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hierarchy": {
+            "enum": [
+              "tree",
+              "scoped"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "rowActions": {
+            "items": {
+              "enum": [
+                "delete",
+                "edit"
+              ]
+            },
+            "type": "array"
+          },
+          "rowParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "selectable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "slots": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "tree": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "view": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "views": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.13.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-pager",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "selectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "grid"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "create": {
+            "default": false,
+            "type": "boolean"
+          },
+          "delete": {
+            "default": false,
+            "type": "boolean"
+          },
+          "edit": {
+            "default": false,
+            "type": "boolean"
+          },
+          "field": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxDepth": {
+            "default": 3,
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "orderField": {
+            "type": "string"
+          },
+          "parentField": {
+            "type": "string"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "totals": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "measure": {
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max",
+                    "count"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "measure"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "totalsOf": {
+            "default": "all",
+            "enum": [
+              "all",
+              "roots"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-record",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "variant": {
+            "default": "card",
+            "enum": [
+              "card",
+              "chip"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.split-view",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "detailLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emptyTitle": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "primaryLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "ratio": {
+            "default": 0.35,
+            "maximum": 0.6,
+            "minimum": 0.2,
+            "type": "number"
+          },
+          "resizable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "selectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "detail"
+        },
+        {
+          "multiple": true,
+          "name": "primary"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "navigation"
+      },
+      "bundle": null,
+      "events": [
+        "change"
+      ],
+      "key": "kn.stage-path",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "editable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "field": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "guidance": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "stageFilter": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "x-kn-bindable": true
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "stageSort": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "terminal": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.timeline",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "boolean"
+          },
+          "actor": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "detail": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "groupByDay": {
+            "default": true,
+            "type": "boolean"
+          },
+          "icon": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "key": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "order": {
+            "default": "desc",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "step": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "time": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "tone": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "collections": {
+    "bare": {
+      "displayName": "Notes",
+      "fields": [
+        {
+          "name": "createdAt",
+          "required": false,
+          "type": "DATETIME"
+        },
+        {
+          "name": "createdBy",
+          "required": false,
+          "type": "STRING"
+        },
+        {
+          "name": "updatedAt",
+          "required": false,
+          "type": "DATETIME"
+        },
+        {
+          "name": "updatedBy",
+          "required": false,
+          "type": "STRING"
+        },
+        {
+          "name": "body",
+          "required": false,
+          "type": "TEXT"
+        }
+      ],
+      "name": "notes"
+    },
+    "full": {
+      "displayField": "title",
+      "displayName": "Deals",
+      "fields": [
+        {
+          "name": "createdAt",
+          "required": false,
+          "type": "DATETIME"
+        },
+        {
+          "name": "createdBy",
+          "required": false,
+          "type": "STRING"
+        },
+        {
+          "name": "updatedAt",
+          "required": false,
+          "type": "DATETIME"
+        },
+        {
+          "name": "updatedBy",
+          "required": false,
+          "type": "STRING"
+        },
+        {
+          "name": "title",
+          "required": false,
+          "type": "STRING"
+        },
+        {
+          "name": "amount",
+          "required": false,
+          "type": "INTEGER"
+        },
+        {
+          "name": "stage",
+          "picklist": {
+            "stage": true,
+            "values": []
+          },
+          "required": false,
+          "type": "PICKLIST"
+        },
+        {
+          "name": "dueAt",
+          "required": false,
+          "type": "DATETIME"
+        },
+        {
+          "name": "account",
+          "required": false,
+          "type": "LOOKUP"
+        },
+        {
+          "name": "memo",
+          "required": false,
+          "type": "TEXT"
+        }
+      ],
+      "keyFields": [
+        "amount",
+        "dueAt",
+        "createdAt",
+        "memo",
+        "gone"
+      ],
+      "name": "deals",
+      "relatedLists": [
+        {
+          "collection": "tasks",
+          "columns": [
+            "title"
+          ],
+          "displayName": "Tasks",
+          "field": "deal",
+          "limit": 3
+        },
+        {
+          "collection": "calls",
+          "field": "deal"
+        }
+      ]
+    }
+  },
+  "description": "View templates filled against a collection (kn-dev spec p8/33): the seeded templates over a bare collection and one with a stage, key fields and related lists, at these catalog entries. `expect` is recorded with KN_WRITE_TEMPLATE_FIXTURES=1; read the diff."
+}

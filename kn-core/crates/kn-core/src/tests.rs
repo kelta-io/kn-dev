@@ -309,6 +309,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "ui-setup-categories",
                     "ui-slot-assignments",
                     "ui-themes",
+                    "ui-view-templates",
                     "ui-views",
                     "validation-rules",
                 ])

@@ -5285,6 +5285,14 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "ui-view-templates",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
       "name": "ui-views",
       "kind": "config",
       "readOnly": false,

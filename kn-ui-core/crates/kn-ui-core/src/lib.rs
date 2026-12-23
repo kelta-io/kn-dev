@@ -31,7 +31,9 @@ mod rich_text;
 mod routes;
 mod theme;
 mod values;
+mod view_template;
 
 pub use core::{Output, UiCore};
 pub use format::{FIXTURE_LOCALE, FixtureLocale, Locale};
 pub use record_view::Body as RecordViewBody;
+pub use view_template::Kind as ViewTemplateKind;

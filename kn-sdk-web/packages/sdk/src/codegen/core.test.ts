@@ -23,8 +23,8 @@ describe('bundled core records', () => {
     // p9/11: node-quotas; p9/12: org-node-templates; p2/47: seal-rules; p10/03: currencies; p10/01: lifecycles; p10/05: decision-tables;
     // p10/06: calculation-kinds; p10/07: snapshot-specs; p10/10: reach-relations;
     // p10/08, p10/11, p10/12, p10/13, p10/16, p10/17, p10/18: the erasure, defined-field, LLM, notification, connector,
-    // analytics and key types.
-    expect(CORE_SCHEMA_IDS).toHaveLength(64);
+    // analytics and key types; p8/33: ui-view-templates.
+    expect(CORE_SCHEMA_IDS).toHaveLength(65);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-record-actions'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));
@@ -34,6 +34,7 @@ describe('bundled core records', () => {
     expect(CORE_SCHEMA_IDS).toContain(typeId('message-templates'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('connected-apps'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('oidc-providers'));
+    expect(CORE_SCHEMA_IDS).toContain(typeId('ui-view-templates'));
     expect(readOnly).toBe(true);
     expect(registered).toBeUndefined();
     expect(components).toBeUndefined();

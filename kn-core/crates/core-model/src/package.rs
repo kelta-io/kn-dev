@@ -483,6 +483,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/ui-slot-assignments.json"),
     ),
     (
+        "collections/ui-view-templates.json",
+        include_str!("../../../metadata/system/collections/ui-view-templates.json"),
+    ),
+    (
+        "records/ui-view-templates.json",
+        include_str!("../../../metadata/system/records/ui-view-templates.json"),
+    ),
+    (
         "records/ui-views.json",
         include_str!("../../../metadata/system/records/ui-views.json"),
     ),

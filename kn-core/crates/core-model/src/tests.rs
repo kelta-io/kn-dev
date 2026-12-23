@@ -47,6 +47,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-menus",
             "ui-record-actions",
             "ui-slot-assignments",
+            "ui-view-templates",
             "ui-themes",
             "ui-hierarchies",
             "org-node-types",

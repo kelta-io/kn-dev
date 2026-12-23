@@ -16349,7 +16349,7 @@
           "bundle": "setup",
           "category": "builder",
           "codeExport": null,
-          "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+          "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page or a page template, a form from the detail page.",
           "displayName": "Record page start",
           "events": [],
           "icon": "layout-grid",
@@ -16366,6 +16366,18 @@
                 "type": "string",
                 "x-kn-bindable": true,
                 "x-kn-order": 0
+              },
+              "collectionRoute": {
+                "description": "A collection's page (`{id}`), where an omitted part is set.",
+                "title": "Collection route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
               },
               "editRoute": {
                 "description": "The builder's route, opened with the view's name.",
@@ -16406,7 +16418,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -22078,7 +22090,7 @@
           "bundle": "setup",
           "category": "builder",
           "codeExport": null,
-          "description": "Asks a display name and a name, creates an unpublished view and opens the builder.",
+          "description": "Asks what to start from (blank or a view template), a display name and a name, creates an unpublished view and opens the builder.",
           "displayName": "New view",
           "events": [],
           "icon": "layout-grid",
@@ -22089,6 +22101,18 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "collectionRoute": {
+                "description": "A collection's page (`{id}`), where an omitted part is set.",
+                "title": "Collection route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
               "editRoute": {
                 "description": "The builder's route.",
                 "title": "Edit route",
@@ -22116,7 +22140,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -44551,6 +44575,28 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "The composed screens New view and a collection's Record page step start from.",
+          "enabled": true,
+          "icon": "layout-template",
+          "name": "core.view-templates",
+          "path": "/view-templates",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 42,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.view-templates"
+          },
+          "title": "View templates"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Who did what, when and from where",
           "enabled": true,
           "icon": "shield",
@@ -55672,6 +55718,114 @@
         },
         {
           "area": "setup",
+          "key": "core.templateStart.blank",
+          "locale": "en",
+          "text": "Blank"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.blankHelp",
+          "locale": "en",
+          "text": "An empty view."
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.collection",
+          "locale": "en",
+          "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.createRecordPage",
+          "locale": "en",
+          "text": "Create record page"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.generated",
+          "locale": "en",
+          "text": "Generated page"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.generatedHelp",
+          "locale": "en",
+          "text": "Every field, placed."
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.omitComponent",
+          "locale": "en",
+          "text": "Not available, left out: {component}"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.omitKey",
+          "locale": "en",
+          "text": "No key fields: no summary strip"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.omitRelated",
+          "locale": "en",
+          "text": "No related lists: no related tabs"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.omitStage",
+          "locale": "en",
+          "text": "No stage field: no stage path"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.setFields",
+          "locale": "en",
+          "text": "Set these on the collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.startFrom",
+          "locale": "en",
+          "text": "Start from"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.unavailableComponent",
+          "locale": "en",
+          "text": "Not available: it needs {component}"
+        },
+        {
+          "area": "setup",
+          "key": "core.templateStart.unavailableRoot",
+          "locale": "en",
+          "text": "Not available: it does not make a record page"
+        },
+        {
+          "area": "setup",
+          "key": "core.templates.recordSummary.description",
+          "locale": "en",
+          "text": "Key fields up top, related lists in tabs, activity in a side rail."
+        },
+        {
+          "area": "setup",
+          "key": "core.templates.recordSummary.label",
+          "locale": "en",
+          "text": "Record with summary strip"
+        },
+        {
+          "area": "setup",
+          "key": "core.templates.workQueue.description",
+          "locale": "en",
+          "text": "A list beside the chosen record and its activity."
+        },
+        {
+          "area": "setup",
+          "key": "core.templates.workQueue.label",
+          "locale": "en",
+          "text": "Work queue"
+        },
+        {
+          "area": "setup",
           "key": "core.tenants.actions",
           "locale": "en",
           "text": "Actions"
@@ -59623,6 +59777,550 @@
       ]
     },
     {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
+      "displayField": "name",
+      "displayName": "View templates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "What the chooser calls it: a text, or a `setup` message key.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What it makes: a text, or a `setup` message key.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "`view` is offered by New view, `detail.page` by a collection's Record page step.",
+          "enum": [
+            "view",
+            "detail.page"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The template (kn-protocol ui/view-template.v1): a view definition with `$fill`, `$nodes`, `when`, `unless` and `optional`.",
+          "name": "definition",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": 0,
+          "description": "The order in the chooser, then name.",
+          "name": "sortOrder",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": true,
+          "description": "False keeps the row without offering it.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "idPrefix": "uvt",
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "ui-view-templates",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "ui_view_template",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "collection": "ui-view-templates",
+      "records": [
+        {
+          "active": true,
+          "definition": {
+            "actions": {
+              "startNew": {
+                "kind": "setState",
+                "name": "creating",
+                "value": "new"
+              }
+            },
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "queue",
+                "kind": "component",
+                "props": {
+                  "selectionState": "selected"
+                },
+                "slots": {
+                  "detail": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "pager",
+                      "kind": "component",
+                      "optional": true,
+                      "props": {
+                        "selectionState": "selected"
+                      },
+                      "slots": {},
+                      "type": "kn.record-pager"
+                    },
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "record",
+                      "kind": "component",
+                      "props": {
+                        "collection": {
+                          "$fill": "collection"
+                        },
+                        "id": {
+                          "$state": "selected"
+                        },
+                        "routes": {
+                          "detail": "core.app.record",
+                          "edit": "core.app.record-edit",
+                          "list": "core.app.records",
+                          "new": "core.app.record-new"
+                        }
+                      },
+                      "slots": {
+                        "footer": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "composer",
+                            "kind": "component",
+                            "optional": true,
+                            "props": {},
+                            "slots": {},
+                            "type": "kn.record-composer"
+                          }
+                        ],
+                        "header": [
+                          {
+                            "componentVersion": "1.3.0",
+                            "events": {},
+                            "id": "header",
+                            "kind": "component",
+                            "props": {
+                              "highlightFields": {
+                                "$fill": "keyFields"
+                              },
+                              "statusField": {
+                                "$fill": "stageField"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.record-header"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "stage",
+                            "kind": "component",
+                            "props": {
+                              "field": {
+                                "$fill": "stageField"
+                              }
+                            },
+                            "slots": {},
+                            "type": "kn.stage-path",
+                            "when": "stageField"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "related",
+                            "kind": "component",
+                            "optional": true,
+                            "props": {
+                              "field": {
+                                "$fill": "referenceField"
+                              },
+                              "variant": "chip"
+                            },
+                            "slots": {},
+                            "type": "kn.related-record",
+                            "when": "referenceField"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-detail"
+                    }
+                  ],
+                  "primary": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {
+                        "click": [
+                          "startNew"
+                        ]
+                      },
+                      "id": "new",
+                      "kind": "component",
+                      "optional": true,
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "id": "newText",
+                            "kind": "text",
+                            "value": {
+                              "$message": "blocks.template.new"
+                            }
+                          }
+                        ]
+                      },
+                      "type": "kn.button"
+                    },
+                    {
+                      "componentVersion": "1.13.0",
+                      "events": {},
+                      "id": "records",
+                      "kind": "component",
+                      "props": {
+                        "collection": {
+                          "$fill": "collection"
+                        },
+                        "columns": {
+                          "$fill": "listColumns"
+                        },
+                        "defaultSort": "-updatedAt",
+                        "routes": {
+                          "detail": "core.app.record",
+                          "edit": "core.app.record-edit",
+                          "list": "core.app.records"
+                        },
+                        "selectState": "selected"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.split-view"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "create",
+                "kind": "component",
+                "optional": true,
+                "props": {
+                  "openState": "creating",
+                  "title": {
+                    "$message": "blocks.template.new"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.5.0",
+                      "events": {},
+                      "id": "createForm",
+                      "kind": "component",
+                      "props": {
+                        "collection": {
+                          "$fill": "collection"
+                        },
+                        "routes": {
+                          "detail": "core.app.record",
+                          "edit": "core.app.record-edit",
+                          "list": "core.app.records",
+                          "new": "core.app.record-new"
+                        },
+                        "savedState": "selected"
+                      },
+                      "slots": {},
+                      "type": "kn.record-form"
+                    }
+                  ]
+                },
+                "type": "kn.drawer"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {
+              "creating": {
+                "default": null,
+                "schema": {
+                  "maxLength": 64,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "selected": {
+                "default": null,
+                "schema": {
+                  "maxLength": 64,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "description": "core.templates.workQueue.description",
+          "kind": "view",
+          "label": "core.templates.workQueue.label",
+          "name": "core.templates.work-queue",
+          "sortOrder": 10
+        },
+        {
+          "active": true,
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.6.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$fill": "collection"
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.app.record",
+                    "edit": "core.app.record-edit",
+                    "list": "core.app.records",
+                    "new": "core.app.record-new"
+                  }
+                },
+                "slots": {
+                  "body": [
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "summary",
+                      "kind": "component",
+                      "props": {
+                        "columns": 4
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "$nodes": "fields.key"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section",
+                      "when": "fields.key"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "more",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "items": [
+                          {
+                            "componentVersion": "1.1.0",
+                            "events": {},
+                            "id": "moreItem",
+                            "kind": "component",
+                            "props": {
+                              "key": "more",
+                              "title": {
+                                "$message": "blocks.template.otherFields"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.2.0",
+                                  "events": {},
+                                  "id": "moreFields",
+                                  "kind": "component",
+                                  "props": {},
+                                  "slots": {
+                                    "children": [
+                                      {
+                                        "$nodes": "fields.rest"
+                                      }
+                                    ]
+                                  },
+                                  "type": "kn.record-section"
+                                }
+                              ]
+                            },
+                            "type": "kn.accordion-item"
+                          }
+                        ]
+                      },
+                      "type": "kn.accordion",
+                      "when": "fields.key"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "fields",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "$nodes": "fields.all"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section",
+                      "unless": "fields.key"
+                    }
+                  ],
+                  "header": [
+                    {
+                      "componentVersion": "1.3.0",
+                      "events": {},
+                      "id": "header",
+                      "kind": "component",
+                      "props": {
+                        "statusField": {
+                          "$fill": "stageField"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-header"
+                    },
+                    {
+                      "componentVersion": "1.2.0",
+                      "events": {},
+                      "id": "stage",
+                      "kind": "component",
+                      "props": {
+                        "field": {
+                          "$fill": "stageField"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.stage-path",
+                      "when": "stageField"
+                    }
+                  ],
+                  "rail": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "composer",
+                      "kind": "component",
+                      "optional": true,
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.record-composer"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "timeline",
+                      "kind": "component",
+                      "props": {
+                        "activity": true
+                      },
+                      "slots": {},
+                      "type": "kn.timeline"
+                    },
+                    {
+                      "componentVersion": "2.2.0",
+                      "events": {},
+                      "id": "info",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "blocks.detail.recordInfo"
+                        }
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "infoFields",
+                            "kind": "component",
+                            "props": {
+                              "columns": 1
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "$nodes": "fields.audit"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          }
+                        ]
+                      },
+                      "type": "kn.card",
+                      "when": "fields.audit"
+                    }
+                  ],
+                  "tabs": [
+                    {
+                      "$nodes": "relatedTabs"
+                    }
+                  ]
+                },
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "core.templates.recordSummary.description",
+          "kind": "detail.page",
+          "label": "core.templates.recordSummary.label",
+          "name": "core.templates.record-summary",
+          "sortOrder": 20
+        }
+      ]
+    },
+    {
       "collection": "ui-views",
       "records": [
         {
@@ -59712,11 +60410,12 @@
                 "type": "kn.page-header"
               },
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "new",
                 "kind": "component",
                 "props": {
+                  "collectionRoute": "core.collections.detail",
                   "editRoute": "core.views.edit"
                 },
                 "slots": {},
@@ -61419,6 +62118,57 @@
                 "id": "record-list",
                 "kind": "component",
                 "props": {
+                  "collection": "ui-view-templates",
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "label"
+                    },
+                    {
+                      "field": "kind"
+                    },
+                    {
+                      "field": "sortOrder"
+                    },
+                    {
+                      "field": "active"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.view-templates",
+                    "new": "core.resources.record-new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The composed screens New view and a collection's Record page step start from.",
+          "displayName": "View templates",
+          "name": "core.view-templates",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
                   "collection": "audit-events",
                   "columnLayout": [
                     {
@@ -62674,7 +63424,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "start",
                 "kind": "component",
@@ -62682,6 +63432,7 @@
                   "collection": {
                     "$route": "id"
                   },
+                  "collectionRoute": "core.collections.detail",
                   "editRoute": "core.views.edit"
                 },
                 "slots": {},
@@ -62705,7 +63456,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "start",
                 "kind": "component",
@@ -62713,6 +63464,7 @@
                   "collection": {
                     "$route": "id"
                   },
+                  "collectionRoute": "core.collections.detail",
                   "editRoute": "core.views.edit",
                   "slot": "form.page"
                 },
@@ -89861,6 +90613,31 @@
             "maximum": 12,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 100,
+          "description": "View templates the tenant keeps (kn-dev spec p8/33 R1). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.ui-view-templates",
+          "label": "View templates",
+          "protected": true,
+          "quota": {
+            "collection": "ui-view-templates",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         {

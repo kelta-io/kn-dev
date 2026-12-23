@@ -1665,6 +1665,20 @@
         "write": "direct"
       },
       "kind": "config",
+      "name": "ui-view-templates",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/ui-view-templates.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
       "name": "ui-views",
       "readOnly": false,
       "readPermission": [

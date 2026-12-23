@@ -106,9 +106,10 @@ export const builderDiagnosticsDescriptor = block(
 export const viewNewDescriptor = block(
   'kn.view-new',
   'New view',
-  'Asks a display name and a name, creates an unpublished view and opens the builder.',
+  'Asks what to start from (blank or a view template), a display name and a name, creates an unpublished view and opens the builder.',
   null,
   {
+    version: '1.1.0',
     propsSchema: {
       type: 'object',
       properties: {
@@ -118,6 +119,13 @@ export const viewNewDescriptor = block(
           description: "The builder's route.",
           'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
           'x-kn-order': 0,
+        },
+        collectionRoute: {
+          type: 'string',
+          title: 'Collection route',
+          description: "A collection's page (`{id}`), where an omitted part is set.",
+          'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-order': 1,
         },
       },
       required: ['editRoute'],
@@ -130,9 +138,10 @@ export const viewNewDescriptor = block(
 export const recordPageStartDescriptor = block(
   'kn.record-page-start',
   'Record page start',
-  "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+  "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page or a page template, a form from the detail page.",
   null,
   {
+    version: '1.1.0',
     propsSchema: {
       type: 'object',
       properties: {
@@ -158,6 +167,13 @@ export const recordPageStartDescriptor = block(
           enum: ['detail.page', 'form.page'],
           default: 'detail.page',
           'x-kn-order': 2,
+        },
+        collectionRoute: {
+          type: 'string',
+          title: 'Collection route',
+          description: "A collection's page (`{id}`), where an omitted part is set.",
+          'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-order': 3,
         },
       },
       required: ['collection', 'editRoute'],

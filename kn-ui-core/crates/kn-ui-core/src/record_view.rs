@@ -115,14 +115,94 @@ fn source_name(index: usize) -> String {
     format!("related{index}")
 }
 
+/// The collection's opted-in related lists (`relatedLists`), each an object.
+pub(crate) fn related_of(schema: &Value) -> Vec<&Value> {
+    schema["relatedLists"]
+        .as_array()
+        .map(|entries| entries.iter().filter(|entry| entry.is_object()).collect())
+        .unwrap_or_default()
+}
+
 /// Builds nodes at the catalog's versions; a key the catalog lacks is named in the error.
-struct Nodes<'a> {
-    catalog: &'a BTreeMap<String, Value>,
-    missing: Option<String>,
+pub(crate) struct Nodes<'a> {
+    pub(crate) catalog: &'a BTreeMap<String, Value>,
+    pub(crate) missing: Option<String>,
 }
 
 impl Nodes<'_> {
-    fn node(&mut self, id: &str, key: &str, props: Value, slots: Map<String, Value>) -> Value {
+    /// A `kn.record-field` per field, id `field-<name>`.
+    pub(crate) fn fields(&mut self, fields: &[&Value]) -> Vec<Value> {
+        fields
+            .iter()
+            .map(|field| {
+                let name = name_of(field);
+                self.leaf(
+                    &format!("field-{name}"),
+                    "kn.record-field",
+                    json!({"field": name}),
+                )
+            })
+            .collect()
+    }
+
+    /// One tab per related list (p8/23 R4): a `kn.record-section` `related-<n>` with the count of
+    /// [`related_sources`], holding its `kn.related-list` `related-list-<n>`.
+    pub(crate) fn related_tabs(&mut self, related: &[&Value]) -> Vec<Value> {
+        related
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let mut props = Map::new();
+                props.insert(
+                    "collection".to_owned(),
+                    Value::from(str_of(entry, "collection").unwrap_or_default()),
+                );
+                props.insert(
+                    "field".to_owned(),
+                    Value::from(str_of(entry, "field").unwrap_or_default()),
+                );
+                if let Some(title) = str_of(entry, "displayName") {
+                    props.insert("title".to_owned(), Value::from(title));
+                }
+                // P8/23 R4: the entry's columns, sort, limit and line grid.
+                for name in ["columns", "sortField", "sortDirection", "limit"] {
+                    if let Some(value) = entry.get(name).filter(|value| !value.is_null()) {
+                        props.insert(name.to_owned(), value.clone());
+                    }
+                }
+                edit_props(entry, false, &mut props);
+                let list = self.leaf(
+                    &format!("related-list-{index}"),
+                    "kn.related-list",
+                    Value::Object(props),
+                );
+                let label = str_of(entry, "displayName")
+                    .or_else(|| str_of(entry, "collection"))
+                    .unwrap_or_default();
+                let count =
+                    json!({"$source": source_name(index), "path": ["data", "attributes", "total"]});
+                let mut section = self.node(
+                    &format!("related-{index}"),
+                    "kn.record-section",
+                    json!({"title": label, "columns": 1, "count": count}),
+                    slot("children", vec![list]),
+                );
+                // P8/24 R19: the entry's condition is the tab's.
+                if let Some(when) = str_of(entry, "visibleWhen") {
+                    section["visibleWhen"] = Value::from(when);
+                }
+                section
+            })
+            .collect()
+    }
+
+    pub(crate) fn node(
+        &mut self,
+        id: &str,
+        key: &str,
+        props: Value,
+        slots: Map<String, Value>,
+    ) -> Value {
         let catalog = self.catalog;
         let version = catalog
             .get(key)
@@ -147,8 +227,27 @@ impl Nodes<'_> {
     }
 }
 
-fn slot(name: &str, nodes: Vec<Value>) -> Map<String, Value> {
+pub(crate) fn slot(name: &str, nodes: Vec<Value>) -> Map<String, Value> {
     Map::from_iter([(name.to_owned(), Value::Array(nodes))])
+}
+
+/// The `aggregate` sources `related<n>` that count each related list's records of the record.
+pub(crate) fn related_sources(related: &[&Value]) -> Map<String, Value> {
+    related
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let field = str_of(entry, "field").unwrap_or_default();
+            (
+                source_name(index),
+                json!({
+                    "kind": "aggregate",
+                    "collection": str_of(entry, "collection").unwrap_or_default(),
+                    "filter": {field: {"eq": {"$route": "id"}}},
+                }),
+            )
+        })
+        .collect()
 }
 
 /// A related list entry's `edit` object as node props (kn-dev spec p8/32 R4a): `edit: true`
@@ -227,17 +326,7 @@ pub(crate) fn default_record_view(
     let fields = fields_of(schema);
     let own: Vec<&Value> = fields.iter().filter(|f| !is_audit_field(f)).collect();
     let audit: Vec<&Value> = fields.iter().filter(|f| is_audit_field(f)).collect();
-    let related: Vec<&Value> = schema["relatedLists"]
-        .as_array()
-        .map(|entries| entries.iter().filter(|entry| entry.is_object()).collect())
-        .unwrap_or_default();
-    let label = |entry: &Value| -> String {
-        str_of(entry, "displayName")
-            .or_else(|| str_of(entry, "collection"))
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let count = |index: usize| json!({"$source": source_name(index), "path": ["data", "attributes", "total"]});
+    let related = related_of(schema);
 
     let mut header_props = Map::new();
     if let Some(stage) = stage {
@@ -288,17 +377,7 @@ pub(crate) fn default_record_view(
         ));
     }
     if !audit.is_empty() {
-        let info: Vec<Value> = audit
-            .iter()
-            .map(|field| {
-                let name = name_of(field);
-                nodes.leaf(
-                    &format!("field-{name}"),
-                    "kn.record-field",
-                    json!({"field": name}),
-                )
-            })
-            .collect();
+        let info = nodes.fields(&audit);
         let section = nodes.node(
             "record-info-fields",
             "kn.record-section",
@@ -313,61 +392,11 @@ pub(crate) fn default_record_view(
         ));
     }
 
-    let tabs: Vec<Value> = related
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let mut props = Map::new();
-            props.insert(
-                "collection".to_owned(),
-                Value::from(str_of(entry, "collection").unwrap_or_default()),
-            );
-            props.insert(
-                "field".to_owned(),
-                Value::from(str_of(entry, "field").unwrap_or_default()),
-            );
-            if let Some(title) = str_of(entry, "displayName") {
-                props.insert("title".to_owned(), Value::from(title));
-            }
-            // P8/23 R4: the entry's columns, sort, limit and line grid.
-            for name in ["columns", "sortField", "sortDirection", "limit"] {
-                if let Some(value) = entry.get(name).filter(|value| !value.is_null()) {
-                    props.insert(name.to_owned(), value.clone());
-                }
-            }
-            edit_props(entry, false, &mut props);
-            let list = nodes.leaf(
-                &format!("related-list-{index}"),
-                "kn.related-list",
-                Value::Object(props),
-            );
-            let mut section = nodes.node(
-                &format!("related-{index}"),
-                "kn.record-section",
-                json!({"title": label(entry), "columns": 1, "count": count(index)}),
-                slot("children", vec![list]),
-            );
-            // P8/24 R19: the entry's condition is the tab's.
-            if let Some(when) = str_of(entry, "visibleWhen") {
-                section["visibleWhen"] = Value::from(when);
-            }
-            section
-        })
-        .collect();
+    let tabs = nodes.related_tabs(&related);
 
     let mut slots = slot("header", header);
     if body == Body::Fields {
-        let placed: Vec<Value> = own
-            .iter()
-            .map(|field| {
-                let name = name_of(field);
-                nodes.leaf(
-                    &format!("field-{name}"),
-                    "kn.record-field",
-                    json!({"field": name}),
-                )
-            })
-            .collect();
+        let placed = nodes.fields(&own);
         let section = nodes.node(
             "fields",
             "kn.record-section",
@@ -388,21 +417,7 @@ pub(crate) fn default_record_view(
         slots,
     );
 
-    let sources: Map<String, Value> = related
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let field = str_of(entry, "field").unwrap_or_default();
-            (
-                source_name(index),
-                json!({
-                    "kind": "aggregate",
-                    "collection": str_of(entry, "collection").unwrap_or_default(),
-                    "filter": {field: {"eq": {"$route": "id"}}},
-                }),
-            )
-        })
-        .collect();
+    let sources = related_sources(&related);
     if let Some(key) = nodes.missing {
         return Err(format!("{key} is not in the catalog"));
     }

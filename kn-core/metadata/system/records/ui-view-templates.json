@@ -1,0 +1,455 @@
+{
+  "collection": "ui-view-templates",
+  "records": [
+    {
+      "name": "core.templates.work-queue",
+      "label": "core.templates.workQueue.label",
+      "description": "core.templates.workQueue.description",
+      "kind": "view",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "selected": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "creating": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "startNew": {
+            "kind": "setState",
+            "name": "creating",
+            "value": "new"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "queue",
+            "type": "kn.split-view",
+            "componentVersion": "1.1.0",
+            "props": {
+              "selectionState": "selected"
+            },
+            "slots": {
+              "primary": [
+                {
+                  "kind": "component",
+                  "id": "new",
+                  "type": "kn.button",
+                  "componentVersion": "1.1.0",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "text",
+                        "id": "newText",
+                        "value": {
+                          "$message": "blocks.template.new"
+                        }
+                      }
+                    ]
+                  },
+                  "events": {
+                    "click": [
+                      "startNew"
+                    ]
+                  },
+                  "optional": true
+                },
+                {
+                  "kind": "component",
+                  "id": "records",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.13.0",
+                  "props": {
+                    "collection": {
+                      "$fill": "collection"
+                    },
+                    "selectState": "selected",
+                    "columns": {
+                      "$fill": "listColumns"
+                    },
+                    "defaultSort": "-updatedAt",
+                    "routes": {
+                      "list": "core.app.records",
+                      "detail": "core.app.record",
+                      "edit": "core.app.record-edit"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "detail": [
+                {
+                  "kind": "component",
+                  "id": "pager",
+                  "type": "kn.record-pager",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "selectionState": "selected"
+                  },
+                  "slots": {},
+                  "events": {},
+                  "optional": true
+                },
+                {
+                  "kind": "component",
+                  "id": "record",
+                  "type": "kn.record-detail",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": {
+                      "$fill": "collection"
+                    },
+                    "id": {
+                      "$state": "selected"
+                    },
+                    "routes": {
+                      "list": "core.app.records",
+                      "detail": "core.app.record",
+                      "new": "core.app.record-new",
+                      "edit": "core.app.record-edit"
+                    }
+                  },
+                  "slots": {
+                    "header": [
+                      {
+                        "kind": "component",
+                        "id": "header",
+                        "type": "kn.record-header",
+                        "componentVersion": "1.3.0",
+                        "props": {
+                          "statusField": {
+                            "$fill": "stageField"
+                          },
+                          "highlightFields": {
+                            "$fill": "keyFields"
+                          }
+                        },
+                        "slots": {},
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "stage",
+                        "type": "kn.stage-path",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "field": {
+                            "$fill": "stageField"
+                          }
+                        },
+                        "slots": {},
+                        "events": {},
+                        "when": "stageField"
+                      },
+                      {
+                        "kind": "component",
+                        "id": "related",
+                        "type": "kn.related-record",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": {
+                            "$fill": "referenceField"
+                          },
+                          "variant": "chip"
+                        },
+                        "slots": {},
+                        "events": {},
+                        "when": "referenceField",
+                        "optional": true
+                      }
+                    ],
+                    "footer": [
+                      {
+                        "kind": "component",
+                        "id": "composer",
+                        "type": "kn.record-composer",
+                        "componentVersion": "1.0.0",
+                        "props": {},
+                        "slots": {},
+                        "events": {},
+                        "optional": true
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "create",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "blocks.template.new"
+              },
+              "openState": "creating"
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "createForm",
+                  "type": "kn.record-form",
+                  "componentVersion": "1.5.0",
+                  "props": {
+                    "collection": {
+                      "$fill": "collection"
+                    },
+                    "routes": {
+                      "list": "core.app.records",
+                      "detail": "core.app.record",
+                      "new": "core.app.record-new",
+                      "edit": "core.app.record-edit"
+                    },
+                    "savedState": "selected"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {},
+            "optional": true
+          }
+        ]
+      },
+      "sortOrder": 10,
+      "active": true
+    },
+    {
+      "name": "core.templates.record-summary",
+      "label": "core.templates.recordSummary.label",
+      "description": "core.templates.recordSummary.description",
+      "kind": "detail.page",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record",
+            "type": "kn.record-detail",
+            "componentVersion": "1.6.0",
+            "props": {
+              "collection": {
+                "$fill": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.app.records",
+                "detail": "core.app.record",
+                "new": "core.app.record-new",
+                "edit": "core.app.record-edit"
+              }
+            },
+            "slots": {
+              "header": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.3.0",
+                  "props": {
+                    "statusField": {
+                      "$fill": "stageField"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "stage",
+                  "type": "kn.stage-path",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "field": {
+                      "$fill": "stageField"
+                    }
+                  },
+                  "slots": {},
+                  "events": {},
+                  "when": "stageField"
+                }
+              ],
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "summary",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "columns": 4
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "$nodes": "fields.key"
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "when": "fields.key"
+                },
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.accordion",
+                  "componentVersion": "1.1.0",
+                  "props": {},
+                  "slots": {
+                    "items": [
+                      {
+                        "kind": "component",
+                        "id": "moreItem",
+                        "type": "kn.accordion-item",
+                        "componentVersion": "1.1.0",
+                        "props": {
+                          "key": "more",
+                          "title": {
+                            "$message": "blocks.template.otherFields"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "moreFields",
+                              "type": "kn.record-section",
+                              "componentVersion": "1.2.0",
+                              "props": {},
+                              "slots": {
+                                "children": [
+                                  {
+                                    "$nodes": "fields.rest"
+                                  }
+                                ]
+                              },
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "when": "fields.key"
+                },
+                {
+                  "kind": "component",
+                  "id": "fields",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.2.0",
+                  "props": {},
+                  "slots": {
+                    "children": [
+                      {
+                        "$nodes": "fields.all"
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "unless": "fields.key"
+                }
+              ],
+              "tabs": [
+                {
+                  "$nodes": "relatedTabs"
+                }
+              ],
+              "rail": [
+                {
+                  "kind": "component",
+                  "id": "composer",
+                  "type": "kn.record-composer",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {},
+                  "optional": true
+                },
+                {
+                  "kind": "component",
+                  "id": "timeline",
+                  "type": "kn.timeline",
+                  "componentVersion": "1.1.0",
+                  "props": {
+                    "activity": true
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "info",
+                  "type": "kn.card",
+                  "componentVersion": "2.2.0",
+                  "props": {
+                    "title": {
+                      "$message": "blocks.detail.recordInfo"
+                    }
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "infoFields",
+                        "type": "kn.record-section",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "columns": 1
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "$nodes": "fields.audit"
+                            }
+                          ]
+                        },
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "when": "fields.audit"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "sortOrder": 20,
+      "active": true
+    }
+  ]
+}
