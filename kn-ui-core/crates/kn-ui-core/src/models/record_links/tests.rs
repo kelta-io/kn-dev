@@ -112,6 +112,7 @@ fn another_record_is_not_recorded() {
         ),
         server,
         effects: Vec::new(),
+        inputs: Vec::new(),
     };
     page.send(json!({"kind": "open", "sizeClass": "regular",
         "target": {"component": {"key": "kn.record-detail", "props": {"collection": "items", "id": "r9"}},

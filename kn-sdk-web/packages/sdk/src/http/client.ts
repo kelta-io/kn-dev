@@ -6,7 +6,8 @@
  *   the app origin only; links reduced to path and query).
  * - JSON:API 1.1 only (spec p2/40 → The rule, as checks): every request sends
  *   `Accept: application/vnd.api+json`, a body goes as `Content-Type: application/vnd.api+json`
- *   (no parameter), and a `2xx` body must be `application/vnd.api+json` (anything else is an
+ *   (no parameter; `atomic` sends the Atomic Operations extension, whose `2xx` document holds
+ *   `atomic:results`), and a `2xx` body must be `application/vnd.api+json` (anything else is an
  *   `INVALID_RESPONSE` error, never data). Error objects are read only from JSON:API responses.
  *   There is no `PUT`: an update is `PATCH`.
  * - `Authorization: Bearer` only when a session exists and has a token.
@@ -72,6 +73,13 @@ export interface RequestOptions {
 
 export interface WriteOptions extends RequestOptions {
   ifMatch?: string;
+  /**
+   * The body is an Atomic Operations document (`POST /api/operations`, kn-dev spec p8/32 R19): it
+   * goes as `JSON_API_ATOMIC`, and its `2xx` document may hold only `atomic:results`.
+   */
+  atomic?: boolean;
+  /** `Idempotency-Key`: the caller's key for one write. The client still never retries a write. */
+  idempotencyKey?: string;
 }
 
 export interface ApiResponse<T> {
@@ -124,6 +132,8 @@ export interface ApiClient {
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
 
 export const JSON_API = 'application/vnd.api+json';
+/** The JSON:API Atomic Operations extension's media type. */
+export const JSON_API_ATOMIC = 'application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -133,6 +143,8 @@ interface Prepared {
   url: URL;
   body?: string;
   ifMatch?: string;
+  atomic?: boolean;
+  idempotencyKey?: string;
   signal?: AbortSignal;
   /** A file read: this media type in `Accept`, and the body as a `Blob` (`download`). */
   file?: string;
@@ -204,7 +216,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Authorization', `Bearer ${token}`);
     }
     if (request.body !== undefined) {
-      headers.set('Content-Type', JSON_API);
+      headers.set('Content-Type', request.atomic === true ? JSON_API_ATOMIC : JSON_API);
+    }
+    if (request.idempotencyKey !== undefined) {
+      headers.set('Idempotency-Key', request.idempotencyKey);
     }
     if (request.ifMatch !== undefined) {
       headers.set('If-Match', request.ifMatch);
@@ -313,7 +328,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         typeof body === 'object' &&
         body !== null &&
         !Array.isArray(body) &&
-        ('data' in body || 'meta' in body) &&
+        ('data' in body || 'meta' in body || (request.atomic === true && 'atomic:results' in body)) &&
         !('errors' in body);
       if (text.length > 0 && !validDocument) {
         // A 2xx that is not a JSON:API document (an HTML page from a misrouted path, plain JSON
@@ -389,6 +404,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       url,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       ...(writeOptions?.ifMatch === undefined ? {} : { ifMatch: writeOptions.ifMatch }),
+      ...(writeOptions?.atomic === true ? { atomic: true } : {}),
+      ...(writeOptions?.idempotencyKey === undefined ? {} : { idempotencyKey: writeOptions.idempotencyKey }),
       ...(writeOptions?.signal === undefined ? {} : { signal: writeOptions.signal }),
     });
   }

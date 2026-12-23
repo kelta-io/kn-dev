@@ -17,6 +17,8 @@ pub(crate) struct Page {
     pub(crate) server: Server,
     /// Every effect emitted so far.
     pub(crate) effects: Vec<Value>,
+    /// Every input handed to the core, for the harnesses that write fixtures from a run.
+    pub(crate) inputs: Vec<Value>,
 }
 
 /// The fixture's catalog with the composer and the detail's `footer` slot.
@@ -178,6 +180,7 @@ impl Page {
             core: UiCore::new(&catalog(), manifest, context),
             server,
             effects: Vec::new(),
+            inputs: Vec::new(),
         };
         let open = json!({"kind": "open", "sizeClass": "regular", "readOnly": read_only,
             "target": {"recordPage": {"collection": "items"},
@@ -190,6 +193,7 @@ impl Page {
     /// Returns the effects of this call.
     pub(crate) fn send(&mut self, input: Value) -> Vec<Value> {
         let start = self.effects.len();
+        self.inputs.push(input.clone());
         let output = self.core.handle(&input, Some(NOW)).to_json();
         let mut queue: Vec<Value> = output["effects"].as_array().cloned().unwrap_or_default();
         while !queue.is_empty() {
@@ -208,6 +212,7 @@ impl Page {
             };
             let answer = json!({"kind": "answer", "id": effect["id"],
                 "result": {"status": status, "body": body, "headers": {}}});
+            self.inputs.push(answer.clone());
             let output = self.core.handle(&answer, Some(NOW)).to_json();
             queue.extend(output["effects"].as_array().cloned().unwrap_or_default());
         }

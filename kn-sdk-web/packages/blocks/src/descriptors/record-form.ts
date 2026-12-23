@@ -9,7 +9,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
     "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
   category: 'data',
   icon: 'pencil',
-  version: '1.5.0',
+  version: '1.6.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -160,6 +160,13 @@ export const recordFormDescriptor: ComponentDescriptor = {
     },
   ],
   slots: [
+    {
+      name: 'lines',
+      description:
+        'Draft grids under the fields: related lists whose rows are saved with the new record in one request. A form that edits draws none.',
+      multiple: true,
+      accepts: ['kn.related-list'],
+    },
     {
       name: 'sections',
       description: 'Replaces the flat fields: record sections holding record controls.',

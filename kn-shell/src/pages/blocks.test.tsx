@@ -239,4 +239,49 @@ describe('RecordFormPage', () => {
     await userEvent.setup().click(await screen.findByTestId('save-button'));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/${SLUG}/x/venues/v1`));
   });
+
+  it('a create with onCreate opens the component target', async () => {
+    const newRow = {
+      ...row('x.new', '/x/new', {}),
+      target: { kind: 'component' as const, ref: 'kn.record-form', params: { collection: 'events', routes: ROUTES } },
+    };
+    const definition = (name: string, attributes: Readonly<Record<string, unknown>>) => () =>
+      jsonApi(200, {
+        data: {
+          type: 'collection-definitions',
+          id: name,
+          attributes,
+          links: { self: `/${SLUG}/api/collection-definitions/${name}` },
+        },
+      });
+    const allowed = { canCreate: true, canRead: true, canEdit: true, canDelete: true };
+    const { requests } = renderShell(`/x/new?values=${encodeURIComponent(JSON.stringify({ kind: 'from the link' }))}`, {
+      rows: [newRow],
+      objectPermissions: { events: allowed, lines: allowed },
+      api: {
+        ...API,
+        'GET /api/collection-definitions/events': definition('events', {
+          ...SCHEMA,
+          relatedLists: [{ collection: 'lines', field: 'event', onCreate: true, edit: { create: true } }],
+        }),
+        'GET /api/collection-definitions/lines': definition('lines', {
+          name: 'lines',
+          displayName: 'Lines',
+          fields: [
+            { name: 'note', type: 'STRING' },
+            {
+              name: 'event',
+              type: 'LOOKUP',
+              reference: { target: 'events', targetField: 'id', relationshipType: 'MASTER_DETAIL' },
+            },
+          ],
+        }),
+      },
+    });
+    expect(await screen.findByTestId('related-add')).toBeInTheDocument();
+    // The URL's values reach the core's form; nothing of the lines is read.
+    expect(screen.getByTestId('field-kind')).toHaveValue('from the link');
+    expect(screen.getByTestId('view-node-page')).toBeInTheDocument();
+    expect(requests.filter((request) => request.path === '/api/lines')).toEqual([]);
+  });
 });

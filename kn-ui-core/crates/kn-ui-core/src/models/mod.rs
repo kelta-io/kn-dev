@@ -9,6 +9,7 @@ pub(crate) mod dashboard;
 pub(crate) mod data_table;
 pub(crate) mod date_range;
 pub(crate) mod defined_values;
+pub(crate) mod draft_grid;
 pub(crate) mod entry_form;
 #[cfg(test)]
 pub(crate) mod entry_harness;
@@ -21,6 +22,8 @@ pub(crate) mod inbox;
 pub(crate) mod interval_tree;
 pub(crate) mod layout;
 pub(crate) mod line_grid;
+#[cfg(test)]
+pub(crate) mod lines_harness;
 pub(crate) mod list_selection;
 pub(crate) mod map;
 pub(crate) mod menu_tree;
@@ -839,6 +842,26 @@ pub(crate) mod tests {
     /// `views: true`, `rowActions: ["edit", "delete"]`) draws no write control in a read-only
     /// session, reads no list view and sends nothing but `GET`s, through the fixture's own steps
     /// (a sort, filters, a delete and its confirmations, a row's link, a change).
+    #[test]
+    fn read_only_has_no_draft_grid() {
+        use crate::models::lines_harness as lines;
+
+        let mut page = lines::open_props(
+            lines::server(&lines::edit()),
+            lines::manifest(true),
+            lines::form_props(),
+            true,
+            false,
+        );
+        let grid = page.node("kn.related-list");
+        assert!(
+            grid.is_null() || grid["model"]["status"] == "hidden",
+            "{grid}"
+        );
+        let effects = lines::submit(&mut page);
+        assert!(crate::models::entry_harness::http(&effects, "POST").is_empty());
+    }
+
     #[test]
     fn read_only_record_list_has_no_write_controls() {
         let path = format!(

@@ -1,6 +1,6 @@
 # P8.32 — Nested create (security): a parent and its lines saved in one request
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q5 decided on Craig's delegation (§5); ready to build; not built. Slice H of p8/23 §9. Written by an
+> **Status:** 🟡 Built (2026-12-22), PR open; black-box cases written, not yet run on a stack. Q1–Q5 decided on Craig's delegation (§5). Slice H of p8/23 §9. Written by an
 > extractor session from a read of the code (§0).
 > **Security slice:** listed paths (`.github/security-paths.yaml`) the PR touches, so it waits for Craig's review (rule 10):
 > `kn-apple/` (the lines in the form, the seed); `kn-sdk-web/packages/sdk/src/http/` (R19); `kn-shell/src/views/CoreRuntimeProvider.tsx` (the

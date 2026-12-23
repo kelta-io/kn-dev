@@ -119,6 +119,11 @@ export interface RecordFormProps {
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
   readonly sections?: ReactNode;
   /**
+   * 1.6.0 (kn-dev spec p8/32 R1a): draft grids under the fields. A view draws them from the core's
+   * model; this standalone block draws none.
+   */
+  readonly lines?: ReactNode;
+  /**
    * 1.4.0 (kn-dev spec p8/16 R22): a view state each save writes the saved record's id to; only on
    * the view path, where the core keeps the state.
    */
@@ -943,14 +948,20 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
               </div>
             )}
             {page.sections}
+            {slots.lines}
           </RecordPageChildren>
         </div>
+        {model.blocked === undefined ? null : (
+          <p role="status" data-testid="form-blocked" className="m-0 text-muted-fg text-sm">
+            {model.blocked}
+          </p>
+        )}
         <div className="kn-form-actions flex gap-2">
           {model.saveLabel === undefined ? null : (
             <Button
               type="submit"
               testId="save-button"
-              disabled={model.saving === true}
+              disabled={model.saving === true || model.blocked !== undefined}
               aria-busy={model.saving === true || undefined}
             >
               {model.saveLabel}

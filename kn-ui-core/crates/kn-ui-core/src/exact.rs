@@ -183,6 +183,15 @@ impl Decimal {
         }
     }
 
+    pub(crate) fn add(&self, other: &Self) -> Self {
+        let scale = self.scale.max(other.scale);
+        Self {
+            coefficient: self.rescaled(scale) + other.rescaled(scale),
+            scale,
+        }
+        .normalized()
+    }
+
     pub(crate) fn subtract(&self, other: &Self) -> Self {
         let scale = self.scale.max(other.scale);
         Self {

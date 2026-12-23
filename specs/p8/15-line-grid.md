@@ -1,6 +1,7 @@
 # P8.15 — Line grid (security): edit a record's child rows in place, nested, with totals
 
 > **Status:** ✅ Built ([kelta-io/kn-dev#978](https://github.com/kelta-io/kn-dev/pull/978)). §5 taken as recommended when implementation started; Craig may overrule in review.
+> **Later:** [p8/32](32-nested-create.md) puts this grid in a create form as a draft grid, saved with its parent in one atomic request.
 > This is a **security slice**: the Apple renderer (`kn-apple/`, whole) and the MCP view app's
 > catalog (`kn-sdk-web/packages/mcp-view/`, `kn-protocol/ui/mcp-view/`) are listed security paths
 > (`.github/security-paths.yaml`), so the implementing PRs wait for Craig's review.

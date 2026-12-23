@@ -42,6 +42,7 @@ type Dispatch = (name: string, payload?: unknown) => void;
  */
 export function isLineGrid(model: Ready): boolean {
   return (
+    model.draft === true ||
     model.add !== undefined ||
     model.totals !== undefined ||
     model.reorder !== undefined ||
@@ -91,6 +92,10 @@ function visible(rows: readonly Row[], collapsed: ReadonlySet<string>): Row[] {
  * control and a second Escape cancels the row (`cancelRow`); leaving the open row for another one
  * saves it (`saveRow`), as does Enter on its last editable cell. Every value, control, label,
  * permission and action is the core's model; this component only sends its events.
+ *
+ * A `draft` grid is a create form's lines (kn-dev spec p8/32 R21): the same grid, whose rows the
+ * form saves, so leaving one writes nothing (the core takes `saveRow` as closing it), Enter never
+ * submits the form around it, and each row shows its `problems`.
  */
 export function LineGrid({
   model,
@@ -136,8 +141,9 @@ export function LineGrid({
   useEffect(() => {
     if (openKey === undefined || openField === undefined) return;
     const row = tableRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(openKey)}"]`);
-    row?.querySelector<HTMLElement>(`#${CSS.escape(controlId(openField))}`)?.focus();
-  }, [openKey, openField]);
+    const id = controlId(openField, model.draft === true ? openKey : undefined);
+    row?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.focus();
+  }, [openKey, openField, model.draft]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
     const target = event.target as HTMLElement;
@@ -155,6 +161,8 @@ export function LineGrid({
         event.preventDefault();
         cell.focus();
       } else if (event.key === 'Enter' && !event.shiftKey && target.tagName !== 'TEXTAREA') {
+        // An input's Enter would submit the create form a draft grid sits in.
+        if (model.draft === true && target.tagName === 'INPUT') event.preventDefault();
         const editable = Object.keys(row.editing?.cells ?? {});
         const last = columns.map((each) => each.field).filter((field) => editable.includes(field));
         if (last.at(-1) === column.field) {
@@ -236,6 +244,12 @@ export function LineGrid({
 
   return (
     <Section testId={testId} title={model.title}>
+      {model.problem === undefined ? null : (
+        <p role="alert" data-testid="related-problem" className="m-0 flex items-center gap-1 text-danger text-sm">
+          <Icon name="circle-alert" className="size-3.5 shrink-0" />
+          {model.problem}
+        </p>
+      )}
       <Table
         ref={tableRef}
         role={tree ? 'treegrid' : 'grid'}
@@ -266,8 +280,12 @@ export function LineGrid({
           {shown.map((row, index) => {
             const place = placed.get(row.key);
             const editing = row.editing;
-            const errors = [...(editing?.errors ?? []), ...(row.error === undefined ? [] : [row.error])];
-            const notices = editing?.notices ?? [];
+            // A draft row's refusals show whether or not it is open (kn-dev spec p8/32 R14).
+            const errors = [
+              ...(editing?.errors ?? row.problems?.row ?? []),
+              ...(row.error === undefined ? [] : [row.error]),
+            ];
+            const notices = [...(editing?.notices ?? []), ...(row.notChecked === undefined ? [] : [row.notChecked])];
             return [
               <TableRow
                 key={row.key}
@@ -293,6 +311,7 @@ export function LineGrid({
               >
                 {columns.map((column, position) => {
                   const control = editing?.cells[column.field];
+                  const problem = control === undefined ? row.problems?.cells[column.field] : undefined;
                   const value = row.cells[position];
                   const isActive = active[0] === index && active[1] === position;
                   return (
@@ -340,9 +359,20 @@ export function LineGrid({
                         {control === undefined ? (
                           <CellValue row={row} field={column.field} position={position} value={value} />
                         ) : (
-                          <CellControl rowKey={row.key} control={control} dispatch={dispatch} />
+                          <CellControl
+                            rowKey={row.key}
+                            control={control}
+                            dispatch={dispatch}
+                            idScope={model.draft === true ? row.key : undefined}
+                          />
                         )}
                       </div>
+                      {problem === undefined ? null : (
+                        <p className="m-0 flex items-center gap-1 text-danger text-sm">
+                          <Icon name="circle-alert" className="size-3.5 shrink-0" />
+                          {problem}
+                        </p>
+                      )}
                     </TableCell>
                   );
                 })}
@@ -400,6 +430,11 @@ export function LineGrid({
             <Icon name="plus" />
             {model.add.label}
           </Button>
+        )}
+        {model.addUnavailable === undefined ? null : (
+          <p className="m-0 text-muted-fg text-xs" data-testid="related-add-unavailable">
+            {model.addUnavailable}
+          </p>
         )}
         {model.reorder?.available === false && model.reorder.reason !== undefined ? (
           <p className="m-0 text-muted-fg text-xs">{model.reorder.reason}</p>
@@ -482,10 +517,12 @@ function CellControl({
   rowKey,
   control,
   dispatch,
+  idScope,
 }: {
   readonly rowKey: string;
   readonly control: RenderModelRecordFormControl;
   readonly dispatch: Dispatch;
+  readonly idScope: string | undefined;
 }): ReactNode {
   const cellDispatch = useCallback(
     (name: string, payload?: unknown) => {
@@ -500,7 +537,7 @@ function CellControl({
   );
   return (
     <div className="min-w-32 flex-1">
-      <CoreFieldControl control={control} dispatch={cellDispatch} labelHidden />
+      <CoreFieldControl control={control} dispatch={cellDispatch} labelHidden idScope={idScope} />
     </div>
   );
 }

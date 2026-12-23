@@ -21,6 +21,8 @@ const RECORD_FIELD: &str = "kn.record-field";
 const RECORD_CONTROL: &str = "kn.record-control";
 const RECORD_HEADER: &str = "kn.record-header";
 const RELATED_LIST: &str = "kn.related-list";
+/// The form's slot of draft line grids (kn-dev spec p8/32 R1a).
+const LINES: &str = "lines";
 const RELATED_RECORD: &str = "kn.related-record";
 // The value inputs that are a form's field controls when they name a `field` (kn-dev spec p2/45 R5).
 const TOGGLE_INPUT: &str = "kn.toggle-input";
@@ -160,7 +162,6 @@ pub fn related_record_fields(definition: &Value) -> Vec<(String, String)> {
 
 /// One record block's walk: its fields, and the names placed so far.
 struct Page<'a, 'c> {
-    collection: &'a str,
     fields: BTreeMap<&'c str, &'c CollectionField>,
     catalog: &'c dyn Catalog,
     placed: BTreeSet<&'a str>,
@@ -247,7 +248,9 @@ fn related_record(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'
     }
 }
 
-fn related(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
+/// A related list's `field` references `owner`, the collection of its nearest record page or
+/// form (kn-dev spec p8/32 R1: `None` for a form whose collection is a binding).
+fn related(node: &Value, at: &str, owner: Option<&str>, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
     let (Some(collection), Some(field)) = (literal(node, "collection"), literal(node, "field")) else {
         return;
     };
@@ -256,7 +259,7 @@ fn related(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
         .collection_fields(collection)
         .and_then(|fields| fields.iter().find(|item| item.name == field))
         .and_then(|item| item.references.as_deref());
-    if target != Some(page.collection) {
+    if owner.is_some() && target != owner {
         walk.reference(
             UNKNOWN,
             &child(&child(at, "props"), "field"),
@@ -394,8 +397,16 @@ fn grid(node: &Value, at: &str, collection: &str, field: &str, fields: &[Collect
     }
 }
 
-fn tree<'a>(node: &'a Value, at: &str, columns: Option<u64>, page: &mut Page<'a, '_>, walk: &mut Walk<'_>) {
+fn tree<'a>(
+    node: &'a Value,
+    at: &str,
+    columns: Option<u64>,
+    owner: Option<&'a str>,
+    page: &mut Page<'a, '_>,
+    walk: &mut Walk<'_>,
+) {
     let mut columns = columns;
+    let mut owner = owner;
     match component(node) {
         Some(RECORD_FIELD | RECORD_CONTROL | TOGGLE_INPUT | SLIDER_INPUT | TAG_INPUT | SCAN_INPUT) => {
             if let Some(name) = literal(node, "field") {
@@ -416,12 +427,14 @@ fn tree<'a>(node: &'a Value, at: &str, columns: Option<u64>, page: &mut Page<'a,
             columns = Some(prop(node, "columns").and_then(Value::as_u64).unwrap_or(2));
         }
         Some(RECORD_HEADER) => header(node, at, page, walk),
-        Some(RELATED_LIST) => related(node, at, page, walk),
+        Some(RELATED_LIST) => related(node, at, owner, page, walk),
+        // A form inside a page (a drawer's create): its lines reference the form's records.
+        Some(RECORD_FORM) => owner = literal(node, "collection"),
         Some(RELATED_RECORD) => related_record(node, at, page, walk),
         _ => {}
     }
     for (inner, pointer) in children(node, at) {
-        tree(inner, &pointer, columns, page, walk);
+        tree(inner, &pointer, columns, owner, page, walk);
     }
 }
 
@@ -439,17 +452,18 @@ fn block<'a>(node: &'a Value, at: &str, form: bool, walk: &mut Walk<'a>) {
         return;
     };
     let mut page = Page {
-        collection,
         fields: fields.iter().map(|field| (field.name.as_str(), field)).collect(),
         catalog,
         placed: BTreeSet::new(),
     };
     let inner = children(node, at);
     // A form with no layout renders the generated one, which holds every field (spec p2/41: the
-    // seeded setup forms place none).
-    let laid_out = !inner.is_empty();
+    // seeded setup forms place none). Its `lines` are drawn under the fields, so they are no
+    // layout (kn-dev spec p8/32 R1a).
+    let lines = format!("{}/", child(&child(at, "slots"), LINES));
+    let laid_out = inner.iter().any(|(_, pointer)| !pointer.starts_with(&lines));
     for (inner, pointer) in inner {
-        tree(inner, &pointer, None, &mut page, walk);
+        tree(inner, &pointer, None, Some(collection), &mut page, walk);
     }
     if form && laid_out {
         for field in fields.iter().filter(|field| field.must_supply) {
@@ -474,7 +488,7 @@ pub(crate) fn check<'a>(nodes: &'a [Value], at: &str, walk: &mut Walk<'a>) {
     for (index, node) in nodes.iter().enumerate() {
         let pointer = format!("{at}/{index}");
         visit(node, &pointer, walk);
-        placement(node, &pointer, false, walk);
+        placement(node, &pointer, false, false, walk);
         conditions(node, &pointer, None, false, walk);
     }
 }
@@ -592,11 +606,17 @@ fn formula(collection: &str, when: &str, at: &str, walk: &mut Walk<'_>) {
 
 /// Kn-dev spec p8/11 R2: a field, a header and a related list show the record of their nearest
 /// `kn.record-detail` (kn-ui-core `record_page.rs` `detail_of`), so each needs one as an ancestor,
-/// through nodes or slots. `kn.record-section` is a container and is not refused itself, and
+/// through nodes or slots; a related list may sit in a `kn.record-form` too, where it is a draft
+/// grid (kn-dev spec p8/32 R1). `kn.record-section` is a container and is not refused itself, and
 /// `kn.record-control` keeps its own rule (an input outside a `kn.record-form`).
-fn placement(node: &Value, at: &str, in_detail: bool, walk: &mut Walk<'_>) {
+fn placement(node: &Value, at: &str, in_detail: bool, in_form: bool, walk: &mut Walk<'_>) {
     let key = component(node);
-    if !in_detail && matches!(key, Some(RECORD_FIELD | RECORD_HEADER | RELATED_LIST | RELATED_RECORD)) {
+    let placed = match key {
+        Some(RECORD_FIELD | RECORD_HEADER | RELATED_RECORD) => in_detail,
+        Some(RELATED_LIST) => in_detail || in_form,
+        _ => true,
+    };
+    if !placed {
         walk.report.error(
             "VIEW_COMPONENT_PLACEMENT",
             at,
@@ -604,8 +624,9 @@ fn placement(node: &Value, at: &str, in_detail: bool, walk: &mut Walk<'_>) {
         );
     }
     let in_detail = in_detail || key == Some(RECORD_DETAIL);
+    let in_form = in_form || key == Some(RECORD_FORM);
     for (inner, pointer) in children(node, at) {
-        placement(inner, &pointer, in_detail, walk);
+        placement(inner, &pointer, in_detail, in_form, walk);
     }
 }
 
@@ -628,13 +649,15 @@ mod tests {
     use core_formula::ValueType;
     use serde_json::{Value, json};
 
-    use crate::catalog::{CollectionField, Descriptor, Metric, ModuleRoute};
+    use crate::catalog::{CollectionField, Descriptor, Metric, ModuleRoute, Slot};
     use crate::{Area, Catalog, Input, Limits, Report, validate};
 
     /// The seeded catalog and one collection, `jobs`.
     struct Jobs {
         components: BTreeMap<String, Descriptor>,
         fields: Vec<CollectionField>,
+        /// The collection `shifts`, a job's lines.
+        lines: Vec<CollectionField>,
     }
 
     impl Catalog for Jobs {
@@ -660,7 +683,11 @@ mod tests {
             None
         }
         fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
-            (collection == "jobs").then_some(self.fields.as_slice())
+            match collection {
+                "jobs" => Some(self.fields.as_slice()),
+                "shifts" => Some(self.lines.as_slice()),
+                _ => None,
+            }
         }
     }
 
@@ -700,7 +727,26 @@ mod tests {
                 ..field("reason")
             },
         ];
-        Jobs { components, fields }
+        let lines = vec![
+            CollectionField {
+                must_supply: true,
+                references: Some("jobs".to_owned()),
+                ..field("job")
+            },
+            CollectionField {
+                must_supply: true,
+                ..field("hours")
+            },
+            CollectionField {
+                references: Some("sites".to_owned()),
+                ..field("site")
+            },
+        ];
+        Jobs {
+            components,
+            fields,
+            lines,
+        }
     }
 
     fn check(node: &Value) -> Report {
@@ -808,5 +854,91 @@ mod tests {
         assert_eq!(codes(&form("title")), [("VIEW_WHEN_REQUIRED_HIDDEN", String::new())]);
         assert!(form("reason").valid(), "an applicableWhen field may be hidden");
         assert!(form("openShifts").valid());
+    }
+
+    /// Kn-dev spec p8/32 R1, R1a, R2: a related list sits in a form (a slot or a section), its
+    /// field targets the form's collection, `lines` alone is no layout, and a grid that adds rows
+    /// shows the line's required fields.
+    #[test]
+    fn related_list_in_a_form_is_checked() {
+        let mut catalog = jobs();
+        // The form's `lines` slot, when the shipped descriptor predates it.
+        let form = catalog.components.get_mut("kn.record-form").unwrap();
+        if !form.slots.iter().any(|slot| slot.name == "lines") {
+            form.slots.push(Slot {
+                name: "lines".to_owned(),
+                multiple: true,
+                conditional: false,
+                accepts: Some(vec!["kn.related-list".to_owned()]),
+            });
+        }
+        let lines = |field: &str, columns: &[&str]| {
+            node(
+                &catalog,
+                "l",
+                "kn.related-list",
+                &json!({"collection": "shifts", "field": field, "create": true, "columns": columns}),
+                &json!({}),
+            )
+        };
+        let check = |nodes: Value| {
+            let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [nodes]});
+            validate(&Input {
+                definition: &definition,
+                published: true,
+                area: Area::App,
+                catalog: &catalog,
+                limits: Limits::default(),
+                required_renderers: &[],
+            })
+        };
+        let form = |slots: Value| node(&catalog, "f", "kn.record-form", &json!({"collection": "jobs"}), &slots);
+        let found = |report: &Report| -> Vec<(&str, String)> {
+            report
+                .diagnostics
+                .iter()
+                .map(|item| (item.code, item.pointer.clone()))
+                .collect()
+        };
+
+        // `jobs` requires `title` and `reason`, but a form of lines alone keeps its flat fields.
+        let report = check(form(json!({"lines": [lines("job", &["hours"])]})));
+        assert_eq!(found(&report), []);
+
+        // A section is a layout: the required fields are checked, and the list is admitted there.
+        let section = node(
+            &catalog,
+            "s",
+            "kn.record-section",
+            &json!({}),
+            &json!({"children": [lines("job", &["hours"])]}),
+        );
+        let report = check(form(json!({"sections": [section]})));
+        let missing = (super::MISSING, "/nodes/0".to_owned());
+        assert_eq!(found(&report), [missing.clone(), missing]);
+
+        let at = "/nodes/0/slots/lines/0";
+        let report = check(form(json!({"lines": [lines("site", &["hours", "job"])]})));
+        assert_eq!(found(&report), [(super::UNKNOWN, format!("{at}/props/field"))]);
+
+        let report = check(form(json!({"lines": [lines("job", &["site"])]})));
+        assert_eq!(found(&report), [(super::MISSING, at.to_owned())]);
+
+        // A create form inside a record page: the lines reference the form's records.
+        let detail = |inner: Value| {
+            node(
+                &catalog,
+                "d",
+                "kn.record-detail",
+                &json!({"collection": "shifts", "id": {"$route": "id"}}),
+                &json!({"body": [inner]}),
+            )
+        };
+        let report = check(detail(form(json!({"lines": [lines("job", &["hours"])]}))));
+        assert_eq!(found(&report), []);
+
+        // Outside a page and a form there is no record.
+        let report = check(lines("job", &["hours"]));
+        assert_eq!(found(&report), [("VIEW_COMPONENT_PLACEMENT", "/nodes/0".to_owned())]);
     }
 }

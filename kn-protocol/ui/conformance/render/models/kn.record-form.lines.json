@@ -1,0 +1,2018 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "collection": {},
+          "id": {},
+          "routes": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        },
+        {
+          "multiple": true,
+          "name": "lines"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "collection": {},
+          "columns": {},
+          "create": {},
+          "delete": {},
+          "edit": {},
+          "field": {},
+          "maxDepth": {},
+          "minRows": {},
+          "orderField": {},
+          "parentField": {},
+          "title": {},
+          "totals": {},
+          "totalsOf": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [
+        "submit",
+        "done"
+      ],
+      "key": "kn.wizard",
+      "props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "steps"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.wizard-step",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "key": {},
+          "title": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A create form with a draft grid (kn-dev spec p8/32 R5-R10): the grid reads definitions only; minRows holds the save back; rows are added, nested, moved and deleted with no write; a blank row is left alone; totals are over the rows typed in; a line's rule shows at its cell before any request.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.form.lines.limit": "At most {count} lines",
+      "blocks.form.lines.minRows": "{title}: add at least {count}",
+      "blocks.form.lines.notAllowed": "You may not add the required {title}",
+      "blocks.form.lines.notChecked": "Not checked",
+      "blocks.form.lines.savedEarlier": "An earlier save went through",
+      "blocks.related.count": "{count} rows"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "lines": {
+            "canCreate": true,
+            "canRead": true
+          },
+          "orders": {
+            "canCreate": true,
+            "canRead": true
+          }
+        },
+        "systemPermissions": {}
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "ref": "kn.record-list"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/orders",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "preview": false,
+        "readOnly": false,
+        "sizeClass": "regular",
+        "target": {
+          "component": {
+            "key": "kn.record-form",
+            "props": {
+              "collection": "orders",
+              "routes": {
+                "detail": "records.detail",
+                "list": "records.list"
+              }
+            }
+          },
+          "params": {}
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/lines",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "page",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.form.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "orders",
+                          "routes": {
+                            "detail": "records.detail",
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "lines": [
+                            {
+                              "a11y": {
+                                "label": "Lines",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "related-list-0",
+                              "key": "kn.related-list",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "collection": "lines",
+                                "columns": [
+                                  "product",
+                                  "qty"
+                                ],
+                                "create": true,
+                                "delete": true,
+                                "edit": true,
+                                "field": "order",
+                                "minRows": 1,
+                                "orderField": "position",
+                                "parentField": "parent",
+                                "title": "Lines",
+                                "totals": [
+                                  {
+                                    "field": "qty",
+                                    "measure": "sum"
+                                  },
+                                  {
+                                    "measure": "count"
+                                  }
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-related-list-0",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-page",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "number",
+                "displayName": "Orders",
+                "fields": [
+                  {
+                    "name": "number",
+                    "required": true,
+                    "type": "STRING"
+                  }
+                ],
+                "name": "orders",
+                "relatedLists": [
+                  {
+                    "collection": "lines",
+                    "columns": [
+                      "product",
+                      "qty"
+                    ],
+                    "displayName": "Lines",
+                    "edit": {
+                      "create": true,
+                      "delete": true,
+                      "minRows": 1,
+                      "orderField": "position",
+                      "parentField": "parent",
+                      "totals": [
+                        {
+                          "field": "qty",
+                          "measure": "sum"
+                        },
+                        {
+                          "measure": "count"
+                        }
+                      ]
+                    },
+                    "field": "order",
+                    "onCreate": true
+                  }
+                ]
+              },
+              "id": "orders",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": {
+                  "label": "blocks.form.cancel",
+                  "link": {
+                    "params": {
+                      "collection": "orders"
+                    },
+                    "route": "records.list"
+                  }
+                }
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "number",
+                    "help": null,
+                    "label": "number",
+                    "renderer": "text",
+                    "required": true,
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "id": "page",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "blocks.form.save"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/title",
+                "value": "blocks.form.newTitle"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "STRING",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "INTEGER",
+                  "renderer": "number",
+                  "storageType": "integer"
+                },
+                "id": "INTEGER",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "LOOKUP",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "LOOKUP",
+                "type": "field-types"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/add",
+                "value": {
+                  "label": "blocks.related.add",
+                  "under": true
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "editable": true,
+                    "field": "product",
+                    "label": "product"
+                  },
+                  {
+                    "editable": true,
+                    "field": "qty",
+                    "label": "qty"
+                  }
+                ]
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/draft",
+                "value": true
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/emptyText",
+                "value": "blocks.related.empty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/labels",
+                "value": {
+                  "cancel": "blocks.related.cancel",
+                  "save": "blocks.related.save"
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/reorder",
+                "value": {
+                  "available": true
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows",
+                "value": []
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Lines"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/totals",
+                "value": {
+                  "cells": [
+                    null,
+                    {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  ],
+                  "count": {
+                    "text": "0 rows"
+                  },
+                  "status": "ready"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "product",
+                "displayName": "Lines",
+                "fields": [
+                  {
+                    "name": "order",
+                    "reference": {
+                      "target": "orders"
+                    },
+                    "required": true,
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "parent",
+                    "reference": {
+                      "target": "lines"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "product",
+                    "required": true,
+                    "type": "STRING"
+                  },
+                  {
+                    "default": 1,
+                    "name": "qty",
+                    "type": "INTEGER"
+                  },
+                  {
+                    "name": "position",
+                    "type": "INTEGER"
+                  }
+                ],
+                "formulaTimeZone": "Europe/Berlin",
+                "name": "lines",
+                "validationRules": [
+                  {
+                    "errorConditionFormula": "qty <= 0",
+                    "errorMessage": "Quantity must be positive",
+                    "evaluateOn": "CREATE_AND_UPDATE",
+                    "name": "positive",
+                    "severity": "ERROR"
+                  }
+                ]
+              },
+              "id": "lines",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c2",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/fields/0/value",
+                "value": "A-1"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "page",
+        "payload": {
+          "field": "number",
+          "value": "A-1"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "focus",
+            "node": "related-list-0"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/problem",
+                "value": "Lines: add at least 1"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "page",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/emptyText"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows/-",
+                "value": {
+                  "actions": {
+                    "addUnder": {
+                      "label": "blocks.related.addUnder"
+                    },
+                    "delete": {
+                      "label": "blocks.form.lines.remove"
+                    }
+                  },
+                  "cells": [
+                    {
+                      "empty": true,
+                      "text": "—"
+                    },
+                    {
+                      "numeric": true,
+                      "text": "⟦number:1|digits=3⟧"
+                    }
+                  ],
+                  "depth": 0,
+                  "editing": {
+                    "busy": false,
+                    "cells": {
+                      "product": {
+                        "disabled": false,
+                        "error": null,
+                        "field": "product",
+                        "help": null,
+                        "label": "product",
+                        "renderer": "text",
+                        "required": true,
+                        "value": ""
+                      },
+                      "qty": {
+                        "disabled": false,
+                        "error": null,
+                        "field": "qty",
+                        "help": null,
+                        "label": "qty",
+                        "renderer": "number",
+                        "required": false,
+                        "value": "1"
+                      }
+                    },
+                    "errors": [],
+                    "field": "product",
+                    "notices": []
+                  },
+                  "key": "n1",
+                  "link": null
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "addRow",
+        "node": "related-list-0",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/problem"
+              },
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/0/cells/0/empty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/cells/0/text",
+                "value": "Bolt"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/editing/cells/product/value",
+                "value": "Bolt"
+              },
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/totals/cells/1/empty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/totals/cells/1/numeric",
+                "value": true
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:1|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/count/text",
+                "value": "1 rows"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "product",
+          "key": "n1",
+          "value": "Bolt"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/editing/cells/qty/value",
+                "value": "2"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/editing/field",
+                "value": "qty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "qty",
+          "key": "n1",
+          "value": "2"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/0/editing"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "saveRow",
+        "node": "related-list-0",
+        "payload": {
+          "key": "n1"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveDown": {
+                        "label": "blocks.related.moveDown"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Bolt"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:2|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n1",
+                    "link": null
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveUp": {
+                        "label": "blocks.related.moveUp"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "empty": true,
+                        "text": "—"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "editing": {
+                      "busy": false,
+                      "cells": {
+                        "product": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "product",
+                          "help": null,
+                          "label": "product",
+                          "renderer": "text",
+                          "required": true,
+                          "value": ""
+                        },
+                        "qty": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "qty",
+                          "help": null,
+                          "label": "qty",
+                          "renderer": "number",
+                          "required": false,
+                          "value": "1"
+                        }
+                      },
+                      "errors": [],
+                      "field": "product",
+                      "notices": []
+                    },
+                    "key": "n2",
+                    "link": null
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "addRow",
+        "node": "related-list-0",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/1/cells/0/empty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/0/text",
+                "value": "Nut"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/cells/product/value",
+                "value": "Nut"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:3|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/count/text",
+                "value": "2 rows"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "product",
+          "key": "n2",
+          "value": "Nut"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/1/text",
+                "value": "⟦number:0|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/cells/qty/value",
+                "value": "0"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/field",
+                "value": "qty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "qty",
+          "key": "n2",
+          "value": "0"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/1/editing"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "saveRow",
+        "node": "related-list-0",
+        "payload": {
+          "key": "n2"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveDown": {
+                        "label": "blocks.related.moveDown"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Bolt"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:2|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n1",
+                    "link": null
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "empty": true,
+                        "text": "—"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      }
+                    ],
+                    "depth": 1,
+                    "editing": {
+                      "busy": false,
+                      "cells": {
+                        "product": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "product",
+                          "help": null,
+                          "label": "product",
+                          "renderer": "text",
+                          "required": true,
+                          "value": ""
+                        },
+                        "qty": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "qty",
+                          "help": null,
+                          "label": "qty",
+                          "renderer": "number",
+                          "required": false,
+                          "value": "1"
+                        }
+                      },
+                      "errors": [],
+                      "field": "product",
+                      "notices": []
+                    },
+                    "key": "n3",
+                    "link": null,
+                    "parent": "n1"
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveUp": {
+                        "label": "blocks.related.moveUp"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Nut"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:0|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n2",
+                    "link": null
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "addRow",
+        "node": "related-list-0",
+        "payload": {
+          "under": "n1"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/1/cells/0/empty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/0/text",
+                "value": "Washer"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/cells/product/value",
+                "value": "Washer"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:3|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/count/text",
+                "value": "3 rows"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "product",
+          "key": "n3",
+          "value": "Washer"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/1/text",
+                "value": "⟦number:4|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/cells/qty/value",
+                "value": "4"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/editing/field",
+                "value": "qty"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:6|digits=3⟧"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "related-list-0",
+        "payload": {
+          "field": "qty",
+          "key": "n3",
+          "value": "4"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/1/editing"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "saveRow",
+        "node": "related-list-0",
+        "payload": {
+          "key": "n3"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/cells/0/text",
+                "value": "Nut"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/cells/1/text",
+                "value": "⟦number:0|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/0/key",
+                "value": "n2"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows/1/actions/moveUp",
+                "value": {
+                  "label": "blocks.related.moveUp"
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/0/text",
+                "value": "Bolt"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/depth",
+                "value": 0
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/1/key",
+                "value": "n1"
+              },
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/1/parent"
+              },
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/2/actions/moveUp"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/2/cells/0/text",
+                "value": "Washer"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/2/cells/1/text",
+                "value": "⟦number:4|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/2/depth",
+                "value": 1
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows/2/key",
+                "value": "n3"
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows/2/parent",
+                "value": "n1"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveUp",
+        "node": "related-list-0",
+        "payload": {
+          "key": "n2"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveDown": {
+                        "label": "blocks.related.moveDown"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Nut"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:0|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n2",
+                    "link": null
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveDown": {
+                        "label": "blocks.related.moveDown"
+                      },
+                      "moveUp": {
+                        "label": "blocks.related.moveUp"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Bolt"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:2|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n1",
+                    "link": null
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Washer"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:4|digits=3⟧"
+                      }
+                    ],
+                    "depth": 1,
+                    "key": "n3",
+                    "link": null,
+                    "parent": "n1"
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveUp": {
+                        "label": "blocks.related.moveUp"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "empty": true,
+                        "text": "—"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "editing": {
+                      "busy": false,
+                      "cells": {
+                        "product": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "product",
+                          "help": null,
+                          "label": "product",
+                          "renderer": "text",
+                          "required": true,
+                          "value": ""
+                        },
+                        "qty": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "qty",
+                          "help": null,
+                          "label": "qty",
+                          "renderer": "number",
+                          "required": false,
+                          "value": "1"
+                        }
+                      },
+                      "errors": [],
+                      "field": "product",
+                      "notices": []
+                    },
+                    "key": "n4",
+                    "link": null
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "addRow",
+        "node": "related-list-0",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "focus",
+            "node": "related-list-0"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows/0/editing",
+                "value": {
+                  "busy": false,
+                  "cells": {
+                    "product": {
+                      "disabled": false,
+                      "error": null,
+                      "field": "product",
+                      "help": null,
+                      "label": "product",
+                      "renderer": "text",
+                      "required": true,
+                      "value": "Nut"
+                    },
+                    "qty": {
+                      "disabled": false,
+                      "error": null,
+                      "field": "qty",
+                      "help": null,
+                      "label": "qty",
+                      "renderer": "number",
+                      "required": false,
+                      "value": "0"
+                    }
+                  },
+                  "errors": [
+                    "Quantity must be positive"
+                  ],
+                  "notices": []
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "add",
+                "path": "/model/rows/0/problems",
+                "value": {
+                  "cells": {},
+                  "row": [
+                    "Quantity must be positive"
+                  ]
+                }
+              },
+              {
+                "id": "related-list-0",
+                "op": "remove",
+                "path": "/model/rows/3/editing"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "submit",
+        "node": "page",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveDown": {
+                        "label": "blocks.related.moveDown"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "text": "Nut"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:0|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "editing": {
+                      "busy": false,
+                      "cells": {
+                        "product": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "product",
+                          "help": null,
+                          "label": "product",
+                          "renderer": "text",
+                          "required": true,
+                          "value": "Nut"
+                        },
+                        "qty": {
+                          "disabled": false,
+                          "error": null,
+                          "field": "qty",
+                          "help": null,
+                          "label": "qty",
+                          "renderer": "number",
+                          "required": false,
+                          "value": "0"
+                        }
+                      },
+                      "errors": [
+                        "Quantity must be positive"
+                      ],
+                      "notices": []
+                    },
+                    "key": "n2",
+                    "link": null,
+                    "problems": {
+                      "cells": {},
+                      "row": [
+                        "Quantity must be positive"
+                      ]
+                    }
+                  },
+                  {
+                    "actions": {
+                      "addUnder": {
+                        "label": "blocks.related.addUnder"
+                      },
+                      "delete": {
+                        "label": "blocks.form.lines.remove"
+                      },
+                      "moveUp": {
+                        "label": "blocks.related.moveUp"
+                      }
+                    },
+                    "cells": [
+                      {
+                        "empty": true,
+                        "text": "—"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      }
+                    ],
+                    "depth": 0,
+                    "key": "n4",
+                    "link": null
+                  }
+                ]
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:0|digits=3⟧"
+              },
+              {
+                "id": "related-list-0",
+                "op": "replace",
+                "path": "/model/totals/count/text",
+                "value": "1 rows"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "delete",
+        "node": "related-list-0",
+        "payload": {
+          "key": "n1"
+        },
+        "session": "s1"
+      }
+    }
+  ]
+}

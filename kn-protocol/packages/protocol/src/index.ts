@@ -992,8 +992,10 @@ export type CollectionSchema = {
     limit?: number;
     /** Kn-dev spec p8/24 R19: the BOOLEAN formula on this collection's record while which the list's tab shows, as stored. */
     visibleWhen?: string;
-    /** The line grid's members (kn-dev spec p8/15), as stored. */
+    /** The line grid's members (kn-dev spec p8/15, p8/32 R4; typed by `related-lists.v1`), as stored. */
     edit?: Record<string, unknown>;
+    /** Kn-dev spec p8/32 R4: the default create page offers these rows too. */
+    onCreate?: boolean;
   })[];
   /** Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only. */
   keyFields?: unknown;
@@ -2677,6 +2679,8 @@ export type RenderModelRecordForm = {
     detail: string | null;
     requestId: string | null;
   };
+  /** Kn-dev spec p8/32 R5: why the form cannot save (required lines the caller may not create); the renderer shows it and disables Save. */
+  blocked?: string;
   saving?: boolean;
   saveLabel?: string;
   cancel?: ({
@@ -5222,6 +5226,8 @@ export type CoreInputHostContext = {
   weekStart?: number;
   renderer: string;
   capabilities?: ("capture" | "share" | "scanner" | "location" | "ink")[];
+  /** Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts. */
+  seed?: string;
   slug?: string;
   /** Safe mode (kn-dev spec p2/41): a view opened while true reads `GET /api/ui/safe/views/{name}` with no watch, and is re-read and re-admitted every `ui.manifest.recheck-seconds` (R37). */
   safeMode?: boolean;
@@ -9346,12 +9352,25 @@ export type RenderModelRecordDetailRelatedList = ({
         label: string;
       };
     };
+    /** Kn-dev spec p8/32 R14: a draft row's errors, open or not: by cell, and the ones no cell explains. */
+    problems?: {
+      cells: { [key: string]: string };
+      row: string[];
+    };
+    /** Kn-dev spec p8/32 R15: the server did not check this row: one above it was refused. */
+    notChecked?: string;
     /** Kn-dev spec p8/15 R5: the row has more children than one read gives (`blocks.related.childrenTruncated`); `link` is the list route, null when none. */
     childrenTruncated?: {
       text: string;
       link: (RenderModelRecordListLink | null);
     };
   })[];
+  /** Kn-dev spec p8/32: a draft grid inside a `kn.record-form`: the rows are unsaved drafts the form sends with the parent. */
+  draft?: true;
+  /** Kn-dev spec p8/32 R10: why the grid as a whole is refused (`minRows`). */
+  problem?: string;
+  /** Kn-dev spec p8/32 R18: why no row can be added (the operations one save takes). */
+  addUnavailable?: string;
   emptyText?: string;
   pagination?: {
     page: number | null;

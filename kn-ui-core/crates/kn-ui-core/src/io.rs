@@ -216,6 +216,9 @@ pub(crate) struct Io {
     collections: BTreeMap<String, u32>,
     next_effect: u64,
     next_uuid: u64,
+    /// The host's random seed (kn-dev spec p8/32 R17): with it, this core's UUIDs differ from
+    /// every other's.
+    seed: Option<u128>,
     next_controller: u64,
 }
 
@@ -266,7 +269,25 @@ impl Io {
     /// The counter-derived UUID used for subscriptions and idempotency keys (R19, R40).
     pub(crate) fn uuid(&mut self) -> String {
         self.next_uuid += 1;
-        format!("00000000-0000-4000-8000-{:012x}", self.next_uuid)
+        let Some(seed) = self.seed else {
+            return format!("00000000-0000-4000-8000-{:012x}", self.next_uuid);
+        };
+        let hex = format!("{:032x}", seed ^ u128::from(self.next_uuid));
+        format!(
+            "{}-{}-4{}-8{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[13..16],
+            &hex[17..20],
+            &hex[20..32]
+        )
+    }
+
+    /// Takes `context.seed` (32 hex digits); anything else leaves the counter's UUIDs.
+    pub(crate) fn seed(&mut self, seed: Option<&str>) {
+        self.seed = seed
+            .filter(|seed| seed.len() == 32 && seed.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|seed| u128::from_str_radix(seed, 16).ok());
     }
 
     pub(crate) fn controller_id(&mut self) -> u64 {
@@ -407,5 +428,28 @@ impl Io {
             ("kind", Value::from("cancel")),
             ("id", Value::from(effect_id(id))),
         ]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_differ_between_seeds() {
+        let mut first = Io::default();
+        first.seed(Some("0123456789abcdef0123456789abcdef"));
+        let mut second = Io::default();
+        second.seed(Some("fedcba9876543210fedcba9876543210"));
+        let (a, b) = (first.uuid(), second.uuid());
+        assert_ne!(a, b);
+        assert_ne!(a, first.uuid(), "each call is a new key");
+        assert_eq!(a.len(), 36);
+        assert_eq!(a.as_bytes()[14], b'4');
+        assert_eq!(a.as_bytes()[19], b'8');
+
+        let mut none = Io::default();
+        none.seed(Some("not hex"));
+        assert_eq!(none.uuid(), Io::default().uuid());
     }
 }

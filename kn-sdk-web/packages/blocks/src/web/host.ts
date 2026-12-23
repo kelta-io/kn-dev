@@ -3,7 +3,7 @@
 // the session fresh and owns a `401`'s sign-out. `@kn/ui-core`'s `execute` has already re-checked
 // the path. Every other capability is the caller's (navigation, toasts, the confirm dialog, the
 // socket) and is passed in.
-import { type ApiClient, ApiError, type ApiPath } from '@kn/sdk';
+import { type ApiClient, ApiError, type ApiPath, JSON_API_ATOMIC } from '@kn/sdk';
 import type { AnswerResult, Host, HttpEffect } from '@kn/ui-core';
 
 type Answer = { status: number; headers: Record<string, string>; body?: unknown };
@@ -78,7 +78,17 @@ export function clientHttp(client: ApiClient, onRead?: CoreRead): Host['http'] {
     const path = effect.path as ApiPath;
     const query = effect.query as unknown as ReadonlyArray<readonly [string, string]>;
     const ifMatch = effect.headers['If-Match'];
-    const write = { query, signal, ...(ifMatch === undefined ? {} : { ifMatch }) };
+    // Kn-dev spec p8/32 R19: the atomic media type and the core's idempotency key go through; any
+    // other `Content-Type` is the client's own.
+    const atomic = effect.headers['Content-Type'] === JSON_API_ATOMIC;
+    const idempotencyKey = effect.headers['Idempotency-Key'];
+    const write = {
+      query,
+      signal,
+      ...(ifMatch === undefined ? {} : { ifMatch }),
+      ...(atomic ? { atomic } : {}),
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    };
     try {
       switch (effect.method) {
         case 'GET': {

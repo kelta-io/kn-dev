@@ -215,7 +215,7 @@ enum ComponentViews {
         case "kn.tab":
             return model == nil || model?["selected"]?.bool == true ? node.children() : []
         case "kn.record-form":
-            return model?["status"]?.string == "ready" ? node.children("sections") : []
+            return model?["status"]?.string == "ready" ? node.children("sections") + node.children("lines") : []
         case "kn.record-section":
             guard model?["shows"]?.bool == true, model?["collapsed"]?.bool != true else { return [] }
             if !(model?["groupTabs"]?.array ?? []).isEmpty { return model?["groupTab"]?.string.map { [$0] } ?? [] }
