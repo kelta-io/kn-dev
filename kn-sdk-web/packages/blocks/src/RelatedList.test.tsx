@@ -1,5 +1,5 @@
 import type { RenderModelRecordDetailRelatedList } from '@kn/protocol';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { RelatedListView } from './RelatedList.tsx';
@@ -134,7 +134,7 @@ describe('RelatedList', () => {
     expect(dispatch).toHaveBeenLastCalledWith('addRow', {});
   });
 
-  it('treegrid levels', () => {
+  it('treegrid levels', async () => {
     const { dispatch } = draw(
       grid({
         add: { label: 'Add', under: true },
@@ -185,7 +185,9 @@ describe('RelatedList', () => {
     // The row menu's add under is the model's action.
     fireEvent.pointerDown(screen.getByTestId('related-row-menu-0'), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByText('Add under this row'));
-    expect(dispatch).toHaveBeenLastCalledWith('addRow', { under: 'a' });
+    // It runs once the menu has closed: the row it opens takes focus, not the menu's button.
+    await waitFor(() => expect(dispatch).toHaveBeenLastCalledWith('addRow', { under: 'a' }));
+    expect(document.activeElement).not.toBe(screen.getByTestId('related-row-menu-0'));
   });
 
   it('a plain list stays a table, with no grid', () => {

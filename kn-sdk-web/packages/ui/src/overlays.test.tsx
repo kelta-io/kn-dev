@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,22 @@ import { Button } from './Button.tsx';
 import { Menu, MenuRadioGroup, Popover, TabList, TabsPanel, Tooltip } from './overlays.tsx';
 
 describe('Menu', () => {
+  it('an action that moves focus runs after the menu closed, and keeps the focus it set', async () => {
+    const onSelect = vi.fn(() => screen.getByLabelText('Cell').focus());
+    render(
+      <>
+        <Menu trigger={<Button>Row</Button>} items={[{ key: 'add', label: 'Add', movesFocus: true, onSelect }]} />
+        <input aria-label="Cell" />
+      </>,
+    );
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Row' }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add' }));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('menu')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(screen.getByLabelText('Cell'));
+  });
+
   it('opens from its button and runs the chosen item', async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();

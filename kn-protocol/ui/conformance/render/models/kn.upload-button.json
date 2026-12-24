@@ -1118,22 +1118,22 @@
                 "state": "pending"
               },
               "id": "a1",
-              "type": "attachments"
+              "type": "attachments",
+              "meta": {
+                "upload": {
+                  "headers": {
+                    "Authorization": "dropped",
+                    "Content-Type": "text/plain",
+                    "x-amz-checksum-sha256": "qqo="
+                  },
+                  "maxBytes": 100,
+                  "method": "PUT",
+                  "url": "https://files.example.com/b/a1?sig=1"
+                }
+              }
             },
             "jsonapi": {
               "version": "1.1"
-            },
-            "meta": {
-              "upload": {
-                "headers": {
-                  "Authorization": "dropped",
-                  "Content-Type": "text/plain",
-                  "x-amz-checksum-sha256": "qqo="
-                },
-                "maxBytes": 100,
-                "method": "PUT",
-                "url": "https://files.example.com/b/a1?sig=1"
-              }
             }
           },
           "headers": {
@@ -2048,22 +2048,22 @@
                 "state": "pending"
               },
               "id": "a1",
-              "type": "attachments"
+              "type": "attachments",
+              "meta": {
+                "upload": {
+                  "headers": {
+                    "Authorization": "dropped",
+                    "Content-Type": "text/plain",
+                    "x-amz-checksum-sha256": "qqo="
+                  },
+                  "maxBytes": 100,
+                  "method": "PUT",
+                  "url": "https://files.example.com/b/a1?sig=2"
+                }
+              }
             },
             "jsonapi": {
               "version": "1.1"
-            },
-            "meta": {
-              "upload": {
-                "headers": {
-                  "Authorization": "dropped",
-                  "Content-Type": "text/plain",
-                  "x-amz-checksum-sha256": "qqo="
-                },
-                "maxBytes": 100,
-                "method": "PUT",
-                "url": "https://files.example.com/b/a1?sig=2"
-              }
             }
           },
           "headers": {
@@ -2476,22 +2476,22 @@
                 "state": "pending"
               },
               "id": "a1",
-              "type": "attachments"
+              "type": "attachments",
+              "meta": {
+                "upload": {
+                  "headers": {
+                    "Authorization": "dropped",
+                    "Content-Type": "text/plain",
+                    "x-amz-checksum-sha256": "qqo="
+                  },
+                  "maxBytes": 100,
+                  "method": "PUT",
+                  "url": "https://elsewhere.example.com/b/a1"
+                }
+              }
             },
             "jsonapi": {
               "version": "1.1"
-            },
-            "meta": {
-              "upload": {
-                "headers": {
-                  "Authorization": "dropped",
-                  "Content-Type": "text/plain",
-                  "x-amz-checksum-sha256": "qqo="
-                },
-                "maxBytes": 100,
-                "method": "PUT",
-                "url": "https://elsewhere.example.com/b/a1"
-              }
             }
           },
           "headers": {

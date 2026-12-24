@@ -54,7 +54,7 @@ function answers(link: Readonly<Record<string, unknown>> = LINK) {
   return (call: ModuleCall) =>
     call.path.endsWith('/completions')
       ? moduleAnswer(200, { data: { type: 'attachments', id: 'att-1' } })
-      : moduleAnswer(201, { data: { type: 'attachments', id: 'att-1', attributes: {} }, meta: { upload: link } });
+      : moduleAnswer(201, { data: { type: 'attachments', id: 'att-1', attributes: {}, meta: { upload: link } } });
 }
 
 async function mount(

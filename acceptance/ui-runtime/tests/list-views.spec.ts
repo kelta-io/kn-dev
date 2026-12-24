@@ -303,10 +303,11 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     });
     return () => dropRow(request, `/api/ui-menus/${id}`);
   }
-  const follow = async (page: Page, key: string) => {
-    await page.getByTestId('nav-views').click();
-    await page.getByTestId(`nav-item-${key}`).click();
-  };
+  // A page that finishes loading focuses its heading, which closes a menu opened before that.
+  const follow = (page: Page, key: string) => expect(async () => {
+    if (!(await page.getByTestId('nav-views-panel').isVisible())) await page.getByTestId('nav-views').click();
+    await page.getByTestId(`nav-item-${key}`).click({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   const amount = (page: Page) => page.getByRole('columnheader', { name: 'amount' });
 
   test('a menu link to another view of the same list applies it', async ({ page, request }) => {

@@ -12,7 +12,7 @@ test.describe('P8.27 bell and inbox', forSlice('p8/27'), () => {
   // R14, R15: the bell counts unread rows and opens the core's inbox page.
   test('counts unread, and the bell opens core.app.inbox', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
-    await inboxRowForAdmin(request, fixture, 'Bell row');
+    await inboxRowForAdmin(request, owned, fixture, 'Bell row');
     await signIn(page);
     await page.goto(shellPath('/app/home'));
     await expect(page.getByTestId('nav-count-bell')).toBeVisible();
@@ -27,7 +27,7 @@ test.describe('P8.27 bell and inbox', forSlice('p8/27'), () => {
   // R30: a row opens its target and is marked read; "Mark all read" reads everything shown.
   test('a row marks read when opened; mark all read clears the badge', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
-    const id = await inboxRowForAdmin(request, fixture, 'Open me');
+    const id = await inboxRowForAdmin(request, owned, fixture, 'Open me');
     await signIn(page);
     await page.goto(shellPath('/app/inbox'));
     await page.getByText('Open me').first().click();

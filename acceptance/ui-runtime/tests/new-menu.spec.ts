@@ -29,6 +29,7 @@ test.describe('P8.27 New menu', forSlice('p8/27'), () => {
     const row = (reply.body.data as { id: string }[])[0];
     const refused = await api(request, 'PATCH', `/api/collections/${row?.id}`,
       { data: { type: 'collections', id: row?.id, attributes: { inNewMenu: true } } });
-    expect(refused.status).toBe(400);
+    // `403` where the row is the platform's own, `400` for a system collection of the tenant.
+    expect([400, 403]).toContain(refused.status);
   });
 });

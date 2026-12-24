@@ -38,10 +38,69 @@ fn docker(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
+/// A started container of [`IMAGE`] with `ports` published, and `files` (a path here, its path
+/// there) copied in before it starts. A CI job runs in a pod beside its node's Docker daemon: the
+/// daemon cannot see the job's files, so nothing is mounted, and the job reaches a port on the
+/// bridge's gateway address, not on its own loopback. A daemon that cannot bind the gateway
+/// (Docker Desktop, whose networks live in a VM: it starts the container and publishes nothing)
+/// publishes on loopback.
+fn start(ports: &[u16], files: &[(&str, &str)]) -> Container {
+    let gateway = docker(&[
+        "network",
+        "inspect",
+        "bridge",
+        "-f",
+        "{{(index .IPAM.Config 0).Gateway}}",
+    ]);
+    let mut refused = String::new();
+    for host in [gateway.as_str(), "127.0.0.1"] {
+        let published: Vec<String> = ports.iter().map(|port| format!("{host}::{port}")).collect();
+        let mut args = vec!["create"];
+        for publish in &published {
+            args.extend(["-p", publish]);
+        }
+        args.push(IMAGE);
+        let container = Container(docker(&args));
+        for (from, to) in files {
+            docker(&["cp", from, &format!("{}:{to}", container.0)]);
+        }
+        let started = Command::new("docker")
+            .args(["start", &container.0])
+            .output()
+            .expect("docker runs");
+        if !started.status.success() {
+            refused = String::from_utf8_lossy(&started.stderr).into_owned();
+            continue;
+        }
+        if ports
+            .iter()
+            .all(|port| mapped(&container.0, *port).is_some())
+        {
+            return container;
+        }
+        refused = format!("no port is published on {host}");
+    }
+    panic!("the container did not start: {refused}");
+}
+
 fn port(id: &str, inner: u16) -> String {
-    let mapped = docker(&["port", id, &format!("{inner}/tcp")]);
-    let first = mapped.lines().next().unwrap();
-    format!("http://127.0.0.1:{}", first.rsplit(':').next().unwrap())
+    format!(
+        "http://{}",
+        mapped(id, inner).expect("the port is published")
+    )
+}
+
+/// The host address and port `inner` is published at.
+fn mapped(id: &str, inner: u16) -> Option<String> {
+    let out = Command::new("docker")
+        .args(["port", id, &format!("{inner}/tcp")])
+        .output()
+        .expect("docker runs");
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines()
+        .next()
+        .filter(|_| out.status.success())
+        .map(str::to_owned)
 }
 
 fn attr(key: &str, value: Value) -> Value {
@@ -92,18 +151,7 @@ fn signals(tenant: &str, trace: &str, span: &str, path: &str) -> (Value, Value) 
 #[ignore = "needs docker and the grafana/otel-lgtm image; nightly"]
 async fn tenant_matcher_holds_against_the_real_backends() {
     let started = Instant::now();
-    let id = docker(&[
-        "run",
-        "-d",
-        "-p",
-        "127.0.0.1::3200",
-        "-p",
-        "127.0.0.1::3100",
-        "-p",
-        "127.0.0.1::4318",
-        IMAGE,
-    ]);
-    let container = Container(id);
+    let container = start(&[3200, 3100, 4318], &[]);
     let (tempo, loki, otlp) = (
         port(&container.0, 3200),
         port(&container.0, 3100),
@@ -242,16 +290,7 @@ fn routed_span(tenant: &str, span: &str, route: Option<&str>) -> Value {
 #[ignore = "needs docker and the grafana/otel-lgtm image; nightly"]
 async fn own_calls_are_left_out_by_the_search() {
     let started = Instant::now();
-    let id = docker(&[
-        "run",
-        "-d",
-        "-p",
-        "127.0.0.1::3200",
-        "-p",
-        "127.0.0.1::4318",
-        IMAGE,
-    ]);
-    let container = Container(id);
+    let container = start(&[3200, 4318], &[]);
     let (tempo, otlp) = (port(&container.0, 3200), port(&container.0, 4318));
     let http = reqwest::Client::new();
     let tenant = Uuid::now_v7();
@@ -349,19 +388,10 @@ async fn metrics_are_per_tenant_against_the_real_backends() {
     use crate::query::{EndpointFilter, MetricFilter, Range};
     use crate::settings::{CALLS_METRIC, METRICS_URL};
     let started = Instant::now();
-    let mount = format!("{}:/otel-lgtm/tempo-config.yaml:ro", tempo_config());
-    let id = docker(&[
-        "run",
-        "-d",
-        "-p",
-        "127.0.0.1::9090",
-        "-p",
-        "127.0.0.1::4318",
-        "-v",
-        &mount,
-        IMAGE,
-    ]);
-    let container = Container(id);
+    let container = start(
+        &[9090, 4318],
+        &[(&tempo_config(), "/otel-lgtm/tempo-config.yaml")],
+    );
     let (prometheus, otlp) = (port(&container.0, 9090), port(&container.0, 4318));
     let http = reqwest::Client::new();
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());

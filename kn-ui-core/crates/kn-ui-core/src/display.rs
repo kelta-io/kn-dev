@@ -6,6 +6,7 @@
 //! R18, R19): a picklist's tone badges, a boolean's check, a date's age, a JSON object's rows, an
 //! email's or URL's copy button. A renderer only styles them.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
@@ -703,12 +704,12 @@ fn first_rule(
 
 /// `field` with the narrower `display` laid over its own (R24): each top-level member of the
 /// narrower one replaces the wider one's, `rules` whole. `None` or an empty object leaves it.
-pub(crate) fn with_display(field: &Value, narrower: Option<&Value>) -> Value {
+pub(crate) fn with_display<'a>(field: &'a Value, narrower: Option<&Value>) -> Cow<'a, Value> {
     let Some(narrower) = narrower
         .and_then(Value::as_object)
         .filter(|n| !n.is_empty())
     else {
-        return field.clone();
+        return Cow::Borrowed(field);
     };
     let mut merged = field
         .get("display")
@@ -720,7 +721,7 @@ pub(crate) fn with_display(field: &Value, narrower: Option<&Value>) -> Value {
     }
     let mut field = field.clone();
     field["display"] = Value::Object(merged);
-    field
+    Cow::Owned(field)
 }
 
 /// The built-in display of a field's value (R19): what a field with no `display` shows.

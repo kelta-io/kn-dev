@@ -153,6 +153,11 @@ test('the generic record detail formats values using the pinned definition set',
     });
     expect(retired.status, JSON.stringify(retired.body)).toBe(200);
     await publish('Current reduced rate', '2022-01-01');
+    // The header shows the collection's key fields, and none unless they are named (spec p8/23 R8).
+    const keyed = await api(request, 'PATCH', `/api/collections/${owner.id}`, {
+      data: { type: 'collections', id: owner.id, attributes: { keyFields: ['details'] } },
+    }, { timeout: 30_000 });
+    expect(keyed.status, JSON.stringify(keyed.body)).toBe(200);
 
     await signIn(page);
     await page.goto(`/${required('UI_TENANT_SLUG')}/app/o/${owner.name}/${id}`);

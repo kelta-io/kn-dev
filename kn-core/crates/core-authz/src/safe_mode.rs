@@ -207,7 +207,7 @@ pub(crate) fn safe_document(
         components: component_rows,
         readable,
     };
-    let body = ui_manifest::document(
+    let mut body = ui_manifest::document(
         slug,
         caller.principal.user_id,
         &route_rows,
@@ -218,6 +218,7 @@ pub(crate) fn safe_document(
         None,
         held,
     )?;
+    ui_manifest::wire_ids(&mut body, registry.prefixes());
     let mut extra = Map::new();
     extra.insert("messagesVersion".into(), json!(messages_version(&messages(registry))));
     extra.insert("safeModeAvailable".into(), json!(true));

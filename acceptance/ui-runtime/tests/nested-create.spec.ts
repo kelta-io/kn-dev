@@ -2,7 +2,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { api, attributes, expect, object, signIn, test, type Json } from '../support/runtime';
-import { Owned, makeRecord, shellPath } from '../support/routing';
+import { Owned, makeRecord, shellPath, update } from '../support/routing';
 
 /**
  * An order (`subject`, one record) and its lines: `parent` points at the order, `under` at a line
@@ -21,12 +21,17 @@ async function orderWithLines(request: APIRequestContext, owned: Owned) {
   };
   await field({ name: 'parent', displayName: 'Parent', fieldType: 'LOOKUP' }, parent.collectionId);
   await field({ name: 'under', displayName: 'Under', fieldType: 'LOOKUP' }, child.collectionId);
-  await field({ name: 'code', displayName: 'Code', fieldType: 'STRING', unique: true });
+  await field({ name: 'code', displayName: 'Code', fieldType: 'STRING', uniqueConstraint: true });
   const marked = await api(request, 'PATCH', `/api/collections/${parent.collectionId}`, { data: { type: 'collections',
     id: parent.collectionId, attributes: { relatedLists: [{ collection: child.collection, field: 'parent', label: 'Lines',
       columns: ['subject', 'code'], onCreate: true, edit: { create: true, delete: true, parentField: 'under' } }] } } },
     { timeout: 30_000 });
   expect(marked.status, JSON.stringify(marked.body)).toBe(200);
+  // The list names the child, which restricts its delete.
+  owned.undo(async () => {
+    const cleared = await update(request, 'collections', parent.collectionId, { relatedLists: null });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+  });
   return { parent, child };
 }
 

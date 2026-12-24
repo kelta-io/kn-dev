@@ -76,6 +76,25 @@ in the WASM on Node (V8, `opt-level = "z"`): the slowest answer 238.6 ms before,
 all the answers after the record 6.6 s before, 0.22 s after. The diff fix also took
 `list_load_more` from 5.8 to 3.9 ms here.
 
+## The CI reference (2026-12-24)
+
+First run on the GitHub `ubuntu-latest` runner, R57's reference: `list_load_more` 8.2 ms,
+`tree_expand` 8.3 ms and `wide_record_answer` 8.4 ms, each just over 8 ms; the other five passed
+(`open` 3.6, `form_change` 1.7, `refilter` 6.3, `map_points` 14.9, `list_50_rows_with_rules` 2.7).
+These went:
+
+- an event copied the node it names, its whole model included (a table's every row); it borrows it;
+- `kn.record-detail` and `kn.record-header` copied the collection's schema and the record, and each
+  `kn.record-field` copied its field's definition twice;
+- a tree's visible rows looked each node up three times and its child list twice; now once each;
+- every table cell built a memo key, plain text included; only a formatted cell does now.
+
+Developer machine (release), before and after: `list_load_more` 3.7 and 2.6, `tree_expand` 3.9 and 2.4,
+`wide_record_answer` 4.3 and 2.8, `refilter` 3.5 and 3.0 ms.
+
+The hosted runners differ: a second run, with `open` unchanged in code, took 5.1 ms for it where the
+first took 3.6. Read one run's figures against its own `open`.
+
 ## Not measured here
 
 R57's WASM numbers (instantiate in 100 ms, the first tree in 30 ms) and R58's 16 ms WASM bound are

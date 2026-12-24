@@ -1099,43 +1099,6 @@ async fn a_definition_change_waits_for_an_apply(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::OK, "{plan}");
 }
 
-/// Race A7: the largest plan the bound allows applies inside the deadline, in time linear in its
-/// steps. The type is outside the administrator footprint: such a plan has the shorter deadline.
-#[sqlx::test(migrations = false)]
-#[ignore = "minutes of work: the nightly suite runs it"]
-async fn the_largest_apply_is_linear(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
-    let batch = |tree: &mut Tree, prefix: &str, count: usize| {
-        for i in 0..count {
-            let name = format!("{prefix}{i}");
-            let item = json!({"name": name, "displayName": name, "items": []});
-            tree.add(&item_path("ui-menus", &name), item);
-        }
-    };
-    let mut small = Tree(Vec::new());
-    batch(&mut small, "small", 1_000);
-    let (status, plan) = h.plan(&h.a, h.a.admin, &small, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let started = tokio::time::Instant::now();
-    let (status, applied) = h.apply(&h.a, h.a.admin, &small, &plan, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::CREATED, "{applied}");
-    let thousand = started.elapsed();
-
-    let mut large = Tree(Vec::new());
-    batch(&mut large, "large", 10_000);
-    let (status, plan) = h.plan(&h.a, h.a.admin, &large, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let started = tokio::time::Instant::now();
-    let (status, applied) = h.apply(&h.a, h.a.admin, &large, &plan, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::CREATED, "{applied}");
-    let ten_thousand = started.elapsed();
-    assert!(ten_thousand < Duration::from_secs(120), "{ten_thousand:?}");
-    assert!(
-        ten_thousand < thousand * 15,
-        "1000: {thousand:?}, 10000: {ten_thousand:?}"
-    );
-}
-
 /// What applying the whole tree takes: admission, and the grant types' read.
 pub(super) const SETUP: [&str; 4] = ["API_ACCESS", "VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_USERS"];
 

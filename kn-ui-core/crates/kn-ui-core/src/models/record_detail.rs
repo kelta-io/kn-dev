@@ -9,6 +9,7 @@
 //! Kept per node: `phase`, `record` (the document), `etag`, `recordStatus`, `recordError`,
 //! `plain`, `refs`, `editing`, `conflict`, `deleting`, `tab`.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -687,19 +688,20 @@ fn linked_reference(
 }
 
 /// The shown field `name` of the detail's record, with the view's overrides.
-pub(crate) fn shown_field(
-    schema: &Value,
+pub(crate) fn shown_field<'a>(
+    schema: &'a Value,
     env: &Env<'_>,
     name: &str,
     label: Option<&str>,
     required: bool,
-) -> Option<Value> {
-    let mut field = crate::fields::readable_field(schema, env, name)?.clone();
+) -> Option<Cow<'a, Value>> {
+    // Copied only to change it: a record page asks for every field on each projection.
+    let mut field = Cow::Borrowed(crate::fields::readable_field(schema, env, name)?);
     if let Some(label) = label {
-        field["displayName"] = Value::from(label);
+        field.to_mut()["displayName"] = Value::from(label);
     }
     if required {
-        field["required"] = Value::Bool(true);
+        field.to_mut()["required"] = Value::Bool(true);
     }
     Some(field)
 }
@@ -1275,7 +1277,7 @@ pub(crate) fn model(
         }
         _ => {}
     }
-    let Some((schema, types)) = schema_types(controller, props) else {
+    let Some((schema, types)) = schema_ref(controller, props) else {
         return model;
     };
     match controller
@@ -1297,13 +1299,13 @@ pub(crate) fn model(
             return model;
         }
     }
-    let Some(record) = record_of(controller, node) else {
+    let Some(record) = record_ref(controller, node) else {
         return model;
     };
     let collection = collection_of(props).unwrap_or_default();
-    let id = str_of(&record, "id").unwrap_or_default();
-    model["title"] = Value::from(display_value(&record, Some(&schema)));
-    if let Some(pending) = approval_pending(&record) {
+    let id = str_of(record, "id").unwrap_or_default();
+    model["title"] = Value::from(display_value(record, Some(schema)));
+    if let Some(pending) = approval_pending(record) {
         let locked = pending["locked"]["update"] == Value::Bool(true);
         model["approval"] = object([
             ("label", text("blocks.detail.approvalPending")),
@@ -1323,7 +1325,7 @@ pub(crate) fn model(
         ("id".to_owned(), Value::from(id)),
     ]);
     let edit = link(env, route_name(props, "edit"), params);
-    model["edit"] = if can_edit(env, &schema, collection, &record) && !edit.is_null() {
+    model["edit"] = if can_edit(env, schema, collection, record) && !edit.is_null() {
         object([("link", edit), ("label", text("blocks.detail.edit"))])
     } else {
         Value::Null
@@ -1334,7 +1336,7 @@ pub(crate) fn model(
     let mut menu = actions.clone();
     let data = record_actions::items(controller, env, node);
     menu.extend(record_actions::menu_models(controller, node, &data));
-    if can_delete(env, &schema, collection, &record, props) {
+    if can_delete(env, schema, collection, record, props) {
         menu.push(object([
             ("key", Value::from("delete")),
             ("label", text("blocks.detail.delete")),
@@ -1361,7 +1363,7 @@ pub(crate) fn model(
     model["systemCollection"] = Value::Bool(schema["systemCollection"] == Value::Bool(true));
     model["trackHistory"] = Value::Bool(schema["trackHistory"] == Value::Bool(true));
     // Kn-dev spec p8/14 R10: the collection's icon, beside the header's object-type overline.
-    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+    if let Some(icon) = crate::display::collection_icon(Some(schema)) {
         model["icon"] = Value::from(icon);
     }
     // The header's favorite: the record's own page.
@@ -1380,8 +1382,8 @@ pub(crate) fn model(
     if !has_body(controller, node) {
         let placed = Placed::of(controller, node);
         // Kn-dev spec p8/13 R20: a field that does not apply and is blank is not shown.
-        let off = record_form::blank_not_applying(env, &schema, &types, &record);
-        let fields: Vec<Value> = page_fields(&schema, env)
+        let off = record_form::blank_not_applying(env, schema, &types, record);
+        let fields: Vec<Value> = page_fields(schema, env)
             .iter()
             .filter(|field| !placed.fields.contains(name_of(field)))
             .filter(|field| !off.iter().any(|name| name == name_of(field)))
@@ -1389,10 +1391,10 @@ pub(crate) fn model(
             .collect();
         model["fields"] = Value::Array(fields);
         model["relatedLists"] = Value::Array(record_page::default_related_models(
-            controller, env, node, &schema,
+            controller, env, node, schema,
         ));
     }
-    let groups = groups(controller, env, node, &schema);
+    let groups = groups(controller, env, node, schema);
     if !groups.is_empty() {
         let names: Vec<&str> = groups
             .iter()

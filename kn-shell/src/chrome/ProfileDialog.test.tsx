@@ -63,7 +63,7 @@ describe('my profile', () => {
     const patch = view.requests.find((request) => request.method === 'PATCH');
     expect(patch?.path).toBe('/api/me');
     expect(patch?.body).toEqual({
-      data: { type: 'principals', attributes: { firstName: 'Augusta', locale: 'fr_FR', timezone: null } },
+      data: { type: 'principals', id: 'u1', attributes: { firstName: 'Augusta', locale: 'fr_FR', timezone: null } },
     });
     await waitFor(() => expect(view.shell.refreshMe).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByTestId('profile-dialog')).toBeNull());
@@ -93,10 +93,11 @@ describe('my profile', () => {
 describe('profile helpers', () => {
   it('reads the raw own values and the editable list', () => {
     const profile = readProfile({
-      data: { attributes: { email: 'a@b.c', firstName: 'A', ownLocale: 'en_GB' } },
+      data: { id: 'u1', attributes: { email: 'a@b.c', firstName: 'A', ownLocale: 'en_GB' } },
       meta: { editable: ['firstName'] },
     });
     expect(profile.values).toEqual({ firstName: 'A', lastName: '', locale: 'en_GB', timezone: '' });
+    expect(profile.id).toBe('u1');
     expect([...profile.editable]).toEqual(['firstName']);
   });
 

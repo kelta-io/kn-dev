@@ -45,10 +45,10 @@ pub(crate) fn declared_type(media: &str) -> String {
     }
 }
 
-/// `meta.upload` of a create answer: an absolute `https` URL (checked again by egress), method
+/// `data.meta.upload` (the created resource's own `meta`, kn-dev spec p6/04) of a create answer: an absolute `https` URL (checked again by egress), method
 /// `PUT` or absent, of its headers only the listed names with string values, and `maxBytes`.
 pub(crate) fn upload_link(document: &Value) -> Option<(String, Map<String, Value>, Option<u64>)> {
-    let upload = document.get("meta")?.get("upload")?;
+    let upload = document.get("data")?.get("meta")?.get("upload")?;
     let url = str_of(upload, "url")?;
     if !url.starts_with("https://") {
         return None;
@@ -371,12 +371,12 @@ mod tests {
 
     #[test]
     fn the_link_keeps_only_https_put_and_the_listed_headers() {
-        let document = json!({"meta": {"upload": {
+        let document = json!({"data": {"meta": {"upload": {
             "url": "https://files.example.com/k?sig=1",
             "method": "PUT",
             "headers": {"Content-Type": "text/plain", "Authorization": "x", "x-amz-checksum-sha256": 3},
             "maxBytes": 10
-        }}});
+        }}}});
         let (url, headers, max) = upload_link(&document).expect("a link");
         assert_eq!(url, "https://files.example.com/k?sig=1");
         assert_eq!(
@@ -385,9 +385,10 @@ mod tests {
         );
         assert_eq!(max, Some(10));
         for refused in [
-            json!({"meta": {"upload": {"url": "http://files.example.com/k"}}}),
-            json!({"meta": {"upload": {"url": "https://files.example.com/k", "method": "POST"}}}),
-            json!({"meta": {}}),
+            json!({"data": {"meta": {"upload": {"url": "http://files.example.com/k"}}}}),
+            json!({"data": {"meta": {"upload": {"url": "https://files.example.com/k", "method": "POST"}}}}),
+            json!({"data": {"meta": {}}}),
+            json!({"meta": {"upload": {"url": "https://files.example.com/k"}}}),
         ] {
             assert!(upload_link(&refused).is_none(), "{refused}");
         }

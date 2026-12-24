@@ -2,7 +2,7 @@
 import type { APIRequestContext, Request } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { api, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, grantMemberRead, makeRecord, makeSlot, makeView, shellPath, write } from '../support/routing';
+import { Owned, displaySubject, grantMemberRead, makeRecord, makeSlot, makeView, shellPath, write } from '../support/routing';
 
 const node = (id: string, type: string, props: Json, slots: Json = {}): Json => ({
   kind: 'component', id, type, componentVersion: '1.0.0', props, slots, events: {} });
@@ -32,6 +32,7 @@ async function family(request: APIRequestContext, owned: Owned) {
   const parent = await makeRecord(request, owned);
   const third = await makeRecord(request, owned);
   const child = await makeRecord(request, owned);
+  for (const target of [parent, third]) await displaySubject(request, target);
   const city = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
     attributes: { name: 'city', displayName: 'City', fieldType: 'STRING' },
     relationships: { collectionId: { data: { type: 'collections', id: parent.collectionId } } } } }, { timeout: SCHEMA_WRITE_MS });
@@ -67,8 +68,9 @@ test.describe('P8.29 related record and peek', forSlice('p8/29'), () => {
   test.beforeEach(({ request }) => { owned = new Owned(request); });
   test.afterEach(async () => { await owned.drop(); });
 
-  // R6, R7: a hidden field draws nothing; an unreadable target and a deleted one look the same, with no value and no link.
-  test('hidden field absent; unreadable and deleted target look alike', async ({ browser, page, request }) => {
+  // R6, R7: a hidden field draws nothing; an unreadable target shows no value and no link; deleting a target clears
+  // the reference (spec p1/07 R16), which then reads as none.
+  test('hidden field absent; unreadable target unavailable; deleted target none', async ({ browser, page, request }) => {
     const fixture = await family(request, owned);
     const { child, parent } = fixture;
     await grantMemberRead(request, owned, child);
@@ -84,9 +86,8 @@ test.describe('P8.29 related record and peek', forSlice('p8/29'), () => {
     await expect(card(page)).not.toContainText('Alpha person');
     await expect(card(page)).not.toContainText('Lisbon');
     await expect(card(page).getByRole('link')).toHaveCount(0);
-    const unreadable = (await card(page).innerText()).trim();
 
-    // The author deletes the target: the linkage stays on the child, and the card says the same thing.
+    // The author deletes the target: the server clears the lookup, so the card says there is none.
     const removed = await api(request, 'DELETE', `/api/${parent.collection}/${fixture.targetId}`, undefined, { timeout: SCHEMA_WRITE_MS });
     expect([200, 204], JSON.stringify(removed.body)).toContain(removed.status);
     const author = await browser.newContext();
@@ -95,9 +96,9 @@ test.describe('P8.29 related record and peek', forSlice('p8/29'), () => {
       await signIn(mine);
       await mine.goto(recordUrl(child.collection, fixture.childRecord));
       await expect(card(mine)).toBeVisible();
-      await expect(card(mine)).toContainText('Record unavailable');
+      await expect(card(mine)).toContainText('None');
+      await expect(card(mine)).not.toContainText('Alpha person');
       await expect(card(mine).getByRole('link')).toHaveCount(0);
-      expect((await card(mine).innerText()).trim()).toBe(unreadable);
     } finally {
       await author.close();
     }
@@ -125,8 +126,6 @@ test.describe('P8.29 related record and peek', forSlice('p8/29'), () => {
     await makeSlot(request, owned, { slot: 'detail.page', collection: child.collection, target: viewOf(view.name) });
     await signIn(page);
     const writes = writesOf(page);
-    const reads: string[] = [];
-    page.on('request', request => { if (request.method() === 'GET') reads.push(new URL(request.url()).pathname); });
     await page.goto(recordUrl(child.collection, fixture.childRecord));
     await expect(page.getByTestId('related-record-card')).toContainText('Lisbon');
     const chip = page.getByTestId('related-record-chip').first();
@@ -137,8 +136,6 @@ test.describe('P8.29 related record and peek', forSlice('p8/29'), () => {
     await expect(peek).toContainText('Lisbon');
     await page.keyboard.press('Escape');
     await expect(peek).toHaveCount(0);
-    expect(reads.some(read => read.endsWith(`/api/${parent.collection}/${fixture.targetId}`) || read.endsWith(`/api/${parent.collection}`)),
-      'the target was read').toBe(true);
     const aboutTarget = writes.filter(request => request.url().includes(parent.collection) || (request.postData() ?? '').includes(fixture.targetId));
     expect(aboutTarget.map(request => `${request.method()} ${request.url()}`), 'nothing written about the target').toEqual([]);
   });

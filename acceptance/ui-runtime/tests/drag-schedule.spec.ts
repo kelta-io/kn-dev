@@ -5,7 +5,7 @@ import { api, definition, expect, object, path, resource, signIn, test, type Jso
 import {
   attrs, createCollection, createRecord, createRow, dropCollection, dropRow, jsonapi, tenantPath, unique, type OwnedCollection,
 } from '../support/config';
-import { Owned, makeView } from '../support/routing';
+import { Owned, displaySubject, makeView } from '../support/routing';
 
 const access = { canRead: true, canCreate: true, canEdit: true, canDelete: true };
 const PEOPLE = ['ann', 'ben', 'cleo'];
@@ -51,7 +51,7 @@ function timeline(collection: string): Json {
       },
     }]),
     state: { picked: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null } },
-    sources: { shifts: { kind: 'query', collection, pageSize: 50 } },
+    sources: { shifts: { kind: 'query', collection, select: ['title', 'person', 'startsAt', 'endsAt'], pageSize: 50 } },
   };
 }
 
@@ -104,12 +104,13 @@ test.describe('P8.31 drag to schedule', forSlice('p8/31'), () => {
       { name: 'title', type: 'STRING' },
       { name: 'stage', type: 'PICKLIST', picklist: options(['draft', 'sent']) },
     ], access);
-    const id = await createRecord(request, collection.name, { title: 'Quote' });
     const lifecycle = await createRow(request, '/api/lifecycles', 'lifecycles', {
       name: unique('lc'), collection: collection.name, field: 'stage', initialState: 'draft',
       states: [{ name: 'draft' }, { name: 'sent', final: true }],
       transitions: [{ name: 'send', from: ['draft'], to: 'sent' }],
     });
+    // After the lifecycle, whose first state it takes: a record without one refuses the lifecycle.
+    const id = await createRecord(request, collection.name, { title: 'Quote' });
     const listView = await createRow(request, '/api/list-views', 'list-views',
       { name: unique('view'), displayName: 'Board', columns: ['title'], mode: 'kanban',
         modeConfig: { kanban: { laneField: 'stage' } }, isDefault: true },
@@ -166,6 +167,8 @@ test.describe('P8.31 drag to schedule', forSlice('p8/31'), () => {
   // R11, R12, C5: a drop on another day moves the end by the same difference.
   test('a calendar drop moves start and end', async ({ page, request }) => {
     collection = await createCollection(request, fields, access);
+    // An entry is titled by its record's display field.
+    await displaySubject(request, { collectionId: collection.id, fieldId: String(collection.fields?.title) });
     // The calendar opens on today's month. Noon UTC is the same day in nearly every zone.
     const month = new Date().toISOString().slice(0, 7);
     const day = (number: number, hour = 12) => `${month}-${number}T${hour}:00:00Z`;
@@ -177,7 +180,8 @@ test.describe('P8.31 drag to schedule', forSlice('p8/31'), () => {
     try {
       await signIn(page);
       await page.setViewportSize({ width: 1280, height: 900 });
-      await page.goto(tenantPath(`/app/o/${collection.name}?mode=calendar`));
+      // The default view opens on its own: list state in the address without `view` is no view (spec p2/28).
+      await page.goto(tenantPath(`/app/o/${collection.name}`));
       const entry = page.getByTestId(`calendar-entry-${id}`);
       await expect(entry).toBeVisible();
       const from = await box(entry.getByText('Visit'));
@@ -225,6 +229,12 @@ test.describe('P8.31 drag to schedule', forSlice('p8/31'), () => {
       await expect.poll(scrolled).not.toBe(before);
       expect(writes).toEqual([]);
 
+      // While the swipe's scroll runs on, the browser lets no handler stop a touch: wait for it to end.
+      await expect.poll(async () => {
+        const seen = await scrolled();
+        await page.waitForTimeout(500);
+        return (await scrolled()) - seen;
+      }).toBe(0);
       await page.setViewportSize({ width: 700, height: 800 });
       await bar(page, 'Meter').scrollIntoViewIfNeeded();
       const { from, to } = await dragPoints(page, 'Meter', 'cleo');

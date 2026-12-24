@@ -38,7 +38,7 @@ export async function entryRows(request: APIRequestContext, fixture: Fixture): P
 /** An attachment on the fixture's record through kn-files: create, `PUT` to the presigned link, complete. */
 export async function storeFile(request: APIRequestContext, fixture: Fixture, name: string): Promise<void> {
   const bytes = Buffer.from(`acceptance ${name}\n`);
-  const created = await api(request, 'POST', '/api/modules/kn-files/attachments', { data: { type: 'attachments', attributes: {
+  const created = await api(request, 'POST', '/modules/kn-files/attachments', { data: { type: 'attachments', attributes: {
     collection: fixture.collection, record: fixture.record, name, size: bytes.length, declaredType: 'text/plain',
     sha256: createHash('sha256').update(bytes).digest('hex') } } });
   expect(created.status, JSON.stringify(created.body.errors)).toBe(201);
@@ -47,7 +47,7 @@ export async function storeFile(request: APIRequestContext, fixture: Fixture, na
   const put = await request.fetch(String(upload.url), { method: 'PUT', headers: object(upload.headers) ? upload.headers as Record<string, string> : {},
     data: bytes, failOnStatusCode: false, maxRedirects: 0 });
   expect(put.status(), 'the store takes the file').toBe(200);
-  const done = await api(request, 'POST', `/api/modules/kn-files/attachments/${String(resource(created.body).id)}/completions`);
+  const done = await api(request, 'POST', `/modules/kn-files/attachments/${String(resource(created.body).id)}/completions`);
   expect(done.status, JSON.stringify(done.body.errors)).toBe(200);
   expect(attributes(done.body).status).toBe('STORED');
 }

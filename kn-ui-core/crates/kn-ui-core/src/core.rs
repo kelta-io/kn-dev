@@ -1654,11 +1654,11 @@ impl UiCore {
             }
             return;
         }
+        // Borrowed: the node carries its whole model, such as a table's every row.
         let Some(shaped) = session
             .tree
             .as_ref()
             .and_then(|tree| find_node(&tree["root"], id))
-            .cloned()
         else {
             return;
         };
@@ -1667,7 +1667,7 @@ impl UiCore {
         };
         match name {
             "$retry" => {
-                if str_of(&shaped, "status") == Some("error") {
+                if str_of(shaped, "status") == Some("error") {
                     for source in controller.sources_of(&definition) {
                         controller.retry_source(io, &source);
                     }
@@ -1711,7 +1711,7 @@ impl UiCore {
             "$close" => return controller.user_close(io, &env, id),
             _ => {}
         }
-        if str_of(&shaped, "status") != Some("ready")
+        if str_of(shaped, "status") != Some("ready")
             || str_of(&definition, "kind") != Some("component")
         {
             return;

@@ -69,14 +69,14 @@ pub struct Call {
 }
 
 impl Call {
-    /// Parses the request body; any other shape is `400 INVALID_PAYLOAD` without a value. The
-    /// action is synchronous: a call with a `task` is refused.
-    pub fn parse(bytes: &[u8]) -> Result<Self, ApiError> {
+    /// Parses the request body of the action `action`; any other shape is `400 INVALID_PAYLOAD`
+    /// without a value. The action is synchronous: a call with a `task` is refused.
+    pub fn parse(bytes: &[u8], action: &str) -> Result<Self, ApiError> {
         let invalid = || {
             ApiError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "INVALID_PAYLOAD",
-                "The body is not an action-call.v1 request of the email action",
+                "The body is not an action-call.v1 request of this action",
             )
         };
         let request: Request = serde_json::from_slice(bytes).map_err(|_| invalid())?;
@@ -89,7 +89,7 @@ impl Call {
                 _ => return Err(invalid()),
             },
         };
-        if request.action != ACTION
+        if request.action != action
             || request.task.is_some()
             || request.timeout_ms == 0
             || !request.parameters.is_object()
@@ -228,7 +228,7 @@ mod tests {
     use core_metadata::{FieldError, WriteError};
 
     fn call(body: Value) -> Result<Call, ApiError> {
-        Call::parse(&serde_json::to_vec(&body).unwrap())
+        Call::parse(&serde_json::to_vec(&body).unwrap(), ACTION)
     }
 
     fn request() -> Value {
@@ -269,6 +269,18 @@ mod tests {
             body[member] = value;
             assert!(call(body).is_err(), "{member}");
         }
+    }
+
+    /// Each action's route takes its own key only: `notify` was refused as "not email".
+    #[test]
+    fn an_action_parses_its_own_key_only() {
+        let notify = crate::notifications::ops::ACTION;
+        let mut body = request();
+        body["action"] = json!(notify);
+        let bytes = serde_json::to_vec(&body).unwrap();
+        assert!(Call::parse(&bytes, notify).is_ok());
+        assert!(Call::parse(&bytes, ACTION).is_err());
+        assert!(crate::notifications::ops::ACTION_PATH.ends_with(&format!("/actions/{notify}")));
     }
 
     #[test]

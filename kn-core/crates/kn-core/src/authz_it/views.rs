@@ -557,3 +557,36 @@ async fn the_config_git_view_validates(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(component["placements"], json!(["view"]));
     assert_eq!(component["bundle"], json!("setup"));
 }
+
+/// Kn-dev spec ops/ui-portability R7, R8: a raised platform value reaches the writes, which run on
+/// the app's own role: that role reads none of the settings tables.
+#[sqlx::test(migrations = false)]
+async fn a_write_reads_the_raised_required_renderers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let raised = [("ui.portability.required-renderers", r#"["web", "apple"]"#)];
+    let h = Harness::with_settings(pool, connect, &raised).await;
+    let post = async |collection: &str, body: Value| {
+        let path = format!("/{}/api/{collection}", h.a.slug);
+        h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await
+    };
+
+    // `kn.page-header` has an apple renderer; `kn.alert` has none.
+    h.view(&h.a, "acc.portable", json!({})).await;
+    let mut web_only = definition("Queue");
+    web_only["nodes"][0]["type"] = json!("kn.alert");
+    let (status, body) = post("ui-views", page("acc.web-only", json!({"definition": web_only}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["errors"][0]["meta"]["diagnostic"],
+        json!("VIEW_RENDERER_MISSING"),
+        "{body}"
+    );
+
+    let target = json!({"kind": "component", "ref": "shell.search-results"});
+    let route = json!({"data": {"type": "ui-routes", "attributes": {
+        "name": "acc.search", "path": "/acc-search", "area": "app", "chrome": "app", "title": "Search",
+        "enabled": true, "sortOrder": 0, "target": target,
+    }}});
+    let (status, body) = post("ui-routes", route).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("routeRendererMissing"), "{body}");
+}

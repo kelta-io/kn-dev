@@ -1458,7 +1458,7 @@ async fn manifest(
         components: &component_rows,
         readable: &|name| readable.contains(name),
     };
-    let body = ui_manifest::document(
+    let mut body = ui_manifest::document(
         &slug,
         caller.principal.user_id,
         &route_rows,
@@ -1470,6 +1470,7 @@ async fn manifest(
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;
+    ui_manifest::wire_ids(&mut body, registry.prefixes());
     // Spec p2/41: the hash of the caller's message catalog, and R23: whether the shell may offer the
     // "Open safe mode" link. Both are stamped with the document.
     let mut extra = Map::new();

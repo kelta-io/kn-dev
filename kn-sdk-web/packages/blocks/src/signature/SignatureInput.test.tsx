@@ -73,15 +73,19 @@ function attachments(call: ModuleCall) {
   if (call.method === 'POST' && call.path.endsWith('/completions')) return moduleAnswer(200, stored());
   if (call.method === 'POST' && call.path.endsWith('/attachments')) {
     return moduleAnswer(201, {
-      data: { type: 'attachments', id: 'att-1', attributes: { status: 'PENDING' } },
-      meta: {
-        upload: {
-          url: `${STORE}/bucket/t/a?X-Amz-Signature=s`,
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'x-amz-checksum-sha256': 'qq==',
-            'If-None-Match': '*',
+      data: {
+        type: 'attachments',
+        id: 'att-1',
+        attributes: { status: 'PENDING' },
+        meta: {
+          upload: {
+            url: `${STORE}/bucket/t/a?X-Amz-Signature=s`,
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'x-amz-checksum-sha256': 'qq==',
+              'If-None-Match': '*',
+            },
           },
         },
       },

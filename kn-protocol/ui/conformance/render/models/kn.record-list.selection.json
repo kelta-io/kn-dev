@@ -2561,31 +2561,7 @@
     },
     {
       "expect": {
-        "effects": [
-          {
-            "headers": {},
-            "id": "e26",
-            "kind": "http",
-            "method": "GET",
-            "path": "/api/items",
-            "query": [
-              [
-                "filter[id][in]",
-                "r2"
-              ],
-              [
-                "page[size]",
-                "1"
-              ]
-            ],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
-            "id": "e27",
-            "kind": "timer"
-          }
-        ],
+        "effects": [],
         "patches": [
           {
             "generation": "2",
@@ -2630,7 +2606,7 @@
                   "field": "state",
                   "key": "r2",
                   "message": "blocks.bulk.error.unknown",
-                  "title": "blocks.bulk.row"
+                  "title": "Beta"
                 }
               },
               {
@@ -2727,59 +2703,6 @@
     {
       "expect": {
         "effects": [],
-        "patches": [
-          {
-            "generation": "2",
-            "ops": [
-              {
-                "id": "list",
-                "op": "replace",
-                "path": "/model/bulkJob/failures/rows/0/title",
-                "value": "Beta"
-              }
-            ],
-            "session": "s1"
-          }
-        ]
-      },
-      "input": {
-        "id": "e26",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": [
-              {
-                "attributes": {
-                  "amount": 1,
-                  "due": "2026-03-04",
-                  "name": "Beta",
-                  "state": "open",
-                  "updatedAt": "2026-03-01T09:00:00Z"
-                },
-                "id": "r2",
-                "type": "items"
-              }
-            ],
-            "links": {},
-            "meta": {
-              "page": {
-                "number": 1,
-                "size": 1,
-                "total": 1,
-                "totalPages": 1
-              }
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 200
-        }
-      }
-    },
-    {
-      "expect": {
-        "effects": [],
         "patches": []
       },
       "input": {
@@ -2834,7 +2757,7 @@
         "effects": [
           {
             "accept": "text/csv",
-            "id": "e28",
+            "id": "e26",
             "kind": "files.save",
             "maxBytes": 268435456,
             "name": "bulk-job-j1-results.csv",
@@ -2844,7 +2767,7 @@
           },
           {
             "afterMs": 600000,
-            "id": "e29",
+            "id": "e27",
             "kind": "timer"
           }
         ],
@@ -2864,7 +2787,7 @@
         "patches": []
       },
       "input": {
-        "id": "e28",
+        "id": "e26",
         "kind": "answer",
         "result": {
           "headers": {},
@@ -2968,7 +2891,7 @@
         "effects": [
           {
             "accept": "text/csv",
-            "id": "e30",
+            "id": "e28",
             "kind": "files.save",
             "maxBytes": 268435456,
             "name": "items-2026-03-31.csv",
@@ -2987,7 +2910,7 @@
           },
           {
             "afterMs": 600000,
-            "id": "e31",
+            "id": "e29",
             "kind": "timer"
           }
         ],
@@ -3011,7 +2934,7 @@
         "patches": []
       },
       "input": {
-        "id": "e30",
+        "id": "e28",
         "kind": "answer",
         "result": {
           "headers": {},

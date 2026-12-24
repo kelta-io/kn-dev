@@ -15,8 +15,9 @@ const menuBody = (items: Json[], extra: Json = {}) => ({ name: unique('menu'), d
 
 /** Opens the app bar's Views popover (`nav-views`, spec p2/22 → Navigation): the app links mount only while it is open. */
 async function openViews(page: Page): Promise<void> {
-  await page.getByTestId('nav-views').click();
-  await page.getByTestId('nav-views-panel').waitFor();
+  const panel = page.getByTestId('nav-views-panel');
+  if (!(await panel.isVisible())) await page.getByTestId('nav-views').click();
+  await panel.waitFor({ timeout: 2000 });
 }
 
 test.describe('P2.22 menus', forSlice('p2/22'), () => {
@@ -291,9 +292,12 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
     try {
       await signIn(page, true);
       // The Views popover renders its groups open (MenuItems layout "sidebar").
-      await openViews(page);
-      await expect(page.getByTestId('nav-group-group')).toHaveAttribute('aria-expanded', 'true');
-      await page.getByTestId('nav-item-list').click();
+      // A page that finishes loading focuses its heading, which closes a menu opened before that.
+      await expect(async () => {
+        await openViews(page);
+        await expect(page.getByTestId('nav-group-group')).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+        await page.getByTestId('nav-item-list').click({ timeout: 2000 });
+      }).toPass({ timeout: 20_000 });
       await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}\\?pageSize=10$`));
     } finally {
       await dropRow(request, `/api/ui-menus/${id}`);

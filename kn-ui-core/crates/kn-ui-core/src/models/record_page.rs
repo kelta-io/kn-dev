@@ -9,6 +9,7 @@
 //! `<p>error`. A section keeps `collapsed` and its write of `ui.layout.collapsed`.
 
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 use crate::controller::{Catalog, Controller, Env, Resolved, encode_component};
 use crate::display::{field_display, message, record_route};
@@ -200,12 +201,12 @@ pub(crate) fn any_shows(controller: &Controller, env: &Env<'_>, nodes: &[Value])
 
 // ---- kn.record-field ----
 
-fn field_props(
-    controller: &Controller,
+fn field_props<'a>(
+    controller: &'a Controller,
     env: &Env<'_>,
     detail: &str,
     props: &Map<String, Value>,
-) -> Option<(Value, bool)> {
+) -> Option<(Cow<'a, Value>, bool)> {
     let empty = Map::new();
     let detail_props = controller.block_props(detail).unwrap_or(&empty);
     let (schema, _) = schema_ref(controller, detail_props)?;
@@ -295,6 +296,7 @@ pub(crate) fn field_event(
     let Some((field, editable)) = field_props(controller, env, &detail, props) else {
         return true;
     };
+    let field = field.into_owned();
     record_detail::field_event(
         controller, io, env, &detail, &field, editable, name, payload,
     )
@@ -322,12 +324,12 @@ pub(crate) fn header_model(
     };
     let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
     let (Some((schema, types)), Some(record)) = (
-        schema_types(controller, &detail_props),
-        record_of(controller, &detail),
+        schema_ref(controller, &detail_props),
+        record_ref(controller, &detail),
     ) else {
         return object([("status", Value::from("loading"))]);
     };
-    let fields = readable_fields(&schema, env);
+    let fields = readable_fields(schema, env);
     let record = &record;
     let names = |name: &str| -> Vec<String> {
         props
@@ -355,7 +357,7 @@ pub(crate) fn header_model(
         .collect::<Vec<_>>()
         .join(" ");
     let title = if joined.is_empty() {
-        display_value(record, Some(&schema))
+        display_value(record, Some(schema))
     } else {
         joined
     };
@@ -385,7 +387,7 @@ pub(crate) fn header_model(
                                     &references,
                                     false,
                                     true,
-                                    Some(&schema),
+                                    Some(schema),
                                 )
                             }),
                     ),
@@ -405,7 +407,7 @@ pub(crate) fn header_model(
         ("meta", Value::Array(entries(&pick(&names("metaFields"))))),
     ]);
     // Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline.
-    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+    if let Some(icon) = crate::display::collection_icon(Some(schema)) {
         model["icon"] = Value::from(icon);
     }
     // Kn-dev spec ops/ui-ledger R22 (1.2.0): each member only when its prop is given, so a 1.1.0

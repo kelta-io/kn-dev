@@ -160,12 +160,22 @@ impl CellMemo {
         time_zone: &str,
         locale: &dyn Locale,
     ) -> String {
+        // Any other format shows the value as it is: a memo's key would cost more than its text.
+        if !matches!(format, "number" | "duration" | "bytes" | "datetime") {
+            return cell_text(value, format, time_zone, locale);
+        }
         let (kind, raw) = match value {
             Some(Value::String(text)) => ('s', text.as_str()),
             Some(Value::Number(number)) => ('n', number.as_str()),
             _ => return cell_text(value, format, time_zone, locale),
         };
-        let key = format!("{format}\u{1}{time_zone}\u{1}{kind}{raw}");
+        let mut key = String::with_capacity(format.len() + time_zone.len() + raw.len() + 3);
+        key.push_str(format);
+        key.push('\u{1}');
+        key.push_str(time_zone);
+        key.push('\u{1}');
+        key.push(kind);
+        key.push_str(raw);
         if let Some(text) = self.texts.borrow().get(&key) {
             return text.clone();
         }

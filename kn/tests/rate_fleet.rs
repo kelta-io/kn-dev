@@ -223,7 +223,9 @@ impl Fleet {
         let rules = json!([{"surface": "app", "pathPrefix": "/api", "requestsPerMinute": PER_MINUTE, "burst": burst}]);
         seed_platform_setting(&tdb, "edge.rate-limit.ip-path-budgets", &rules).await;
         seed_platform_setting(&tdb, "edge.trusted-proxies", &json!(["127.0.0.1/32"])).await;
-        seed_platform_setting(&tdb, "edge.rate-limit.admission-timeout-ms", &json!(2000)).await;
+        // The setting's maximum: one address's calls take turns on its ledger row, and a CI pod's
+        // database needs seconds for a whole burst of them.
+        seed_platform_setting(&tdb, "edge.rate-limit.admission-timeout-ms", &json!(5000)).await;
 
         let partition = Partition::start(tdb.server()).await;
         let ports = [free_port(), free_port(), free_port()];
@@ -245,14 +247,14 @@ impl Fleet {
         fleet
     }
 
-    /// Replica 1 reaches the ledger through [`Partition`]; the others directly.
+    /// Replica 1 reaches the ledger through [`Partition`], which listens on this process's loopback
+    /// (the database itself may be on another host, as in CI); the others directly.
     fn database_url(&self, replica: usize) -> String {
         if replica != 1 {
             return self.url.clone();
         }
-        let (host, _) = self.tdb.server();
         self.tdb
-            .database_via(&host, self.partition.port)
+            .database_via("127.0.0.1", self.partition.port)
             .connect_url()
             .expose()
             .to_string()

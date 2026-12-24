@@ -588,6 +588,7 @@ function RowActions({
       key: 'addUnder',
       label: actions.addUnder.label,
       icon: 'plus',
+      movesFocus: true,
       onSelect: () => dispatch('addRow', { under: row.key }),
     });
   }
