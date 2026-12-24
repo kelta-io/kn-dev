@@ -322,12 +322,12 @@ pub(crate) fn header_model(
     };
     let detail_props = controller.block_props(&detail).cloned().unwrap_or_default();
     let (Some((schema, types)), Some(record)) = (
-        schema_types(controller, &detail_props),
-        record_of(controller, &detail),
+        schema_ref(controller, &detail_props),
+        record_ref(controller, &detail),
     ) else {
         return object([("status", Value::from("loading"))]);
     };
-    let fields = readable_fields(&schema, env);
+    let fields = readable_fields(schema, env);
     let record = &record;
     let names = |name: &str| -> Vec<String> {
         props
@@ -355,7 +355,7 @@ pub(crate) fn header_model(
         .collect::<Vec<_>>()
         .join(" ");
     let title = if joined.is_empty() {
-        display_value(record, Some(&schema))
+        display_value(record, Some(schema))
     } else {
         joined
     };
@@ -385,7 +385,7 @@ pub(crate) fn header_model(
                                     &references,
                                     false,
                                     true,
-                                    Some(&schema),
+                                    Some(schema),
                                 )
                             }),
                     ),
@@ -405,7 +405,7 @@ pub(crate) fn header_model(
         ("meta", Value::Array(entries(&pick(&names("metaFields"))))),
     ]);
     // Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline.
-    if let Some(icon) = crate::display::collection_icon(Some(&schema)) {
+    if let Some(icon) = crate::display::collection_icon(Some(schema)) {
         model["icon"] = Value::from(icon);
     }
     // Kn-dev spec ops/ui-ledger R22 (1.2.0): each member only when its prop is given, so a 1.1.0

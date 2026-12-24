@@ -223,7 +223,9 @@ impl Fleet {
         let rules = json!([{"surface": "app", "pathPrefix": "/api", "requestsPerMinute": PER_MINUTE, "burst": burst}]);
         seed_platform_setting(&tdb, "edge.rate-limit.ip-path-budgets", &rules).await;
         seed_platform_setting(&tdb, "edge.trusted-proxies", &json!(["127.0.0.1/32"])).await;
-        seed_platform_setting(&tdb, "edge.rate-limit.admission-timeout-ms", &json!(2000)).await;
+        // The setting's maximum: one address's calls take turns on its ledger row, and a CI pod's
+        // database needs seconds for a whole burst of them.
+        seed_platform_setting(&tdb, "edge.rate-limit.admission-timeout-ms", &json!(5000)).await;
 
         let partition = Partition::start(tdb.server()).await;
         let ports = [free_port(), free_port(), free_port()];

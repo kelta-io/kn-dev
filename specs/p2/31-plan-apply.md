@@ -1,7 +1,7 @@
 # P2.31 — Plan and apply
 
 > **Status:** 🟡 Built in kn-protocol, kn-core, kn-identity, kn-edge and kn-dev (§10). A7 (a 10 000-step
-> apply inside the admin deadline) stays open. Security-relevant: apply changes a tenant's live
+> apply inside the deadline) was dropped (Craig, 2026-12-24). Security-relevant: apply changes a tenant's live
 > configuration and runs destructive DDL. Reviews: [§9](#9-independent-review).
 > **Repos:** kn-core, kn-sdk-rust, kn-protocol, kn-dev, kn-identity, kn-edge (`guard` in their setting packages) · **Extractor session:** spec extractor
 > for slices 31, 36, 37, 2026-11-06 · **Implementer session:** p2/31 session of 2026-11-07; not the extractor.
@@ -228,13 +228,12 @@ stack. `unit` names are kn-core tests: `authz_it::config_plan::…` in `kn-core`
 | A4 | Platform setting definition change during an apply | It waits on the catalog guard. While it waits, later `SHARE` requests queue behind it, so every tenant's exports and applies stall until `config.apply.lock-timeout-ms`, then `503`. Without a queued writer, other tenants' applies run unless they need the administrator lock |
 | A5 | Crash after the last step, before commit | No row, no DDL, no event; re-plan equals the first plan |
 | A6 | Connection lost at commit | Client sees an error; re-plan is empty if it committed and unchanged if not |
-| A7 | A 10,000-step apply | Inside `config.apply.deadline-seconds`, work linear in steps; handlers reload a tenant once per burst; plain record traffic on untouched tables is unaffected. Callers of the shared metadata fence on that tenant (`identity-security-admission`, `identity-security-subject`, `platform-caller-admission`) wait for the apply, bounded by their own lock budget, not the apply's deadline |
+| A7 | A large apply | **No speed is promised for 10,000 steps, and none is tested (Craig, 2026-12-24):** an apply past `config.apply.deadline-seconds` answers `503` and changes nothing. Handlers reload a tenant once per burst; plain record traffic on untouched tables is unaffected. Callers of the shared metadata fence on that tenant (`identity-security-admission`, `identity-security-subject`, `platform-caller-admission`) wait for the apply, bounded by their own lock budget, not the apply's deadline |
 
 The races are in `authz_it::config_plan`: A1 `a_write_after_the_plan_makes_it_stale`, A2
 `a_ui_write_waits_for_an_apply`, A3 `an_export_and_a_plan_wait_for_an_apply`, A4
 `a_definition_change_waits_for_an_apply`, A5 `crash_before_commit_leaves_nothing`, A6
-`a_lost_connection_is_an_error_and_changes_nothing`, A7 `the_largest_apply_is_linear` (ignored on
-pull requests, run by the nightly suite).
+`a_lost_connection_is_an_error_and_changes_nothing`. A7 has no test (Craig, 2026-12-24).
 
 ## 7. Contracts touched
 
@@ -458,14 +457,11 @@ in R17; that wording alone was not re-read by a reviewer.
 - **Deadline.** Past `config.apply.deadline-seconds` (or the admin deadline) the transaction
   refuses every statement, so the apply answers `503 DATABASE_BUSY` with `Retry-After`, whatever
   step was running, never the step's own error.
-- **A7's type.** The race uses `ui-menus`: `profiles` are in the administrator footprint, whose
-  plans have `config.apply.admin-deadline-seconds` (30), and a `global-picklists` write lists every
-  global picklist and every field (p2/15's validator), so an apply of many picklists is quadratic.
-  That validator needs the apply's shared map before a 10,000-picklist apply fits; a follow-up.
-- **A7 is open.** On the implementer's shared machine (debug build, load 10 to 40) 1,000 menu steps
-  took 15 s and 4,000 took 65 s, near linear, and 10,000 ran past the 120 s deadline (answered
-  `503`). The nightly run on `kn-runner` decides; nothing here shows 10,000 steps inside the
-  deadline yet.
+- **A7 was dropped** (Craig, 2026-12-24): a 10,000-step apply is not a job to test. In a debug build
+  1,000 menu steps take about 11 s and 10,000 about 96 s on a developer machine; on the CI runner
+  10,000 pass the 120 s deadline and answer `503`. Two validators read more than they need on each
+  write, should large applies matter: `ui-menus` lists every route, `global-picklists` every
+  picklist and field (p2/15's), which makes many picklists quadratic.
 - **Migration.** `0041_config_apply.sql`.
 - **Edge cache header.** Core answers a plan with `Cache-Control: private, no-store` (R25); the
   edge's seeded `api` header profile replaces it with `no-store`, which is what a client sees. The

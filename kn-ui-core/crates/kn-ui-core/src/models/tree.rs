@@ -4,7 +4,7 @@
 //! The port of `tree/model.ts`, on kn-protocol `ui/conformance/tree/*.json`.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -144,19 +144,24 @@ impl TreeData {
 
     /// Whether a node may have children: unknown counts keep the expander until the read says.
     pub(crate) fn has_children(&self, key: &str) -> bool {
-        match self.nodes.get(key) {
-            None => return false,
-            Some(node) if node.leaf => return false,
-            Some(_) => {}
+        self.nodes
+            .get(key)
+            .is_some_and(|node| self.may_have_children(node, self.children.get(key)))
+    }
+
+    /// [`Self::has_children`] for a node and its child list already looked up.
+    fn may_have_children(&self, node: &TreeNode, list: Option<&ChildList>) -> bool {
+        if node.leaf {
+            return false;
         }
-        if let Some(list) = self.children.get(key)
+        if let Some(list) = list
             && !list.loading
             && !list.more
             && !list.error
         {
             return !list.nodes.is_empty();
         }
-        self.counts.get(key).is_none_or(|count| *count > 0)
+        self.counts.get(&node.key).is_none_or(|count| *count > 0)
     }
 
     /// The visible rows, depth first: an expanded node's children follow it (R18). Keys in
@@ -167,18 +172,18 @@ impl TreeData {
         hidden: &BTreeSet<String>,
     ) -> Vec<TreeRow> {
         let mut rows = Vec::new();
-        let mut seen = BTreeSet::new();
+        let mut seen = HashSet::new();
         self.walk(ROOT, 1, expanded, hidden, &mut seen, &mut rows);
         rows
     }
 
-    fn walk(
-        &self,
+    fn walk<'a>(
+        &'a self,
         parent: &str,
         depth: usize,
         expanded: &BTreeSet<String>,
         hidden: &BTreeSet<String>,
-        seen: &mut BTreeSet<String>,
+        seen: &mut HashSet<&'a str>,
         rows: &mut Vec<TreeRow>,
     ) {
         let status_row = |kind: RowKind, suffix: &str| TreeRow {
@@ -192,12 +197,12 @@ impl TreeData {
             rows.push(status_row(RowKind::Loading, "loading"));
             return;
         };
-        let shown: Vec<&String> = list
+        // Each row's node and child list are looked up once: a tree may show thousands of rows.
+        let shown: Vec<(&'a str, &'a TreeNode)> = list
             .nodes
             .iter()
-            .filter(|key| {
-                !hidden.contains(*key) && self.nodes.contains_key(*key) && !seen.contains(*key)
-            })
+            .filter(|key| !hidden.contains(*key) && !seen.contains(key.as_str()))
+            .filter_map(|key| self.nodes.get(key).map(|node| (key.as_str(), node)))
             .collect();
         if shown.is_empty() && list.loading {
             rows.push(status_row(RowKind::Loading, "loading"));
@@ -206,27 +211,24 @@ impl TreeData {
         let missing = list.nodes.len() - shown.len();
         let total = usize::try_from(list.total.unwrap_or(0)).unwrap_or(usize::MAX);
         let setsize = shown.len().max(total.saturating_sub(missing));
-        for (index, key) in shown.iter().enumerate() {
+        for (index, (key, node)) in shown.into_iter().enumerate() {
             // A cycle in loaded data never loops.
-            seen.insert((*key).clone());
-            let children = self.has_children(key);
-            let open = children && expanded.contains(*key);
+            seen.insert(key);
+            let below = self.children.get(key);
+            let children = self.may_have_children(node, below);
+            let open = children && expanded.contains(key);
             rows.push(TreeRow {
-                key: (*key).clone(),
+                key: key.to_owned(),
                 parent: parent.to_owned(),
                 depth,
                 kind: RowKind::Node {
                     expanded: open,
                     has_children: children,
-                    loading: self.children.get(*key).is_some_and(|list| list.loading),
+                    loading: below.is_some_and(|list| list.loading),
                     setsize,
                     posinset: index + 1,
                 },
-                label: self
-                    .nodes
-                    .get(*key)
-                    .map(|node| node.label.clone())
-                    .unwrap_or_default(),
+                label: node.label.clone(),
             });
             if open {
                 self.walk(key, depth + 1, expanded, hidden, seen, rows);

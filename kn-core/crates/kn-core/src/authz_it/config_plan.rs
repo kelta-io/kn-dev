@@ -503,25 +503,6 @@ impl Harness {
         panic!("nothing waits on an advisory lock");
     }
 
-    /// A merge apply and how long it took, sent again while this replica's authorization converges
-    /// after the last one (`503`, as a client would). A refusal applies nothing and is not timed.
-    async fn apply_converged(&self, tree: &Tree, plan: &Value) -> (StatusCode, Value, Duration) {
-        let mut answer = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
-        let mut took = Duration::ZERO;
-        for _ in 0..100 {
-            let started = tokio::time::Instant::now();
-            answer = self
-                .apply(&self.a, self.a.admin, tree, plan, json!({"mode": "merge"}))
-                .await;
-            took = started.elapsed();
-            if answer.0 != StatusCode::SERVICE_UNAVAILABLE || answer.1["errors"][0]["code"] != "DATABASE_BUSY" {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        (answer.0, answer.1, took)
-    }
-
     /// A started apply of `tree`, stopped at its lock.
     async fn apply_at_the_lock(self: &Arc<Self>, tree: &Tree) -> tokio::task::JoinHandle<(StatusCode, Value)> {
         let (status, plan) = self.plan(&self.a, self.a.admin, tree, json!({})).await;
@@ -1116,39 +1097,6 @@ async fn a_definition_change_waits_for_an_apply(pool: PgPoolOptions, connect: Pg
     definition.await.unwrap();
     let (status, plan) = queued.await.unwrap();
     assert_eq!(status, StatusCode::OK, "{plan}");
-}
-
-/// Race A7: the largest plan the bound allows applies inside the deadline, in time linear in its
-/// steps. The type is outside the administrator footprint: such a plan has the shorter deadline.
-#[sqlx::test(migrations = false)]
-#[ignore = "minutes of work: the nightly suite runs it"]
-async fn the_largest_apply_is_linear(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
-    let batch = |tree: &mut Tree, prefix: &str, count: usize| {
-        for i in 0..count {
-            let name = format!("{prefix}{i}");
-            let item = json!({"name": name, "displayName": name, "items": []});
-            tree.add(&item_path("ui-menus", &name), item);
-        }
-    };
-    let mut small = Tree(Vec::new());
-    batch(&mut small, "small", 1_000);
-    let (status, plan) = h.plan(&h.a, h.a.admin, &small, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let (status, applied, thousand) = h.apply_converged(&small, &plan).await;
-    assert_eq!(status, StatusCode::CREATED, "{applied}");
-
-    let mut large = Tree(Vec::new());
-    batch(&mut large, "large", 10_000);
-    let (status, plan) = h.plan(&h.a, h.a.admin, &large, json!({"mode": "merge"})).await;
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let (status, applied, ten_thousand) = h.apply_converged(&large, &plan).await;
-    assert_eq!(status, StatusCode::CREATED, "{applied}");
-    assert!(ten_thousand < Duration::from_secs(120), "{ten_thousand:?}");
-    assert!(
-        ten_thousand < thousand * 15,
-        "1000: {thousand:?}, 10000: {ten_thousand:?}"
-    );
 }
 
 /// What applying the whole tree takes: admission, and the grant types' read.
