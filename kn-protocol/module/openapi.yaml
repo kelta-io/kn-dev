@@ -275,6 +275,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: false
@@ -339,6 +340,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -393,6 +395,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -446,6 +449,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: true
@@ -538,6 +542,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: Kn-Access-Token
         in: header
         required: false
