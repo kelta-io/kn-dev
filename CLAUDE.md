@@ -13,8 +13,8 @@ in the same PR.
 
 1. **Find the slice spec** in `specs/<phase>/<slice>.md`. No spec, no code: the spec
    comes first (see Spec workflow).
-2. **Read the inventory rows** it covers (`inventory/features.yaml`) and the contracts in
-   `kn-protocol/`.
+2. **Read the inventory rows** it covers (`inventory/rows/<id>.yaml` where present, otherwise
+   `inventory/features.yaml`) and the contracts in `kn-protocol/`.
 3. **Build from the spec, the contracts and the tests.** Open the reference code only to answer
    a question the spec leaves open; then fix the spec in the same PR.
 4. **Test.** Every rule in the spec's test map has a passing test: black-box rules in

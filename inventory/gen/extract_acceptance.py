@@ -135,7 +135,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=ROOT, help="the kn-dev checkout (default: this one)")
     ap.add_argument("--out", type=Path, help="the sources/ directory (default: <root>/inventory/sources)")
-    ap.add_argument("--sync-features", action="store_true", help="add missing test ids to features.yaml")
+    ap.add_argument("--sync-features", action="store_true", help="add missing test ids to owned feature row files")
     args = ap.parse_args()
 
     args.out = args.out or args.root / "inventory/sources"
@@ -151,7 +151,7 @@ def main() -> int:
     print(f"acceptance tests: {len(items)} ({', '.join(f'{k} {v}' for k, v in sorted(counts.items())) or 'none'})")
     if args.sync_features:
         features = args.out.parent / "features.yaml"
-        print(f"features.yaml: added {sync_features(items, features)} test ids")
+        print(f"feature rows: added {sync_features(items, features)} test ids")
     return 0
 
 
