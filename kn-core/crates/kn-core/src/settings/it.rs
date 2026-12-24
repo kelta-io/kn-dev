@@ -1457,6 +1457,12 @@ fn error_of(body: &Value) -> (String, Value) {
     )
 }
 
+/// `id` as the API serves and takes it (kn-dev spec p10/09 R1); this `Api` sends and reads the
+/// bytes as they are.
+fn wire(prefix: &str, id: Uuid) -> String {
+    kn_wire_id::encode(kn_wire_id::Prefix::parse(prefix).unwrap(), id)
+}
+
 fn id_of(body: &Value) -> String {
     body["data"]["id"].as_str().unwrap().to_owned()
 }
@@ -1664,7 +1670,7 @@ async fn api_write_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOp
     );
     assert_eq!(f.count("SELECT count(*) FROM setting_value").await, 0);
 
-    let other = Uuid::now_v7().to_string();
+    let other = wire("sva", Uuid::now_v7());
     let wrong = json!({"data": {"type": "setting-values", "id": other, "attributes": {"value": 1}}});
     let (_, body) = api
         .call(
@@ -1942,7 +1948,7 @@ fn own_body(key: &str, value: Value) -> Option<String> {
 }
 
 fn profile_body(key: &str, profile: Uuid, value: Value) -> Option<String> {
-    let linkage = json!({"data": {"type": "profiles", "id": profile}});
+    let linkage = json!({"data": {"type": "profiles", "id": wire("prf", profile)}});
     Some(
         json!({"data": {
             "type": "setting-values",
@@ -2085,6 +2091,98 @@ async fn user_values_write_no_history_and_no_event(pool: PgPoolOptions, connect:
     assert_eq!(f.count(versions).await, before_versions);
 }
 
+/// Kn-dev spec p10/09 R14, R21, R22, R26: a value's id, the scopes of an effective setting and a
+/// conflict's `meta.id` are wire ids, and a value is reached by its wire id alone.
+#[sqlx::test(migrations = false)]
+async fn settings_serve_and_take_wire_ids_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mate = add_mate(&f).await;
+    let sales = add_profile(&f, "Sales").await;
+    let mut seller = principal(&f.a, mate, &[], false, false);
+    seller.profile_id = Some(sales);
+    let api = Api::serve_with(&f, vec![("seller", seller)]).await;
+
+    let (status, body) = api.create("admin", PAGE, "tenant", None, json!(30)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = id_of(&body);
+    let (prefix, stored) = kn_wire_id::decode(&id).expect("a wire id");
+    assert_eq!(prefix.to_string(), "sva");
+    let known: Uuid = sqlx::query_scalar("SELECT id FROM setting_value WHERE scope = 'tenant' AND key = $1")
+        .bind(PAGE)
+        .fetch_one(&mut f.tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(stored, known, "the id is the row's");
+    let (_, again) = api.create("admin", PAGE, "tenant", None, json!(31)).await;
+    assert_eq!(again["errors"][0]["meta"]["id"], json!(id), "{again}");
+
+    // The bare UUID, and the right UUID under another prefix, name nothing.
+    for refused in [stored.to_string(), wire("prf", stored)] {
+        let path = format!("{VALUES}/{refused}");
+        assert_eq!(api.get(&path, "admin").await.0, StatusCode::NOT_FOUND, "{refused}");
+        assert_eq!(
+            api.update("admin", &refused, json!(1)).await.0,
+            StatusCode::NOT_FOUND,
+            "{refused}"
+        );
+        assert_eq!(api.delete(&refused, "admin").await, StatusCode::NOT_FOUND, "{refused}");
+    }
+    let bare = json!({"data": {
+        "type": "setting-values",
+        "attributes": {"key": PAGE, "scope": "profile", "value": 32},
+        "relationships": {"profileId": {"data": {"type": "profiles", "id": sales}}},
+    }});
+    let (status, body) = api
+        .call(Method::POST, VALUES, Some("admin"), Some(bare.to_string()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/relationships/profileId")
+    );
+    let (status, body) = api
+        .get(&format!("{VALUES}?filter[orgNodeId]={}", Uuid::now_v7()), "admin")
+        .await;
+    assert_eq!(
+        (status, error_of(&body).0.as_str()),
+        (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        "{body}"
+    );
+
+    // Each scope's id carries its own collection's prefix.
+    let (status, body) = api
+        .call(
+            Method::POST,
+            VALUES,
+            Some("admin"),
+            profile_body(PAGE, sales, json!(32)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, own, _) = api
+        .send(Method::POST, OWN, Some("seller"), own_body(PAGE, json!(33)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert!(id_of(&own).starts_with("sva_"), "{own}");
+    let (_, body) = api.get(&format!("/api/me/settings/{PAGE}"), "seller").await;
+    assert_eq!(
+        body["data"]["attributes"]["source"]["scopeId"],
+        json!(wire("usr", mate)),
+        "{body}"
+    );
+    let preview = format!("/api/admin/settings/{PAGE}?profileId={}", wire("prf", sales));
+    let (_, body) = api.get(&preview, "admin").await;
+    let chain = body["data"]["attributes"]["chain"].as_array().unwrap();
+    let scope_id = |scope: &str| {
+        let entry = chain.iter().find(|entry| entry["scope"] == scope);
+        entry.map_or(Value::Null, |entry| entry["scopeId"].clone())
+    };
+    assert_eq!(scope_id("profile"), json!(wire("prf", sales)), "{body}");
+    assert_eq!(scope_id("tenant"), json!(wire("tnt", f.a.id().as_uuid())), "{body}");
+    assert_eq!(scope_id("tier"), json!("PROFESSIONAL"), "a tier's id is its code");
+    api.stop().await;
+}
+
 /// R8, C10: user over profile over tenant; two profiles hold one key; a profile's delete takes
 /// its values with it, and a profile value keeps its history and event.
 #[sqlx::test(migrations = false)]
@@ -2119,7 +2217,10 @@ async fn precedence_walks_user_profile_tenant(pool: PgPoolOptions, connect: PgCo
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["data"]["attributes"]["scope"], json!("profile"));
-        assert_eq!(body["data"]["relationships"]["profileId"]["data"]["id"], json!(profile));
+        assert_eq!(
+            body["data"]["relationships"]["profileId"]["data"]["id"],
+            json!(wire("prf", profile))
+        );
     }
     assert_eq!(f.count("SELECT count(*) FROM record_version").await, versions + 2);
     assert_eq!(read("seller").await, (json!(31), json!("profile")));
@@ -2136,17 +2237,23 @@ async fn precedence_walks_user_profile_tenant(pool: PgPoolOptions, connect: PgCo
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
     let (_, preview) = api
-        .get(&format!("/api/admin/settings/{PAGE}?profileId={support}"), "admin")
+        .get(
+            &format!("/api/admin/settings/{PAGE}?profileId={}", wire("prf", support)),
+            "admin",
+        )
         .await;
     assert_eq!(preview["data"]["attributes"]["value"], json!(32), "{preview}");
     let (_, plain) = api.get(&format!("/api/admin/settings/{PAGE}"), "admin").await;
     assert_eq!(plain["data"]["attributes"]["value"], json!(30), "{plain}");
     let unknown = Uuid::now_v7();
-    let (status, body) = api
-        .get(&format!("/api/admin/settings/{PAGE}?profileId={unknown}"), "admin")
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["errors"][0]["source"]["parameter"], json!("profileId"));
+    // An unknown profile, and a known one by its bare UUID (kn-dev spec p10/09 R26).
+    for sent in [wire("prf", unknown), support.to_string()] {
+        let (status, body) = api
+            .get(&format!("/api/admin/settings/{PAGE}?profileId={sent}"), "admin")
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{sent}: {body}");
+        assert_eq!(body["errors"][0]["source"]["parameter"], json!("profileId"));
+    }
     let (status, body) = api
         .call(
             Method::POST,

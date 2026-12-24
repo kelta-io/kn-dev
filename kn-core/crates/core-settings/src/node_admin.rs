@@ -59,13 +59,13 @@ impl NodeAdmin {
         let Some(binding) = call.principal.org_node else {
             return Ok(None);
         };
-        let failed = |failure| call.fail_all(api::errors_of(failure));
+        let failed = |failure| call.failure(failure);
         let keys = state.service.node_admin_keys().await.map_err(failed)?;
         let reach = state
             .service
             .subtree(&call.principal.tenant, binding)
             .await
-            .map_err(|failure| call.fail_all(api::errors_of(failure)))?;
+            .map_err(|failure| call.failure(failure))?;
         Ok(Some(Self { keys, reach }))
     }
 
@@ -94,7 +94,7 @@ pub(crate) fn refused() -> ErrorObject {
 }
 
 /// `400 orgNodeNotInReach` at the write's node (R29).
-fn not_in_reach(node: Uuid) -> ErrorObject {
+fn not_in_reach(node: &str) -> ErrorObject {
     api::error(
         StatusCode::BAD_REQUEST,
         NOT_IN_REACH,
@@ -123,7 +123,7 @@ pub(crate) async fn check_write(
         return Err(call.fail(api::invalid_payload("An org-node value names its node", NODE_POINTER)));
     };
     if !admin.reaches(node) {
-        return Err(call.fail(not_in_reach(node)));
+        return Err(call.fail(not_in_reach(&call.wire(api::ORG_NODES, node))));
     }
     let (Some(choices), Some(value)) = (admin.choices_of(key), value) else {
         return Ok(());
@@ -154,7 +154,7 @@ async fn choices_at(state: &ApiState, call: &Call, choices: &str, node: Uuid) ->
         .service
         .node_path(&call.principal.tenant, node)
         .await
-        .map_err(|failure| call.fail_all(api::errors_of(failure)))?;
+        .map_err(|failure| call.failure(failure))?;
     let Some(path) = path else {
         return Ok(Vec::new());
     };
@@ -194,7 +194,7 @@ async fn list_choices(
     let key = named("key").ok_or_else(|| call.fail(bad_parameter("filter[key]", "filter[key] is required")))?;
     let node =
         named("orgNode").ok_or_else(|| call.fail(bad_parameter("filter[orgNode]", "filter[orgNode] is required")))?;
-    let node = api::stored_id(&state, "org-nodes", node).ok_or_else(|| {
+    let node = call.stored_id(api::ORG_NODES, node).ok_or_else(|| {
         call.fail(bad_parameter(
             "filter[orgNode]",
             "filter[orgNode] must be an org node id",
@@ -207,7 +207,7 @@ async fn list_choices(
             .service
             .node_admin_keys()
             .await
-            .map_err(|failure| call.fail_all(api::errors_of(failure)))?,
+            .map_err(|failure| call.failure(failure))?,
     };
     let view = state.service.settings().platform();
     let definition = view.definition(key).filter(|d| authz::admin_sees(&call.principal, d));
@@ -229,7 +229,7 @@ async fn list_choices(
                     .service
                     .node_path(tenant, node)
                     .await
-                    .map_err(|failure| call.fail_all(api::errors_of(failure)))?
+                    .map_err(|failure| call.failure(failure))?
                     .is_some()
         }
     };
@@ -252,7 +252,7 @@ async fn list_choices(
                 .service
                 .display_names(tenant, collection, &names)
                 .await
-                .map_err(|failure| call.fail_all(api::errors_of(failure)))?,
+                .map_err(|failure| call.failure(failure))?,
         ),
         None => None,
     };

@@ -14,8 +14,8 @@ use core_authz::error::ApiError;
 use core_config::plan::{Action, Plan, PlanError};
 use core_metadata::config::{ConfigTypes, Ownership, Snapshot};
 use core_metadata::graph::NodeId;
-use core_model::ModuleWrite;
 use core_model::canonical::to_canonical_string;
+use core_model::{ModuleWrite, Prefixes};
 use kn_routes::module::{Access, ModuleRoute, ModuleRoutesFile};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
@@ -1003,7 +1003,13 @@ pub fn requires(manifest: &Value, providers: &[Provided]) -> (Vec<Value>, Vec<Fi
 /// version (`before`) provides; the upgrade plan when the new version drops such a port or
 /// provides it at a version below the dependant's. `meta.dependants` lists
 /// `{tenantModule, moduleId, port, version}`. Disabling is never refused: it is the kill switch.
-pub fn in_use(module_id: &str, before: &Value, after: Option<&Value>, dependants: &[Required]) -> Option<Finding> {
+pub fn in_use(
+    prefixes: &Prefixes,
+    module_id: &str,
+    before: &Value,
+    after: Option<&Value>,
+    dependants: &[Required],
+) -> Option<Finding> {
     let old = provides(module_id, before);
     let new = after.map(|manifest| provides(module_id, manifest));
     let blocked: Vec<Value> = dependants
@@ -1015,7 +1021,7 @@ pub fn in_use(module_id: &str, before: &Value, after: Option<&Value>, dependants
         })
         .map(|d| {
             json!({
-                "tenantModule": d.tenant_module.to_string(),
+                "tenantModule": prefixes.wire(installs::TYPE, &d.tenant_module.to_string()),
                 "moduleId": d.module_id,
                 "port": d.port,
                 "version": d.version,

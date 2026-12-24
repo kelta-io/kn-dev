@@ -199,7 +199,7 @@ async fn crud_and_history(pool: PgPoolOptions, connect: PgConnectOptions) {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let audit = format!(
-        "/{}/api/admin/config/audit?filter[configType][eq]={PROVIDERS}&filter[recordUUID][eq]={id}",
+        "/{}/api/admin/config/audit?filter[configType][eq]={PROVIDERS}&filter[recordId][eq]={id}",
         h.a.slug
     );
     let (status, history) = h.get(&audit, &h.a, h.a.admin).await;

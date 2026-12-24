@@ -91,7 +91,8 @@ paths:
         required: true
         schema:
           type: string
-          format: uuid
+          pattern: '^tmo_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: tmo
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
       responses:
         '200':
@@ -140,7 +141,8 @@ paths:
         required: true
         schema:
           type: string
-          format: uuid
+          pattern: '^tmo_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: tmo
       requestBody:
         required: true
         content:
@@ -192,7 +194,8 @@ paths:
         required: true
         schema:
           type: string
-          format: uuid
+          pattern: '^tmo_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: tmo
       - name: confirmDestructive
         in: query
         required: false
@@ -386,7 +389,8 @@ paths:
         required: true
         schema:
           type: string
-          format: uuid
+          pattern: '^tma_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: tma
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
       responses:
         '200':

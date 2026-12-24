@@ -17,20 +17,6 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 /// core fails, which a loaded CI node's core-call timeout reaches) is asked again, as a person
 /// would; it renders no label, so it never stands in for a stale one.
 async fn sign_in_page(client: &Client) -> String {
-    for attempt in 1.. {
-        let (status, body) = sign_in_attempt(client).await;
-        if status == 503 && attempt < 5 {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            continue;
-        }
-        assert_eq!(status, 200, "attempt {attempt}: {body}");
-        return body;
-    }
-    unreachable!()
-}
-
-/// One authorize redirect and login page: the page's status and body.
-async fn sign_in_attempt(client: &Client) -> (u16, String) {
     let authorize = Client::issuer_path(&format!(
         "/oauth2/authorize?{}",
         form_urlencoded::Serializer::new(String::new())
@@ -46,13 +32,14 @@ async fn sign_in_attempt(client: &Client) -> (u16, String) {
             ])
             .finish()
     ));
-    let started = client.send("GET", &authorize, &[], None).await;
+    let started = client.get_when_ready(&authorize, &[]).await;
     assert_eq!(started.status, 302, "{}", started.body);
     // The redirect names the shared issuer's origin; the path is asked of this replica.
     let location = started.location.as_deref().unwrap();
     let login = &location[location.find("/auth/").expect("a login path under the issuer")..];
-    let page = client.send("GET", login, &started.cookies, None).await;
-    (page.status, page.body)
+    let page = client.get_when_ready(login, &started.cookies).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    page.body
 }
 
 /// Spec p5/02 R3, C7: kn-identity reads the sign-in data from core on every render, with no

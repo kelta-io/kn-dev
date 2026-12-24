@@ -100,6 +100,8 @@ const KN_VOCABULARY = [
   'x-kn-value-format',
   'x-kn-schema-from',
   'x-kn-immutable',
+  'x-kn-id-prefix',
+  'x-kn-internal-id',
   'x-kn-unique',
   'x-kn-derived',
   'x-kn-env',

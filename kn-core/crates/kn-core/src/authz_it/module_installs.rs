@@ -974,6 +974,25 @@ async fn an_uninstall_retires_the_principal_and_frees_the_version(pool: PgPoolOp
         "{body}"
     );
     assert_eq!(body["errors"][0]["meta"]["tenantModule"], json!(install));
+    // A version, an install and an apply are served and reached by their wire ids alone (kn-dev
+    // spec p10/09 R14, R21, R26).
+    for (collection, prefix, id) in [
+        (VERSIONS, "mvr", version.parse().unwrap()),
+        ("tenant-modules", "tmo", install),
+        ("tenant-module-applies", "tma", apply),
+    ] {
+        let wired = kn_wire_id::encode(kn_wire_id::Prefix::parse(prefix).unwrap(), id);
+        let path = |id: &str| format!("{}/{id}", api_path(&f.h.b, collection));
+        let (status, body) = raw(&f.h, &path(&wired), &f.h.b, f.h.b.admin).await;
+        assert_eq!(status, StatusCode::OK, "{collection}: {body}");
+        assert_eq!(body["data"]["id"], json!(wired), "{collection}");
+        assert!(
+            body["data"]["links"]["self"].as_str().unwrap().ends_with(&wired),
+            "{body}"
+        );
+        let (status, body) = raw(&f.h, &path(&id.to_string()), &f.h.b, f.h.b.admin).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{collection}: {body}");
+    }
 
     let applied = f.applied(&uninstall_of(install, true), true).await;
     assert_eq!(applied["data"]["attributes"]["operation"], "uninstall");

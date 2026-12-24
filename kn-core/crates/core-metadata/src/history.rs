@@ -624,9 +624,9 @@ pub enum AuditPosition<'a> {
 pub struct AuditQuery<'a> {
     /// The config types the caller may read: no other type's version is ever read.
     pub types: &'a [String],
-    /// `filter[recordUUID][eq]`, or the record of one entry.
+    /// `filter[recordId][eq]`, or the record of one entry.
     pub record_id: Option<Uuid>,
-    /// `filter[actorUUID][eq]`.
+    /// `filter[actorId][eq]`.
     pub actor: Option<Uuid>,
     /// One entry: its version's id.
     pub entry: Option<Uuid>,

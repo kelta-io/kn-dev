@@ -175,23 +175,27 @@
           }
         },
         {
-          "name": "filter[recordUUID][eq]",
+          "name": "filter[recordId][eq]",
           "in": "query",
           "required": false,
           "family": "filter",
+          "description": "A record's wire id (kn-dev spec p10/09 R23). Its prefix names the collection, so it needs no `filter[configType][eq]`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         },
         {
-          "name": "filter[actorUUID][eq]",
+          "name": "filter[actorId][eq]",
           "in": "query",
           "required": false,
           "family": "filter",
+          "description": "A user's wire id (kn-dev spec p10/09 R23).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^usr_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "usr"
           }
         },
         {
@@ -274,9 +278,10 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "The entry id, `<configType>/<recordUUID>/<historyUUID>`, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.",
+          "description": "The entry id, `<configType>/<recordId>/<versionId>` with the record's and the version's wire ids, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*/[a-z]{3}_[0-9A-Za-z]{22}/rvn_[0-9A-Za-z]{22}$"
           }
         }
       ],
@@ -1149,7 +1154,8 @@
           "description": "The values of one org node (kn-dev spec p9/08 R5).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^org_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "org"
           }
         }
       ],
@@ -1207,9 +1213,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -1239,9 +1247,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -1277,9 +1287,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -1382,7 +1394,8 @@
           "required": false,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^prf_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "prf"
           }
         },
         {
@@ -1391,7 +1404,8 @@
           "required": false,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^org_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "org"
           }
         }
       ],
@@ -4140,9 +4154,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -4170,9 +4186,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -4206,9 +4224,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "A stored value's id (a UUID; anything else is `404`).",
+          "description": "A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).",
           "schema": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^sva_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sva"
           }
         }
       ],
@@ -4987,8 +5007,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
-            "x-kn-id-prefix": "from-type"
+            "pattern": "^mvr_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "mvr"
           }
         },
         {
@@ -5030,8 +5050,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
-            "x-kn-id-prefix": "from-type"
+            "pattern": "^mvr_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "mvr"
           }
         }
       ],
@@ -6767,7 +6787,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^tma_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "tma"
           }
         },
         {
@@ -7148,7 +7169,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^tmo_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "tmo"
           }
         },
         {
@@ -7190,7 +7212,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^tmo_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "tmo"
           }
         }
       ],
@@ -18104,13 +18127,13 @@
               "tenantModule": {
                 "data": {
                   "type": "tenant-modules",
-                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                  "id": "tmo_02ybpFej9g3Uu89blVma8x"
                 }
               },
               "moduleVersion": {
                 "data": {
                   "type": "module-versions",
-                  "id": "0193f6d4-0000-7000-8000-000000000001"
+                  "id": "mvr_02ybx4kxH9AnAbUkbqdbph"
                 }
               }
             }
@@ -18167,7 +18190,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^tmd_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "tmd"
                         }
                       }
                     }
@@ -18186,7 +18210,7 @@
               "deadLetter": {
                 "data": {
                   "type": "tenant-module-dead-letters",
-                  "id": "0193f5c0-0000-7000-8000-000000000020"
+                  "id": "tmd_02ybpg41KKvqksSLKY4d7I"
                 }
               }
             }
@@ -18239,7 +18263,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^tmo_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "tmo"
                         }
                       }
                     }
@@ -18258,7 +18283,7 @@
               "tenantModule": {
                 "data": {
                   "type": "tenant-modules",
-                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                  "id": "tmo_02ybpFej9g3Uu89blVma8x"
                 }
               }
             }
@@ -18286,7 +18311,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             }
           }
         }
@@ -18453,7 +18479,7 @@
               "moduleVersion": {
                 "data": {
                   "type": "module-versions",
-                  "id": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b"
+                  "id": "mvr_02ybot0mySb7zefvpq6oLz"
                 }
               }
             }
@@ -18469,13 +18495,13 @@
               "tenantModule": {
                 "data": {
                   "type": "tenant-modules",
-                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                  "id": "tmo_02ybpFej9g3Uu89blVma8x"
                 }
               },
               "moduleVersion": {
                 "data": {
                   "type": "module-versions",
-                  "id": "0193f6d4-0000-7000-8000-000000000001"
+                  "id": "mvr_02ybx4kxH9AnAbUkbqdbph"
                 }
               }
             }
@@ -18492,7 +18518,7 @@
               "tenantModule": {
                 "data": {
                   "type": "tenant-modules",
-                  "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b"
+                  "id": "tmo_02ybpFej9g3Uu89blVma8x"
                 }
               }
             }
@@ -18566,7 +18592,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^tmo_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "tmo"
             },
             "attributes": {
               "type": "object",
@@ -18589,7 +18616,7 @@
         {
           "data": {
             "type": "tenant-modules",
-            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+            "id": "tmo_02ybpFej9g3Uu89blVma8x",
             "attributes": {
               "enabled": false
             }
@@ -18598,7 +18625,7 @@
         {
           "data": {
             "type": "tenant-modules",
-            "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+            "id": "tmo_02ybpFej9g3Uu89blVma8x",
             "attributes": {
               "settings": {
                 "region": "us"
@@ -19057,7 +19084,7 @@
               "profileId": {
                 "data": {
                   "type": "profiles",
-                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0102"
+                  "id": "prf_031TlqHo9sxXXgofFPdqUs"
                 }
               }
             }
@@ -19075,7 +19102,7 @@
               "orgNodeId": {
                 "data": {
                   "type": "org-nodes",
-                  "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0201"
+                  "id": "org_031TlqHo9sxXXgofFPdqYz"
                 }
               }
             }
@@ -19103,7 +19130,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^org_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "org"
             }
           }
         }
@@ -19129,7 +19157,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^prf_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "prf"
             }
           }
         }

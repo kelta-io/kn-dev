@@ -17,16 +17,19 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::Actor;
 use kn_db::{TenantId, TenantScope};
-use kn_jsonapi::{Document, LinkBuilder, QueryParams, Relationship, Rendered, Resource, Source};
+use kn_jsonapi::{Document, QueryParams, Relationship, Rendered, Resource, Source};
 use kn_service::{Routes, TenantStatus};
 use kn_settings::{Definition, SETTING_VALUES, Scope};
 use serde_json::{Value, json};
 
 use crate::api::{
-    ApiState, Call, Errors, LIST, NONE, Read, RequestHead, admin_items, attributes, error, errors_of, filters,
-    guard_refused, invalid_payload, keys_of, not_found, platform_admin, self_link, unavailable, value_not_found,
+    ApiState, Call, Errors, LIST, NONE, Read, RequestHead, admin_items, attributes, error, filters, guard_refused,
+    invalid_payload, keys_of, not_found, platform_admin, self_link, unavailable, value_not_found,
 };
 use crate::service::{StoredValue, Target};
+
+/// The resource type of the target tenant.
+const TENANTS: &str = "tenants";
 
 /// The routes on `routes`.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -81,7 +84,8 @@ async fn target(state: &ApiState, call: &Call, id: &str, write: bool) -> Result<
     let Some(tenants) = &state.tenants else {
         return Err(call.fail(unavailable("Tenants are not available")));
     };
-    let tenant = crate::api::stored_id(state, "tenants", id)
+    let tenant = call
+        .stored_id(TENANTS, id)
         .and_then(|uuid| TenantId::from_uuid(uuid).ok())
         .ok_or_else(|| tenant_not_found(call, id))?;
     match tenants.status(tenant).await {
@@ -150,8 +154,9 @@ async fn get_setting(
 }
 
 /// A tenant value as a nested `setting-values` resource, with the relationship `tenant`.
-fn value_resource(value: &StoredValue, tenant: &str, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
-    let id = value.id.to_string();
+fn value_resource(value: &StoredValue, tenant: &str, call: &Call) -> Result<Value, kn_jsonapi::DocumentError> {
+    let id = call.wire(SETTING_VALUES, value.id);
+    let links = call.links();
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
         .attribute("key", json!(value.key))
         .attribute("scope", json!(value.scope.as_str()))
@@ -171,11 +176,7 @@ fn value_resource(value: &StoredValue, tenant: &str, links: &LinkBuilder) -> Res
 }
 
 async fn tenant_values(state: &ApiState, call: &Call, scope: &TenantScope) -> Result<Vec<StoredValue>, Errors> {
-    let values = state
-        .service
-        .values(scope)
-        .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+    let values = state.service.values(scope).await.map_err(|f| call.failure(f))?;
     Ok(values.into_iter().filter(|v| v.scope == Scope::Tenant).collect())
 }
 
@@ -192,7 +193,7 @@ async fn list_values(
         .await?
         .iter()
         .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
-        .map(|v| call.rendered(value_resource(v, &id, call.links())))
+        .map(|v| call.rendered(value_resource(v, &id, &call)))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["admin", "tenants", id.as_str(), SETTING_VALUES]);
     call.document(
@@ -203,13 +204,13 @@ async fn list_values(
 
 /// The target tenant's value `value`; `404` when it is not one of its tenant values.
 async fn stored(state: &ApiState, call: &Call, scope: &TenantScope, value: &str) -> Result<StoredValue, Errors> {
-    let Some(uuid) = crate::api::stored_id(state, SETTING_VALUES, value) else {
+    let Some(uuid) = call.stored_id(SETTING_VALUES, value) else {
         return Err(call.fail(value_not_found(value)));
     };
     match state.service.value(scope, uuid).await {
         Ok(Some(found)) if found.scope == Scope::Tenant => Ok(found),
         Ok(_) => Err(call.fail(value_not_found(value))),
-        Err(failure) => Err(call.fail_all(errors_of(failure))),
+        Err(failure) => Err(call.failure(failure)),
     }
 }
 
@@ -221,7 +222,7 @@ async fn get_value(
     let call = platform_admin(&state, &head, &slug).await?;
     let scope = target(&state, &call, &id, false).await?;
     let found = stored(&state, &call, &scope, &value).await?;
-    let data = call.rendered(value_resource(&found, &id, call.links()))?;
+    let data = call.rendered(value_resource(&found, &id, &call))?;
     call.document(StatusCode::OK, Document::resource(data))
 }
 
@@ -231,7 +232,7 @@ fn checks(state: &ApiState, call: &Call, key: &str) -> Result<(), Errors> {
     let Some(definition) = view.definition(key) else {
         return Err(call.fail(not_found(key)));
     };
-    crate::service::scope_allowed(definition, Scope::Tenant).map_err(|f| call.fail_all(errors_of(f)))?;
+    crate::service::scope_allowed(definition, Scope::Tenant).map_err(|f| call.failure(f))?;
     guard_refused(call, definition)
 }
 
@@ -249,15 +250,15 @@ async fn written(state: &ApiState, call: &Call, scope: &TenantScope, tenant: &st
         .service
         .stored_id(key, &Target::Tenant(scope.clone()))
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .ok_or_else(missing)?;
     let value = state
         .service
         .value(scope, id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .ok_or_else(missing)?;
-    call.rendered(value_resource(&value, tenant, call.links()))
+    call.rendered(value_resource(&value, tenant, call))
 }
 
 async fn create_value(
@@ -310,7 +311,7 @@ async fn create_value(
         .service
         .stored_id(&key, &target_value)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     if let Some(existing) = existing {
         return Err(call.fail(
             error(
@@ -318,7 +319,7 @@ async fn create_value(
                 "CONFLICT",
                 format!("Setting '{key}' already has a value at scope 'tenant'; update it instead"),
             )
-            .with_meta("id", json!(existing.to_string()))
+            .with_meta("id", json!(call.wire(SETTING_VALUES, existing)))
             .with_meta("setting", json!(key)),
         ));
     }
@@ -332,7 +333,7 @@ async fn create_value(
             value,
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     security(&call, "tenant.setting.create", scope.id(), &key);
     let data = written(&state, &call, &scope, &id, &key).await?;
     let location = data["links"]["self"].as_str().unwrap_or_default().to_owned();
@@ -373,7 +374,7 @@ async fn update_value(
             value,
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     security(&call, "tenant.setting.update", scope.id(), &found.key);
     let data = written(&state, &call, &scope, &id, &found.key).await?;
     call.document(StatusCode::OK, Document::resource(data))
@@ -399,7 +400,7 @@ async fn delete_value(
             &Target::Tenant(scope.clone()),
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     security(&call, "tenant.setting.delete", scope.id(), &found.key);
     Ok(Rendered::no_content().into_response())
 }

@@ -254,7 +254,12 @@ macro_rules! run {
 }
 
 impl TemplateHooks {
-    async fn checks(&self, tx: &mut Tx<'_, '_>, after: &Record) -> Result<Vec<FieldError>, WriteError> {
+    async fn checks(
+        &self,
+        prefixes: &core_model::Prefixes,
+        tx: &mut Tx<'_, '_>,
+        after: &Record,
+    ) -> Result<Vec<FieldError>, WriteError> {
         let mut problems = Vec::new();
         if after.get(NODE_TYPE).and_then(Value::as_str) == Some(ROOT_TYPE) {
             problems.push(at(
@@ -278,7 +283,7 @@ impl TemplateHooks {
                 match core_settings::service::value_ok(definition, value, Scope::OrgNode, &view) {
                     Ok(()) => None,
                     Err(failure) => Some(KeyProblem::Invalid(
-                        core_settings::hooks::field_errors(&failure)
+                        core_settings::hooks::field_errors(prefixes, &failure)
                             .first()
                             .map_or_else(|| "VALIDATION_FAILED".to_owned(), |e| e.code().to_owned()),
                     )),
@@ -326,12 +331,12 @@ impl TemplateHooks {
 impl ValidatorHook for TemplateHooks {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         _before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
-        async move { self.checks(tx, after).await }.boxed()
+        async move { self.checks(context.registry.prefixes(), tx, after).await }.boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {

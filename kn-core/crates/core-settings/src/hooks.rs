@@ -17,12 +17,14 @@ use core_metadata::hooks::{
 };
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
-use core_model::Collection;
+use core_model::{Collection, Prefixes};
 use futures::future::BoxFuture;
 use kn_db::TenantId;
 use kn_settings::{DEFAULT_TIER_KEY, Registry, SETTING_VALUES, Scope, Settings, TENANTS, View};
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
+use crate::api::{ORG_NODES, PROFILES};
 use crate::service::{self, SettingsFailure};
 
 /// The field of a value's profile.
@@ -290,7 +292,8 @@ fn budget_cross_check(view: &kn_settings::View, key: &str, value: &Value) -> Opt
 struct ValueValidator(Arc<Settings>);
 
 /// The field errors of a refused settings write, as the generic CRUD path reports them.
-pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
+pub fn field_errors(prefixes: &Prefixes, failure: &SettingsFailure) -> Vec<FieldError> {
+    let wire = |collection: &str, id: &Uuid| prefixes.wire(collection, &id.to_string());
     let meta = |key: &str| {
         let mut meta = Map::new();
         meta.insert("setting".into(), json!(key));
@@ -312,7 +315,10 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             vec![FieldError::new("tier", "enum", format!("{code} names no tier")).with_meta(meta(key))]
         }
         SettingsFailure::UnknownOrgNode { key, id } => {
-            vec![FieldError::new(NODE_FIELD, "enum", format!("{id} names no org node")).with_meta(meta(key))]
+            vec![
+                FieldError::new(NODE_FIELD, "enum", format!("{} names no org node", wire(ORG_NODES, id)))
+                    .with_meta(meta(key)),
+            ]
         }
         SettingsFailure::OrgNodeIsRoot { key } => vec![
             FieldError::new(
@@ -323,7 +329,14 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             .with_meta(meta(key)),
         ],
         SettingsFailure::UnknownProfile { key, id } => {
-            vec![FieldError::new(PROFILE_FIELD, "enum", format!("{id} names no profile")).with_meta(meta(key))]
+            vec![
+                FieldError::new(
+                    PROFILE_FIELD,
+                    "enum",
+                    format!("{} names no profile", wire(PROFILES, id)),
+                )
+                .with_meta(meta(key)),
+            ]
         }
         SettingsFailure::Stored { key, .. } => {
             vec![FieldError::new("key", "unique", format!("{key} already has a value")).with_meta(meta(key))]
@@ -403,7 +416,7 @@ impl ValidatorHook for ValueValidator {
                 .and_then(|d| service::value_ok(d, &value, scope, &view).map(|()| d));
             let types = match checked {
                 Ok(definition) => service::tenant_credential_types(&definition.schema),
-                Err(failure) => return Ok(field_errors(&failure)),
+                Err(failure) => return Ok(field_errors(context.registry.prefixes(), &failure)),
             };
             // Kn-dev spec p4/11 → Limits: a write's wasm budget never outlives its request or its
             // transaction, whichever of the three values is written.
@@ -417,7 +430,7 @@ impl ValidatorHook for ValueValidator {
             if let (Some(types), Value::String(name), Tx::Tenant(tenant)) = (types, &value, &mut *tx)
                 && let Err(failure) = service::check_tenant_credential(tenant, name, &types).await
             {
-                return Ok(field_errors(&failure));
+                return Ok(field_errors(context.registry.prefixes(), &failure));
             }
             Ok(Vec::new())
         })

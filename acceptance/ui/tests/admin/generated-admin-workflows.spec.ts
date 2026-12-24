@@ -51,7 +51,7 @@ test.describe('P2.19 generated administration workflows', forSlice('p2/19'), () 
       await audit.getByLabel(/^(configuration )?type$/i).selectOption(TYPE);
       await audit.getByLabel(/^item id$/i).fill(id);
       await audit.getByLabel(/^per page$/i).selectOption('1');
-      const filtered = page.waitForResponse((r) => isAudit(r.url()) && new URL(r.url()).searchParams.get('filter[recordUUID][eq]') === id);
+      const filtered = page.waitForResponse((r) => isAudit(r.url()) && new URL(r.url()).searchParams.get('filter[recordId][eq]') === id);
       await audit.getByRole('button', { name: /^apply$/i }).click();
       expect((await filtered).status()).toBe(200);
       await expect(audit.getByTestId('config-audit-entry')).toHaveCount(1);

@@ -37,7 +37,8 @@ info:
 
     **Filters** (spec p2/40 rule 2: exactly these, anything else 400 `INVALID_QUERY` with
     `source.parameter`): `filter[configType][eq]` (a config type the caller may read; any
-    other value is 400), `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]` and
+    other value is 400), `filter[recordId][eq]`, `filter[actorId][eq]` (wire ids; a bare UUID or another
+    prefix is 400 with `meta.reason`, kn-dev spec p10/09 R23), `filter[since]` and
     `filter[until]` (RFC 3339 instants; `since` inclusive, `until` exclusive), `filter[before]`,
     `filter[after]`. Without
     `filter[until]` the bound is the request's time; without `filter[since]` it is `until`
@@ -63,8 +64,8 @@ paths:
       summary: One live page of the setup audit trail, newest first.
       parameters:
         - { name: 'filter[configType][eq]', in: query, required: false, schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/typeName' } }
-        - { name: 'filter[recordUUID][eq]', in: query, required: false, schema: { type: string, format: uuid } }
-        - { name: 'filter[actorUUID][eq]', in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: 'filter[recordId][eq]', in: query, required: false, description: 'A record''s wire id (kn-dev spec p10/09 R23). Its prefix names the collection, so it needs no `filter[configType][eq]`.', schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+        - { name: 'filter[actorId][eq]', in: query, required: false, description: 'A user''s wire id (kn-dev spec p10/09 R23).', schema: { type: string, pattern: '^usr_[0-9A-Za-z]{22}$', x-kn-id-prefix: usr } }
         - { name: 'filter[since]', in: query, required: false, schema: { type: string, format: date-time } }
         - { name: 'filter[until]', in: query, required: false, schema: { type: string, format: date-time } }
         - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
@@ -94,8 +95,8 @@ paths:
       - name: id
         in: path
         required: true
-        schema: { type: string }
-        description: 'The entry id, `<configType>/<recordUUID>/<historyUUID>`, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.'
+        schema: { type: string, pattern: '^[a-z][a-z0-9-]*/[a-z]{3}_[0-9A-Za-z]{22}/rvn_[0-9A-Za-z]{22}$' }
+        description: 'The entry id, `<configType>/<recordId>/<versionId>` with the record''s and the version''s wire ids, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.'
     get:
       operationId: getConfigAuditEntry
       x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}

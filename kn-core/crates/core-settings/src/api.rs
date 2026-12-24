@@ -15,6 +15,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use core_metadata::{Actor, FieldError};
+use core_model::{Prefixes, SystemCollectionRegistry};
 use futures::future::BoxFuture;
 use kn_jsonapi::{
     Document, ErrorMeta, ErrorObject, INVALID_QUERY, Identifier, LinkBuilder, Policy, QueryParams, Relationship,
@@ -36,10 +37,10 @@ use crate::quota::Quotas;
 use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
 
 /// The resource type of a value's profile.
-const PROFILES: &str = "profiles";
+pub(crate) const PROFILES: &str = "profiles";
 
 /// The resource type of a value's org node (kn-dev spec p9/08 R3).
-const ORG_NODES: &str = "org-nodes";
+pub(crate) const ORG_NODES: &str = "org-nodes";
 
 /// Where a write names a value's org node (kn-dev spec p9/08 R3).
 const NODE_POINTER: &str = "/data/relationships/orgNodeId";
@@ -307,7 +308,8 @@ pub(crate) fn internal() -> ErrorObject {
 }
 
 /// The errors of a refused write.
-pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
+fn errors_of(prefixes: &Prefixes, failure: SettingsFailure) -> Vec<ErrorObject> {
+    let wire = |collection: &str, id: Uuid| prefixes.wire(collection, &id.to_string());
     let setting = |e: ErrorObject, key: &str| e.with_meta("setting", json!(key));
     match failure {
         SettingsFailure::NotFound(key) => vec![not_found_in_body(&key)],
@@ -327,9 +329,13 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             &key,
         )],
         SettingsFailure::UnknownOrgNode { key, id } => vec![setting(
-            error(StatusCode::BAD_REQUEST, "enum", format!("{id} names no org node"))
-                .with_title(VALIDATION_ERROR)
-                .with_source(Source::Pointer(NODE_POINTER.into())),
+            error(
+                StatusCode::BAD_REQUEST,
+                "enum",
+                format!("{} names no org node", wire(ORG_NODES, id)),
+            )
+            .with_title(VALIDATION_ERROR)
+            .with_source(Source::Pointer(NODE_POINTER.into())),
             &key,
         )],
         SettingsFailure::OrgNodeIsRoot { key } => vec![setting(
@@ -343,9 +349,13 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             &key,
         )],
         SettingsFailure::UnknownProfile { key, id } => vec![setting(
-            error(StatusCode::BAD_REQUEST, "enum", format!("{id} names no profile"))
-                .with_title(VALIDATION_ERROR)
-                .with_source(Source::Pointer(PROFILE_POINTER.into())),
+            error(
+                StatusCode::BAD_REQUEST,
+                "enum",
+                format!("{} names no profile", wire(PROFILES, id)),
+            )
+            .with_title(VALIDATION_ERROR)
+            .with_source(Source::Pointer(PROFILE_POINTER.into())),
             &key,
         )],
         SettingsFailure::Stored { key, id } => vec![setting(
@@ -354,7 +364,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
                 "CONFLICT",
                 format!("Setting '{key}' already has a value; update it instead"),
             )
-            .with_meta("id", json!(id.to_string())),
+            .with_meta("id", json!(wire(SETTING_VALUES, id))),
             &key,
         )],
         SettingsFailure::Invalid { key, violations } => violations
@@ -445,9 +455,26 @@ pub(crate) struct Call {
     pub(crate) principal: Principal,
     pub(crate) authorization: Option<Arc<dyn core_metadata::UserAuthorization>>,
     pub(crate) amr: Option<Amr>,
+    registry: Arc<SystemCollectionRegistry>,
 }
 
 impl Call {
+    /// The refusal `failure` answers, its ids as wire ids.
+    pub(crate) fn failure(&self, failure: SettingsFailure) -> Errors {
+        self.fail_all(errors_of(self.registry.prefixes(), failure))
+    }
+
+    /// The wire id of `collection`'s record `id` (kn-dev spec p10/09 R14, R33).
+    pub(crate) fn wire(&self, collection: &str, id: Uuid) -> String {
+        self.registry.prefixes().wire(collection, &id.to_string())
+    }
+
+    /// The record of `collection` a request's wire id names (kn-dev spec p10/09 R21): `None` for a
+    /// malformed, wrong-prefix or bare id, which the caller answers as an unknown record.
+    pub(crate) fn stored_id(&self, collection: &str, id: &str) -> Option<Uuid> {
+        self.registry.prefixes().stored(collection, id).ok()
+    }
+
     pub(crate) fn fail(&self, error: ErrorObject) -> Errors {
         self.request.fail(error)
     }
@@ -489,16 +516,22 @@ pub fn request_id(headers: &HeaderMap) -> String {
 /// admitted it (kn-dev spec p9/04 R14, R15).
 pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
-    called(request, state.principals.authenticated(head).await)
+    let registry = state.service.pipeline().registry_arc();
+    called(request, registry, state.principals.authenticated(head).await)
 }
 
-fn called(request: Request, authenticated: Result<Authenticated, Refusal>) -> Result<Call, Errors> {
+fn called(
+    request: Request,
+    registry: Arc<SystemCollectionRegistry>,
+    authenticated: Result<Authenticated, Refusal>,
+) -> Result<Call, Errors> {
     match authenticated {
         Ok(authenticated) => Ok(Call {
             request,
             principal: authenticated.principal,
             authorization: authenticated.authorization,
             amr: authenticated.amr,
+            registry,
         }),
         Err(Refusal::Unauthorized) => Err(request.fail(unauthorized())),
         Err(Refusal::NoCredential) => Err(request.fail(error(
@@ -587,7 +620,7 @@ async fn me_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
         .service
         .own_values(&principal.tenant, principal.user_id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     let values = own.into_iter().map(|v| (v.key, v.value)).collect();
     let path = caller_path(state, call).await?;
     Ok(tenant_view(state, call)
@@ -607,7 +640,7 @@ pub(crate) async fn caller_path(state: &ApiState, call: &Call) -> Result<Vec<Uui
         .service
         .node_path(&call.principal.tenant, node)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .unwrap_or_default())
 }
 
@@ -690,15 +723,34 @@ pub(crate) enum Read {
     AdminOne,
 }
 
+/// The scope id a source or a chain entry shows (kn-dev spec p10/09 R33): a user's, a profile's, a
+/// node's or a tenant's as its wire id; a tier's code and `platform` as they are.
+fn wire_scope_id(call: &Call, scope: &str, id: Option<String>) -> Option<String> {
+    let collection = [
+        (Scope::User, "users"),
+        (Scope::Profile, PROFILES),
+        (Scope::OrgNode, ORG_NODES),
+        (Scope::Tenant, "tenants"),
+    ]
+    .into_iter()
+    .find(|(named, _)| named.as_str() == scope)
+    .map(|(_, collection)| collection);
+    match collection {
+        Some(collection) => id.map(|id| call.registry.prefixes().wire(collection, &id)),
+        None => id,
+    }
+}
+
 pub(crate) fn effective(
     view: &View,
     definition: &Definition,
     read: Read,
-    links: &LinkBuilder,
+    call: &Call,
     quota: Option<(&crate::quota::QuotaSpec, Option<&Value>)>,
 ) -> Result<Value, kn_jsonapi::DocumentError> {
+    let links = call.links();
     let key = &definition.key;
-    let (value, source) = match view.effective(key) {
+    let (value, mut source) = match view.effective(key) {
         // Kn-dev spec p9/08 R10: on `/api/me/**` a node's value names no node.
         Ok(effective) if read == Read::Me => (effective.value.clone(), SourceDoc::own(effective.source)),
         Ok(effective) => (effective.value.clone(), SourceDoc::from(effective.source)),
@@ -710,13 +762,17 @@ pub(crate) fn effective(
             },
         ),
     };
+    source.scope_id = wire_scope_id(call, source.scope, source.scope_id);
     let mut resource = Resource::new(EFFECTIVE_SETTINGS, key.as_str())
         .attribute("key", json!(key))
         .attribute("value", value)
         .attribute("source", json!(source));
     if read == Read::AdminOne
-        && let Ok(chain) = view.chain(key)
+        && let Ok(mut chain) = view.chain(key)
     {
+        for entry in &mut chain {
+            entry.scope_id = wire_scope_id(call, entry.scope, entry.scope_id.take());
+        }
         resource = resource.attribute("chain", json!(chain));
     }
     let self_link = if read == Read::Me {
@@ -756,7 +812,7 @@ async fn list_me(
         .definitions()
         .filter(|d| authz::me_sees(d))
         .filter(|d| keys.as_ref().is_none_or(|k| k.contains(&d.key)))
-        .map(|d| call.rendered(effective(&view, d, Read::Me, call.links(), None)))
+        .map(|d| call.rendered(effective(&view, d, Read::Me, &call, None)))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["me", "settings"]);
     call.document(
@@ -774,7 +830,7 @@ async fn get_me(
     let view = me_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::me_sees(d)) {
         Some(definition) => {
-            let data = call.rendered(effective(&view, definition, Read::Me, call.links(), None))?;
+            let data = call.rendered(effective(&view, definition, Read::Me, &call, None))?;
             call.document(StatusCode::OK, Document::resource(data))
         }
         None => Err(call.fail(not_found(&key))),
@@ -847,18 +903,6 @@ async fn get_admin(
     }
 }
 
-/// Settings routes accept their related records' wire IDs alongside the UUIDs used by existing callers.
-pub(crate) fn stored_id(state: &ApiState, collection: &str, id: &str) -> Option<Uuid> {
-    state
-        .service
-        .pipeline()
-        .registry()
-        .prefixes()
-        .stored(collection, id)
-        .ok()
-        .or_else(|| Uuid::try_parse(id).ok())
-}
-
 /// The profile `?profileId=` previews: `400` when it names no profile of the tenant.
 async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result<Option<Uuid>, Errors> {
     let Some((_, sent)) = query.pairs().iter().find(|(name, _)| name == PROFILE_FIELD) else {
@@ -874,12 +918,12 @@ async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result
             .with_source(Source::Parameter(PROFILE_FIELD.into())),
         )
     };
-    let id = stored_id(state, PROFILES, sent).ok_or_else(refused)?;
+    let id = call.stored_id(PROFILES, sent).ok_or_else(refused)?;
     let found = state
         .service
         .profile_exists(&call.principal.tenant, id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     if found { Ok(Some(id)) } else { Err(refused()) }
 }
 
@@ -899,12 +943,12 @@ async fn previewed_node(state: &ApiState, call: &Call, query: &QueryParams) -> R
             .with_source(Source::Parameter(NODE_FIELD.into())),
         )
     };
-    let id = stored_id(state, ORG_NODES, sent).ok_or_else(refused)?;
+    let id = call.stored_id(ORG_NODES, sent).ok_or_else(refused)?;
     state
         .service
         .node_path(&call.principal.tenant, id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .ok_or_else(refused)
 }
 
@@ -927,7 +971,7 @@ pub(crate) async fn admin_items(
                 .as_ref()
                 .and_then(|c| c.get(&d.key))
                 .map(|q| (&q.spec, usages.get(&d.key)));
-            call.rendered(effective(view, d, read, call.links(), quota))
+            call.rendered(effective(view, d, read, call, quota))
         })
         .collect()
 }
@@ -942,8 +986,8 @@ pub(crate) fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
 /// A stored value as a `setting-values` resource (kn-protocol `admin-setting-value.v1`): `tier`
 /// only on a tier value, the relationship `profileId` only on a profile value, `orgNodeId` only on
 /// an org-node value.
-pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
-    let id = value.id.to_string();
+fn value_resource(value: &StoredValue, call: &Call) -> Result<Value, kn_jsonapi::DocumentError> {
+    let id = call.wire(SETTING_VALUES, value.id);
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
         .attribute("key", json!(value.key))
         .attribute("scope", json!(value.scope.as_str()))
@@ -959,17 +1003,17 @@ pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result
     if let Some(profile) = value.profile {
         resource = resource.relationship(
             PROFILE_FIELD,
-            Relationship::to_one(Some(Identifier::new(PROFILES, profile.to_string()))),
+            Relationship::to_one(Some(Identifier::new(PROFILES, call.wire(PROFILES, profile)))),
         );
     }
     if let Some(node) = value.org_node {
         resource = resource.relationship(
             NODE_FIELD,
-            Relationship::to_one(Some(Identifier::new(ORG_NODES, node.to_string()))),
+            Relationship::to_one(Some(Identifier::new(ORG_NODES, call.wire(ORG_NODES, node)))),
         );
     }
     resource
-        .self_link(links.path(&["admin", SETTING_VALUES, id.as_str()]))
+        .self_link(call.links().path(&["admin", SETTING_VALUES, id.as_str()]))
         .build()
 }
 
@@ -999,16 +1043,28 @@ async fn list_values(
         .filter(|(f, _, _)| *f == "scope")
         .map(|(_, _, v)| *v)
         .collect();
-    let nodes: Vec<&str> = filters
+    let nodes = filters
         .iter()
         .filter(|(f, _, _)| *f == NODE_FIELD)
-        .map(|(_, _, v)| *v)
-        .collect();
+        .map(|(_, _, sent)| {
+            call.stored_id(ORG_NODES, sent).ok_or_else(|| {
+                let parameter = format!("filter[{NODE_FIELD}]");
+                call.fail(
+                    error(
+                        StatusCode::BAD_REQUEST,
+                        INVALID_QUERY,
+                        format!("{parameter} must be an org node id"),
+                    )
+                    .with_source(Source::Parameter(parameter)),
+                )
+            })
+        })
+        .collect::<Result<Vec<Uuid>, _>>()?;
     let values = state
         .service
         .values(&call.principal.tenant)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     let node_admin = NodeAdmin::of(&state, &call).await?;
     let items = values
         .iter()
@@ -1018,12 +1074,8 @@ async fn list_values(
         })
         .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
         .filter(|v| scopes.iter().all(|s| *s == v.scope.as_str()))
-        .filter(|v| {
-            nodes
-                .iter()
-                .all(|n| v.org_node.is_some_and(|node| n.eq_ignore_ascii_case(&node.to_string())))
-        })
-        .map(|v| call.rendered(value_resource(v, call.links())))
+        .filter(|v| nodes.iter().all(|n| v.org_node == Some(*n)))
+        .map(|v| call.rendered(value_resource(v, &call)))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["admin", SETTING_VALUES]);
     call.document(
@@ -1040,7 +1092,7 @@ async fn stored(
     node_admin: Option<&NodeAdmin>,
     id: &str,
 ) -> Result<StoredValue, Errors> {
-    let Some(uuid) = stored_id(state, SETTING_VALUES, id) else {
+    let Some(uuid) = call.stored_id(SETTING_VALUES, id) else {
         return Err(call.fail(value_not_found(id)));
     };
     let visible = |value: &StoredValue| match node_admin {
@@ -1050,7 +1102,7 @@ async fn stored(
     match state.service.value(&call.principal.tenant, uuid).await {
         Ok(Some(value)) if visible(&value) => Ok(value),
         Ok(_) => Err(call.fail(value_not_found(id))),
-        Err(failure) => Err(call.fail_all(errors_of(failure))),
+        Err(failure) => Err(call.failure(failure)),
     }
 }
 
@@ -1062,7 +1114,7 @@ async fn get_value(
     let call = admin_reader(&state, &head, &slug).await?;
     let node_admin = NodeAdmin::of(&state, &call).await?;
     let value = stored(&state, &call, node_admin.as_ref(), &id).await?;
-    let data = call.rendered(value_resource(&value, call.links()))?;
+    let data = call.rendered(value_resource(&value, &call))?;
     call.document(StatusCode::OK, Document::resource(data))
 }
 
@@ -1090,7 +1142,7 @@ pub(crate) fn write_checks(
         Level::Platform => Scope::Platform,
     };
     if let Err(failure) = crate::service::scope_allowed(definition, scope) {
-        return Err(call.fail_all(errors_of(failure)));
+        return Err(call.failure(failure));
     }
     // 4. The permission.
     if !authz::may_write(&call.principal, definition, level) {
@@ -1109,7 +1161,7 @@ pub(crate) fn write_checks(
     match (level, tier) {
         (Level::Tier, Some(code)) => match state.service.tier(key, code) {
             Ok(tier) => Ok(Target::Tier(tier.code)),
-            Err(failure) => Err(call.fail_all(errors_of(failure))),
+            Err(failure) => Err(call.failure(failure)),
         },
         (Level::Tier, None) => Err(call.fail(invalid_payload("A tier value names its tier", "/data/attributes/tier"))),
         (Level::Profile, _) => match profile {
@@ -1217,7 +1269,7 @@ pub(crate) fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<
 }
 
 /// The profile a write's relationship `profileId` names (spec p2/40 D6), if it sends one.
-fn profile_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
     let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(related) = document.pointer("/data/relationships") else {
         return Ok(None);
@@ -1238,7 +1290,7 @@ fn profile_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<U
         .pointer("/data/id")
         .and_then(Value::as_str)
         .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(PROFILES))
-        .and_then(|id| stored_id(state, PROFILES, id));
+        .and_then(|id| call.stored_id(PROFILES, id));
     match id {
         Some(id) => Ok(Some(id)),
         None => Err(call.fail(invalid_payload(
@@ -1249,7 +1301,7 @@ fn profile_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<U
 }
 
 /// The node a write's relationship `orgNodeId` names (kn-dev spec p9/08 R3), if it sends one.
-fn org_node_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+fn org_node_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
     let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(linkage) = document.pointer("/data/relationships/orgNodeId") else {
         return Ok(None);
@@ -1258,7 +1310,7 @@ fn org_node_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<
         .pointer("/data/id")
         .and_then(Value::as_str)
         .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(ORG_NODES))
-        .and_then(|id| stored_id(state, ORG_NODES, id));
+        .and_then(|id| call.stored_id(ORG_NODES, id));
     match id {
         Some(id) => Ok(Some(id)),
         None => Err(call.fail(invalid_payload(
@@ -1274,15 +1326,15 @@ pub(crate) async fn written(state: &ApiState, call: &Call, key: &str, target: &T
         .service
         .stored_id(key, target)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .ok_or_else(|| call.fail(unavailable("The value was written but could not be read back")))?;
     let value = state
         .service
         .value(&call.principal.tenant, id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?
+        .map_err(|f| call.failure(f))?
         .ok_or_else(|| call.fail(unavailable("The value was written but could not be read back")))?;
-    call.rendered(value_resource(&value, call.links()))
+    call.rendered(value_resource(&value, call))
 }
 
 async fn create_value(
@@ -1307,8 +1359,8 @@ async fn create_value(
     let scope_name =
         text("scope")?.ok_or_else(|| call.fail(invalid_payload("scope is required", "/data/attributes/scope")))?;
     let tier = text("tier")?;
-    let profile = profile_named(&state, &call, &body)?;
-    let node = org_node_named(&state, &call, &body)?;
+    let profile = profile_named(&call, &body)?;
+    let node = org_node_named(&call, &body)?;
     let scope = Scope::parse(&scope_name)
         .filter(|s| {
             matches!(
@@ -1347,34 +1399,34 @@ async fn create_value(
     }
     if let Target::Profile(tenant, id) = &target {
         let found = state.service.profile_exists(tenant, *id).await;
-        if !found.map_err(|f| call.fail_all(errors_of(f)))? {
+        if !found.map_err(|f| call.failure(f))? {
             let failure = SettingsFailure::UnknownProfile {
                 key: key.clone(),
                 id: *id,
             };
-            return Err(call.fail_all(errors_of(failure)));
+            return Err(call.failure(failure));
         }
     }
     // Kn-dev spec p9/08 R2, R3, R22: a node of the caller's tenant, never its root.
     if let Target::OrgNode(tenant, id) = &target {
         if *id == tenant.id().as_uuid() {
             let failure = SettingsFailure::OrgNodeIsRoot { key: key.clone() };
-            return Err(call.fail_all(errors_of(failure)));
+            return Err(call.failure(failure));
         }
         let found = state.service.node_path(tenant, *id).await;
-        if found.map_err(|f| call.fail_all(errors_of(f)))?.is_none() {
+        if found.map_err(|f| call.failure(f))?.is_none() {
             let failure = SettingsFailure::UnknownOrgNode {
                 key: key.clone(),
                 id: *id,
             };
-            return Err(call.fail_all(errors_of(failure)));
+            return Err(call.failure(failure));
         }
     }
     let existing = state
         .service
         .stored_id(&key, &target)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     if let Some(id) = existing {
         return Err(call.fail(
             error(
@@ -1382,7 +1434,7 @@ async fn create_value(
                 "CONFLICT",
                 format!("Setting '{key}' already has a value at scope '{scope_name}'; update it instead"),
             )
-            .with_meta("id", json!(id.to_string()))
+            .with_meta("id", json!(call.wire(SETTING_VALUES, id)))
             .with_meta("setting", json!(key)),
         ));
     }
@@ -1392,7 +1444,7 @@ async fn create_value(
         .with_user_authorization(call.authorization.clone())
         .put(&actor, Some(&call.request.request_id), &key, &target, value)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     let data = written(&state, &call, &key, &target).await?;
     let location = data["links"]["self"].as_str().unwrap_or_default().to_owned();
     let mut response = call.document(StatusCode::CREATED, Document::resource(data))?;
@@ -1448,7 +1500,7 @@ async fn update_value(
         .with_user_authorization(call.authorization.clone())
         .put(&actor, Some(&call.request.request_id), &stored.key, &target, value)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     let data = written(&state, &call, &stored.key, &target).await?;
     call.document(StatusCode::OK, Document::resource(data))
 }
@@ -1479,6 +1531,6 @@ async fn delete_value(
         .with_user_authorization(call.authorization.clone())
         .delete(&actor, Some(&call.request.request_id), &stored.key, &target)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     Ok(Rendered::no_content().into_response())
 }

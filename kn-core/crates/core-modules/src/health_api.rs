@@ -130,7 +130,6 @@ async fn check_route(
     let id = state
         .records
         .stored_id(TYPE, &raw)
-        .or_else(|| Uuid::try_parse(&raw).ok())
         .ok_or_else(|| versions::not_found(&raw))?;
     let scope = caller.tenant.scope();
     let monitor = Monitor::new(state.clone());
@@ -191,7 +190,7 @@ async fn check_route(
             "type": CHECKS,
             "id": Uuid::now_v7(),
             "attributes": attributes,
-            "relationships": {"tenantModule": {"data": {"type": TYPE, "id": id}}},
+            "relationships": {"tenantModule": {"data": {"type": TYPE, "id": raw}}},
         }}),
     ))
 }

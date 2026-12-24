@@ -30,10 +30,11 @@ use axum::response::Response;
 use core_api::records::Operation;
 use core_metadata::history::{self, AuditEntry, AuditPosition, AuditQuery};
 use core_metadata::store::Tx;
+use core_model::Prefixes;
 use core_settings::api::RequestHead;
 use jiff::{SignedDuration, Timestamp};
 use kn_jsonapi::{LinkBuilder, Policy, QueryParams};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -55,6 +56,14 @@ pub(crate) const POLICY: Policy = Policy::new().filter().page();
 /// One entry: no query parameter.
 pub(crate) const ONE: Policy = Policy::NONE;
 
+/// The filters that take an id.
+const RECORD_ID: &str = "filter[recordId][eq]";
+const ACTOR_ID: &str = "filter[actorId][eq]";
+/// The collection of an actor.
+const USERS: &str = "users";
+/// The register resource of a history version (kn-dev spec p10/09 R11).
+const RECORD_VERSIONS: &str = "record-versions";
+
 /// The version of the position format.
 const POSITION_VERSION: &str = "1";
 
@@ -62,7 +71,8 @@ const POSITION_VERSION: &str = "1";
 #[derive(Debug, Default)]
 struct Wanted<'q> {
     config_type: Option<&'q str>,
-    record_id: Option<Uuid>,
+    /// The record and the config type its id names.
+    record_id: Option<(&'q str, Uuid)>,
     actor: Option<Uuid>,
     since: Option<Timestamp>,
     until: Option<Timestamp>,
@@ -70,8 +80,17 @@ struct Wanted<'q> {
     after: Option<&'q str>,
 }
 
-fn uuid_filter(parameter: &str, value: &str) -> Result<Uuid, ApiError> {
-    Uuid::parse_str(value).map_err(|_| invalid_query(parameter, format!("{parameter} must be a UUID")))
+/// `filter[recordId][eq]` and `filter[actorId][eq]`: `parameter`'s wire id of `collection` as the
+/// stored id (kn-dev spec p10/09 R23, R26).
+fn id_filter(prefixes: &Prefixes, parameter: &str, collection: &str, value: &str) -> Result<Uuid, ApiError> {
+    prefixes.stored(collection, value).map_err(|problem| {
+        let mut meta = Map::new();
+        meta.insert("reason".to_owned(), json!(problem.reason()));
+        if let Some(expected) = problem.expected() {
+            meta.insert("expectedPrefix".to_owned(), json!(expected.to_string()));
+        }
+        invalid_query(parameter, format!("{parameter} must be an id of {collection}")).with_meta(meta)
+    })
 }
 
 fn time_filter(parameter: &str, value: &str) -> Result<Timestamp, ApiError> {
@@ -80,7 +99,7 @@ fn time_filter(parameter: &str, value: &str) -> Result<Timestamp, ApiError> {
         .map_err(|_| invalid_query(parameter, format!("{parameter} must be an RFC 3339 instant")))
 }
 
-fn wanted(query: &QueryParams) -> Result<Wanted<'_>, ApiError> {
+fn wanted<'q>(query: &'q QueryParams, prefixes: &'q Prefixes) -> Result<Wanted<'q>, ApiError> {
     if query.page_number().is_some() {
         return Err(invalid_query(
             "page[number]",
@@ -88,27 +107,27 @@ fn wanted(query: &QueryParams) -> Result<Wanted<'_>, ApiError> {
         ));
     }
     let mut found = Wanted::default();
+    let mut record = None;
     for (field, value) in filters(
         query,
-        &[
-            "configType",
-            "recordUUID",
-            "actorUUID",
-            "since",
-            "until",
-            "before",
-            "after",
-        ],
+        &["configType", "recordId", "actorId", "since", "until", "before", "after"],
     )? {
         match field {
             "configType" => found.config_type = Some(value),
-            "recordUUID" => found.record_id = Some(uuid_filter("filter[recordUUID][eq]", value)?),
-            "actorUUID" => found.actor = Some(uuid_filter("filter[actorUUID][eq]", value)?),
+            "recordId" => record = Some(value),
+            "actorId" => found.actor = Some(id_filter(prefixes, ACTOR_ID, USERS, value)?),
             "since" => found.since = Some(time_filter("filter[since]", value)?),
             "until" => found.until = Some(time_filter("filter[until]", value)?),
             "before" => found.before = Some(value),
             _ => found.after = Some(value),
         }
+    }
+    if let Some(value) = record {
+        // An id names its collection, so it decides the type when the request names none.
+        let Some(config_type) = found.config_type.or_else(|| prefixes.collection_of_id(value)) else {
+            return Err(invalid_query(RECORD_ID, format!("{RECORD_ID} must be a record's id")));
+        };
+        found.record_id = Some((config_type, id_filter(prefixes, RECORD_ID, config_type, value)?));
     }
     if found.before.is_some() && found.after.is_some() {
         return Err(invalid_query(
@@ -129,7 +148,7 @@ fn binding(wanted: &Wanted<'_>, since: &str, until: &str) -> String {
     let mut hash = Sha256::new();
     for part in [
         wanted.config_type.unwrap_or_default().to_owned(),
-        wanted.record_id.map(|id| id.to_string()).unwrap_or_default(),
+        wanted.record_id.map(|(_, id)| id.to_string()).unwrap_or_default(),
         wanted.actor.map(|id| id.to_string()).unwrap_or_default(),
         since.to_owned(),
         until.to_owned(),
@@ -231,9 +250,10 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
     Ok(readable)
 }
 
-fn resource(entry: AuditEntry, fields: &BTreeSet<String>, links: &LinkBuilder) -> Value {
-    let record = entry.record_id.to_string();
-    let id = format!("{}/{record}/{}", entry.collection, entry.id);
+fn resource(entry: AuditEntry, fields: &BTreeSet<String>, prefixes: &Prefixes, links: &LinkBuilder) -> Value {
+    let wire = |collection: &str, id: Uuid| prefixes.wire(collection, &id.to_string());
+    let record = wire(&entry.collection, entry.record_id);
+    let id = format!("{}/{record}/{}", entry.collection, wire(RECORD_VERSIONS, entry.id));
     let self_link = links.path(&["admin", "config", "audit", &id]);
     let version = entry.version.to_string();
     let changed: Vec<String> = entry
@@ -251,7 +271,7 @@ fn resource(entry: AuditEntry, fields: &BTreeSet<String>, links: &LinkBuilder) -
             "operation": entry.change_type,
             "source": entry.change_source,
             "changedAt": entry.changed_at,
-            "actorId": entry.changed_by,
+            "actorId": entry.changed_by.map(|actor| wire(USERS, actor)),
             "changedFields": changed,
         },
         "links": {
@@ -282,7 +302,8 @@ pub(crate) async fn list(
     query: QueryParams,
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
-    let wanted = wanted(&query)?;
+    let prefixes = state.pipeline.registry().prefixes();
+    let wanted = wanted(&query, prefixes)?;
     let platform = state.settings.platform();
     let size = page(
         &query,
@@ -333,7 +354,11 @@ pub(crate) async fn list(
                 "filter[configType][eq] is not a config type this caller may audit",
             ));
         }
-        None => readable.keys().cloned().collect(),
+        // An id of a type this caller may not audit matches nothing, as an unknown id does.
+        None => match wanted.record_id {
+            Some((name, _)) => readable.keys().filter(|t| *t == name).cloned().collect(),
+            None => readable.keys().cloned().collect(),
+        },
     };
     let limit = i64::try_from(size.size).unwrap_or(i64::MAX);
     let take = usize::try_from(limit).unwrap_or(usize::MAX);
@@ -344,7 +369,7 @@ pub(crate) async fn list(
     };
     let audit = AuditQuery {
         types: &types,
-        record_id: wanted.record_id,
+        record_id: wanted.record_id.map(|(_, id)| id),
         actor: wanted.actor,
         entry: None,
         since: Some(&since),
@@ -375,11 +400,11 @@ pub(crate) async fn list(
     if let Some(name) = wanted.config_type {
         base.push(("filter[configType][eq]", name.to_owned()));
     }
-    if let Some(id) = wanted.record_id {
-        base.push(("filter[recordUUID][eq]", id.to_string()));
+    if let Some((name, id)) = wanted.record_id {
+        base.push((RECORD_ID, prefixes.wire(name, &id.to_string())));
     }
     if let Some(id) = wanted.actor {
-        base.push(("filter[actorUUID][eq]", id.to_string()));
+        base.push((ACTOR_ID, prefixes.wire(USERS, &id.to_string())));
     }
     let mut first = base.clone();
     if wanted.until.is_some() || wanted.since.is_some() {
@@ -416,7 +441,7 @@ pub(crate) async fn list(
         .into_iter()
         .map(|entry| {
             let fields = readable.get(&entry.collection).cloned().unwrap_or_default();
-            resource(entry, &fields, &links)
+            resource(entry, &fields, prefixes, &links)
         })
         .collect();
     let mut page_meta = json!({ "size": size.size });
@@ -505,8 +530,9 @@ fn entry_not_found() -> ApiError {
     ApiError::not_found("Config audit entry not found")
 }
 
-/// `<configType>/<recordUUID>/<historyUUID>`, or `None`.
-fn parse_entry_id(id: &str) -> Option<(&str, Uuid, Uuid)> {
+/// The parts of `<configType>/<recordId>/<versionId>`, or `None` when either id is no wire id of its
+/// place (kn-dev spec p10/09 R21).
+fn parse_entry_id<'i>(prefixes: &Prefixes, id: &'i str) -> Option<(&'i str, Uuid, Uuid)> {
     let mut parts = id.split('/');
     let (Some(config_type), Some(record), Some(version), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -515,8 +541,8 @@ fn parse_entry_id(id: &str) -> Option<(&str, Uuid, Uuid)> {
     };
     Some((
         config_type,
-        Uuid::try_parse(record).ok()?,
-        Uuid::try_parse(version).ok()?,
+        prefixes.stored(config_type, record).ok()?,
+        prefixes.stored(RECORD_VERSIONS, version).ok()?,
     ))
 }
 
@@ -528,7 +554,8 @@ pub(crate) async fn one(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
-    let (config_type, record, version) = parse_entry_id(&id).ok_or_else(entry_not_found)?;
+    let prefixes = state.pipeline.registry().prefixes();
+    let (config_type, record, version) = parse_entry_id(prefixes, &id).ok_or_else(entry_not_found)?;
     let readable = readable(&state, &caller)?;
     let Some(fields) = readable.get(config_type) else {
         return Err(entry_not_found());
@@ -563,13 +590,92 @@ pub(crate) async fn one(
     let links = LinkBuilder::new(&slug);
     Ok(no_store(document(
         StatusCode::OK,
-        json!({ "data": resource(entry, fields, &links) }),
+        json!({ "data": resource(entry, fields, prefixes, &links) }),
     )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn prefixes() -> Prefixes {
+        Prefixes::of([
+            ("profiles", "prf"),
+            ("flows", "flw"),
+            (USERS, "usr"),
+            (RECORD_VERSIONS, "rvn"),
+        ])
+    }
+
+    fn query(pairs: &str) -> QueryParams {
+        kn_jsonapi::admit(Some(pairs), &POLICY).unwrap()
+    }
+
+    /// Kn-dev spec p10/09 R14, R18: every id of an entry and of its links is a wire id, and the
+    /// entry's own id reads back.
+    #[test]
+    fn an_entry_serves_wire_ids() {
+        let prefixes = prefixes();
+        let (record, version, actor) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let entry = AuditEntry {
+            id: version,
+            collection: "profiles".into(),
+            record_id: record,
+            version: 2,
+            change_type: "UPDATED".into(),
+            change_source: "API".into(),
+            changed_by: Some(actor),
+            changed_fields: vec![],
+            changed_at: "2026-11-07T09:15:02.123456Z".into(),
+        };
+        let served = resource(entry, &BTreeSet::new(), &prefixes, &LinkBuilder::new("acme"));
+        let wire = |collection: &str, id: Uuid| prefixes.wire(collection, &id.to_string());
+        let record_id = wire("profiles", record);
+        let id = format!("profiles/{record_id}/{}", wire(RECORD_VERSIONS, version));
+        assert_eq!(served["id"], json!(id));
+        assert_eq!(served["attributes"]["recordId"], json!(record_id));
+        assert_eq!(served["attributes"]["actorId"], json!(wire(USERS, actor)));
+        assert_eq!(
+            served["links"]["history"],
+            json!(format!("/acme/api/profiles/{record_id}/_history/2"))
+        );
+        for uuid in [record, version, actor] {
+            assert!(!served.to_string().contains(&uuid.to_string()), "{served}");
+        }
+        assert_eq!(parse_entry_id(&prefixes, &id), Some(("profiles", record, version)));
+        for refused in [
+            format!("profiles/{record}/{version}"),
+            format!("flows/{record_id}/{}", wire(RECORD_VERSIONS, version)),
+            format!("profiles/{record_id}/{record_id}"),
+            format!("profiles/{record_id}"),
+        ] {
+            assert_eq!(parse_entry_id(&prefixes, &refused), None, "{refused}");
+        }
+    }
+
+    /// Kn-dev spec p10/09 R23, R26: the id filters take wire ids of their place only.
+    #[test]
+    fn the_id_filters_take_wire_ids_only() {
+        let prefixes = prefixes();
+        let id = Uuid::now_v7();
+        let profile = prefixes.wire("profiles", &id.to_string());
+        let user = prefixes.wire(USERS, &id.to_string());
+        let sent = query(&format!("{RECORD_ID}={profile}&{ACTOR_ID}={user}"));
+        let found = wanted(&sent, &prefixes).unwrap();
+        assert_eq!(found.record_id, Some(("profiles", id)), "the prefix names the type");
+        assert_eq!(found.actor, Some(id));
+        for refused in [
+            format!("{RECORD_ID}={id}"),
+            format!("{RECORD_ID}=12"),
+            format!("filter[configType][eq]=flows&{RECORD_ID}={profile}"),
+            format!("{ACTOR_ID}={id}"),
+            format!("{ACTOR_ID}={profile}"),
+            format!("filter[recordUUID][eq]={profile}"),
+        ] {
+            let error = wanted(&query(&refused), &prefixes).unwrap_err();
+            assert_eq!(error.status(), StatusCode::BAD_REQUEST, "{refused}");
+        }
+    }
 
     #[test]
     fn a_position_round_trips_and_is_bound_to_its_filters() {

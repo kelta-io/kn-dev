@@ -67,7 +67,7 @@ test.describe('setup audit trail', forSlice('p2/19'), () => {
     await withProfile(request, async (id) => {
       await describe(request, id, 'changed');
       const rows = entries(
-        await call(request, 'GET', audit({ 'filter[configType][eq]': 'profiles', 'filter[recordUUID][eq]': id })),
+        await call(request, 'GET', audit({ 'filter[configType][eq]': 'profiles', 'filter[recordId][eq]': id })),
       );
       expect(rows.map((row) => row.attributes.version)).toEqual(['2', '1']);
       for (const row of rows) {
@@ -86,7 +86,7 @@ test.describe('setup audit trail', forSlice('p2/19'), () => {
     await withProfile(request, async (id) => {
       await describe(request, id, 'second');
       await describe(request, id, 'third');
-      const filters = { 'filter[configType][eq]': 'profiles', 'filter[recordUUID][eq]': id, 'page[size]': '1' };
+      const filters = { 'filter[configType][eq]': 'profiles', 'filter[recordId][eq]': id, 'page[size]': '1' };
       const first = await call(request, 'GET', audit(filters));
       expect(entries(first).map((row) => row.attributes.version)).toEqual(['3']);
       const next = nextLink(first);
@@ -156,7 +156,7 @@ test.describe('setup audit trail', forSlice('p2/19'), () => {
       const attributes = isRecord(after.body.data) && isRecord(after.body.data.attributes) ? after.body.data.attributes : {};
       expect(attributes.description).toBe('baseline');
       const rows = entries(
-        await call(request, 'GET', audit({ 'filter[configType][eq]': 'profiles', 'filter[recordUUID][eq]': id })),
+        await call(request, 'GET', audit({ 'filter[configType][eq]': 'profiles', 'filter[recordId][eq]': id })),
       );
       expect(rows.map((row) => row.attributes.version)).toEqual(['3', '2', '1']);
     });

@@ -142,8 +142,8 @@ paths:
       - name: id
         in: path
         required: true
-        description: A value id of the target tenant; anything else is `404`.
-        schema: { type: string }
+        description: A value's wire id, of the target tenant; anything else is `404`.
+        schema: { type: string, pattern: '^sva_[0-9A-Za-z]{22}$', x-kn-id-prefix: sva }
     get:
       operationId: getTenantSettingValue
       x-kn-agent: {expose: never, reason: platform}
@@ -205,8 +205,8 @@ components:
       name: tenantId
       in: path
       required: true
-      description: A tenant id (a UUID; anything else is `404`).
-      schema: { type: string }
+      description: A tenant's wire id (kn-dev spec p10/09 R21; anything else is `404`).
+      schema: { type: string, pattern: '^tnt_[0-9A-Za-z]{22}$', x-kn-id-prefix: tnt }
   schemas:
     EffectiveSettingDocument:
       allOf:
