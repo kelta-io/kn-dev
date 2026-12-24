@@ -262,7 +262,7 @@ nats = false
 fetch_sources = true
 [groups.core]
 area = "kn-core"
-partitions = 3
+partitions = 6
 postgres = true
 nats = false
 fast_profile = "fast"

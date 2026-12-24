@@ -29,7 +29,7 @@ use uuid::Uuid;
 use super::{AuditMetrics, AuditState, DetailsSchemas};
 use crate::audit_writer::AuditWriter;
 use crate::tenancy::CoreSegments;
-use crate::testing::{emitter_on, migrated};
+use crate::testing::{emitter_on, migrated_with, tenant_and_user};
 
 pub(crate) const TOKEN: &str = "audit-test-token";
 
@@ -94,7 +94,7 @@ impl Stack {
     }
 }
 
-async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &str) -> (TenantId, Uuid) {
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &str) {
     let mut tx = db.begin_platform("audit-test-provision").await.unwrap();
     let new = NewTenant {
         slug: slug.to_owned(),
@@ -113,9 +113,25 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
         )
         .await
         .unwrap();
-    let id = TenantId::parse(done.tenant["id"].as_str().unwrap()).unwrap();
     emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
-    (id, done.admin_user_id)
+}
+
+/// `tenant-a` and `tenant-b` provisioned on `tdb`, with none of the audit events that leaves.
+async fn provision_both(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let stack = Stack::on(&db).await;
+    let loader = Loader::new(stack.registry.clone(), stack.emitter.clone());
+    let provisioner = Provisioner::new(
+        stack.pipeline.clone(),
+        loader,
+        stack.settings.clone(),
+        Arc::new(CoreSegments::new(None)),
+    );
+    provision(&db, &provisioner, &stack.emitter, "tenant-a").await;
+    provision(&db, &provisioner, &stack.emitter, "tenant-b").await;
+    // Each root's `org-node.created` (spec p9/01 R7) and each admin's root assignment's
+    // `org-assignment.created` (spec p9/02 R9): the cases count their own events.
+    assert_eq!(crate::testing::drop_root_audits(tdb).await, 4);
 }
 
 impl Fixture {
@@ -129,21 +145,10 @@ impl Fixture {
     }
 
     async fn on(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = migrated_with(pool, connect, "audit::it two tenants", provision_both).await;
         let setup = tdb.db();
-        let first = Stack::on(&setup).await;
-        let loader = Loader::new(first.registry.clone(), first.emitter.clone());
-        let provisioner = Provisioner::new(
-            first.pipeline.clone(),
-            loader,
-            first.settings.clone(),
-            Arc::new(CoreSegments::new(None)),
-        );
-        let a = provision(&setup, &provisioner, &first.emitter, "tenant-a").await;
-        let b = provision(&setup, &provisioner, &first.emitter, "tenant-b").await;
-        // Each root's `org-node.created` (spec p9/01 R7) and each admin's root assignment's
-        // `org-assignment.created` (spec p9/02 R9): the cases count their own events.
-        assert_eq!(crate::testing::drop_root_audits(&tdb).await, 4);
+        let a = tenant_and_user(&tdb, "tenant-a", "admin@tenant-a.example.com").await;
+        let b = tenant_and_user(&tdb, "tenant-b", "admin@tenant-b.example.com").await;
         let Stack {
             tenants,
             settings,

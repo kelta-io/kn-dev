@@ -340,7 +340,7 @@ version = "9.0.0"
     def test_shards_partition_core_and_kn(self):
         res = affected.compute(["Cargo.lock"])
         names = [s["name"] for s in affected.shards(res)]
-        self.assertIn("core 3/3", names)
+        self.assertIn("core 6/6", names)
         self.assertIn("kn 2/2", names)
         self.assertEqual(sum(1 for s in affected.shards(res) if s["fast_profile"]), 1)
 
