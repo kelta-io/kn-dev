@@ -105,7 +105,7 @@ Decided 2026-12-21 on Craig's delegation.
 |---|---|---|
 | R1–R3 | `related_record_admission` (no ancestor, unknown field, not a reference, unknown target field) in `core-views/src/tests.rs`; a `core-authz` views test that the target is loaded; corpus cases in `view-corpus.v1.json`, mirrored by `check.test.ts` and `check.rs` | unit |
 | R4, R5 | `fields_prop`, `key_fields_default`, `title_only` in new `kn-ui-core/src/models/related_record.rs`; fixture `ui/conformance/render/models/kn.related-record.json` | unit, conformance |
-| R6, R7 | `acceptance/ui-runtime/tests/related-record.spec.ts › hidden field absent; unreadable and deleted target look alike` | Kelta Next suite |
+| R6, R7 | `acceptance/ui-runtime/tests/related-record.spec.ts › hidden field absent; unreadable target unavailable; deleted target none` | Kelta Next suite |
 | R8, R14 | `uses_included_then_refs`, `one_get_shared`, `no_read_without_permission`, `peek_reads_once`, `close_cancels` in `models/related_record.rs` | unit |
 | R9 | `related-record.spec.ts › a card and a peek send only GETs` | Kelta Next suite |
 | R10, R12, R13 | `@kn/blocks` `RelatedRecord.test.tsx › hover delay, focus opens, escape, one open, tap follows link` | unit |

@@ -1052,7 +1052,7 @@ async fn action_email(State(api): State<Arc<Api>>, request: Request) -> Response
         return module_calls::Refused::Unauthorized.into_response();
     };
     let result = async {
-        let call = tools::Call::parse(&bytes)?;
+        let call = tools::Call::parse(&bytes, tools::ACTION)?;
         drop(bytes);
         let answer = tokio::time::timeout(call.deadline, api.email(&tenant, &call, actor))
             .await
@@ -1076,7 +1076,7 @@ async fn action_notify(State(api): State<Arc<Api>>, request: Request) -> Respons
         return module_calls::Refused::Unauthorized.into_response();
     };
     let result = async {
-        let call = tools::Call::parse(&bytes)?;
+        let call = tools::Call::parse(&bytes, notifications::ops::ACTION)?;
         drop(bytes);
         let answer = tokio::time::timeout(
             call.deadline,

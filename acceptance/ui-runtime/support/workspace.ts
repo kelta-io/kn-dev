@@ -3,6 +3,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { api, expect, object, resource } from './runtime';
 import { memberToken } from './config';
 import { enableComposer, type Fixture } from './entries';
+import { Owned, grantMemberRead } from './routing';
 
 /** The signed-in admin's own user id. */
 export async function ownUserId(request: APIRequestContext): Promise<string> {
@@ -22,8 +23,10 @@ export async function setInNewMenu(request: APIRequestContext, collectionId: str
  * Gives the admin one unread inbox row: the member assigns the admin a task, and core's seeded
  * assignment notice lands in the admin's inbox. Answers the row's id once it is there.
  */
-export async function inboxRowForAdmin(request: APIRequestContext, fixture: Fixture, title: string): Promise<string> {
+export async function inboxRowForAdmin(request: APIRequestContext, owned: Owned, fixture: Fixture, title: string): Promise<string> {
   await enableComposer(request, fixture.collectionId, ['task']);
+  // A task is written by who may edit its record (p8/25 R10).
+  await grantMemberRead(request, owned, fixture, { canEdit: true });
   const assignee = { data: { type: 'users', id: await ownUserId(request) } };
   const made = await api(request, 'POST', '/api/record-entries', { data: { type: 'record-entries',
     attributes: { entryType: 'task', title },

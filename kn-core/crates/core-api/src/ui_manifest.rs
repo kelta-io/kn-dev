@@ -887,6 +887,28 @@ pub fn document(
     Ok(body)
 }
 
+/// Serves the document's row ids in wire form (kn-dev spec p10/09 R14, R33): each included row, its
+/// links and every linkage that names it. Called before the document is stamped for the last time.
+pub fn wire_ids(body: &mut Value, prefixes: &core_model::Prefixes) {
+    if let Some(rows) = body.get_mut("included").and_then(Value::as_array_mut) {
+        for row in rows {
+            prefixes.wire_resource(row, &[]);
+        }
+    }
+    let relationships = body.pointer_mut("/data/relationships").and_then(Value::as_object_mut);
+    for relationship in relationships.into_iter().flat_map(|all| all.values_mut()) {
+        match relationship.get_mut("data") {
+            Some(Value::Array(linkages)) => {
+                for linkage in linkages {
+                    prefixes.wire_resource(linkage, &[]);
+                }
+            }
+            Some(linkage) => prefixes.wire_resource(linkage, &[]),
+            None => {}
+        }
+    }
+}
+
 /// Sets `attributes.messagesVersion` (spec p2/41 → Liveness: the hash of the caller's message
 /// catalog) and stamps the document again, so the stamp moves with any copy change.
 pub fn with_messages_version(body: &mut Value, messages_version: &str) {

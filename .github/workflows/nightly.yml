@@ -193,17 +193,15 @@ jobs:
   ui-core-bench:
     name: UI core benches
     needs: plan
-    runs-on: kelta-large
+    # R57's CI reference. The kelta runners' figures are not the limits' (they took 12 ms where the
+    # limit is 8), and a hosted runner gets no key to the homelab's cache.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
       - uses: ./.github/actions/rust-setup
         timeout-minutes: 10
-        with:
-          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
-          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
-          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
       - name: Benches
         timeout-minutes: 15
         run: |

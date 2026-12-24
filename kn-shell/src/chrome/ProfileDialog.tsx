@@ -15,6 +15,8 @@ type FieldName = (typeof FIELDS)[number];
 type Values = Readonly<Record<FieldName, string>>;
 
 interface Loaded {
+  /** The caller's own id: a JSON:API update names its resource. */
+  readonly id: string;
   readonly email: string;
   readonly values: Values;
   readonly editable: ReadonlySet<string>;
@@ -31,6 +33,7 @@ export function readProfile(document: unknown): Loaded {
   const meta = isObject(document) && isObject(document.meta) ? document.meta : {};
   const editable = Array.isArray(meta.editable) ? meta.editable.filter((f): f is string => typeof f === 'string') : [];
   return {
+    id: text(data.id),
     email: text(a.email),
     values: {
       firstName: text(a.firstName),
@@ -111,7 +114,7 @@ export function ProfileDialog({
   );
 
   const save = async (): Promise<void> => {
-    if (values === null || changed.length === 0) {
+    if (loaded === null || values === null || changed.length === 0) {
       onOpenChange(false);
       return;
     }
@@ -123,7 +126,7 @@ export function ProfileDialog({
         const value = values[field];
         attributes[field] = (field === 'locale' || field === 'timezone') && value === '' ? null : value;
       }
-      await api.patch('/api/me', { data: { type: 'principals', attributes } });
+      await api.patch('/api/me', { data: { type: 'principals', id: loaded.id, attributes } });
       await shell.refreshMe();
       onOpenChange(false);
     } catch (error) {

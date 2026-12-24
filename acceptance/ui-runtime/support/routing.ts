@@ -12,11 +12,17 @@ export const shellPath = (route: string) => `/${required('UI_TENANT_SLUG')}${rou
 
 /** Rows a case made, removed newest first: an edge from a later row restricts an earlier one. */
 export class Owned {
-  private readonly rows: { collection: string; id: string }[] = [];
+  private readonly rows: ({ collection: string; id: string } | { undo: () => Promise<void> })[] = [];
   constructor(private readonly request: APIRequestContext) {}
   add(collection: string, id: string): string { this.rows.push({ collection, id }); return id; }
+  /** A step of the cleanup that is not a delete, such as clearing what names a later row. */
+  undo(step: () => Promise<void>): void { this.rows.push({ undo: step }); }
   async drop(): Promise<void> {
     for (const row of this.rows.reverse()) {
+      if ('undo' in row) {
+        await row.undo();
+        continue;
+      }
       if (row.collection === 'profile-object-permissions') {
         await releaseOwnedRecordAccess(fixtureCall(this.request), settle, row.id);
         continue;
@@ -29,7 +35,7 @@ export class Owned {
         await new Promise((resolve) => setTimeout(resolve, 250));
         reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`, undefined, { timeout: 30_000 });
       }
-      expect([204, 404], `delete owned ${row.collection}`).toContain(reply.status);
+      expect([204, 404], `delete owned ${row.collection}: ${JSON.stringify(reply.body?.errors)}`).toContain(reply.status);
     }
   }
 }
@@ -46,19 +52,19 @@ export function routeRow(path: string, target: Json, extra: Json = {}): Json {
 }
 export async function makeRoute(request: APIRequestContext, owned: Owned, row: Json): Promise<{ id: string; name: string; path: string }> {
   const reply = await write(request, 'ui-routes', row);
-  expect(reply.status, 'create owned route').toBe(201);
+  expect(reply.status, `create owned route: ${JSON.stringify(reply.body.errors)}`).toBe(201);
   return { id: owned.add('ui-routes', String(resource(reply.body).id)), name: String(row.name), path: String(row.path) };
 }
 export async function makeView(request: APIRequestContext, owned: Owned, def = definition(), extra: Json = {}): Promise<{ id: string; name: string }> {
   const name = key();
   const reply = await write(request, 'ui-views', { name, displayName: 'Acceptance view', active: true, published: true, requiredPermission: null, definition: def, ...extra });
-  expect(reply.status, 'create owned view').toBe(201);
+  expect(reply.status, `create owned view: ${JSON.stringify(reply.body.errors)}`).toBe(201);
   return { id: owned.add('ui-views', String(resource(reply.body).id)), name };
 }
 export async function makeSlot(request: APIRequestContext, owned: Owned, values: Json): Promise<{ id: string; name: string }> {
   const name = key();
   const reply = await write(request, 'ui-slot-assignments', { name, active: true, ...values });
-  expect(reply.status, 'create owned slot assignment').toBe(201);
+  expect(reply.status, `create owned slot assignment: ${JSON.stringify(reply.body.errors)}`).toBe(201);
   return { id: owned.add('ui-slot-assignments', String(resource(reply.body).id)), name };
 }
 
@@ -121,6 +127,13 @@ export async function makeRecord(request: APIRequestContext, owned: Owned): Prom
   return { collection, collectionId: id, fieldId: String(resource(field.body).id), record: String(resource(row.body).id) };
 }
 
+/** Names the collection's records by the field `fieldId` (`makeRecord`'s is `subject`): without a display field a record has no title of its own. */
+export async function displaySubject(request: APIRequestContext, fixture: { collectionId: string; fieldId: string }): Promise<void> {
+  const reply = await api(request, 'PATCH', `/api/collections/${fixture.collectionId}`, { data: { type: 'collections', id: fixture.collectionId,
+    attributes: {}, relationships: { displayFieldId: { data: { type: 'fields', id: fixture.fieldId } } } } }, { timeout: SCHEMA_WRITE_MS });
+  expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+}
+
 async function settle(description: string, check: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
@@ -133,14 +146,14 @@ const fixtureCall = (request: APIRequestContext, token?: string) =>
   (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { token, timeout: 30_000 });
 
 /**
- * Lets `MEMBER_TOKEN`'s profile read the owned collection of `makeRecord` (a new collection grants
+ * Lets `MEMBER_TOKEN`'s profile read the owned collection of `makeRecord`, and do what else `access` asks (a new collection grants
  * no profile anything, spec p2/04), and waits until the member reads `record`.
  */
 export async function grantMemberRead(request: APIRequestContext, owned: Owned,
-  fixture: { collection: string; collectionId: string; record: string }): Promise<void> {
+  fixture: { collection: string; collectionId: string; record: string }, access: { canCreate?: boolean; canEdit?: boolean } = {}): Promise<void> {
   const member = required('MEMBER_TOKEN');
   const grant = await grantOwnedRecordAccess(fixtureCall(request), settle, true,
-    { id: fixture.collectionId, name: fixture.collection }, { canRead: true }, fixtureCall(request, member));
+    { id: fixture.collectionId, name: fixture.collection }, { canRead: true, ...access }, fixtureCall(request, member));
   owned.add('profile-object-permissions', String(grant));
   await expect.poll(async () => (await api(request, 'GET', `/api/${fixture.collection}/${fixture.record}`, undefined, { token: member })).status,
     { message: 'the member reads the owned record', timeout: 15_000 }).toBe(200);

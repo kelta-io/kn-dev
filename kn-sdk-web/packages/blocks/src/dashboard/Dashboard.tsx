@@ -46,10 +46,19 @@ export function DashboardNode({ props, model = EMPTY, slots }: ViewComponentProp
   );
 }
 
-/** `kn.dashboard-tile`: one titled section on its dashboard's grid. */
-export function DashboardTileNode({ nodeId, model, slots }: ViewComponentProps<RenderModelDashboardTile>): ReactNode {
+/**
+ * `kn.dashboard-tile`: one titled section on its dashboard's grid. The section is named by the model's
+ * title; the heading is drawn for the tile's own `title` only, since a child draws the title it lent.
+ */
+export function DashboardTileNode({
+  nodeId,
+  props,
+  model,
+  slots,
+}: ViewComponentProps<RenderModelDashboardTile>): ReactNode {
   const placement = useContext(Placements).get(nodeId);
   const title = model?.title ?? undefined;
+  const heading = typeof props.title === 'string' && props.title !== '' ? props.title : undefined;
   const style: CSSProperties =
     placement === undefined
       ? {}
@@ -66,7 +75,7 @@ export function DashboardTileNode({ nodeId, model, slots }: ViewComponentProps<R
       style={style}
       className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-surface p-3"
     >
-      {title === undefined ? null : <h3 className="font-medium text-muted-fg text-sm">{title}</h3>}
+      {heading === undefined ? null : <h3 className="font-medium text-muted-fg text-sm">{heading}</h3>}
       <div className="min-h-0 flex-1">{slots.child}</div>
     </section>
   );

@@ -1140,3 +1140,31 @@ fn record_actions_are_the_callers_rows_in_order() {
         none["data"]["attributes"]["version"]
     );
 }
+
+/// Kn-dev spec p10/09 R14, R33: the rows, their links and the linkages carry wire ids; a type with
+/// no prefix keeps what it had, and the document stays a valid compound document.
+#[test]
+fn the_served_rows_and_linkages_carry_wire_ids() {
+    let mut document = manifest(&["VIEW_SETUP", "MANAGE_USERS"]);
+    let prefixes = core_model::Prefixes::of([(UI_ROUTES, "uro"), (UI_SETUP_CATEGORIES, "usc")]);
+    wire_ids(&mut document, &prefixes);
+    let included = document["included"].as_array().unwrap();
+    assert!(!included.is_empty());
+    for row in included {
+        let id = row["id"].as_str().unwrap();
+        let prefix = if row["type"] == UI_ROUTES { "uro_" } else { "usc_" };
+        assert!(id.starts_with(prefix), "{row}");
+        assert!(
+            row["links"]["self"].as_str().is_none_or(|link| link.ends_with(id)),
+            "{row}"
+        );
+    }
+    let linked = document["data"]["relationships"]["routes"]["data"].as_array().unwrap();
+    assert!(!linked.is_empty());
+    assert!(
+        linked
+            .iter()
+            .all(|each| each["id"].as_str().unwrap().starts_with("uro_"))
+    );
+    assert_eq!(kn_jsonapi::check::document(&document), Vec::new());
+}

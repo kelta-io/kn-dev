@@ -790,22 +790,23 @@
                 "status": "PENDING"
               },
               "id": "att-1",
-              "type": "attachments"
+              "type": "attachments",
+              "meta": {
+                "upload": {
+                  "expiresAt": "2026-03-31T12:15:00Z",
+                  "headers": {
+                    "Content-Length": "3",
+                    "Content-Type": "image/png",
+                    "If-None-Match": "*",
+                    "x-amz-checksum-sha256": "qqo="
+                  },
+                  "method": "PUT",
+                  "url": "https://store.example.com/b/att-1?sig=1"
+                }
+              }
             },
             "jsonapi": {
               "version": "1.1"
-            },
-            "meta": {
-              "upload": {
-                "expiresAt": "2026-03-31T12:15:00Z",
-                "headers": {
-                  "Content-Type": "image/png",
-                  "If-None-Match": "*",
-                  "x-amz-checksum-sha256": "qqo="
-                },
-                "method": "PUT",
-                "url": "https://store.example.com/b/att-1?sig=1"
-              }
             }
           },
           "headers": {

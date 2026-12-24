@@ -245,14 +245,14 @@ impl Fleet {
         fleet
     }
 
-    /// Replica 1 reaches the ledger through [`Partition`]; the others directly.
+    /// Replica 1 reaches the ledger through [`Partition`], which listens on this process's loopback
+    /// (the database itself may be on another host, as in CI); the others directly.
     fn database_url(&self, replica: usize) -> String {
         if replica != 1 {
             return self.url.clone();
         }
-        let (host, _) = self.tdb.server();
         self.tdb
-            .database_via(&host, self.partition.port)
+            .database_via("127.0.0.1", self.partition.port)
             .connect_url()
             .expose()
             .to_string()

@@ -13,12 +13,13 @@ import { api, attributes, definition, expect, heading, render, test, validate, t
 import { Owned, errorOf, expectFieldError, expectViewDiagnostic, key, makeView, routeRow, segment, update, write } from '../support/routing';
 
 const KEY = 'ui.portability.required-renderers';
-// Runtime keys that lack `apple`: kn-apple/catalog/renderer-apple.json claims every `@kn/blocks`
-// key; kn-shell's own keys wait for their core models (kn-dev spec p8/02 §7, PR 2).
+// Runtime keys that lack `apple`: kn-shell's own, which wait for their core models (kn-dev spec p8/02 §7,
+// PR 2), and the `@kn/blocks` keys kn-apple/catalog/renderer-apple.json does not claim. When apple
+// draws `kn.alert`, name another key without it here.
 const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button', params: { label, route: 'core.app' } });
 const search = { kind: 'component', ref: 'shell.search-results' };
 // A view node of a key without `apple`.
-const documents: Json = { kind: 'component', id: 'documents', type: 'kn.documents', componentVersion: '1.0.0', props: { collection: 'users', record: 'u1' }, slots: {}, events: {} };
+const webOnly: Json = { kind: 'component', id: 'web-only', type: 'kn.alert', componentVersion: '1.0.0', props: { title: 'Web only' }, slots: {}, events: {} };
 // A view node of a key the watch draws (kn-dev spec p8/02 W5: `kn.stack` claims `watch`).
 const stack: Json = { kind: 'component', id: 'stack', type: 'kn.stack', componentVersion: '1.1.0', props: {}, slots: {}, events: {} };
 // A setup-bundle block: `surface: authoring` (R6).
@@ -67,10 +68,10 @@ test.describe('UI portability', () => {
   test('a view naming a key without a required renderer answers 422 VIEW_RENDERER_MISSING', async ({ request }) => {
     const stored = await makeView(request, owned);
     await setRequired(['web', 'apple']);
-    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Portable', active: true, published: true, definition: definition([documents]) });
+    const reply = await write(request, 'ui-views', { name: key(), displayName: 'Portable', active: true, published: true, definition: definition([webOnly]) });
     expectViewDiagnostic(reply, 'VIEW_RENDERER_MISSING');
     // An edit of a stored view is a publish too.
-    const edit = await update(request, 'ui-views', stored.id, { definition: definition([heading('Edited'), documents]) });
+    const edit = await update(request, 'ui-views', stored.id, { definition: definition([heading('Edited'), webOnly]) });
     expectViewDiagnostic(edit, 'VIEW_RENDERER_MISSING');
   });
 
@@ -92,7 +93,7 @@ test.describe('UI portability', () => {
 
   test('ui-view-validations reports VIEW_RENDERER_MISSING without writing', async ({ request }) => {
     await setRequired(['web', 'apple']);
-    const result = await validate(request, definition([documents]));
+    const result = await validate(request, definition([webOnly]));
     expect(result.status).toBe(201);
     expect(attributes(result.body).valid).toBe(false);
     expect(attributes(result.body).diagnostics).toEqual(expect.arrayContaining([
@@ -154,8 +155,8 @@ test.describe('UI portability', () => {
   test('a slot naming a key without a required renderer answers 400 slotRendererMissing', async ({ request }) => {
     await setRequired(['web', 'apple']);
     // The renderer is checked before the placement, so a view-only key without `apple` shows it.
-    const documentsSlot = { kind: 'component', ref: 'kn.documents', params: { collection: 'users', record: 'u1' } };
-    const reply = await write(request, 'ui-slot-assignments', { name: key(), active: true, slot: 'shell.overlay', target: documentsSlot });
+    const webOnlySlot = { kind: 'component', ref: 'kn.alert', params: { title: 'Web only' } };
+    const reply = await write(request, 'ui-slot-assignments', { name: key(), active: true, slot: 'shell.overlay', target: webOnlySlot });
     expectFieldError(reply, 'slotRendererMissing', 'target');
     // A slot key apple draws is placed under [web, apple].
     const placed = await write(request, 'ui-slot-assignments', { name: key(), active: true, slot: 'shell.overlay', target: action('Go') });

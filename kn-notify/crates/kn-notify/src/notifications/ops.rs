@@ -10,6 +10,8 @@ use super::{Ctx, Failure, Input, api::input_from};
 use crate::api::{Api, unavailable};
 use crate::{core_client, ports, tools};
 
+/// The key core calls the action by, in the call's `action`.
+pub const ACTION: &str = "notify";
 /// The action's route below the native address.
 pub const ACTION_PATH: &str = "/modules/kn-notify/actions/notify";
 

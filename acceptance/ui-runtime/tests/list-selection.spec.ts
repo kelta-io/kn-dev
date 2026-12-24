@@ -1,7 +1,8 @@
 /** Draft P8.26 list selection, mass edit and export (specs/p8/26-list-selection-mass-edit-export.md, R1-R11, R26). No mocked replies. */
 import { forSlice } from '../support/slices';
+import { createRow, unique } from '../support/config';
 import { api, expect, required, signIn, test } from '../support/runtime';
-import { Owned, grantMemberRead, makeRecord, manifest, rowsOf } from '../support/routing';
+import { Owned, displaySubject, grantMemberRead, makeRecord, manifest, rowsOf } from '../support/routing';
 import { listUrl, makeRows, makeSelectionAction, subjectOf } from '../support/selection';
 
 const slug = () => required('UI_TENANT_SLUG');
@@ -14,7 +15,11 @@ test.describe('P8.26 list selection and bulk actions', forSlice('p8/26'), () => 
   // R1, R3, R6, R7: the table is a multi-select grid; the header selects the page; the bar offers every match.
   test('select page, select all matching, keyboard range, announce', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
-    await makeRows(request, fixture.collection, 4);
+    await makeRows(request, fixture.collection, 6);
+    // Four rows a page of seven matches: "Select all" is offered only when more match than the page shows.
+    owned.add('list-views', await createRow(request, '/api/list-views', 'list-views',
+      { name: unique('view'), displayName: 'Four a page', columns: ['subject'], pageSize: 4, isDefault: true },
+      { collectionId: { data: { type: 'collections', id: fixture.collectionId } } }));
     await makeSelectionAction(request, owned, fixture.collection, 'Mark done', 'Done');
     await signIn(page);
     await page.goto(listUrl(slug(), fixture.collection));
@@ -39,7 +44,7 @@ test.describe('P8.26 list selection and bulk actions', forSlice('p8/26'), () => 
     await page.getByTestId('select-page').click();
     await expect(page.getByTestId('select-page')).toHaveAttribute('aria-checked', 'true');
     await page.getByTestId('bulk-select-all').click();
-    await expect(page.getByTestId('bulk-bar')).toContainText(String(5));
+    await expect(page.getByTestId('bulk-bar')).toContainText('7');
   });
 
   // R8: a selection action is the list's, never the record page's.
@@ -68,8 +73,10 @@ test.describe('P8.26 list selection and bulk actions', forSlice('p8/26'), () => 
 
     await signIn(page);
     await page.goto(listUrl(slug(), fixture.collection));
-    await page.getByTestId('select-row-0').click();
-    await page.getByTestId('select-row-1').click();
+    // The list also holds the record `makeRecord` made: the two rows are picked by name.
+    for (const subject of ['Row 00', 'Row 01']) {
+      await page.getByRole('grid').getByRole('row').filter({ hasText: subject }).getByRole('checkbox').click();
+    }
     await page.getByRole('button', { name: 'Mark done' }).click();
     const dialog = page.getByTestId('bulk-confirm');
     await expect(dialog).toContainText('2');
@@ -82,6 +89,7 @@ test.describe('P8.26 list selection and bulk actions', forSlice('p8/26'), () => 
   // R5, R11: progress follows the job; a row that cannot take the change is listed by title; Retry reopens the confirmation for it.
   test('progress follows the job; partial failure lists rows by title; retry failed', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
+    await displaySubject(request, fixture);
     const ids = await makeRows(request, fixture.collection, 3);
     await makeSelectionAction(request, owned, fixture.collection, 'Mark done', 'Done');
     await signIn(page);
@@ -132,6 +140,6 @@ test.describe('P8.26 list export', forSlice('p8/26'), () => {
     await page.getByTestId('export-selected-json').click();
     const url = new URL((await selected).url());
     expect(url.searchParams.get('fileFormat')).toBe('json');
-    expect(url.search).toContain('filter[id][in]');
+    expect(url.searchParams.get('filter[id][in]')?.split(',')).toHaveLength(2);
   });
 });

@@ -4,7 +4,8 @@
  * `kn.split-view` and `kn.dashboard` (kn-dev spec specs/p2/45-controls-input-composite.md;
  * inventory rows `shell.toggle-input` … `shell.dashboard`).
  *
- * Kelta Next suite, real shell and OIDC sign-in, no intercepted API replies. Every describe takes
+ * Kelta Next suite, real shell and OIDC sign-in, no intercepted API replies but the signature cases' store
+ * address (`httpsStore`). Every describe takes
  * `forSlice('p2/45')`: tagged `@p2-45`, skipped until the stack has built the slice. The signature
  * cases also need kn-files (spec p6/04): their describe takes `forSlice('p6/04')`, so they are
  * Phase 6 gate cases (acceptance/gate/README.md → Later-phase cases).
@@ -36,6 +37,45 @@ function requests(page: Page): string[] {
   const seen: string[] = [];
   page.on('request', (sent) => { const url = new URL(sent.url()); seen.push(`${sent.method()} ${url.pathname}${url.search}`); });
   return seen;
+}
+
+const STORE = 'https://store.example.test';
+
+/**
+ * Shows the browser the stack's http store at an https origin, as every deployment's is: the client
+ * uploads to https origins of `edge.connect-origins` only (p2/45 R4, R44). The effective setting and
+ * the created attachment's link name `STORE`, and an upload there goes on to the real store unchanged,
+ * so the presigned link, its headers and the bytes are checked by it. `body`, not `json`, keeps the
+ * replies' media type, which the shell checks.
+ */
+async function httpsStore(page: Page): Promise<void> {
+  let real = '';
+  // An unset setting is served with its default, so its row is always there.
+  await page.route(url => url.pathname.endsWith('/api/me/settings'), async route => {
+    const answer = await route.fetch();
+    const body = await answer.json() as { data: { id: string; attributes: Json }[] };
+    const origins = body.data.find(row => row.id === 'edge.connect-origins');
+    if (origins === undefined) throw new Error('the shell is not served edge.connect-origins');
+    origins.attributes.value = [STORE];
+    await route.fulfill({ response: answer, body: JSON.stringify(body) });
+  });
+  await page.route(url => url.pathname.endsWith('/modules/kn-files/attachments'), async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const answer = await route.fetch();
+    const body = await answer.json() as { data: { meta: { upload: { url: string } } } };
+    const link = new URL(body.data.meta.upload.url);
+    real = link.origin;
+    body.data.meta.upload.url = `${STORE}${link.pathname}${link.search}`;
+    // The answer's own length no longer holds, and the client refuses an answer cut short of it.
+    const { 'content-length': _length, ...headers } = answer.headers();
+    return route.fulfill({ status: answer.status(), headers, body: JSON.stringify(body) });
+  });
+  await page.route(`${STORE}/**`, async route => {
+    const sent = route.request();
+    const answer = await page.request.fetch(sent.url().replace(STORE, real), {
+      method: sent.method(), headers: await sent.allHeaders(), data: sent.postDataBuffer() ?? undefined, failOnStatusCode: false, maxRedirects: 0 });
+    await route.fulfill({ status: answer.status(), headers: { ...answer.headers(), 'access-control-allow-origin': '*' }, body: await answer.body() });
+  });
 }
 
 test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
@@ -188,6 +228,10 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
 
   // The signature cases need kn-files (spec p6/04), so they belong to the Phase 6 gate.
   test.describe('signatures', forSlice('p6/04'), () => {
+    // `httpsStore`'s origin is not the stack's, so its CSP would refuse it: kn-edge's own tests cover
+    // the CSP (`kn_edge_core::headers`).
+    test.use({ bypassCSP: true });
+
     const signatureView = () => definition([node('page', 'kn.record-detail', { collection: name(), id: ids[1] }, {
       body: [node('sig', 'kn.signature-input', { label: 'Inspector signature', consent: 'I confirm the inspection.', field: 'signature' })],
     })]);
@@ -196,6 +240,7 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
       const key = await view(request, signatureView());
       await signIn(page);
       const seen = requests(page);
+      await httpsStore(page);
       await page.goto(path(key));
       const pad = page.getByTestId('kn-signature-pad');
       await expect(pad).toHaveAccessibleDescription(/I confirm the inspection/);
@@ -214,13 +259,14 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
       expect(seen.some(line => line.startsWith('PUT '))).toBe(true);
       const linked = (await attributesOf(request, ids[1])).signature as Json;
       expect(linked).toMatchObject({ method: 'drawn', attachment: expect.any(String), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-      const stored = await api(request, 'GET', `/api/modules/kn-files/attachments/${String(linked.attachment)}`);
+      const stored = await api(request, 'GET', `/modules/kn-files/attachments/${String(linked.attachment)}`);
       expect((stored.body.data as Json).attributes).toMatchObject({ status: 'STORED', contentType: 'image/png', sha256: linked.sha256 });
     });
 
     test('a typed signature signs with the keyboard only', async ({ request, page }) => {
       const key = await view(request, signatureView());
       await signIn(page);
+      await httpsStore(page);
       await page.goto(path(key));
       await page.getByTestId('kn-signature-typed').focus();
       await page.keyboard.press('Enter');
@@ -229,7 +275,8 @@ test.describe('P2.45 input and composite controls', forSlice('p2/45'), () => {
       await page.getByTestId('kn-signature-sign').focus();
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('kn-signature-current')).toContainText(/Signed by/);
-      expect(((await attributesOf(request, ids[1])).signature as Json).method).toBe('typed');
+      // The drawn signature of the case before already reads "Signed by": the record tells when it changed.
+      await expect.poll(async () => ((await attributesOf(request, ids[1])).signature as Json).method).toBe('typed');
     });
 
     test('a member without edit sees the signature read-only', async ({ request, page }) => {

@@ -2,7 +2,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
 import { definition, expect, path, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, key, makeRecord, makeView, write } from '../support/routing';
+import { Owned, key, makeRecord, makeView, update, write } from '../support/routing';
 import { makeRows } from '../support/selection';
 
 const node = (id: string, type: string, props: Json, slots: Json = {}): Json => ({
@@ -27,7 +27,7 @@ function queueView(collection: string, detail: Json): Json {
 /** Records `Row 00`…`Row 02`, the one `makeRecord` made renamed out of the queue. */
 async function queue(request: APIRequestContext, owned: Owned) {
   const fixture = await makeRecord(request, owned);
-  const renamed = await write(request, `${fixture.collection}/${fixture.record}`, { subject: 'Done' });
+  const renamed = await update(request, fixture.collection, fixture.record, { subject: 'Done' });
   expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
   return { ...fixture, rows: await makeRows(request, fixture.collection, 3) };
 }
@@ -81,11 +81,11 @@ test.describe('P8.30 record queue pager', forSlice('p8/30'), () => {
     await expect(field).toHaveValue('Changedj');
     await expect(position(page)).toHaveText('1 of 3');
     await next(page).click();
-    await page.getByTestId('unsaved').getByRole('button', { name: 'Keep editing' }).click();
+    await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Keep editing' }).click();
     await expect(field).toHaveValue('Changedj');
     await expect(position(page)).toHaveText('1 of 3');
     await next(page).click();
-    await page.getByTestId('unsaved').getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard' }).click();
     await expect(position(page)).toHaveText('2 of 3');
     await expect(field).toHaveValue('Row 01');
   });

@@ -2,8 +2,8 @@
 import { forSlice } from '../support/slices';
 import { api, attributes, expect, required, resource, signIn, test, type Json } from '../support/runtime';
 import { enableComposer, entryRows } from '../support/entries';
-import { createCollection, dropCollection } from '../support/config';
-import { Owned, expectFieldError, key, makeRecord, manifest, profileName, rowsOf, shellPath, update, write } from '../support/routing';
+import { createCollection, dropCollection, dropRow } from '../support/config';
+import { Owned, expectFieldError, grantMemberRead, key, makeRecord, makeRoute, makeView, manifest, profileName, routeRow, rowsOf, segment, shellPath, update, write } from '../support/routing';
 
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
 /** One `ui-record-actions` row: an `update` of `subject` unless `values` say otherwise. */
@@ -24,14 +24,17 @@ test.describe('P8.23 record actions', forSlice('p8/23'), () => {
   test('a save is refused for an unknown token field or a visibleWhen that does not compile', async ({ request }) => {
     const { collection } = await makeRecord(request, owned);
     const unknown = await write(request, 'ui-record-actions', actionRow(collection, 'Bad token', { config: { set: { subject: { $record: 'nothing' } } } }));
-    expectFieldError(unknown, 'recordActionFieldUnknown', 'config');
+    expectFieldError(unknown, 'recordActionFieldUnknown', 'config/set/subject');
     const when = await write(request, 'ui-record-actions', actionRow(collection, 'Bad when', { visibleWhen: 'nothing = 1' }));
     expectFieldError(when, 'recordActionWhenInvalid', 'visibleWhen');
   });
 
   // R15, R17: the manifest carries only the rows that apply to this caller, in order.
   test('the manifest lists active rows of the caller\'s profile, ordered by sortOrder then name', async ({ request }) => {
-    const { collection } = await makeRecord(request, owned);
+    const fixture = await makeRecord(request, owned);
+    const { collection } = fixture;
+    // The manifest carries actions only of collections the caller may read.
+    await grantMemberRead(request, owned, fixture);
     const own = await profileName(request, required('MEMBER_PROFILE'));
     const other = await profileName(request, required('OTHER_PROFILE'));
     const second = actionRow(collection, 'Second', { sortOrder: 2 });
@@ -72,11 +75,19 @@ test.describe('P8.23 record actions', forSlice('p8/23'), () => {
     await expect(page.getByRole('button', { name: 'Only when covered' })).toBeVisible();
   });
 
-  // R15: a gate that does not hold hides the action (here an unknown flow and a route the manifest lacks).
+  // R15: a gate that does not hold hides the action (here an inactive flow and a route the manifest lacks).
   test('gates: an action whose flow is not launchable or whose route is unlisted is not drawn', async ({ page, request }) => {
     const { collection, record } = await makeRecord(request, owned);
-    await makeAction(request, owned, actionRow(collection, 'Run missing flow', { placement: 'primary', kind: 'flow', config: { flow: 'tenant.acc-no-such-flow' } }));
-    await makeAction(request, owned, actionRow(collection, 'Go nowhere', { placement: 'primary', kind: 'route', config: { route: 'acc.no-such-route', params: {} } }));
+    // A save refuses a flow or a route that does not exist, so both exist: an inactive flow, a route switched off.
+    const flow = await write(request, 'flows', { name: `acc-${segment()}`, displayName: 'Acceptance flow', active: false,
+      trigger: { type: 'manual', config: {} },
+      definition: { startAt: 'Done', states: { Done: { type: 'pass', result: { ok: true }, resultPath: '$.result', end: true } } } });
+    expect(flow.status, JSON.stringify(flow.body)).toBe(201);
+    owned.add('flows', String(resource(flow.body).id));
+    const view = await makeView(request, owned);
+    const route = await makeRoute(request, owned, routeRow(`/${segment()}`, { kind: 'view', ref: view.name }, { enabled: false }));
+    await makeAction(request, owned, actionRow(collection, 'Run missing flow', { placement: 'primary', kind: 'flow', config: { flow: String(attributes(flow.body).name) } }));
+    await makeAction(request, owned, actionRow(collection, 'Go nowhere', { placement: 'primary', kind: 'route', config: { route: route.name, params: {} } }));
     await signIn(page);
     await page.goto(recordUrl(collection, record));
     await expect(page.getByTestId('record-detail')).toBeVisible();
@@ -151,10 +162,10 @@ test.describe('P8.28 create related in a drawer', forSlice('p8/28'), () => {
     const parent = await makeRecord(request, owned);
     const child = await createCollection(request, [{ name: 'title', type: 'STRING', required: true },
       { name: 'parent', type: 'LOOKUP', referenceCollectionId: parent.collectionId }]);
+    await enableRelatedList(request, parent.collectionId, child.name);
+    const action = await makeAction(request, owned, actionRow(parent.collection, 'Add child', { kind: 'create-related', placement: 'primary',
+      config: { collection: child.name, field: 'parent', values: { title: 'From the parent' } } }));
     try {
-      await enableRelatedList(request, parent.collectionId, child.name);
-      await makeAction(request, owned, actionRow(parent.collection, 'Add child', { kind: 'create-related', placement: 'primary',
-        config: { collection: child.name, field: 'parent', values: { title: 'From the parent' } } }));
       await signIn(page);
       await page.goto(recordUrl(parent.collection, parent.record));
       const before = page.url();
@@ -168,16 +179,20 @@ test.describe('P8.28 create related in a drawer', forSlice('p8/28'), () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       // Nothing navigated: the page is the parent's, and its related list shows the new row.
       expect(new URL(page.url()).pathname).toBe(new URL(before).pathname);
+      await page.getByRole('tab', { name: new RegExp(child.name) }).click();
       await expect(page.getByText('Child one')).toBeVisible();
     } finally {
+      // The related list and the action both name the child, so they go first.
+      await enableRelatedList(request, parent.collectionId, null);
+      await dropRow(request, `/api/ui-record-actions/${action}`);
       await dropCollection(request, child);
     }
   });
 });
 
-/** Opts the parent collection into a related list of the child's `parent` lookup (p8/23). */
-async function enableRelatedList(request: Parameters<typeof write>[0], collectionId: string, child: string): Promise<void> {
+/** Opts the parent collection into a related list of the child's `parent` lookup (p8/23); `null` clears it. */
+async function enableRelatedList(request: Parameters<typeof write>[0], collectionId: string, child: string | null): Promise<void> {
   const reply = await api(request, 'PATCH', `/api/collections/${collectionId}`,
-    { data: { type: 'collections', id: collectionId, attributes: { relatedLists: [{ collection: child, field: 'parent' }] } } }, { timeout: 30_000 });
+    { data: { type: 'collections', id: collectionId, attributes: { relatedLists: child === null ? [] : [{ collection: child, field: 'parent' }] } } }, { timeout: 30_000 });
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
 }

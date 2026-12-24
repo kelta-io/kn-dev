@@ -827,6 +827,8 @@ fn finish(
     let value = Value::Object(bulk.clone());
     let dry = value["job"]["dryRun"] == Value::Bool(true);
     let failed = value["job"]["rowsFailed"].as_u64().unwrap_or(0);
+    // The selected rows' titles outlive the selection: a row that is gone cannot be read for its own.
+    let titles = load(controller, node).titles;
     if !dry {
         // The selection clears; the failed ids come back when their rows are read.
         store(controller, io, node, &Sel::default());
@@ -842,7 +844,15 @@ fn finish(
                 ("status", Value::from("loading")),
                 ("rows", Value::Array(Vec::new())),
                 ("shown", Value::from(SHOWN)),
-                ("titles", Value::Object(Map::new())),
+                (
+                    "titles",
+                    Value::Object(
+                        titles
+                            .into_iter()
+                            .map(|(id, title)| (id, Value::from(title)))
+                            .collect(),
+                    ),
+                ),
             ]),
         );
         set_bulk(controller, io, node, Some(next));

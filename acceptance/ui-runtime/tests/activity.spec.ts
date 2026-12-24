@@ -82,8 +82,12 @@ test.describe('P8.25 record notes and tasks', forSlice('p8/25'), () => {
     await expect(newest.getByTestId('activity-download')).toBeVisible();
     await expect(newest).toContainText(required('UI_USERNAME'));
     await expect(timeline.getByText('file-00.txt')).toHaveCount(0);
-    await page.getByTestId('kn-timeline').getByRole('button', { name: 'Show more' }).click();
-    await expect(timeline.getByText('file-00.txt')).toBeVisible();
+    // Each press shows five more; the one past the first page's twenty reads the next page.
+    const more = page.getByTestId('kn-timeline').getByRole('button', { name: 'Show more' });
+    for (const next of ['file-11.txt', 'file-06.txt', 'file-01.txt', 'file-00.txt']) {
+      await more.click();
+      await expect(timeline.getByText(next)).toBeVisible();
+    }
     await expect(timeline.getByText('file-20.txt')).toHaveCount(1);
     await expect(page.getByTestId('activity-failure')).toHaveCount(0);
   });

@@ -195,8 +195,8 @@ fn attach_runs_upload_chain() {
     let effects = page.answer(
         &create["id"],
         201,
-        json!({"data": {"type": "attachments", "id": "a1"}, "meta": {"upload": {
-            "url": "https://files.example.com/k?sig=1", "method": "PUT", "headers": {}}}}),
+        json!({"data": {"type": "attachments", "id": "a1", "meta": {"upload": {
+            "url": "https://files.example.com/k?sig=1", "method": "PUT", "headers": {}}}}}),
     );
     let upload = effects
         .iter()

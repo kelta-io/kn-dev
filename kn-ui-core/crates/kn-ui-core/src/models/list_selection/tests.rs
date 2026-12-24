@@ -454,6 +454,30 @@ fn a_run_sends_one_job_and_keeps_the_failed_rows_selected() {
     assert_eq!(h.model()["bulkConfirm"]["count"], 1);
 }
 
+/// R11: a row deleted before the run fails, and is listed by the title it had when it was chosen:
+/// no read answers for it any more.
+#[test]
+fn a_failed_row_that_is_gone_keeps_its_title() {
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let ran = sent.clone();
+    let mut job = job_handler(1, sent);
+    let handler: Handler = Box::new(move |method, path, body| {
+        if path == "/api/items" && !ran.borrow().is_empty() {
+            return Some(ok(json!({"data": [
+                {"id": "r1", "type": "items", "attributes": {"name": "Alpha", "state": "open"}}],
+                "links": {}, "meta": {"page": {"number": 1, "size": 2, "total": 1, "totalPages": 1}}})));
+        }
+        job(method, path, body)
+    });
+    let mut h = Harness::open(Setup::default(), Some(handler));
+    h.event("selectPage", Value::Null);
+    h.event("barAction", json!({"key": "publish"}));
+    h.event("confirmBulk", Value::Null);
+    h.tick();
+    let job = h.model()["bulkJob"].clone();
+    assert_eq!(job["failures"]["rows"][0]["title"], "Beta", "{job}");
+}
+
 #[test]
 fn check_first_is_offered_over_25_rows_for_an_update() {
     // Thirty rows match: two a page.

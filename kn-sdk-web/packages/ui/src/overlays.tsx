@@ -1,5 +1,5 @@
 import { DropdownMenu, Popover as RadixPopover, Tabs as RadixTabs, Tooltip as RadixTooltip } from 'radix-ui';
-import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
+import { type ComponentPropsWithoutRef, type ReactNode, type Ref, useRef } from 'react';
 import { cn } from './cn.ts';
 import { Icon } from './Icon.tsx';
 
@@ -85,6 +85,11 @@ export interface MenuItem {
   readonly testId?: string | undefined;
   readonly tone?: 'danger';
   readonly disabled?: boolean;
+  /**
+   * The action moves focus itself (it opens a cell): it runs once the menu has closed, and focus
+   * does not go back to the trigger, which would take it from there.
+   */
+  readonly movesFocus?: boolean;
 }
 
 export interface MenuProps {
@@ -103,6 +108,7 @@ export interface MenuProps {
  * focus; typing jumps. ARIA: `aria-haspopup="menu"` trigger, `role="menu"`, `role="menuitem"`.
  */
 export function Menu({ trigger, items, children, align = 'end', testId }: MenuProps): ReactNode {
+  const afterClose = useRef<(() => void) | null>(null);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
@@ -112,13 +118,26 @@ export function Menu({ trigger, items, children, align = 'end', testId }: MenuPr
           align={align}
           sideOffset={4}
           className={cn(floating, 'max-h-[70vh] min-w-44 overflow-y-auto')}
+          onCloseAutoFocus={(event) => {
+            const run = afterClose.current;
+            if (run === null) return;
+            afterClose.current = null;
+            event.preventDefault();
+            run();
+          }}
         >
           {items.map((item) => (
             <DropdownMenu.Item
               key={item.key}
               data-testid={item.testId}
               {...(item.disabled === undefined ? {} : { disabled: item.disabled })}
-              onSelect={item.onSelect}
+              onSelect={
+                item.movesFocus === true
+                  ? () => {
+                      afterClose.current = item.onSelect;
+                    }
+                  : item.onSelect
+              }
               className={cn(
                 'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent',
                 item.tone === 'danger' ? 'text-danger' : null,

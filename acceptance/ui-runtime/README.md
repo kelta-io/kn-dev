@@ -14,9 +14,10 @@ A pull request's CI typechecks and lists it; a passing list does not execute a b
 runtime success. `nightly.yml`'s `UI runtime` jobs run every case on main's images and fail on a case
 that fails or skips (`scripts/ui-runtime.sh`, `.claude/docs/ci.md`).
 
-The two signature cases (`controls-input.spec.ts`) cannot pass on any http test stack: the browser
-uploads to kn-files' store itself, the shell's CSP admits only `edge.connect-origins`, and that setting
-takes https origins only, while `compose/minio.yaml` serves http.
+The two signature cases (`controls-input.spec.ts`) show the browser the stack's http store at an https
+address (`httpsStore`) and turn the page's CSP off: the client uploads to https origins of
+`edge.connect-origins` only, and `compose/minio.yaml` serves http. The file still goes to the real store.
+kn-edge's own tests cover the CSP.
 
 ```
 npm ci
