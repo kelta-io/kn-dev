@@ -9,6 +9,7 @@
 //! `<p>error`. A section keeps `collapsed` and its write of `ui.layout.collapsed`.
 
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 
 use crate::controller::{Catalog, Controller, Env, Resolved, encode_component};
 use crate::display::{field_display, message, record_route};
@@ -200,12 +201,12 @@ pub(crate) fn any_shows(controller: &Controller, env: &Env<'_>, nodes: &[Value])
 
 // ---- kn.record-field ----
 
-fn field_props(
-    controller: &Controller,
+fn field_props<'a>(
+    controller: &'a Controller,
     env: &Env<'_>,
     detail: &str,
     props: &Map<String, Value>,
-) -> Option<(Value, bool)> {
+) -> Option<(Cow<'a, Value>, bool)> {
     let empty = Map::new();
     let detail_props = controller.block_props(detail).unwrap_or(&empty);
     let (schema, _) = schema_ref(controller, detail_props)?;
@@ -295,6 +296,7 @@ pub(crate) fn field_event(
     let Some((field, editable)) = field_props(controller, env, &detail, props) else {
         return true;
     };
+    let field = field.into_owned();
     record_detail::field_event(
         controller, io, env, &detail, &field, editable, name, payload,
     )

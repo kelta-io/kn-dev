@@ -747,8 +747,11 @@ fn narrower_member_replaces() {
         merged["display"],
         json!({"format": {"kind": "percent"}, "icon": "coins", "rules": [{"when": "amount < 0", "tone": "warning"}]})
     );
-    assert_eq!(with_display(&field, None), field);
-    assert_eq!(with_display(&field, Some(&json!({}))), field);
+    assert_eq!(with_display(&field, None), Cow::Borrowed(&field));
+    assert_eq!(
+        with_display(&field, Some(&json!({}))),
+        Cow::Borrowed(&field)
+    );
     let bare = json!({"name": "amount", "type": "NUMBER"});
     assert_eq!(
         with_display(&bare, Some(&json!({"align": "end"})))["display"],

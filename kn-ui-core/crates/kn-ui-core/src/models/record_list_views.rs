@@ -367,7 +367,9 @@ fn effective(
     let shown: Vec<Value> = match column_display {
         Some(display) => shown
             .into_iter()
-            .map(|field| crate::display::with_display(&field, display.get(name_of(&field))))
+            .map(|field| {
+                crate::display::with_display(&field, display.get(name_of(&field))).into_owned()
+            })
             .collect(),
         None => shown,
     };

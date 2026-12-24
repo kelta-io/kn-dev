@@ -9,6 +9,7 @@
 //! Kept per node: `phase`, `record` (the document), `etag`, `recordStatus`, `recordError`,
 //! `plain`, `refs`, `editing`, `conflict`, `deleting`, `tab`.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -687,19 +688,20 @@ fn linked_reference(
 }
 
 /// The shown field `name` of the detail's record, with the view's overrides.
-pub(crate) fn shown_field(
-    schema: &Value,
+pub(crate) fn shown_field<'a>(
+    schema: &'a Value,
     env: &Env<'_>,
     name: &str,
     label: Option<&str>,
     required: bool,
-) -> Option<Value> {
-    let mut field = crate::fields::readable_field(schema, env, name)?.clone();
+) -> Option<Cow<'a, Value>> {
+    // Copied only to change it: a record page asks for every field on each projection.
+    let mut field = Cow::Borrowed(crate::fields::readable_field(schema, env, name)?);
     if let Some(label) = label {
-        field["displayName"] = Value::from(label);
+        field.to_mut()["displayName"] = Value::from(label);
     }
     if required {
-        field["required"] = Value::Bool(true);
+        field.to_mut()["required"] = Value::Bool(true);
     }
     Some(field)
 }

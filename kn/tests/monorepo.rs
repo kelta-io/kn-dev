@@ -26,7 +26,9 @@ fn root() -> PathBuf {
 
 fn cargo() -> Command {
     let mut c = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    c.current_dir(root());
+    // Nothing compiles here, but cargo still asks rustc its version through the wrapper, and CI's
+    // sccache may not start in time.
+    c.current_dir(root()).env_remove("RUSTC_WRAPPER");
     c
 }
 
