@@ -1,0 +1,38 @@
+name: Project documentation catalog
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: project-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catalog:
+    runs-on: kelta-small
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install pinned requirements
+        timeout-minutes: 5
+        run: python -m pip install --require-hashes -r scripts/requirements-distribution.txt
+      - name: Generate revision catalog
+        timeout-minutes: 4
+        run: |
+          mkdir -p "$RUNNER_TEMP/project-docs"
+          python scripts/project_docs.py --format json --output "$RUNNER_TEMP/project-docs/kn-project.json"
+          python scripts/project_docs.py --output "$RUNNER_TEMP/project-docs/project.md"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v7
+        with:
+          name: project-docs
+          path: ${{ runner.temp }}/project-docs/

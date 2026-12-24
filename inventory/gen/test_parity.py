@@ -268,7 +268,7 @@ class ParityTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dest = f.root / "inventory/gen"
         dest.mkdir()
-        for name in ("parity.py", "official_execution.py"):
+        for name in ("parity.py", "official_execution.py", "feature_rows.py"):
             shutil.copyfile(root / "inventory/gen" / name, dest / name)
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
@@ -837,7 +837,7 @@ class Phase6Test(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dest = f.root / "inventory/gen"
         dest.mkdir()
-        for name in ("parity.py", "official_execution.py"):
+        for name in ("parity.py", "official_execution.py", "feature_rows.py"):
             shutil.copyfile(root / "inventory/gen" / name, dest / name)
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
@@ -1116,7 +1116,7 @@ class Phase9Test(unittest.TestCase):
 
     def test_every_phase_9_row_maps_a_test(self) -> None:
         root = Path(__file__).resolve().parents[2]
-        rows = [row for row in yaml.safe_load((root / "inventory/features.yaml").read_text())
+        rows = [row for row in parity.load_feature_rows(root / "inventory/features.yaml")
                 if isinstance(row, dict) and (row.get("target") or {}).get("phase") == 9]
         self.assertEqual(len(rows), 12, "the 12 target.phase: 9 rows (spec p9/14 §1)")
         for row in rows:

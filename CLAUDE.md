@@ -13,14 +13,14 @@ in the same PR.
 
 1. **Find the slice spec** in `specs/<phase>/<slice>.md`. No spec, no code: the spec
    comes first (see Spec workflow).
-2. **Read the inventory rows** it covers (`inventory/features.yaml`) and the contracts in
-   `kn-protocol/`.
+2. **Read the inventory rows** it covers (`inventory/rows/<id>.yaml` where present, otherwise
+   `inventory/features.yaml`) and the contracts in `kn-protocol/`.
 3. **Build from the spec, the contracts and the tests.** Open the reference code only to answer
    a question the spec leaves open; then fix the spec in the same PR.
 4. **Test.** Every rule in the spec's test map has a passing test: black-box rules in
    `acceptance/`, internal rules as unit tests beside the code.
 5. **Update docs in the same PR**: the directory's `CLAUDE.md` / `.claude/docs/`, the spec's
-   status line, the inventory rows the slice turns green.
+   status line, the inventory rows the slice turns green. Follow [documentation ownership](docs/documentation-workflow.md): do not duplicate status across phase indexes, roadmap and website. Generate the revision catalog after merge.
 6. **Verify** until fully green: the directory's `/verify` where it has one, and the tests of the
    affected set (`python3 scripts/affected.py --base origin/main`). Before every push of a kn-core
    change, run `kn-core/scripts/precheck.sh` (`.claude/docs/ci.md` → Before every push): CI

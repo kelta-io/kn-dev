@@ -102,34 +102,32 @@ def extract(ref: Path) -> list[dict]:
 
 
 def sync_features(items: list[dict], features: Path) -> int:
-    """Add each table's test id to the `tests` of every row it names, keeping the file's layout."""
+    """Add each table's test id to the `tests` of every row it names, writing only affected row files."""
     wanted: dict[str, list[str]] = {}
     for item in items:
         for row_id in item["rows"]:
             wanted.setdefault(row_id, []).append(item["id"])
-    lines = features.read_text().split("\n")
-    out, added, current, i = [], 0, None, 0
-    while i < len(lines):
-        line = lines[i]
-        head = re.match(r"^- id: (\S+)", line)
-        if head:
-            current = head.group(1).strip("'\"")
-        if current in wanted and re.match(r"^  tests:", line):
-            listed = []
-            j = i + 1
-            while j < len(lines) and lines[j].startswith("    - "):
-                listed.append(lines[j][6:].strip().strip('"'))
-                j += 1
-            new = [t for t in wanted[current] if t not in listed]
-            out.append("  tests:" if new else line)
-            out.extend(lines[i + 1:j])
-            out.extend(f'    - "{t}"' for t in new)
-            added += len(new)
-            i = j
+    from feature_rows import load, promote
+    import yaml
+
+    added = 0
+    rows = load(features)
+    counts = {}
+    for row in rows:
+        counts[row["id"]] = counts.get(row["id"], 0) + 1
+    for row in rows:
+        row_id = row['id']
+        tests = row.get('tests') or []
+        new = [test for test in wanted.get(row_id, []) if test not in tests]
+        if not new:
             continue
-        out.append(line)
-        i += 1
-    features.write_text("\n".join(out))
+        if counts[row_id] > 1:
+            print(f"duplicate legacy row {row_id}: reconcile before syncing", file=sys.stderr)
+            continue
+        path = promote(features, row_id)
+        row['tests'] = tests + new
+        path.write_text(yaml.safe_dump(row, sort_keys=False, allow_unicode=True), encoding='utf-8')
+        added += len(new)
     return added
 
 
@@ -137,7 +135,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=ROOT, help="the kn-dev checkout (default: this one)")
     ap.add_argument("--out", type=Path, help="the sources/ directory (default: <root>/inventory/sources)")
-    ap.add_argument("--sync-features", action="store_true", help="add missing test ids to features.yaml")
+    ap.add_argument("--sync-features", action="store_true", help="add missing test ids to owned feature row files")
     args = ap.parse_args()
 
     args.out = args.out or args.root / "inventory/sources"
@@ -153,7 +151,7 @@ def main() -> int:
     print(f"acceptance tests: {len(items)} ({', '.join(f'{k} {v}' for k, v in sorted(counts.items())) or 'none'})")
     if args.sync_features:
         features = args.out.parent / "features.yaml"
-        print(f"features.yaml: added {sync_features(items, features)} test ids")
+        print(f"feature rows: added {sync_features(items, features)} test ids")
     return 0
 
 
