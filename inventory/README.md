@@ -4,11 +4,15 @@ The index of everything today's Kelta does, and the definition of done for Kelta
 parity report counts green inventory rows, not only passing tests. Background:
 `ROADMAP.md` → Specification approach.
 
+## Conflict-free row ownership
+
+`features.yaml` is the legacy inventory. New features live in `rows/<feature-id>.yaml` as a single YAML mapping with the same schema. For an existing row, run `python3 inventory/gen/feature_rows.py <feature-id>` from current main to copy the complete row into its own file, then edit that file. The row file supersedes the matching legacy row. The parity generator, acceptance synchronizer, and project catalog use the merged view. Do not edit the legacy row after promotion. Existing duplicate legacy IDs are retained until their owners reconcile them; they cannot be promoted ambiguously. Changes to distinct features now use distinct files. Coordinate changes to the same feature ID. A worktree rebasing across a promotion should move its legacy edits into the promoted file.
+
 ## Layout
 
 | Path | What | Written by |
 |---|---|---|
-| `features.yaml` | the inventory: one row per feature, owning source items of today's Kelta by id or pattern | curated |
+| `features.yaml` | the legacy inventory: one row per feature, owning source items of today's Kelta by id or pattern | curated |
 | `gen/extract_acceptance.py` | reads each `../acceptance/<suite>/README.md`'s `## Inventory rows` table (`Test`, `Inventory rows`, optional `Tags`) into `sources/acceptance-tests.json` (`kn-dev:acceptance/<suite>/<test>` ids with their tags; see Acceptance suites); `--sync-features` adds them to rows' `tests` | generated |
 | `gen/parity.py` | the parity report of a phase gate: `../reports/p1-parity.md` from `features.yaml`, the frozen Phase 1 row mapping `../reports/p1-acceptance-tests.json`, `../reports/p1-gate.json` and the Phase 1 specs' §3 tables (see Parity report); `--phase n` for a later phase, per gate group from Phase 6; `--check` compares instead of writing | generated, never hand-edited output |
 | `gen/isolation.py` | the org-tree isolation report (spec p9/14 C11, R32–R37): `generate` writes `../reports/org-tree-isolation.md` from `../reports/p9-gate.json`, `generate --release <version>` writes `../reports/releases/<version>/org-tree-isolation.md` from that folder's `p9-gate.json`; `--check` regenerates every committed one; `lint --listing <file>…` checks the claims catalog `../acceptance/org-tree/isolation.yaml` (see Isolation report) | generated, never hand-edited output |

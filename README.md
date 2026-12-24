@@ -65,6 +65,8 @@ The platform is one repository. Each top-level `kn-*` directory is one component
 
 ## Documentation
 
+Start at the [documentation hub](docs/README.md). The [documentation workflow](docs/documentation-workflow.md) explains how to generate a complete status and reference catalog from the current revision.
+
 - [`ROADMAP.md`](ROADMAP.md): the architecture, the stack and the phased plan, with every major
   decision and why.
 - [`CLAUDE.md`](CLAUDE.md): the engineering rules every change follows (tenant isolation by type,

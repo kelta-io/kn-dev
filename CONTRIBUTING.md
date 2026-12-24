@@ -93,7 +93,7 @@ The black-box suites in [`acceptance/`](acceptance/) run against a compose stack
 3. **Every rule has a test.** Black-box rules in `acceptance/`, internal rules as unit tests
    beside the code.
 4. **Docs in the same pull request**: the component's `CLAUDE.md` or `docs/`, the spec's status
-   line, the inventory rows the change completes.
+   line, the inventory rows the change completes. Follow the [documentation workflow](docs/documentation-workflow.md).
 
 Much of the code here is written by AI coding agents from these specs. The same rules apply
 whoever, or whatever, writes a change.

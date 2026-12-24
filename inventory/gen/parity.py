@@ -78,6 +78,7 @@ from pathlib import Path
 import yaml
 
 from official_execution import canonical, verify as verify_execution
+from feature_rows import load as load_feature_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 PHASE = 1
@@ -130,7 +131,7 @@ class Row:
 def phase_rows(features_path: Path, phase: int = PHASE, first: int = 1) -> list[Row]:
     """The rows with `first <= target.phase <= phase`."""
     try:
-        raw = yaml.safe_load(features_path.read_text(encoding="utf-8"))
+        raw = load_feature_rows(features_path)
     except OSError as error:
         raise InputError(f"cannot read {features_path}: {error.strerror}") from error
     if not isinstance(raw, list):
