@@ -499,6 +499,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-migrate-from-kelta/src/connection.rs",
             "kn-migrate-from-kelta/src/connection/target.rs",
             "kn-migrate-from-kelta/src/source.rs",
+            // The synthetic-only partial artifact streams scoped rows into a private authenticated
+            // file; it exposes no Kelta Next API field and has no real-source export path.
+            "kn-migrate-from-kelta/src/source/export.rs",
             "kn-migrate-from-kelta/src/source/physical.rs",
             "kn-migrate-from-kelta/src/source/plan.rs",
             "kn-migrate-from-kelta/src/source/schema.rs",
