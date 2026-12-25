@@ -37,6 +37,7 @@ pub mod oidc_client;
 pub mod platform;
 pub mod relay;
 pub(crate) mod store;
+pub mod web_push;
 pub mod webhook;
 
 use std::sync::Arc;
@@ -575,6 +576,41 @@ impl ValidatorHook for Rules {
                     violation.code,
                     violation.message,
                 ));
+            }
+            if key == core_vault::web_push::TYPE {
+                let proposed = core_vault::web_push::Properties::parse(&properties(Some(after)));
+                match proposed {
+                    Some(proposed) => {
+                        if (before.is_none() || matches!(supplied(&context), Some(Some(_))))
+                            && !web_push::app_registered(tx, &proposed).await?
+                        {
+                            errors.push(FieldError::new("properties/appId", "reference", "The app must be an active public connected app of this tenant with the registered HTTPS origin"));
+                        }
+                        if let Some(previous) =
+                            before.and_then(|old| core_vault::web_push::Properties::parse(&properties(Some(old))))
+                            && (previous.app_id != proposed.app_id
+                                || previous.origin != proposed.origin
+                                || previous.key_version != proposed.key_version
+                                || previous.public_key != proposed.public_key)
+                        {
+                            errors.push(FieldError::new(
+                                "properties",
+                                "immutable",
+                                "Create a new VAPID key version to change the application, origin or public key",
+                            ));
+                        }
+                        if let Some(Some(secret)) = supplied(&context)
+                            && !proposed.matches_key(secret.expose())
+                        {
+                            errors.push(FieldError::new(
+                                SECRET,
+                                "keyMismatch",
+                                "The private scalar must match the P-256 public key",
+                            ));
+                        }
+                    }
+                    None => errors.push(FieldError::new("properties", "format", "Invalid VAPID key binding")),
+                }
             }
             if let Some(Some(secret)) = supplied(&context) {
                 let max = max_bytes(&self.0, tx).await?;

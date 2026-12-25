@@ -221,6 +221,16 @@ pub async fn read(
             };
             super::fcm::read(&state, &request).await
         }
+        super::web_push::NOTIFY_WEB_PUSH => {
+            let Some(request) = super::web_push::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request must name a tenant, connected app and optional key version",
+                );
+            };
+            super::web_push::read(&state, &request).await
+        }
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => {
             let Some(request) = super::module_platform::Request::parse(&body) else {
                 return errors(
@@ -239,6 +249,7 @@ pub async fn read(
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => super::module_platform::MODULE_PLATFORM_CREDENTIAL,
         super::apns::NOTIFY_APNS => super::apns::NOTIFY_APNS,
         super::fcm::NOTIFY_FCM => super::fcm::NOTIFY_FCM,
+        super::web_push::NOTIFY_WEB_PUSH => super::web_push::NOTIFY_WEB_PUSH,
         _ => super::relay::NOTIFY_RELAY,
     };
     match outcome {

@@ -139,6 +139,25 @@ one, and opens its secret. The answer carries `properties` (`appId`, `projectId`
 read window. The credential's test is kn-notify's native one (C23 of p4/07): it exchanges a token and
 sends a `validate_only` message.
 
+`notify.web-push` (kn-dev spec p6/14 R1/R7, `vault::web_push`) checks one tenant's active
+public authorization-code connected app and its registered HTTPS redirect origin. A tenant-only
+`web-push-vapid` credential binds `appId` (the immutable connected-app client id), `origin`,
+`keyVersion`, `publicKey` and `contact`; its `state` is `current` or `retiring`. The private
+scalar is a write-only 32-byte unpadded base64url value. Credential writes validate the EC pair
+and reject changes to the app, origin, version or public key; create a new version to rotate.
+Changing a bound contact without supplying the matching private scalar clears the secret.
+
+The internal request to `POST /internal/vault/capabilities/notify.web-push/reads` is exactly
+`{"tenantId":"<uuid>","appId":"<connected app client id>"}` for current-key discovery. The
+answer has public properties and an empty secret object. An exact `keyVersion` additionally
+selects an active current or retiring key for delivery; the internal answer then carries its
+private scalar. Credential names never come from the request. Inactive or unknown tenants/apps,
+nonregistered origins, disabled push, absent/duplicate keys, mismatched EC pairs and unavailable
+secrets fail closed. Each key read uses the tenant vault scope and coalesced `vault-credential.read`
+audit window. The separately verified external app-key read receives only `appId`, `keyVersion`
+and `publicKey`. Browser device persistence, DEK rewrap coverage and Web Push transport are pending;
+current-key discovery does not imply delivery readiness.
+
 `identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
 Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;
 kn-identity only), body exactly `{"tenantId": "<uuid>", "provider": "<name>"}` (an object, no

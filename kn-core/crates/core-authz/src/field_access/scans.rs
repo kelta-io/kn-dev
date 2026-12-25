@@ -1042,6 +1042,11 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p5/12 C7: the tenant credential `notify.relay.credential` names, opened
             // for kn-notify's relay login.
             "kn-core/src/vault/relay.rs",
+            // Kn-dev spec p6/14 R1, R7: tenant-scoped public connected-app redirect metadata
+            // and the app-bound VAPID credential id/name/properties. The audited capability
+            // returns current public key metadata to its own app or opens the exact delivery
+            // key version internally. No connected-app secret or record field is served.
+            "kn-core/src/vault/web_push.rs",
             "kn-core/src/vault/store.rs",
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and
             // trigger into memory to route deliveries; it answers no field to anyone.

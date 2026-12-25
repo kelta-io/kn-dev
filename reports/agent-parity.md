@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-396 operations, 121 system collections.
+397 operations, 121 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -18,7 +18,7 @@ tool serves it.
 | never (refused) | 86 |
 | never (platform) | 55 |
 | tool plan | 35 |
-| never (caller-credential) | 31 |
+| never (caller-credential) | 32 |
 | tool write | 21 |
 | config read | 18 |
 | never (secret) | 10 |
@@ -787,6 +787,7 @@ tool serves it.
 | DELETE | `/api/notify/push-devices/{id}` | deletePushDevice | never (caller-credential) |  | The caller's own devices and their push tokens. |
 | POST | `/api/notify/push-messages` | sendPushMessage | tool plan |  |  |
 | GET | `/api/notify/push-messages/{id}` | getPushMessage | tool read |  |  |
+| GET | `/api/notify/web-push-keys/{appId}` | getWebPushKey | never (caller-credential) |  | The signed connected app's public VAPID key. |
 
 ## System collections
 

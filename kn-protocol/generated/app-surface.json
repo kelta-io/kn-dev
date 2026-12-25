@@ -80,6 +80,13 @@
     },
     {
       "method": "GET",
+      "path": "/api/notify/web-push-keys/{appId}",
+      "operationId": "getWebPushKey",
+      "summary": "Reads the current public VAPID key for the signed-in web app only.",
+      "contract": "openapi/notify/push.yaml#getWebPushKey"
+    },
+    {
+      "method": "GET",
       "path": "/attachments",
       "operationId": "listAttachments",
       "summary": "The parent's STORED attachments, newest first.",

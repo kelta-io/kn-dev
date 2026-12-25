@@ -2702,3 +2702,97 @@ async fn oidc_client_reads_are_audited_in_windows(pool: PgPoolOptions, connect: 
     assert!(!format!("{rows:?}").contains("auditedOidcSecret5"));
     assert!(platform_audited(&h, &credential, 0).await.is_empty());
 }
+
+/// P6/14: only the registered tenant/application's public key is discoverable; an exact old
+/// version can still be opened by the internal consumer after rotation, never by another tenant.
+#[sqlx::test(migrations = false)]
+async fn web_push_vapid_is_bound_to_tenant_app_version_and_pair(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    const READ: &str = "/internal/vault/capabilities/notify.web-push/reads";
+    const POINT: &str = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
+    let h = Harness::new(pool, connect).await;
+    let (status, app) = h.call(Method::POST, &api_path(&h.a,"connected-apps"), &h.a, Some(h.a.admin), Some(json!({"data":{"type":"connected-apps","attributes":{"name":"web-push-app","clientType":"public","grantTypes":["authorization_code"],"scopes":["openid"],"redirectUris":["https://app.example.test/cb"]}}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{app}");
+    let app_key = app["data"]["attributes"]["clientId"].as_str().unwrap();
+    let mut scalar = [0; 32];
+    scalar[31] = 1;
+    let private = URL_SAFE_NO_PAD.encode(scalar);
+    let props = json!({"appId":app_key,"origin":"https://app.example.test","keyVersion":"v1","publicKey":POINT,"contact":"mailto:push@example.test","state":"current"});
+    let create_body = |name: &str, properties: Value, private_key: &str| json!({"data":{"type":"credentials","attributes":{"name":name,"credentialType":"web-push-vapid","properties":properties,"secret":{"privateKey":private_key}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(h.b.admin),
+            Some(create_body("foreign", props.clone(), &private)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.a),
+            &h.a,
+            Some(h.a.admin),
+            Some(create_body(
+                "wrong-key",
+                props.clone(),
+                &URL_SAFE_NO_PAD.encode([3; 32]),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.a),
+            &h.a,
+            Some(h.a.admin),
+            Some(create_body("web-vapid", props.clone(), &private)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(!body.to_string().contains(&private));
+    let id = resource_id(&body);
+    let request = json!({"tenantId":h.a.uuid(),"appId":app_key});
+    let (status, public) = h.internal(Method::POST, READ, Some(TOKEN), Some(request.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{public}");
+    assert_eq!(public["properties"]["publicKey"], POINT);
+    assert_eq!(public["secret"], json!({}));
+    assert!(!public.to_string().contains(&private));
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            READ,
+            Some(TOKEN),
+            Some(json!({"tenantId":h.b.uuid(),"appId":app_key})),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let mut retiring = props.clone();
+    retiring["state"] = json!("retiring");
+    patched(&h, &h.a, &id, json!({"properties":retiring})).await;
+    let (status, body) = h.internal(Method::POST, READ, Some(TOKEN), Some(request.clone())).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let versioned = json!({"tenantId":h.a.uuid(),"appId":app_key,"keyVersion":"v1"});
+    let (status, secret) = h
+        .internal(Method::POST, READ, Some(TOKEN), Some(versioned.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(secret["secret"]["privateKey"], private);
+    patched(&h, &h.a, &id, json!({"active":false})).await;
+    let (status, body) = h.internal(Method::POST, READ, Some(TOKEN), Some(versioned)).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let (status, _) = h.internal(Method::POST, READ, Some("wrong"), Some(request)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

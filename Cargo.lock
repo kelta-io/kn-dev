@@ -1870,6 +1870,7 @@ dependencies = [
  "core-protection",
  "hmac",
  "kn-config",
+ "p256",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4369,7 +4370,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "3.2.0"
+version = "3.3.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",
@@ -4385,6 +4386,7 @@ dependencies = [
  "core-outbox",
  "core-protection",
  "core-settings",
+ "core-vault",
  "futures",
  "html5ever",
  "httpdate",

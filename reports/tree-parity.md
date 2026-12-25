@@ -17,15 +17,15 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 | core | 69 | 45 | 29 | 195 | 4 | 342 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
-| kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
+| kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **78** | **60** | **45** | **219** | **38** | **440** |
+| **All** | **78** | **61** | **45** | **219** | **38** | **441** |
 
 ## What a non-root binding reaches today
 
-78 `reach` operations (on collections whose `treeScope` is not `root`: 33 of 121 system collections, and every user collection), 60 `self` operations and 45 `subtree-admin` operations.
+78 `reach` operations (on collections whose `treeScope` is not `root`: 33 of 121 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -853,6 +853,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | DELETE | `/{slug}/api/notify/push-devices/{id}` | deletePushDevice | self |  |
 | POST | `/{slug}/api/notify/push-messages` | sendPushMessage | root-only |  |
 | GET | `/{slug}/api/notify/push-messages/{id}` | getPushMessage | root-only |  |
+| GET | `/{slug}/api/notify/web-push-keys/{appId}` | getWebPushKey | self |  |
 
 ### module:kn-files
 

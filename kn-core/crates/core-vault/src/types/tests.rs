@@ -59,8 +59,17 @@ fn the_embedded_entries_build_the_catalog() {
             "github-token",
             "oauth2-client-credentials",
             "smtp-login",
+            "web-push-vapid",
             "webhook-secret"
         ]
+    );
+    let vapid = catalog.get("web-push-vapid").unwrap();
+    assert_eq!(vapid.owner(), "module:kn-notify");
+    assert!(vapid.allows(Scope::Tenant));
+    assert!(!vapid.allows(Scope::Platform) && !vapid.testable());
+    assert_eq!(
+        vapid.binding_names(),
+        BTreeSet::from(["appId", "origin", "keyVersion", "publicKey", "contact"])
     );
     // Kn-dev spec p10/16 R5, R24: the connector types bind their destination and connector.
     let oauth = catalog.get("oauth2-client-credentials").unwrap();

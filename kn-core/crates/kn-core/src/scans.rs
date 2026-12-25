@@ -399,6 +399,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/module_read", ROUTE),
     ("kn-core:vault/oidc_client", INTERNAL),
     ("kn-core:vault/relay", INTERNAL),
+    ("kn-core:vault/web-push", INTERNAL),
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
     ("realtime-reach", REACH),

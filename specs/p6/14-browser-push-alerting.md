@@ -1,6 +1,6 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
+> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; device registry, provider delivery, client integration and gate evidence pending.
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
@@ -52,3 +52,29 @@ Craig approved the recommended designs on 2026-12-25. Both decisions are approve
 | R1–R9 | Browser staging PWA with synthetic member and service-worker fixture, explicit permission, key enrollment, registration and encrypted delivery, click same-origin route, dedupe, re-enrollment flow, browser origin restrictions. Migration old-device counts/disposition and historical delivery state compared without subscription material in artifacts. |
 
 Gate: update the Phase 6 alerting group's exact test map and add Web Push notification cases to the pinned platform gate and a separate browser/provider stand-in group as required. Formal two fresh runs on both topologies with actual current platform/module pins, no live push service calls. Review security paths in core vault, provider egress/crypto, auth, schema and module grants, then implement in a separate session.
+
+
+## Foundation implementation
+
+The registered web application is the tenant's active public authorization-code connected app.
+Its immutable connected-app client id (`kca_…`) is the credential `appId`; the credential's
+canonical HTTPS `origin` must match one of that app's registered redirect URI origins. The edge's
+signed connected-app claim must equal `appId` for public discovery. Browser enrollment must later
+bind to the same identity. The `web-push-vapid` tenant credential properties are `appId`, `origin`,
+`keyVersion`, `publicKey` (65-byte uncompressed SEC1 base64url), `contact` and `state` (`current`
+or `retiring`); `secret.privateKey` is a 32-byte unpadded base64url P-256 scalar. Changing the
+app, origin, version or public key requires a new credential; the validator verifies the pair and
+registered origin. An ambiguous current key or version is refused. Deactivate keys only after the
+approved retirement/re-enrollment decision. The private key is handled only through the audited
+internal `notify.web-push` capability; current lookup uses an empty secret object and the external
+`web-push-keys` response contains only the app id, version and public key.
+
+The subscription validator requires a canonical HTTPS endpoint, an exact approved provider origin,
+valid P-256 DH point and 16-byte auth secret. The tested enrollment envelope binds tenant, member,
+app, key version and public key, device id, registration revision and endpoint digest to the existing
+vault AEAD. A retiring key still opens its existing revision; a replacement key requires new
+consent. The registry must store revision-bound envelopes and integrate their DEK counts,
+rewrap and purge into protection before accepting registrations. Provider DNS/address pinning,
+RFC 8291 encryption and VAPID transport, guarded delivery retries and revocation, client worker,
+alerting channel/port upgrade and actual gate runs remain required. No Web Push subscription is
+persisted or sent by this foundation; the existing APNs/FCM paths are unchanged.

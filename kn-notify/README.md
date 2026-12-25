@@ -10,6 +10,18 @@ Startup waits for schema, initial settings resynchronization, outbox partitions 
 
 The split executable requires shared bootstrap configuration plus `KN_CORE_URL` and a distinct `KN_NOTIFY_INTERNAL_PORT`. Runtime SMTP, rendering, retry, concurrency and quota controls are the 18 `notify.*` settings owned by the protocol package. For the disposable development sink, configure Mailpit's SMTP host/port, TLS `none` and an explicit sender address. With `notify.smtp.credential` set, each attempt reads the platform credential through Core's `notify.smtp` vault capability and authenticates over required STARTTLS or TLS, verified against the webpki roots plus the optional `KN_TLS_EXTRA_CA_FILE`; a credential is never sent over `none`. `POST /modules/kn-notify/credential-tests/smtp-login` runs Core's `smtp-login` test. `.invalid` recipients never reach SMTP.
 
+## Browser Web Push foundation
+
+The P6.14 foundation introduces tenant/app-scoped versioned VAPID credentials and
+`GET /{slug}/api/notify/web-push-keys/{appId}` for the authenticated public connected app's current
+public key. It returns `appId`, `keyVersion` and `publicKey` only. The vault validates the key pair
+and tenant's registered HTTPS app origin. Active retiring key versions remain scoped to exact
+existing-device delivery reads. See [vault capability details](../kn-core/docs/vault.md).
+
+Browser subscriptions are still pending the protected device registry, DEK lifecycle and guarded
+RFC Web Push transport. Do not prompt for browser enrollment or migrate legacy subscriptions until
+those pieces and their gate are in place. APNs and FCM retain their existing delivery paths.
+
 Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked`, `cargo test --workspace --doc --locked` and `cargo deny check`. Shared CI tests use real PostgreSQL/NATS and a local test SMTP server. The Docker image is distroless; private dependency keys are ephemeral mounts and the Cargo target cache is locked with source refresh before building.
 
 Dependencies are released tags of kn-sdk-rust and kn-core. Each release is a `v<version>` tag on its merge commit with a GitHub release; the tag's CI run publishes the image.
