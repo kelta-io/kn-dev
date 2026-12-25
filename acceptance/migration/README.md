@@ -40,3 +40,24 @@ KN_MIGRATION_REFERENCE_REPO=/path/to/legacy/kelta-checkout npm run fixture:self-
 It emits only fixture validation, never a migration gate verdict. The real acceptance suite has no optional skips or stub converter.
 
 The synthetic partial-artifact case additionally decrypts the selected tenant projection independently using Node's standard AES-GCM library, checks source scope and UUIDv7 identity mapping, recomputes per-dataset and whole-payload digests, then checks the converter's independent verifier against wrong key, wrong tenant, tampering and truncation. Source and target fingerprints remain identical for every invocation, and the partial export/verification still exits with a blocked migration report.
+
+## Synthetic artifact-to-target rehearsal
+
+The separate target rehearsal exercises an actual export from the pinned legacy source fixture and a fresh database migrated by the normal KN test framework. It independently decrypts the artifact, computes the approved header/final-manifest digest and checks all four mapped identities, a typed record value, restart, target readback, wrong manifest and destination refusal. The target importer is test-feature-only and the CLI still refuses every import and activation. The source fixture and its unused target fixture must remain unchanged.
+
+To execute the target rehearsal, build the converter and the KN library test binary. Start the repository's isolated test database in the same checkout using a unique key, set the path to the actual KN test executable, and run the dedicated harness.
+
+```sh
+cargo build -p kn-migrate-from-kelta --locked
+cargo test -p kn-core --lib --no-run --locked
+export KN_MIGRATION_CONVERTER="$PWD/target/debug/kn-migrate-from-kelta"
+export KN_MIGRATION_TARGET_TEST_BINARY=/path/to/target/debug/deps/kn_core-TEST_HASH
+export KN_MIGRATION_REFERENCE_REPO=/path/to/legacy/kelta-checkout
+export KN_MIGRATION_FIXTURE_POSTGRES_IMAGE=postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+export KN_TEST_DB_KEY=phase7-target-rehearsal
+eval "$(scripts/test-db.sh up)"
+npm run target:rehearsal --prefix acceptance/migration
+scripts/test-db.sh down
+```
+
+This narrow projection excludes users, credentials, authorization grants, module data, legacy actor and timestamp mapping, and all unsupported data families. It cannot establish production migration readiness.

@@ -55,9 +55,14 @@ images = []
 glob = ["acceptance/**"]
 jobs = ["acceptance"]
 
-# The standalone source-contract suite executes the real tenant migration binary.
+# The migration suite also rehearses the synthetic target importer against a migrated KN database.
 [[path]]
-glob = ["kn-core/crates/kn-migrate-from-kelta/**"]
+glob = [
+  "kn-core/crates/kn-migrate-from-kelta/**",
+  "kn-core/crates/core-tenancy/src/migration.rs", "kn-core/crates/core-tenancy/src/provision.rs",
+  "kn-core/crates/kn-core/src/tenancy/it.rs", "kn-core/crates/kn-core/migrations/0435_phase7_migration_journal.sql",
+  "scripts/test-db.sh",
+]
 jobs = ["acceptance"]
 
 # The gate runner image's inputs outside acceptance/ (acceptance/gate/Dockerfile's COPY lines):

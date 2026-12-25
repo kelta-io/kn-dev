@@ -134,6 +134,17 @@ pub struct CollectionPlan {
     pub records: Vec<RecordPlan>,
 }
 
+/// Exact synthetic target identity, independently read by the fixture owner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TargetIdentity {
+    /// PostgreSQL cluster system identifier.
+    pub system_identifier: String,
+    /// Database OID within the cluster.
+    pub database_oid: String,
+    /// Exact database name.
+    pub database_name: String,
+}
+
 /// Immutable run plan. Only the reviewed synthetic source fixture can construct the current
 /// rehearsal operation; the adapter from encrypted artifact to complete verified plan remains
 /// blocked by the still-unimplemented mappers.
@@ -153,6 +164,8 @@ pub struct SyntheticPlan {
     pub source_manifest_digest: [u8; 32],
     /// Independently expected target SQLx schema commitment.
     pub target_schema_digest: [u8; 32],
+    /// Bound target deployment identity.
+    pub target: TargetIdentity,
     /// The typed collection fixture.
     pub collection: CollectionPlan,
 }
@@ -167,6 +180,9 @@ impl SyntheticPlan {
             || self.source_commit != "8c7ea76e978892002741c76c426acbaf84186321"
             || self.tenant.source_digest == [0; 32]
             || self.source_manifest_digest == [0; 32]
+            || self.target.system_identifier.is_empty()
+            || self.target.database_oid.is_empty()
+            || self.target.database_name.is_empty()
             || self.slug.trim() != self.slug
             || self.name.trim().is_empty()
             || self.collection.fields.is_empty()
@@ -263,7 +279,9 @@ impl SyntheticImporter {
         let plan_digest = plan.validate()?;
         let tenant = plan.tenant_id()?;
         let mut tx = self.db.begin_platform(CLAIM_TX).await?;
-        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest {
+        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest
+            || installed_target_identity(&mut tx).await? != plan.target
+        {
             return Err(MigrationError::Commitment);
         }
         let inserted=sqlx::query(
@@ -411,7 +429,9 @@ impl SyntheticImporter {
 
     async fn check_schema(&self, plan: &SyntheticPlan) -> Result<(), MigrationError> {
         let mut tx = self.db.begin_platform(CLAIM_TX).await?;
-        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest {
+        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest
+            || installed_target_identity(&mut tx).await? != plan.target
+        {
             return Err(MigrationError::Commitment);
         }
         tx.rollback().await?;
@@ -614,4 +634,16 @@ pub async fn installed_schema_digest(tx: &mut PlatformTx<'_>) -> Result<[u8; 32]
         digest.update(checksum);
     }
     Ok(digest.finalize().into())
+}
+
+async fn installed_target_identity(tx: &mut PlatformTx<'_>) -> Result<TargetIdentity, MigrationError> {
+    let (system_identifier, database_oid, database_name) = sqlx::query_as(
+        "SELECT (pg_control_system()).system_identifier::text, oid::text, datname::text FROM pg_database WHERE datname=current_database()",
+    )
+    .fetch_one(tx.conn()).await?;
+    Ok(TargetIdentity {
+        system_identifier,
+        database_oid,
+        database_name,
+    })
 }
