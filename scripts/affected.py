@@ -364,6 +364,7 @@ def shards(res: Result) -> list[dict]:
                 # The shard's tests in the one test archive (Rust build).
                 "filter": " | ".join(f"package({m})" for m in members),
                 "partition": f"hash:{k}/{n}" if n > 1 else "",
+                "runner": g.get("runner", "kelta-large"),
                 "postgres": bool(g.get("postgres")),
                 "nats": bool(g.get("nats")),
                 "fast_profile": g.get("fast_profile", "") if k == 1 else "",

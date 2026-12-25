@@ -459,8 +459,9 @@ jobs:
     if: >-
       !cancelled() && needs.rust-build.result == 'success'
       && (needs.rust-lint.result == 'success' || needs.rust-lint.result == 'skipped')
-    # kn-core's fixtures (NATS JetStream, the template database) time out on a medium runner.
-    runs-on: kelta-large
+    # The group's `runner` in monorepo/affects.toml. kn-core's fixtures (NATS JetStream, the template
+    # database) time out on a medium runner.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -512,6 +513,8 @@ jobs:
           rm -f "$RUNNER_TEMP/nextest.tar.zst"
           meta=target/nextest
           test -s "$meta/binaries-metadata.json" && test -s "$meta/cargo-metadata.json"
+          # A medium runner's work volume is 25 GiB.
+          echo "Unpacked: $(du -sh target | cut -f1); work volume: $(df -h --output=used,avail . | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "NEXTEST_REUSE=--binaries-metadata $meta/binaries-metadata.json --cargo-metadata $meta/cargo-metadata.json --workspace-remap . --target-dir-remap target" >> "$GITHUB_ENV"
       - name: Fast tests
         if: matrix.fast_profile != ''

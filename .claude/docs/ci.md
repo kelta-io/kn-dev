@@ -47,7 +47,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
   the `fast` nextest profile first. A shard unpacks the archive once (`Unpack the test archive`) and
   every nextest run in it takes `$NEXTEST_REUSE`: a second `--archive-file` run unpacks it again,
-  for minutes when all shards do it at once. All on `kelta-large`, with `sccache` on the homelab's S3 store
+  for minutes when all shards do it at once. All on `kelta-large`, except the shards whose group
+  sets `runner = "kelta-medium"` (every group but `core` and `kn`), with `sccache` on the homelab's S3 store
   (`.github/actions/rust-setup`; release images never use it).
   sccache keys a crate on its source files' contents, not their names: a migration renamed
   with its text unchanged (`sqlx::migrate!` reads the version from the name) reuses the old
