@@ -19,6 +19,7 @@ pub mod apns;
 pub mod fcm;
 pub mod payload;
 pub mod store;
+pub mod web_push;
 pub mod worker;
 
 /// The setting that turns push on for a tenant (default true).

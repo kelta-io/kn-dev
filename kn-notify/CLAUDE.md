@@ -53,9 +53,17 @@ stages the distinct encrypted browser rows in the existing RLS registry. Core's 
 checks the current key and active member, shares the 20-device member cap, and binds ciphertext to
 the fresh enrollment revision. Tenant vault status/rewrap and key-destruction checks include these
 rows. Native dispatch and public device listing exclude browser rows. Public `platform: web`
-registration remains pending verified provider DNS checks, enrollment auditing and the guarded
-Web Push encryption/receipt worker.
+registration remains pending approved provider origins, integration of the staged provider
+DNS checks, enrollment auditing and the Web Push receipt worker.
 No app should prompt for enrollment until those components and the provider stand-in gate pass.
+
+`push::web_push` is the staged provider security boundary: closed UUID/title/body/root-relative
+route document, existing AWS-LC P-256 ECDH/HKDF/AES-128-GCM RFC 8291 and fixed ES256 VAPID
+RFC 8292, bounded TTL/body/retry and stable Topic. Egress preflight and fresh send resolve and
+check every address under mandatory plus platform denied ranges (no allowed-host exemptions),
+TLS verification and no redirects. Production provider origins are empty pending approval.
+RFC vector, independent decrypt/signature, DNS/rebind and local TLS guard tests accompany the
+transport. The delivery worker and public enrollment remain unwired.
 
 ## The task-assigned notice (kn-dev spec p8/25 R19)
 
