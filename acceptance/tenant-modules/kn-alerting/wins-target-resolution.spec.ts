@@ -2,6 +2,8 @@
  * Activate only after the module release, pin and consent review have landed together.
  */
 import type { APIRequestContext } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { wire } from '../../support/wire';
 import { admin, anonymous, call, create, expectError, platformAdmin, resourceOf, show, tenantB, uniqueName, type ApiResult, type Client } from '../support/api';
 import { ALERTS, TARGETS, WATCHES, MEMBER_GRANTS, READ, admitted, alertingUnavailable, callWithHeaders, deactivate, dropRow, install, listed, newTarget, newWatch, patchRecord, postTarget, postWatch, profileWith, proxyAlerting, putSettings, registerVersion, relatedId, uninstallQuietly, userOn, awaitActive, watchCap, type Caller } from '../support/alerting';
 import { forSlice } from '../support/slices';
@@ -18,7 +20,7 @@ const document = (type: string, attributes: Record<string, unknown>, relationshi
 const reference = (type: string, id: string) => ({ data: { type, id } });
 const keyQuery = (source: string, externalId: string) => `source=${encodeURIComponent(source)}&externalId=${encodeURIComponent(externalId)}`;
 const recordQuery = (source: string, externalId: string) => `filter[source]=${encodeURIComponent(source)}&filter[externalId]=${encodeURIComponent(externalId)}`;
-const missingId = '00000000-0000-4000-8000-000000000001';
+const missingLike = (id: string) => id.includes('_') ? wire(id.split('_')[0], randomUUID()) : randomUUID();
 
 function win(request: APIRequestContext, client: Client, attributes: Record<string, unknown>, relationships?: Record<string, unknown>): Promise<ApiResult> {
   return call(request, client, 'POST', `${PREFIX}/wins`, document('wins', attributes, relationships));
@@ -144,8 +146,8 @@ test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('
     expect(relatedId(row, 'watch')).toBe(mine.id);
     for (const relationships of [
       { target: reference(TARGETS, wrong.id), watch: reference(WATCHES, mine.id) },
-      { watch: reference(WATCHES, theirs.id) }, { target: reference(TARGETS, missingId) },
-      { alert: reference(ALERTS, missingId) },
+      { watch: reference(WATCHES, theirs.id) }, { target: reference(TARGETS, missingLike(target.id)) },
+      { alert: reference(ALERTS, missingLike(mine.id)) },
     ]) expectError(await win(request, memberA.client, { summary: 'refused' }, relationships), 404, 'NOT_FOUND');
     // Optional lookup deletion preserves the historical win.
     const deleted = await call(request, memberA.client, 'DELETE', `/api/${WATCHES}/${mine.id}`);
