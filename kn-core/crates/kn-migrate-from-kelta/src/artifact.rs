@@ -30,6 +30,11 @@ pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "user_api_token",
 ];
 
+#[derive(Deserialize)]
+struct SourceUserProfile<'a> {
+    profile_id: Option<&'a str>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Header {
@@ -395,7 +400,10 @@ pub(crate) fn verify_with(
                         profiles.insert(record.legacy_id.clone());
                     }
                     "public.platform_user" => {
-                        if let Some(profile) = row.get("profile_id").and_then(serde_json::Value::as_str)
+                        // This is a legacy SQL row, never an authorization claim. Decode its
+                        // optional foreign key through the source-row type and refuse malformed values.
+                        let user = SourceUserProfile::deserialize(row).map_err(|_| Blocker::new(code))?;
+                        if let Some(profile) = user.profile_id
                             && !profiles.contains(profile)
                         {
                             return Err(Blocker::new(code));
