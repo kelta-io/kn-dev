@@ -1,6 +1,7 @@
 //! Operator-only tenant migration converter. This initial slice performs source inspection and
 //! fail-closed planning. It has no target write or activation capability.
 
+mod artifact;
 mod connection;
 mod report;
 mod source;
@@ -45,11 +46,23 @@ struct Args {
     /// Protected deployment descriptor for a separate KN rehearsal destination.
     #[arg(long)]
     target_descriptor: Option<PathBuf>,
+    /// Synthetic-only partial diagnostic artifact path. Export creates a new private file;
+    /// verify independently authenticates the artifact without contacting a database.
+    #[arg(long, requires_all = ["synthetic", "artifact_key_file"])]
+    artifact: Option<PathBuf>,
+    /// Protected one-purpose raw 32-byte artifact key file.
+    #[arg(long, requires_all = ["synthetic", "artifact"])]
+    artifact_key_file: Option<PathBuf>,
 }
 
 async fn preflight(args: Args) -> Report {
     let mut report = Report::new(args.operation);
-    if !matches!(args.operation, Operation::Inspect | Operation::Plan) {
+    let diagnostic = args.synthetic && args.artifact.is_some() && args.artifact_key_file.is_some();
+    if !matches!(args.operation, Operation::Inspect | Operation::Plan) && !diagnostic {
+        report.block(Blocker::new("STAGE_NOT_IMPLEMENTED"));
+        return report;
+    }
+    if diagnostic && !matches!(args.operation, Operation::Export | Operation::Verify) {
         report.block(Blocker::new("STAGE_NOT_IMPLEMENTED"));
         return report;
     }
@@ -60,6 +73,16 @@ async fn preflight(args: Args) -> Report {
             return report;
         }
     };
+    if matches!(args.operation, Operation::Verify) {
+        if let (Some(path), Some(key)) = (args.artifact.as_deref(), args.artifact_key_file.as_deref()) {
+            match artifact::verify(path, key, &manifest, &args.source_tag, &args.tenant) {
+                Ok(evidence) => report.diagnostic_artifact = Some(evidence),
+                Err(blocker) => report.block(blocker),
+            }
+        }
+        report.block(Blocker::new("TARGET_VERIFICATION_NOT_IMPLEMENTED"));
+        return report;
+    }
     let mut src = match connection::source(args.synthetic, args.source_descriptor.as_deref(), &args.source_tag).await {
         Ok(src) => src,
         Err(blocker) => {
@@ -75,6 +98,16 @@ async fn preflight(args: Args) -> Report {
             false
         }
     };
+    if matches!(args.operation, Operation::Export) && inspected {
+        if let (Some(path), Some(key)) = (args.artifact.as_deref(), args.artifact_key_file.as_deref()) {
+            match source::diagnostic(&mut src.tx, &args.tenant, &report, path, key).await {
+                Ok(evidence) => report.diagnostic_artifact = Some(evidence),
+                Err(blocker) => report.block(blocker),
+            }
+        }
+        report.block(Blocker::new("PARTIAL_SYNTHETIC_EXPORT"));
+        report.block(Blocker::new("MAPPERS_NOT_IMPLEMENTED"));
+    }
     let source_identity = src.identity();
     // Explicitly close even successful snapshots by rollback.
     if src.tx.rollback().await.is_err() {

@@ -8,10 +8,11 @@ use kn_config::Secret;
 use serde::{Deserialize, Deserializer};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{ConnectOptions, Postgres, Row, Transaction};
+use zeroize::Zeroizing;
 
 use crate::report::Blocker;
 
-mod target;
+pub(crate) mod target;
 
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -56,7 +57,7 @@ pub(crate) struct DatabaseIdentity {
 }
 
 #[cfg(unix)]
-fn protected_file(path: &Path, code: &'static str) -> Result<Secret<Vec<u8>>, Blocker> {
+pub(crate) fn protected_file(path: &Path, code: &'static str) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
     use std::os::unix::fs::MetadataExt;
     let file = File::open(path).map_err(|_| Blocker::new(code))?;
     let metadata = file.metadata().map_err(|_| Blocker::new(code))?;
@@ -66,7 +67,7 @@ fn protected_file(path: &Path, code: &'static str) -> Result<Secret<Vec<u8>>, Bl
     if !metadata.is_file() || metadata.mode() & 0o027 != 0 || metadata.len() > 65536 {
         return Err(Blocker::new(code));
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Zeroizing::new(Vec::new());
     file.take(65537)
         .read_to_end(&mut bytes)
         .map_err(|_| Blocker::new(code))?;
@@ -77,7 +78,7 @@ fn protected_file(path: &Path, code: &'static str) -> Result<Secret<Vec<u8>>, Bl
 }
 
 #[cfg(not(unix))]
-fn protected_file(_path: &Path, code: &'static str) -> Result<Secret<Vec<u8>>, Blocker> {
+pub(crate) fn protected_file(_path: &Path, code: &'static str) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
     // Protected descriptors need a verified permission model. The synthetic fixture remains
     // usable on non-Unix systems.
     Err(Blocker::new(code))

@@ -9,9 +9,9 @@ const HISTORY: &str = include_str!("../../contracts/target-history-phase9.json")
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Release {
-    pub(super) platform_commit: String,
-    pub(super) distribution_sha256: String,
+pub(crate) struct Release {
+    pub(crate) platform_commit: String,
+    pub(crate) distribution_sha256: String,
     repositories: BTreeMap<String, Vec<Migration>>,
 }
 
@@ -24,7 +24,7 @@ struct Migration {
 }
 
 impl Release {
-    pub(super) fn load() -> Result<Self, Blocker> {
+    pub(crate) fn load() -> Result<Self, Blocker> {
         serde_json::from_str(HISTORY).map_err(|_| Blocker::new("TARGET_INVALID"))
     }
 
