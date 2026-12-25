@@ -18,9 +18,10 @@ public key. It returns `appId`, `keyVersion` and `publicKey` only. The vault val
 and tenant's registered HTTPS app origin. Active retiring key versions remain scoped to exact
 existing-device delivery reads. See [vault capability details](../kn-core/docs/vault.md).
 
-Browser subscriptions are still pending the protected device registry, DEK lifecycle and guarded
-RFC Web Push transport. Do not prompt for browser enrollment or migrate legacy subscriptions until
-those pieces and their gate are in place. APNs and FCM retain their existing delivery paths.
+The protected browser registry and vault DEK rotation are staged in the existing push-device
+table. Guarded RFC Web Push transport, signed public enrollment and browser acceptance remain
+pending. Keep browser enrollment prompts and legacy subscription import disabled until that gate
+passes. APNs and FCM retain their existing delivery paths.
 
 Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked`, `cargo test --workspace --doc --locked` and `cargo deny check`. Shared CI tests use real PostgreSQL/NATS and a local test SMTP server. The Docker image is distroless; private dependency keys are ephemeral mounts and the Cargo target cache is locked with source refresh before building.
 

@@ -48,10 +48,13 @@ response. It requires an active caller whose signed connected-app claim exactly 
 requested app, and `notify.push.enabled`. The core capability returns only public metadata
 for current-key lookup. Native APNs/FCM registration, dispatch and settings remain as before.
 The new `web-push-vapid` tenant credential type is versioned; old active retiring versions
-remain eligible for exact-version internal delivery reads. This slice deliberately does not accept
-`platform: web` device registration or dispatch Web Push yet. The validated subscription and
-revision-bound vault envelope in `core_vault::web_push` are tested primitives awaiting the registry
-migration, DEK status/rewrap/purge integration, exact provider egress and encryption/receipt worker.
+remain eligible for exact-version internal delivery reads. Migration `0014_web_push_devices.sql`
+stages the distinct encrypted browser rows in the existing RLS registry. Core's `vault::web_push_store`
+checks the current key and active member, shares the 20-device member cap, and binds ciphertext to
+the fresh enrollment revision. Tenant vault status/rewrap and key-destruction checks include these
+rows. Native dispatch and public device listing exclude browser rows. Public `platform: web`
+registration remains pending verified provider DNS checks, enrollment auditing and the guarded
+Web Push encryption/receipt worker.
 No app should prompt for enrollment until those components and the provider stand-in gate pass.
 
 ## The task-assigned notice (kn-dev spec p8/25 R19)
