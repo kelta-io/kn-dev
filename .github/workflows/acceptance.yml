@@ -245,7 +245,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.migration == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
+    env:
+      # The isolated hosted fixture also compiles kn-core's entire test crate. Avoid
+      # incremental and debug artifacts: the runtime assertions do not use debug info.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -285,7 +291,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm test
       - name: Build synthetic target integration test
-        timeout-minutes: 30
+        # A cold hosted build reaches kn-core around minute 23; retain headroom for linking.
+        timeout-minutes: 50
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/kn-migration-target-build.jsonl"
