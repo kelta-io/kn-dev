@@ -41,11 +41,11 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   material, profile or committed framework, and the source rules of spec p8/02 R63) and the
   tooling unit tests.
 - **Rust.** `Rust lint` (fmt, clippy `-D warnings` on the affected packages, `cargo deny` on a
-  manifest or lock change); `Rust build` (one `cargo nextest archive` of every package a shard
-  tests); `Rust doc tests`; `Rust tests (<shard>)`, one per affected group of `affects.toml`
+  manifest or lock change); `Rust build` (one build of every package a shard
+  tests, then one `cargo nextest archive -E` per group from it); `Rust doc tests`; `Rust tests (<shard>)`, one per affected group of `affects.toml`
   (`sdk`, `core` in 6 partitions, `identity`, `edge`, `notify`, `ui-core`, `kn` in 2), each running its own
-  filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
-  the `fast` nextest profile first. A shard unpacks the archive once (`Unpack the test archive`) and
+  filter from its group's archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
+  the `fast` nextest profile first. A shard unpacks its archive once (`Unpack the test archive`) and
   every nextest run in it takes `$NEXTEST_REUSE`: a second `--archive-file` run unpacks it again,
   for minutes when all shards do it at once. All on `kelta-large`, except the shards whose group
   sets `runner = "kelta-medium"` (every group but `core` and `kn`), with `sccache` on the homelab's S3 store
