@@ -1,0 +1,617 @@
+//! Synthetic target-side migration vertical slice (P7.01). Uses the normal PROVISIONING path and
+//! a tenant-bound transaction for the typed mapping stage. Compiled only for rehearsal tests;
+//! there is no public API or ordinary service command that can reach these operations.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{Pipeline, PlatformWriter, Request, WriteError};
+use core_outbox::Emitter;
+use core_settings::TenantScopes;
+use kn_db::{Db, DbError, NodeBinding, PlatformTx, TenantId, TenantScope, TenantTx};
+use kn_service::TenantStatus;
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::provision::{ProvisionError, Provisioner};
+use crate::registry::{self, TenantRegistry};
+
+const CLAIM_TX: &str = "legacy-migration-claim";
+const MAPPING_REVISION: &str = "synthetic-typed-record-v1";
+
+/// Refusal is always before committing the failed stage. The previous journal receipt remains
+/// durable and can only be resumed with the identical approved plan.
+#[derive(Debug, thiserror::Error)]
+pub enum MigrationError {
+    /// The immutable input commitment, source revision, or target schema differs.
+    #[error("migration input or deployment commitment differs")]
+    Commitment,
+    /// Another run or an existing tenant already owns the requested target.
+    #[error("migration target has another owner")]
+    Conflict,
+    /// The journal is absent, inconsistent, or in a stage the caller cannot execute.
+    #[error("migration stage or target state is invalid")]
+    Stage,
+    /// A target readback did not reconcile the committed mapping and values.
+    #[error("migration target readback differs")]
+    Readback,
+    /// Activation is explicitly outside this incomplete synthetic slice.
+    #[error("migration activation is not implemented")]
+    ActivationBlocked,
+    /// Deletion or compensation of committed target state requires its own verified runbook.
+    #[error("migration rollback is not implemented")]
+    RollbackBlocked,
+    /// The normal provisioning path refused.
+    #[error(transparent)]
+    Provision(#[from] ProvisionError),
+    /// The scoped metadata/record pipeline refused.
+    #[error(transparent)]
+    Write(#[from] WriteError),
+    /// Database boundary rejected the operation.
+    #[error(transparent)]
+    Database(#[from] DbError),
+    /// Database query failed.
+    #[error(transparent)]
+    Sql(#[from] sqlx::Error),
+    /// The transaction's outbox commit failed.
+    #[error("migration transaction could not commit")]
+    Commit,
+}
+
+/// A stable mapped identity from the authenticated source artifact. Only a source identity's
+/// digest, never its raw legacy value, enters the target journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MappedId {
+    /// The source logical identity digest, scoped by the resource kind.
+    pub source_digest: [u8; 32],
+    /// The new UUIDv7, allocated once by the encrypted identity map.
+    pub target: Uuid,
+}
+
+/// Narrow synthetic collection field kinds supported by this first vertical slice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum FieldKind {
+    /// Text.
+    String,
+    /// Signed integer.
+    Integer,
+    /// True/false.
+    Boolean,
+}
+
+impl FieldKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::String => "STRING",
+            Self::Integer => "INTEGER",
+            Self::Boolean => "BOOLEAN",
+        }
+    }
+    fn accepts(self, value: &Value) -> bool {
+        match self {
+            Self::String => value.is_string(),
+            Self::Integer => value.as_i64().is_some(),
+            Self::Boolean => value.is_boolean(),
+        }
+    }
+}
+
+/// A source field validated into the target's supported typed definition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FieldPlan {
+    /// The durable mapping.
+    pub identity: MappedId,
+    /// The target field name.
+    pub name: String,
+    /// The target field type.
+    pub kind: FieldKind,
+}
+
+/// A typed record, with exact stable mapping and target values.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RecordPlan {
+    /// The durable mapping.
+    pub identity: MappedId,
+    /// The typed values of the imported fields, by name.
+    pub values: BTreeMap<String, Value>,
+}
+
+/// One complete synthetic collection projection. Real module, identity, workflow and other
+/// mappers remain unsupported and cannot activate a tenant.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CollectionPlan {
+    /// Mapped collection.
+    pub identity: MappedId,
+    /// Valid target collection name.
+    pub name: String,
+    /// Unique target wire-id prefix.
+    pub prefix: String,
+    /// Non-system field definitions.
+    pub fields: Vec<FieldPlan>,
+    /// Source-owned projected records.
+    pub records: Vec<RecordPlan>,
+}
+
+/// Immutable run plan. Only the reviewed synthetic source fixture can construct the current
+/// rehearsal operation; the adapter from encrypted artifact to complete verified plan remains
+/// blocked by the still-unimplemented mappers.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SyntheticPlan {
+    /// Stable run id (UUIDv7).
+    pub run: Uuid,
+    /// Stable tenant UUIDv7 mapping.
+    pub tenant: MappedId,
+    /// Target slug and display name.
+    pub slug: String,
+    /// Target display name.
+    pub name: String,
+    /// Exact supported source commit.
+    pub source_commit: String,
+    /// Authenticated source manifest digest.
+    pub source_manifest_digest: [u8; 32],
+    /// Independently expected target SQLx schema commitment.
+    pub target_schema_digest: [u8; 32],
+    /// The typed collection fixture.
+    pub collection: CollectionPlan,
+}
+
+impl SyntheticPlan {
+    fn tenant_id(&self) -> Result<TenantId, MigrationError> {
+        Ok(TenantId::from_uuid(self.tenant.target)?)
+    }
+
+    fn validate(&self) -> Result<[u8; 32], MigrationError> {
+        if self.run.get_version_num() != 7
+            || self.source_commit != "8c7ea76e978892002741c76c426acbaf84186321"
+            || self.tenant.source_digest == [0; 32]
+            || self.source_manifest_digest == [0; 32]
+            || self.slug.trim() != self.slug
+            || self.name.trim().is_empty()
+            || self.collection.fields.is_empty()
+            || self.collection.records.is_empty()
+            || self.collection.fields.len() > 32
+            || self.collection.records.len() > 1000
+        {
+            return Err(MigrationError::Commitment);
+        }
+        let field_kinds = self
+            .collection
+            .fields
+            .iter()
+            .map(|f| (f.name.as_str(), f.kind))
+            .collect::<BTreeMap<_, _>>();
+        if field_kinds.len() != self.collection.fields.len() {
+            return Err(MigrationError::Commitment);
+        }
+        for record in &self.collection.records {
+            if record.values.len() != field_kinds.len()
+                || record
+                    .values
+                    .iter()
+                    .any(|(name, value)| field_kinds.get(name.as_str()).is_none_or(|kind| !kind.accepts(value)))
+            {
+                return Err(MigrationError::Commitment);
+            }
+        }
+        let identities = self.identities();
+        let mut target_ids = BTreeSet::new();
+        let mut source_ids = BTreeSet::new();
+        for (resource, identity) in identities {
+            if identity.target.get_version_num() != 7
+                || identity.source_digest == [0; 32]
+                || !target_ids.insert(identity.target)
+                || !source_ids.insert((resource, identity.source_digest))
+            {
+                return Err(MigrationError::Commitment);
+            }
+        }
+        let encoded = serde_json::to_vec(&(MAPPING_REVISION, self)).map_err(|_| MigrationError::Commitment)?;
+        Ok(Sha256::digest(encoded).into())
+    }
+
+    fn identities(&self) -> Vec<(&'static str, &MappedId)> {
+        let mut ids = vec![("tenant", &self.tenant), ("collection", &self.collection.identity)];
+        ids.extend(self.collection.fields.iter().map(|field| ("field", &field.identity)));
+        ids.extend(
+            self.collection
+                .records
+                .iter()
+                .map(|record| ("record", &record.identity)),
+        );
+        ids
+    }
+}
+
+/// Journal state. Every return from `resume` verifies the existing target projection when the
+/// stage promises it. No state may become ACTIVE in this slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportStage {
+    /// Tenant package and root installed, no first admin fabricated.
+    Provisioned,
+    /// Metadata and typed records committed with their identity receipts.
+    Mapped,
+    /// Independent readback matched the typed fixture.
+    Verified,
+}
+
+/// Operator-only synthetic importer assembled from the normal KN database, pipeline, and
+/// provisioner. The runtime product never wires it in an API route.
+#[derive(Clone)]
+pub struct SyntheticImporter {
+    db: Db,
+    pipeline: Pipeline,
+    provisioner: Provisioner,
+    emitter: Emitter,
+}
+
+impl SyntheticImporter {
+    /// Constructs the isolated test importer from the already migrated, synthetic KN target.
+    pub fn new(db: Db, pipeline: Pipeline, provisioner: Provisioner, emitter: Emitter) -> Self {
+        Self {
+            db,
+            pipeline,
+            provisioner,
+            emitter,
+        }
+    }
+
+    /// Reserve exactly one tenant and run, then create a normal package/root without a fabricated
+    /// admin. The claim, creation, audit/outbox and PROVISIONED receipt commit together.
+    pub async fn provision(&self, plan: &SyntheticPlan) -> Result<ImportStage, MigrationError> {
+        let plan_digest = plan.validate()?;
+        let tenant = plan.tenant_id()?;
+        let mut tx = self.db.begin_platform(CLAIM_TX).await?;
+        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest {
+            return Err(MigrationError::Commitment);
+        }
+        let inserted=sqlx::query(
+            "INSERT INTO legacy_migration_run (id,tenant_id,target_slug,source_commit,source_manifest_digest,target_schema_digest,plan_digest,stage) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,'CLAIMED') ON CONFLICT DO NOTHING",
+        ).bind(plan.run).bind(tenant.as_uuid()).bind(&plan.slug).bind(&plan.source_commit)
+         .bind(plan.source_manifest_digest.as_slice()).bind(plan.target_schema_digest.as_slice()).bind(plan_digest.as_slice())
+         .execute(tx.conn()).await?.rows_affected()==1;
+        if !inserted {
+            let stage = read_platform_stage(&mut tx, plan, plan_digest).await?;
+            assert_provisioning(&mut tx, tenant, &plan.slug).await?;
+            tx.rollback().await?;
+            if stage != ImportStage::Provisioned {
+                return self.map(plan).await;
+            }
+            return Ok(stage);
+        }
+        // Existing, unrelated tenant slugs must not be taken over even if no journal claim exists.
+        if registry::read_by_slug(&mut tx, &plan.slug)
+            .await
+            .map_err(|_| MigrationError::Conflict)?
+            .is_some()
+        {
+            return Err(MigrationError::Conflict);
+        }
+        let provisioned = self
+            .provisioner
+            .provision_import(&mut tx, tenant, plan.slug.clone(), plan.name.clone(), None)
+            .await?;
+        assert_provisioning(&mut tx, tenant, &plan.slug).await?;
+        sqlx::query("INSERT INTO legacy_migration_identity (tenant_id,run_id,source_resource,source_identity_digest,target_id) VALUES ($1,$2,'tenant',$3,$1)")
+            .bind(tenant.as_uuid()).bind(plan.run).bind(plan.tenant.source_digest.as_slice()).execute(tx.conn()).await?;
+        let changed=sqlx::query("UPDATE legacy_migration_run SET stage='PROVISIONED',updated_at=now() WHERE id=$1 AND tenant_id=$2 AND stage='CLAIMED'")
+            .bind(plan.run).bind(tenant.as_uuid()).execute(tx.conn()).await?.rows_affected();
+        if changed != 1 {
+            return Err(MigrationError::Stage);
+        }
+        self.emitter
+            .outbox()
+            .commit_platform(tx, provisioned.pending)
+            .await
+            .map_err(|_| MigrationError::Commit)?;
+        Ok(ImportStage::Provisioned)
+    }
+
+    /// All metadata and record writes happen through the checked normal pipeline under a
+    /// root-bound TenantTx with the converter actor. The stage receipt and identity map commit
+    /// atomically with their effects. Retrying a committed stage only verifies its readback.
+    pub async fn map(&self, plan: &SyntheticPlan) -> Result<ImportStage, MigrationError> {
+        let digest = plan.validate()?;
+        self.check_schema(plan).await?;
+        let scope = self.scope(plan).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, NodeBinding::root("core-tenancy:legacy-migration"))
+            .await?;
+        assert_tenant_provisioning(&mut tx, &plan.slug).await?;
+        let stage = read_tenant_stage(&mut tx, plan, digest).await?;
+        if stage != ImportStage::Provisioned {
+            self.readback(&mut tx, plan).await?;
+            tx.rollback().await?;
+            return Ok(stage);
+        }
+        let request = Request::platform(PlatformWriter::CONVERTER, None, None);
+        let registry = self.pipeline.registry();
+        let collections = registry.get("collections").ok_or(MigrationError::Stage)?;
+        let fields = registry.get("fields").ok_or(MigrationError::Stage)?;
+        let collection_id = plan.collection.identity.target;
+        let created=self.pipeline.create_identified(&mut Tx::Tenant(&mut tx),&request,collections,
+            record(json!({"name":plan.collection.name,"idPrefix":plan.collection.prefix,"displayName":plan.collection.name})),Default::default(),collection_id).await?;
+        let mut pending = created.pending;
+        write_identity(&mut tx, plan.run, "collection", &plan.collection.identity).await?;
+        for field in &plan.collection.fields {
+            let written=self.pipeline.create_identified(&mut Tx::Tenant(&mut tx),&request,fields,
+                record(json!({"collectionId":collection_id.to_string(),"name":field.name,"fieldType":field.kind.name()})),Default::default(),field.identity.target).await?;
+            pending.extend(written.pending);
+            write_identity(&mut tx, plan.run, "field", &field.identity).await?;
+        }
+        let definition = core_storage::definition::load_one(&mut tx, collection_id)
+            .await?
+            .ok_or(MigrationError::Readback)?;
+        let collection = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
+        for imported in &plan.collection.records {
+            let body = imported
+                .values
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            let written = self
+                .pipeline
+                .create_identified(
+                    &mut Tx::Tenant(&mut tx),
+                    &request,
+                    &collection,
+                    body,
+                    Default::default(),
+                    imported.identity.target,
+                )
+                .await?;
+            pending.extend(written.pending);
+            write_identity(&mut tx, plan.run, "record", &imported.identity).await?;
+        }
+        self.readback(&mut tx, plan).await?;
+        advance(&mut tx, plan.run, "PROVISIONED", "MAPPED").await?;
+        self.emitter
+            .outbox()
+            .commit(tx, pending)
+            .await
+            .map_err(|_| MigrationError::Commit)?;
+        Ok(ImportStage::Mapped)
+    }
+
+    /// Independent target readback on a new transaction. This verifies the exact persisted
+    /// IDs and typed projection; no importer log or row-count-only success is accepted.
+    pub async fn verify(&self, plan: &SyntheticPlan) -> Result<ImportStage, MigrationError> {
+        let digest = plan.validate()?;
+        self.check_schema(plan).await?;
+        let scope = self.scope(plan).await?;
+        let mut tx = self
+            .db
+            .begin_tenant(&scope, NodeBinding::root("core-tenancy:legacy-migration"))
+            .await?;
+        assert_tenant_provisioning(&mut tx, &plan.slug).await?;
+        let stage = read_tenant_stage(&mut tx, plan, digest).await?;
+        if stage == ImportStage::Provisioned {
+            return Err(MigrationError::Stage);
+        }
+        self.readback(&mut tx, plan).await?;
+        if stage == ImportStage::Mapped {
+            advance(&mut tx, plan.run, "MAPPED", "VERIFIED").await?;
+        }
+        tx.commit().await?;
+        Ok(ImportStage::Verified)
+    }
+
+    /// This synthetic fixture cannot activate a tenant or delete a committed source or target.
+    pub fn activate(&self) -> Result<(), MigrationError> {
+        Err(MigrationError::ActivationBlocked)
+    }
+
+    /// Refuse destructive rollback until a complete compensation design exists.
+    pub fn rollback(&self) -> Result<(), MigrationError> {
+        Err(MigrationError::RollbackBlocked)
+    }
+
+    async fn check_schema(&self, plan: &SyntheticPlan) -> Result<(), MigrationError> {
+        let mut tx = self.db.begin_platform(CLAIM_TX).await?;
+        if installed_schema_digest(&mut tx).await? != plan.target_schema_digest {
+            return Err(MigrationError::Commitment);
+        }
+        tx.rollback().await?;
+        Ok(())
+    }
+
+    async fn scope(&self, plan: &SyntheticPlan) -> Result<TenantScope, MigrationError> {
+        TenantRegistry::new(self.db.clone())
+            .scope(plan.tenant_id()?)
+            .await
+            .map_err(|_| MigrationError::Stage)?
+            .ok_or(MigrationError::Stage)
+    }
+
+    async fn readback(&self, tx: &mut TenantTx<'_>, plan: &SyntheticPlan) -> Result<(), MigrationError> {
+        let registry = self.pipeline.registry();
+        let collection_id = plan.collection.identity.target;
+        let definition = core_storage::definition::load_one(tx, collection_id)
+            .await?
+            .ok_or(MigrationError::Readback)?;
+        if definition.name != plan.collection.name
+            || definition.id_prefix.as_deref() != Some(&plan.collection.prefix)
+            || !definition.active
+            || definition
+                .fields
+                .iter()
+                .filter(|field| field.active && !field.is_audit())
+                .count()
+                != plan.collection.fields.len()
+        {
+            return Err(MigrationError::Readback);
+        }
+        for field in &plan.collection.fields {
+            let actual = definition.field(&field.name).ok_or(MigrationError::Readback)?;
+            if actual.id != field.identity.target || !actual.active || actual.type_key != field.kind.name() {
+                return Err(MigrationError::Readback);
+            }
+        }
+        let collection = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
+        for imported in &plan.collection.records {
+            let actual = store::find(&mut Tx::Tenant(tx), &collection, imported.identity.target, false)
+                .await?
+                .ok_or(MigrationError::Readback)?;
+            if imported
+                .values
+                .iter()
+                .any(|(name, value)| actual.get(name) != Some(value))
+            {
+                return Err(MigrationError::Readback);
+            }
+        }
+        // The durable receipts distinguish each mapped row even when two legacy classes used the
+        // same identifier. An extra or missing receipt is a reconciliation failure.
+        let rows: Vec<(String,Vec<u8>,Uuid)>=sqlx::query_as("SELECT source_resource,source_identity_digest,target_id FROM legacy_migration_identity WHERE tenant_id=$1 AND run_id=$2")
+            .bind(tx.tenant().as_uuid()).bind(plan.run).fetch_all(tx.conn()).await?;
+        let actual: BTreeSet<_> = rows.into_iter().collect();
+        let expected: BTreeSet<_> = plan
+            .identities()
+            .into_iter()
+            .map(|(resource, id)| (resource.to_owned(), id.source_digest.to_vec(), id.target))
+            .collect();
+        if actual != expected {
+            return Err(MigrationError::Readback);
+        }
+        // Only the supported collection is read, in the tenant's scoped data table, using the
+        // existing store. Check count through the collection's normal query representation.
+        let count = store::count_matching(&mut Tx::Tenant(tx), &collection, &[], None).await?;
+        if count != plan.collection.records.len() as i64 {
+            return Err(MigrationError::Readback);
+        }
+        Ok(())
+    }
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map.into_iter().collect(),
+        _ => Record::new(),
+    }
+}
+
+async fn assert_provisioning(tx: &mut PlatformTx<'_>, tenant: TenantId, slug: &str) -> Result<(), MigrationError> {
+    let found = registry::read_one(tx, tenant)
+        .await
+        .map_err(|_| MigrationError::Stage)?
+        .ok_or(MigrationError::Stage)?;
+    if found.status != TenantStatus::Provisioning || found.slug != slug {
+        return Err(MigrationError::Stage);
+    }
+    Ok(())
+}
+async fn assert_tenant_provisioning(tx: &mut TenantTx<'_>, slug: &str) -> Result<(), MigrationError> {
+    let actual: Option<(String, String)> = sqlx::query_as("SELECT slug,status FROM tenant WHERE id=$1 FOR UPDATE")
+        .bind(tx.tenant().as_uuid())
+        .fetch_optional(tx.conn())
+        .await?;
+    if actual
+        .as_ref()
+        .is_none_or(|(actual, status)| actual != slug || status != "PROVISIONING")
+    {
+        return Err(MigrationError::Stage);
+    }
+    Ok(())
+}
+
+type JournalRow = (Uuid, Uuid, String, String, Vec<u8>, Vec<u8>, Vec<u8>, String);
+fn checked_stage(
+    row: Option<JournalRow>,
+    plan: &SyntheticPlan,
+    digest: [u8; 32],
+) -> Result<ImportStage, MigrationError> {
+    let Some((id, tenant, slug, source, manifest, schema, stored, stage)) = row else {
+        return Err(MigrationError::Conflict);
+    };
+    if (
+        id,
+        tenant,
+        slug.as_str(),
+        source.as_str(),
+        manifest.as_slice(),
+        schema.as_slice(),
+        stored.as_slice(),
+    ) != (
+        plan.run,
+        plan.tenant.target,
+        plan.slug.as_str(),
+        plan.source_commit.as_str(),
+        plan.source_manifest_digest.as_slice(),
+        plan.target_schema_digest.as_slice(),
+        digest.as_slice(),
+    ) {
+        return Err(MigrationError::Commitment);
+    }
+    match stage.as_str() {
+        "PROVISIONED" => Ok(ImportStage::Provisioned),
+        "MAPPED" => Ok(ImportStage::Mapped),
+        "VERIFIED" => Ok(ImportStage::Verified),
+        _ => Err(MigrationError::Stage),
+    }
+}
+const JOURNAL: &str = "SELECT id,tenant_id,target_slug,source_commit,source_manifest_digest,target_schema_digest,plan_digest,stage FROM legacy_migration_run WHERE id=$1 FOR UPDATE";
+async fn read_platform_stage(
+    tx: &mut PlatformTx<'_>,
+    plan: &SyntheticPlan,
+    digest: [u8; 32],
+) -> Result<ImportStage, MigrationError> {
+    checked_stage(
+        sqlx::query_as(JOURNAL).bind(plan.run).fetch_optional(tx.conn()).await?,
+        plan,
+        digest,
+    )
+}
+async fn read_tenant_stage(
+    tx: &mut TenantTx<'_>,
+    plan: &SyntheticPlan,
+    digest: [u8; 32],
+) -> Result<ImportStage, MigrationError> {
+    checked_stage(
+        sqlx::query_as(JOURNAL).bind(plan.run).fetch_optional(tx.conn()).await?,
+        plan,
+        digest,
+    )
+}
+async fn write_identity(tx: &mut TenantTx<'_>, run: Uuid, resource: &str, id: &MappedId) -> Result<(), MigrationError> {
+    sqlx::query("INSERT INTO legacy_migration_identity (tenant_id,run_id,source_resource,source_identity_digest,target_id) VALUES ($1,$2,$3,$4,$5)")
+        .bind(tx.tenant().as_uuid()).bind(run).bind(resource).bind(id.source_digest.as_slice()).bind(id.target).execute(tx.conn()).await?;
+    Ok(())
+}
+async fn advance(tx: &mut TenantTx<'_>, run: Uuid, from: &str, to: &str) -> Result<(), MigrationError> {
+    let changed = sqlx::query(
+        "UPDATE legacy_migration_run SET stage=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND stage=$3",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(from)
+    .bind(to)
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
+    if changed != 1 {
+        return Err(MigrationError::Stage);
+    }
+    Ok(())
+}
+
+/// Canonical digest of the installed core SQLx history, independently reproducible from the
+/// exact synthetic fixture build's reviewed migration files. A dirty history is refused.
+pub async fn installed_schema_digest(tx: &mut PlatformTx<'_>) -> Result<[u8; 32], MigrationError> {
+    let rows: Vec<(i64, Vec<u8>, bool)> =
+        sqlx::query_as("SELECT version,checksum,success FROM _kn_migrations_core ORDER BY version")
+            .fetch_all(tx.conn())
+            .await?;
+    if rows.is_empty() || rows.iter().any(|(_, _, success)| !*success) {
+        return Err(MigrationError::Commitment);
+    }
+    let mut digest = Sha256::new();
+    for (version, checksum, _) in rows {
+        digest.update(version.to_be_bytes());
+        digest.update((checksum.len() as u64).to_be_bytes());
+        digest.update(checksum);
+    }
+    Ok(digest.finalize().into())
+}
