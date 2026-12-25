@@ -292,12 +292,18 @@ pub(crate) fn verify(
     release: &crate::source::Release,
     source_tag: &str,
     tenant_slug: &str,
-) -> Result<ArtifactEvidence, Blocker> {
-    Ok(verify_with(path, key_path, release, source_tag, tenant_slug, |_| Ok(()))?.evidence)
+) -> Result<(ArtifactEvidence, Result<crate::identity_mapper::Evidence, Blocker>), Blocker> {
+    let mut identity = crate::identity_mapper::Projection::default();
+    let verified = verify_with(path, key_path, release, source_tag, tenant_slug, |record| {
+        identity.accept(record)
+    })?;
+    let projection = identity.finish(&verified.snapshot_time).map(|plan| plan.evidence());
+    Ok((verified.evidence, projection))
 }
 
 pub(crate) struct VerifiedArtifact {
     pub(crate) evidence: ArtifactEvidence,
+    pub(crate) snapshot_time: String,
     #[cfg(feature = "synthetic-target")]
     pub(crate) commitment: [u8; 32],
     #[cfg(feature = "synthetic-target")]
@@ -469,6 +475,7 @@ pub(crate) fn verify_with(
                         dataset_count: recorded.dataset_counts.len(),
                         integrity_verified: true,
                     },
+                    snapshot_time: h.snapshot_time.clone(),
                     #[cfg(feature = "synthetic-target")]
                     commitment: {
                         pending(&mut commitment, encoded.as_ref());

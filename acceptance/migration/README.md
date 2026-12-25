@@ -61,3 +61,6 @@ scripts/test-db.sh down
 ```
 
 This narrow projection excludes users, credentials, authorization grants, module data, legacy actor and timestamp mapping, and all unsupported data families. It cannot establish production migration readiness.
+
+
+The source-contract suite also verifies the authenticated artifact's private identity mapper, incl. credential clocks, normalized login collision checks, bcrypt/history rows and a synthetic PAT. It checks only safe aggregate counts in the report and confirms malformed live PATs block without exposing a digest. Mapper unit tests compare typed references and original credential bytes/clocks independently; neither result claims target authentication or migration readiness.

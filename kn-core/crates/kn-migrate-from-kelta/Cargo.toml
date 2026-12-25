@@ -17,6 +17,8 @@ synthetic-target = ["dep:core-tenancy"]
 [dependencies]
 core-tenancy = { workspace = true, features = ["testing"], optional = true }
 aws-lc-rs.workspace = true
+bcrypt.workspace = true
+jiff.workspace = true
 futures.workspace = true
 clap.workspace = true
 clap.features = ["derive", "error-context", "help", "std", "usage"]

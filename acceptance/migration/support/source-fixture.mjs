@@ -190,9 +190,9 @@ function fixtureRows() {
       ('${B_USER}', '${OTHER_ID}', 'migration-beta@example.invalid', 'migration-beta', 'b1000000-0000-4000-8000-000000000003'),
       ('b1000000-0000-4000-8000-000000000004', '${OTHER_ID}', 'migration-peer@example.invalid', 'migration-peer', 'b1000000-0000-4000-8000-000000000003');
 
-    INSERT INTO user_credential (user_id, password_hash) VALUES
-      ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
-      ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka');
+    INSERT INTO user_credential (user_id, password_hash, password_changed_at) VALUES
+      ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka', '2026-07-07T03:00:00Z'),
+      ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka', '2026-07-07T03:00:00Z');
     INSERT INTO password_history (user_id, password_hash) VALUES
       ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
       ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
