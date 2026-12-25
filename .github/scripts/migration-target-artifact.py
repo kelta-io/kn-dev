@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -56,8 +57,12 @@ def validate_elf(path):
 
 def test_listing(path):
     path.chmod(0o755)  # GitHub artifact download does not preserve executable permissions.
-    description = subprocess.check_output(["file", str(path)], text=True)
-    print(description.strip())
+    # ELF architecture and executable type were checked directly by validate_elf.
+    # The optional file(1) output is diagnostics only; minimal CI builders may lack it.
+    file_tool = shutil.which("file")
+    if file_tool:
+        description = subprocess.check_output([file_tool, str(path)], text=True)
+        print(description.strip())
     linked = subprocess.run(["ldd", str(path)], text=True, capture_output=True)
     if linked.returncode != 0 or "not found" in linked.stdout + linked.stderr:
         raise ValueError(f"migration target test has unavailable shared libraries:\n{linked.stdout}{linked.stderr}")

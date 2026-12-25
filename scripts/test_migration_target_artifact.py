@@ -58,10 +58,26 @@ class ArtifactTest(unittest.TestCase):
             binary = Path(directory) / artifact.BINARY
             binary.touch()
             listing = "\n".join(f"{name}: test" for name in sorted(artifact.REQUIRED_TESTS)) + "\n"
-            with mock.patch.object(artifact.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")):
+            with mock.patch.object(artifact.shutil, "which", return_value="/usr/bin/file"), \
+                    mock.patch.object(artifact.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")):
                 with mock.patch.object(artifact.subprocess, "check_output", side_effect=["ELF executable", listing]):
                     self.assertEqual(len(artifact.test_listing(binary)), 64)
                 with mock.patch.object(artifact.subprocess, "check_output", side_effect=["ELF executable", "unrelated: test\n"]):
+                    with self.assertRaises(ValueError):
+                        artifact.test_listing(binary)
+
+    def test_listing_retains_compatibility_checks_without_optional_file_tool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / artifact.BINARY
+            binary.touch()
+            listing = "\n".join(f"{name}: test" for name in sorted(artifact.REQUIRED_TESTS)) + "\n"
+            with mock.patch.object(artifact.shutil, "which", return_value=None):
+                with mock.patch.object(artifact.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="", stderr="")) as linked:
+                    with mock.patch.object(artifact.subprocess, "check_output", return_value=listing) as listed:
+                        self.assertEqual(len(artifact.test_listing(binary)), 64)
+                        linked.assert_called_once_with(["ldd", str(binary)], text=True, capture_output=True)
+                        listed.assert_called_once_with([str(binary), "--list"], text=True)
+                with mock.patch.object(artifact.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="", stderr="missing library")):
                     with self.assertRaises(ValueError):
                         artifact.test_listing(binary)
 
