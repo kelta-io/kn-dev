@@ -106,6 +106,8 @@ uuid.features = ["v5", "v7"]
 zip.workspace = true
 
 [dev-dependencies]
+bcrypt.workspace = true
+zeroize.workspace = true
 wit-component = { version = "0.261.0", default-features = false }
 core-config-git = { workspace = true, features = ["testing"] }
 bytes.workspace = true

@@ -1830,6 +1830,7 @@ name = "core-tenancy"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "bcrypt",
  "core-metadata",
  "core-model",
  "core-org-tree",
@@ -1861,6 +1862,7 @@ dependencies = [
  "tracing",
  "uuid",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -3793,6 +3795,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bcrypt",
  "bytes",
  "calamine",
  "clap",
@@ -3881,6 +3884,7 @@ dependencies = [
  "url",
  "uuid",
  "wit-component 0.261.0",
+ "zeroize",
  "zip",
 ]
 

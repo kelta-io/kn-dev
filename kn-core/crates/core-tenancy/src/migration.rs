@@ -2,6 +2,9 @@
 //! a tenant-bound transaction for the typed mapping stage. Compiled only for rehearsal tests;
 //! there is no public API or ordinary service command that can reach these operations.
 
+/// Isolated synthetic identity-stage mapper and independent reconciliation.
+pub mod identity;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_metadata::store::{self, Record, Tx};

@@ -705,6 +705,12 @@ paths:
   - path: /kn-core/crates/core-tenancy/src/sandboxes.rs
     spec: p6/03
     reason: "sandbox provisioning: the SandboxRequest and SandboxTarget capabilities and the owner evidence; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant"
+  - path: /kn-core/crates/core-tenancy/src/migration/identity.rs
+    spec: p7/01
+    reason: "private synthetic target identity mapping, root grants, credential and PAT insertion and scoped readback"
+  - path: /kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql
+    spec: p7/01
+    reason: "tenant migration identity stage commitment and private credential mapping receipts"
   - path: /kn-core/crates/core-tenancy/src/migration.rs
     spec: p7/01
     reason: "private synthetic importer, target commitments and tenant-bound mapping readback"

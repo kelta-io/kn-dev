@@ -63,3 +63,14 @@ scripts/test-db.sh down
 This narrow projection excludes users, credentials, authorization grants, module data, legacy actor rebinding to target users and native historical audit stamps, and all unsupported data families. It cannot establish production migration readiness.
 
 The source-contract suite also verifies the authenticated artifact's private identity mapper, incl. credential clocks, normalized login collision checks, bcrypt/history rows and a synthetic PAT. It checks only safe aggregate counts in the report and confirms malformed live PATs block without exposing a digest. Mapper unit tests compare typed references and original credential bytes/clocks independently; neither result claims target authentication or migration readiness.
+
+
+## Isolated target identity rehearsal
+
+Use the same local converter and KN test binary requirements as the typed-record target rehearsal, then run:
+
+```sh
+npm run target:identity-rehearsal --prefix acceptance/migration
+```
+
+The harness creates a fresh synthetic source fixture with the expanded eight-field, three-record physical collection and explicit API-access/retired/denied grants, two users with a manager relationship, a known bcrypt verifier and live/expired/revoked/malformed-retired synthetic PATs. It authenticates the actual v2 source artifact and supplies independent expected identities to the target test. The target test installs the normal identity module's SQL migrations, independently computes their history digest and provisions the mapped tenant without an admin. It proves target-global PAT digest collision rollback, resume, independent exact readback, root assignment binding, source bcrypt/tenant-scoped lookup and PAT digest lookup/expiry/revocation. The same run maps and reconciles the physical records before activation refusal. The source fixture remains unchanged by migration commands. This does not activate the tenant or exercise routed OIDC login; those remain production gate acceptance items.

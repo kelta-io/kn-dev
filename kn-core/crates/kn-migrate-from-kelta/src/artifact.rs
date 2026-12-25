@@ -18,10 +18,18 @@ use crate::report::{ArtifactEvidence, Blocker, SourceEvidence};
 use envelope::{Reader, Writer};
 
 const MAX_ROWS: u64 = 10_000;
-const KIND: &str = "synthetic-partial-v1";
+const KIND: &str = "synthetic-partial-v2";
 pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "tenant",
     "profile",
+    "profile_system_permission",
+    "profile_object_permission",
+    "profile_field_permission",
+    "profile_custom_rules",
+    "group_membership",
+    "user_group",
+    "record_share",
+    "delegated_admin_scope",
     "platform_user",
     "collection",
     "field",
@@ -405,6 +413,24 @@ pub(crate) fn verify_with(
                     "public.profile" => {
                         profiles.insert(record.legacy_id.clone());
                     }
+                    "public.profile_system_permission"
+                    | "public.profile_object_permission"
+                    | "public.profile_field_permission"
+                    | "public.profile_custom_rules" => {
+                        #[derive(Deserialize)]
+                        struct SourceGrant {
+                            profile_id: String,
+                        }
+                        let grant: SourceGrant =
+                            serde_json::from_str(&record.row_json).map_err(|_| Blocker::new(code))?;
+                        if !profiles.contains(&grant.profile_id) {
+                            return Err(Blocker::new(code));
+                        }
+                    }
+                    "public.group_membership"
+                    | "public.user_group"
+                    | "public.record_share"
+                    | "public.delegated_admin_scope" => {}
                     "public.platform_user" => {
                         // This is a legacy SQL row, never an authorization claim. Decode its
                         // optional foreign key through the source-row type and refuse malformed values.
@@ -450,6 +476,14 @@ pub(crate) fn verify_with(
                         | "public.collection"
                         | "public.field"
                         | "public.user_api_token"
+                        | "public.profile_system_permission"
+                        | "public.profile_object_permission"
+                        | "public.profile_field_permission"
+                        | "public.profile_custom_rules"
+                        | "public.group_membership"
+                        | "public.user_group"
+                        | "public.record_share"
+                        | "public.delegated_admin_scope"
                 ) && row.get("tenant_id").and_then(serde_json::Value::as_str) != Some(h.tenant_id.as_str())
                 {
                     return Err(Blocker::new(code));

@@ -11,7 +11,7 @@
           "type": "object", "additionalProperties": false,
           "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts"],
           "properties": {
-            "kind": {"const": "synthetic-partial-v1"},
+            "kind": {"const": "synthetic-partial-v2"},
             "runId": {"type": "string", "format": "uuid"},
             "sourceTag": {"const": "migration-source/v227-8c7ea76"},
             "sourceCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
