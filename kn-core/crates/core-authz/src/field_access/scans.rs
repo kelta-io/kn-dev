@@ -493,6 +493,15 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // P7.01: isolated source contract inspection reads only the approved legacy schema
+            // and resolved tenant census/references. Target catalog checks are read-only; no
+            // Kelta Next user-facing record fields are served by the converter.
+            "kn-migrate-from-kelta/src/connection.rs",
+            "kn-migrate-from-kelta/src/connection/target.rs",
+            "kn-migrate-from-kelta/src/source.rs",
+            "kn-migrate-from-kelta/src/source/physical.rs",
+            "kn-migrate-from-kelta/src/source/plan.rs",
+            "kn-migrate-from-kelta/src/source/schema.rs",
             // Kn-dev spec p10/17 R28, R33: the analytics health checks read the published objects
             // and the applied contracts' names; no record field.
             "core-analytics/src/health.rs",
