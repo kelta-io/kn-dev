@@ -487,11 +487,37 @@ claim() {
   fi
 }
 
+# profile_ready <name>: module installs and profile/grant writes advance the tenant's
+# authorization generation. Wait for a known admin's read to succeed before the next
+# fixture mutation. A fail-closed 503 is retryable during setup (p2/14); a denial, missing
+# profile or persistent convergence failure still stops the gate. Suite cases and writes
+# are never retried. The setup budget is the fixture's existing settle budget.
+profile_ready() {
+  local profile="$1" status query deadline=$((SECONDS + SETTLE_SECONDS)) waited=false
+  query="/api/profiles?filter%5Bname%5D%5Beq%5D=$(jq -rn --arg n "$profile" '$n|@uri')"
+  while :; do
+    status="$(api a "$WORK/profiles" GET "$A_BASE" "$query")"
+    if [[ "$status" == 200 ]]; then
+      jq -e '.data[0].id | type == "string" and length > 0' "$WORK/profiles" >/dev/null \
+        || die "tenant $TENANT_A has no profile $profile"
+      if "$waited"; then step "authorization converged for profile $profile"; fi
+      return 0
+    fi
+    if [[ "$status" != 503 ]] || ((SECONDS >= deadline)); then
+      die "GET the profile $profile answered $status $(errors_of "$WORK/profiles")"
+    fi
+    if ! "$waited"; then
+      step "waiting for authorization to converge for profile $profile"
+      waited=true
+    fi
+    sleep 1
+  done
+}
+
 # tenant_user <var prefix> <email> <profile name>: a tenant A user on that profile, with a password.
 tenant_user() {
   local prefix="$1" email="$2" profile="$3" status profile_id user_id
-  status="$(api a "$WORK/profiles" GET "$A_BASE" "/api/profiles?filter%5Bname%5D%5Beq%5D=$(jq -rn --arg n "$profile" '$n|@uri')")"
-  [[ "$status" == 200 ]] || die "GET the profile $profile answered $status"
+  profile_ready "$profile"
   profile_id="$(jq -r '.data[0].id // empty' "$WORK/profiles")"
   [[ -n "$profile_id" ]] || die "tenant $TENANT_A has no profile $profile"
   status="$(api a "$WORK/user" POST "$A_BASE" /api/users "$(jq -cn --arg e "$email" --arg p "$profile_id" \
@@ -838,12 +864,14 @@ GRANT_HOLDER_USERNAME='' GRANT_HOLDER_USER_ID='' A_TENANT_ID=''
 MCP_SMOKE_USERNAME='' MCP_SMOKE_PASSWORD=''
 if ((KN_PHASE >= 5)); then
   step "tenant $TENANT_A: the connected-app delegate, a disposable session user, the grant holder and the MCP smoke user"
+  profile_ready "Standard User"
   status="$(api a "$WORK/profile" POST "$A_BASE" /api/profiles "$(jq -cn --arg n "$DELEGATE_PROFILE" \
     '{data: {type: "profiles", attributes: {name: $n, description: "kn-dev gate: MANAGE_CONNECTED_APPS without object grants (spec p5/23 C3)"}}}')")"
   [[ "$status" == 201 ]] || die "creating the profile $DELEGATE_PROFILE answered $status $(errors_of "$WORK/profile")"
   delegate_profile="$(jq -r '.data.id // empty' "$WORK/profile")"
   [[ -n "$delegate_profile" ]] || die "the profile answer holds no id"
   for permission in API_ACCESS MANAGE_CONNECTED_APPS; do
+    profile_ready "$DELEGATE_PROFILE"
     status="$(api a "$WORK/grant" POST "$A_BASE" /api/profile-system-permissions "$(jq -cn --arg p "$delegate_profile" --arg n "$permission" \
       '{data: {type: "profile-system-permissions", attributes: {permissionName: $n}, relationships: {profileId: {data: {type: "profiles", id: $p}}}}}')")"
     [[ "$status" == 201 ]] || die "granting $permission to $DELEGATE_PROFILE answered $status $(errors_of "$WORK/grant")"
