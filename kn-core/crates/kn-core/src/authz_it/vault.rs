@@ -2912,6 +2912,7 @@ async fn verify_web_push_registry(h: &Harness, app: &str, point: &str) {
             .unwrap()
     );
     other_tx.commit().await.unwrap();
+    let second_member = h.user(&h.a, "webpush-test-peer@example.test", "Standard User").await;
     let mut tx =
         h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
             .await
@@ -2922,9 +2923,6 @@ async fn verify_web_push_registry(h: &Harness, app: &str, point: &str) {
     assert_eq!(second.id, first.id);
     assert!(!second.created);
     assert_ne!(second.revision, first.revision);
-    let second_member = Uuid::now_v7();
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'webpush-test-peer@example.test','INTERNAL','ACTIVE',now())")
-        .bind(second_member).bind(h.a.uuid()).execute(tx.conn()).await.unwrap();
     let moved = registry::register(&mut tx, &keys, input(second_member, app, app, "v1"))
         .await
         .unwrap();
