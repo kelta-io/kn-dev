@@ -61,6 +61,15 @@ create a connected app `poller` with `client_credentials` and `KN_ALERTING__INGE
 packaged `kn-alerting-fan-out` schedule and start job runs themselves. It deactivates them
 and uninstalls kn-alerting with `removeData` in `afterAll`.
 
+The P6/13 cases (`kn-alerting/wins-target-resolution.spec.ts`, 11 cases) are staged for the reviewed
+kn-alerting 0.3.0 release. They require `KN_ALERTING_P6_13=1`, `KN_PHASE=6`, `KN_SLICES=p6/13`
+(for a focused run), `KN_ALERTING_URL`, platform and both tenant fixtures. The suite verifies the
+registered version is exactly 0.3.0, creates tenant-owned member profiles with an explicit wins
+read grant and both route permissions, and removes synthetic module data on uninstall. The current
+Phase 6 gate selects the 0.2.3 cases only. Enable the new cases in the alerting group together with
+its audited module image pin, previous-module pin (0.2.3), conformance report/count and group count. No P6/13 production gate
+evidence exists until that pair is actually run.
+
 The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
 credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)
 through core's credentials API, an agent (`INTERNAL`, read on mailboxes, threads and messages, and
@@ -108,6 +117,7 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/watches.spec.ts` | `alerting.watch-model`, `alerting.member-watches` |
 | `kn-alerting/ingest.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
+| `kn-alerting/wins-target-resolution.spec.ts` | `alerting.wins` |
 | `kn-campaigns/campaigns.spec.ts` | `campaigns.campaigns`, `campaigns.suppressions` |
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
 | `kn-support/inbound.spec.ts` | `support.inbound-ingest` |

@@ -74,6 +74,7 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
 
   let context: APIRequestContext | null = null;
   let versionId: string | null = null;
+  let moduleVersion = '';
   let installId: string | null = null;
   let memberProfile = '';
   let memberA: Caller;
@@ -87,6 +88,10 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     test.setTimeout(240_000);
     context = await playwright.request.newContext();
     versionId = await registerVersion(context, platformAdmin as Client, proxyAlerting(moduleFixture));
+    const registered = await call(context, platformAdmin as Client, 'GET', `/api/admin/module-versions/${versionId}`);
+    expect(registered.status, show(registered)).toBe(200);
+    moduleVersion = String(resourceOf(registered).attributes.version);
+    expect(['0.2.3', '0.3.0'], 'review the exact consent of a new pin').toContain(moduleVersion);
     installId = await install(context, admin, versionId);
     memberProfile = await profileWith(context, MEMBER_GRANTS);
     memberA = await userOn(context, memberProfile, 'PORTAL', 'member A');
@@ -131,7 +136,8 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     const attributes = planAttributes(plan);
     expect(blockersOf(plan), show(plan)).toEqual([]);
     const text = JSON.stringify(attributes.package);
-    for (const name of COLLECTIONS) expect(text, `the plan creates ${name}`).toContain(name);
+    const winsBuilt = moduleVersion === '0.3.0';
+    for (const name of [...COLLECTIONS, ...(winsBuilt ? ['kn_alerting_wins', 'kn_alerting_target_catalog'] : [])]) expect(text, `the plan creates ${name}`).toContain(name);
     const consent = isRecord(attributes.consent) ? attributes.consent : {};
     const grants = isRecord(consent.grants) ? consent.grants : {};
     const objects = Array.isArray(grants.objects) ? grants.objects.filter(isRecord) : [];
@@ -139,12 +145,16 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
       objects.map((o) => ({ collection: o.collection, actions: o.actions })),
       show(plan),
     ).toEqual([
-      { collection: 'kn_alerting_targets', actions: ['read'] },
+      { collection: 'kn_alerting_targets', actions: winsBuilt ? ['read', 'create'] : ['read'] },
       { collection: 'kn_alerting_watches', actions: ['read'] },
       { collection: 'kn_alerting_slots', actions: ['read', 'create', 'edit'] },
       { collection: 'kn_alerting_alerts', actions: ['read', 'create', 'edit'] },
       { collection: 'kn_alerting_deliveries', actions: ['read', 'create', 'edit'] },
       { collection: 'users', actions: ['read'] },
+      ...(winsBuilt ? [
+        { collection: 'kn_alerting_wins', actions: ['read', 'create', 'edit'] },
+        { collection: 'kn_alerting_target_catalog', actions: ['read'] },
+      ] : []),
     ]);
     const fields = Array.isArray(grants.fields) ? grants.fields.filter(isRecord) : [];
     const shown = fields.filter((f) => f.collection === 'users' && f.visibility !== 'HIDDEN').map((f) => f.field);
@@ -158,7 +168,32 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     ).toEqual([
       { kind: 'job', key: 'fan-out', permission: undefined },
       { kind: 'route', key: 'observation-batches', permission: 'KN_ALERTING__INGEST' },
+      ...(winsBuilt ? [
+        { kind: 'route', key: 'wins', permission: 'KN_ALERTING__WIN' },
+        { kind: 'route', key: 'win-publications', permission: 'KN_ALERTING__WIN' },
+        { kind: 'route', key: 'target-resolutions', permission: 'KN_ALERTING__RESOLVE_TARGET' },
+        { kind: 'route', key: 'recent-wins', permission: null },
+        { kind: 'route', key: 'win-stats', permission: null },
+      ] : []),
     ]);
+    if (winsBuilt) {
+      const delegated = isRecord(consent.delegated) ? consent.delegated : {};
+      const reads = Array.isArray(delegated.objects) ? delegated.objects.filter(isRecord) : [];
+      expect(reads.map((o) => ({ collection: o.collection, actions: o.actions }))).toEqual([
+        { collection: 'kn_alerting_targets', actions: ['read'] },
+        { collection: 'kn_alerting_watches', actions: ['read'] },
+        { collection: 'kn_alerting_alerts', actions: ['read'] },
+        { collection: 'kn_alerting_wins', actions: ['read'] },
+      ]);
+      expect(delegated.userCollections).toBeUndefined();
+      for (const key of ['wins', 'win-publications', 'target-resolutions']) {
+        const route = capabilities.find((c) => c.key === key);
+        expect(route?.actsFor).toBe('caller');
+        expect(route?.principal).toBe(true);
+      }
+    } else {
+      expect(consent.delegated).toBeUndefined();
+    }
     expect(consent.credentials ?? [], show(plan)).toEqual([]);
   });
 
