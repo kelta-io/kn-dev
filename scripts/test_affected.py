@@ -347,6 +347,11 @@ version = "9.0.0"
         self.assertEqual({s["group"] for s in affected.shards(res) if s["warm_filter"]}, {"core"})
         self.assertTrue(all(s["warm_filter"] for s in affected.shards(res) if s["group"] == "core"))
 
+    def test_only_core_and_kn_take_large_runners(self):
+        runners = {s["group"]: s["runner"] for s in affected.shards(affected.compute(["Cargo.lock"]))}
+        self.assertEqual({g for g, r in runners.items() if r == "kelta-large"}, {"core", "kn"})
+        self.assertEqual(set(runners.values()), {"kelta-large", "kelta-medium"})
+
 
 class MarkerTest(unittest.TestCase):
     """D7.6: a unit's key moves with its inputs only, and a passed unit is skipped."""

@@ -36,7 +36,7 @@ case $1 in
   sweep)
     prefix=$2
     cutoff=$(date -u -d "$3 days ago" +%F)
-    # One page (1000 keys) a sweep is plenty: each run adds one key and sweeps.
+    # One page (1000 keys) a sweep is plenty: each run adds one key a shard group and sweeps.
     s3 s3api list-objects-v2 --bucket "$bucket" --prefix "$prefix" --max-items 1000 \
         --query 'Contents[].Key' --output text |
       tr '\t' '\n' |

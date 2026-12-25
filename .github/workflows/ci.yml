@@ -359,8 +359,7 @@ jobs:
     runs-on: kelta-large
     timeout-minutes: 50
     outputs:
-      archive: ${{ steps.store.outputs.archive }}
-      sha256: ${{ steps.store.outputs.sha256 }}
+      archives: ${{ steps.store.outputs.archives }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -371,21 +370,31 @@ jobs:
           sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
           sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
           sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
-      - name: Test archive
+      # One archive per shard group, from one build: every call names the same packages, so cargo
+      # resolves the same features and compiles nothing after the first. A shard then unpacks its own
+      # group's tests, not all 13 GB.
+      - name: Test archives
         timeout-minutes: 40
         env:
           PACKAGES: ${{ needs.changes.outputs.rust_test_packages }}
+          MATRIX: ${{ needs.changes.outputs.rust_matrix }}
         run: |
           set -euo pipefail
-          # PACKAGES is a list of `-p <name>` arguments, split on purpose.
-          # shellcheck disable=SC2086
-          cargo nextest archive --locked $PACKAGES --archive-file "$RUNNER_TEMP/nextest.tar.zst"
-          du -h "$RUNNER_TEMP/nextest.tar.zst" | tee -a "$GITHUB_STEP_SUMMARY"
-      # The archive (~1.5 GB) goes to the CI bucket on the runners' own network: a dozen shards
+          mkdir -p "$RUNNER_TEMP/archives"
+          jq -r '.include | unique_by(.group)[] | [.group, .filter] | @tsv' <<< "$MATRIX" > "$RUNNER_TEMP/groups.tsv"
+          test -s "$RUNNER_TEMP/groups.tsv"
+          while IFS=$'\t' read -r group filter; do
+            # PACKAGES is a list of `-p <name>` arguments, split on purpose.
+            # shellcheck disable=SC2086
+            cargo nextest archive --locked $PACKAGES -E "$filter" \
+              --archive-file "$RUNNER_TEMP/archives/nextest-$group.tar.zst" < /dev/null
+          done < "$RUNNER_TEMP/groups.tsv"
+          (cd "$RUNNER_TEMP/archives" && du -h -- *) | tee -a "$GITHUB_STEP_SUMMARY"
+      # The archives (~2.5 GB together) go to the CI bucket on the runners' own network: a dozen shards
       # pulling it from the artifact store at once saturate the homelab's internet link (~4 min
       # a shard). Keys are dated and kept 3 days, so "Re-run failed jobs" still finds it; each
       # build sweeps older ones. No bucket (a fork, Dependabot) or a failed upload: the artifact.
-      - name: Archive to the CI bucket
+      - name: Archives to the CI bucket
         id: store
         timeout-minutes: 10
         env:
@@ -394,27 +403,31 @@ jobs:
           CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          file="$RUNNER_TEMP/nextest.tar.zst"
-          sum=$(sha256sum "$file" | cut -d' ' -f1)
-          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
           if [ -z "$CI_BLOB_KEY_ID" ] || [ -z "$CI_BLOB_SECRET" ] || [ -z "$CI_BLOB_ENDPOINT" ]; then
-            echo "No CI bucket: the shards take the archive from the artifact store."
+            echo "No CI bucket: the shards take the archives from the artifact store."
             exit 0
           fi
-          key="nextest/$(date -u +%F)/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${sum:0:16}.tar.zst"
-          if .github/scripts/ci-blob.sh put "$key" "$file"; then
-            echo "archive=$key" >> "$GITHUB_OUTPUT"
-            echo "Archive in the CI bucket: \`$key\`" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::CI bucket upload failed: the shards take the archive from the artifact store."
-          fi
+          # {"<group>": {"key": …, "sha256": …}}: set only when every archive is in the bucket.
+          archives='{}'
+          for file in "$RUNNER_TEMP"/archives/nextest-*.tar.zst; do
+            group=$(basename "$file" .tar.zst); group=${group#nextest-}
+            sum=$(sha256sum "$file" | cut -d' ' -f1)
+            key="nextest/$(date -u +%F)/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$group-${sum:0:16}.tar.zst"
+            if ! .github/scripts/ci-blob.sh put "$key" "$file"; then
+              echo "::warning::CI bucket upload failed: the shards take the archives from the artifact store."
+              archives=''
+              break
+            fi
+            archives=$(jq -c --arg g "$group" --arg k "$key" --arg s "$sum" '.[$g] = {key: $k, sha256: $s}' <<< "$archives")
+          done
+          echo "archives=$archives" >> "$GITHUB_OUTPUT"
           .github/scripts/ci-blob.sh sweep nextest/ 3 || echo "::warning::Sweeping old archives failed."
       - uses: actions/upload-artifact@v7
-        if: steps.store.outputs.archive == ''
+        if: steps.store.outputs.archives == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
-          path: ${{ runner.temp }}/nextest.tar.zst
+          path: ${{ runner.temp }}/archives/
           retention-days: 1
           # zstd already.
           compression-level: 0
@@ -459,8 +472,9 @@ jobs:
     if: >-
       !cancelled() && needs.rust-build.result == 'success'
       && (needs.rust-lint.result == 'success' || needs.rust-lint.result == 'skipped')
-    # kn-core's fixtures (NATS JetStream, the template database) time out on a medium runner.
-    runs-on: kelta-large
+    # The group's `runner` in monorepo/affects.toml. kn-core's fixtures (NATS JetStream, the template
+    # database) time out on a medium runner.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -476,20 +490,21 @@ jobs:
           sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
           sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
       - name: Test archive (CI bucket)
-        if: needs.rust-build.outputs.archive != ''
+        if: needs.rust-build.outputs.archives != ''
         timeout-minutes: 10
         env:
           CI_BLOB_ENDPOINT: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
           CI_BLOB_KEY_ID: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
           CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
-          ARCHIVE: ${{ needs.rust-build.outputs.archive }}
-          SHA256: ${{ needs.rust-build.outputs.sha256 }}
+          ARCHIVE: ${{ fromJSON(needs.rust-build.outputs.archives || '{}')[matrix.group].key }}
+          SHA256: ${{ fromJSON(needs.rust-build.outputs.archives || '{}')[matrix.group].sha256 }}
+          FILE: ${{ runner.temp }}/nextest-${{ matrix.group }}.tar.zst
         run: |
           set -euo pipefail
-          .github/scripts/ci-blob.sh get "$ARCHIVE" "$RUNNER_TEMP/nextest.tar.zst"
-          echo "$SHA256  $RUNNER_TEMP/nextest.tar.zst" | sha256sum --check --strict -
+          .github/scripts/ci-blob.sh get "$ARCHIVE" "$FILE"
+          echo "$SHA256  $FILE" | sha256sum --check --strict -
       - uses: actions/download-artifact@v7
-        if: needs.rust-build.outputs.archive == ''
+        if: needs.rust-build.outputs.archives == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
@@ -501,17 +516,21 @@ jobs:
         run: cargo fetch --locked
       # Extracted into the checkout, so target/ sits where the build put it: env!() paths the
       # build compiled in (CARGO_BIN_EXE_*, CARGO_MANIFEST_DIR) hold on every runner. Once per job:
-      # it takes 30 s, and minutes when every shard extracts at the same time. Every run below
-      # reuses it through $NEXTEST_REUSE.
+      # every shard extracts at the same time, which is slow. Every run below reuses it through
+      # $NEXTEST_REUSE.
       - name: Unpack the test archive
         timeout-minutes: 15
+        env:
+          FILE: ${{ runner.temp }}/nextest-${{ matrix.group }}.tar.zst
         run: |
           set -euo pipefail
-          cargo nextest list --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+          cargo nextest list --archive-file "$FILE" --workspace-remap . \
             --extract-to . --extract-overwrite -E 'none()' > /dev/null
-          rm -f "$RUNNER_TEMP/nextest.tar.zst"
+          rm -f "$RUNNER_TEMP"/nextest-*.tar.zst
           meta=target/nextest
           test -s "$meta/binaries-metadata.json" && test -s "$meta/cargo-metadata.json"
+          # A medium runner's work volume is 25 GiB.
+          echo "Unpacked: $(du -sh target | cut -f1); work volume: $(df -h --output=used,avail . | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "NEXTEST_REUSE=--binaries-metadata $meta/binaries-metadata.json --cargo-metadata $meta/cargo-metadata.json --workspace-remap . --target-dir-remap target" >> "$GITHUB_ENV"
       - name: Fast tests
         if: matrix.fast_profile != ''
@@ -573,20 +592,21 @@ jobs:
         with:
           tools: cargo-nextest
       - name: Test archive (CI bucket)
-        if: needs.rust-build.outputs.archive != ''
+        if: needs.rust-build.outputs.archives != ''
         timeout-minutes: 10
         env:
           CI_BLOB_ENDPOINT: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
           CI_BLOB_KEY_ID: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
           CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
-          ARCHIVE: ${{ needs.rust-build.outputs.archive }}
-          SHA256: ${{ needs.rust-build.outputs.sha256 }}
+          ARCHIVE: ${{ fromJSON(needs.rust-build.outputs.archives || '{}').core.key }}
+          SHA256: ${{ fromJSON(needs.rust-build.outputs.archives || '{}').core.sha256 }}
+          FILE: ${{ runner.temp }}/nextest-core.tar.zst
         run: |
           set -euo pipefail
-          .github/scripts/ci-blob.sh get "$ARCHIVE" "$RUNNER_TEMP/nextest.tar.zst"
-          echo "$SHA256  $RUNNER_TEMP/nextest.tar.zst" | sha256sum --check --strict -
+          .github/scripts/ci-blob.sh get "$ARCHIVE" "$FILE"
+          echo "$SHA256  $FILE" | sha256sum --check --strict -
       - uses: actions/download-artifact@v7
-        if: needs.rust-build.outputs.archive == ''
+        if: needs.rust-build.outputs.archives == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
@@ -610,7 +630,7 @@ jobs:
         timeout-minutes: 15
         run: |
           export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/15.json"
-          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest-core.tar.zst" --workspace-remap . \
             --extract-to . --extract-overwrite --run-ignored only \
             -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
       - uses: ./.github/actions/test-services-stop
@@ -630,7 +650,7 @@ jobs:
         timeout-minutes: 15
         run: |
           export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/19.json"
-          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest-core.tar.zst" --workspace-remap . \
             --extract-to . --extract-overwrite --run-ignored only \
             -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
       - name: Summarize database comparison
@@ -643,7 +663,7 @@ jobs:
       - name: PostgreSQL 19 record and bulk compatibility
         timeout-minutes: 10
         run: |
-          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest-core.tar.zst" --workspace-remap . \
             --extract-to . --extract-overwrite --profile ci --no-fail-fast \
             -E 'package(kn-core) & (test(authz_it::bulk_jobs::) | test(records_it::list::) | test(records_it::include::))'
       - uses: ./.github/actions/test-services-stop

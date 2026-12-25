@@ -253,8 +253,12 @@ rust = ["core-modules", "core-settings", "core-vault", "kn-core"]
 
 # The Rust shards (spec D7.2): one per affected group, a group's tests split into partitions.
 # postgres and nats are the test services the old repo's CI started for that group.
+# runner is the shard's size label, kelta-large unless set. A group on kelta-medium peaked under
+# 5 CPUs and 3 GiB (2026-12-25), and no longer queues for one of the ten large runners behind core.
+# core and kn stay on kelta-large: core's fixtures time out on a medium runner.
 [groups.sdk]
 area = "kn-sdk-rust"
+runner = "kelta-medium"
 partitions = 1
 postgres = true
 nats = false
@@ -271,36 +275,43 @@ fast_profile = "fast"
 warm_filter = "package(kn-core) & test(/::builds_the_template$/)"
 [groups.identity]
 area = "kn-identity"
+runner = "kelta-medium"
 partitions = 1
 postgres = true
 nats = false
 [groups.edge]
 area = "kn-edge"
+runner = "kelta-medium"
 partitions = 1
 postgres = false
 nats = true
 [groups.notify]
 area = "kn-notify"
+runner = "kelta-medium"
 partitions = 1
 postgres = true
 nats = true
 [groups.observability]
 area = "kn-observability"
+runner = "kelta-medium"
 partitions = 1
 postgres = true
 nats = true
 [groups.files]
 area = "kn-files"
+runner = "kelta-medium"
 partitions = 1
 postgres = true
 nats = false
 [groups.mcp]
 area = "kn-mcp"
+runner = "kelta-medium"
 partitions = 1
 postgres = false
 nats = false
 [groups.ui-core]
 area = "kn-ui-core"
+runner = "kelta-medium"
 partitions = 1
 postgres = false
 nats = false

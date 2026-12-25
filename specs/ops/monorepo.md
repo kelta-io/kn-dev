@@ -267,9 +267,9 @@ and `workflow_dispatch`. Its jobs:
 | `Changes` | `kelta-small` | always: computes the affected set (below) and each unit's input key (D7.6) |
 | `Guards` | `kelta-small` | always, ~1 min: self-registration, SQL guard (allow `kn-sdk-rust/crates/kn-db`), one source per file (T6), the vendored JS engine is the SDK's build, symlink rule, CODEOWNERS generated and error-free (D11), actionlint, the timeout rule, the tooling unit tests |
 | `Rust lint` | `kelta-large` | any affected Rust package: `fmt --check`, `clippy -D warnings` on the affected packages, `cargo deny check` (when a manifest or lock changed) |
-| `Rust build` | `kelta-large` | any affected Rust tests: one `cargo nextest archive` of every package a shard tests, compiled once |
+| `Rust build` | `kelta-large` | any affected Rust tests: every package a shard tests, compiled once, into one `cargo nextest archive` per group |
 | `Rust doc tests` | `kelta-large` | any affected Rust tests: the doc tests, which are not in the archive |
-| `Rust tests (<shard>)` | `kelta-large` matrix | below: each shard runs its tests from the one archive |
+| `Rust tests (<shard>)` | `core`, `kn`: `kelta-large`; the others: `kelta-medium` (the group's `runner`) | below: each shard runs its tests from its group's archive |
 | `SDK semver` | `kelta-large` | a `kn-sdk-rust/` package is affected: `cargo semver-checks` against the last `sdk-rust/v*` tag |
 | `SDK mirror` | `sdk-mirror-check.yml` | a `kn-sdk-rust/` package is affected: the D13 export builds and tests standalone |
 | `TypeScript` | `kelta-medium` | affected pnpm packages: `biome ci`, `typecheck`, `test`, `build`, route-literal check, `pnpm audit --prod --audit-level high` (on a lock change) |
@@ -398,7 +398,8 @@ replaced on 2026-11-16 by three shared size classes for every kelta-io job, Java
 `ci.yml` runs `Changes`, `Guards`, `protocol`, `Re-tag unchanged images` and `Quality Gate` on
 `kelta-small`; `TypeScript`, `Browser`, `Wasm guests`, `Formula WASM`, `CLI binaries`, the stand-in,
 the clock and the image builds on `kelta-medium`; and every Rust compile or test job (`Rust lint`,
-`Rust build`, `Rust doc tests`, the `Rust tests` shards, `SDK semver`) on `kelta-large`. A
+`Rust build`, `Rust doc tests`, the `core` and `kn` shards of `Rust tests`, `SDK semver`) on
+`kelta-large`; the other `Rust tests` shards take `kelta-medium`. A
 `kn-core/crates/core-authz` change starts 10 shards (core×6, identity, notify, kn×2; `affected.py
 --paths`), after lint, build and doc tests: the 10 `kelta-large` runners are shared with
 kelta-io/kelta's jobs and the gate.
