@@ -4274,6 +4274,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-migrate-from-kelta"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "kn-config",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
 name = "kn-module"
 version = "0.47.0"
 dependencies = [
@@ -7180,6 +7193,8 @@ dependencies = [
  "log",
  "memchr",
  "percent-encoding",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -1,0 +1,40 @@
+# Migration acceptance (Phase 7)
+
+This first executable suite exercises P7.01 source contract rules R1–R5, R16–R17, R22 and the read-only/no-target-write portion of the gate. It covers the initial inspection and blocked-plan interface. Export, import, independent target verification, positive plan against a migrated KN database, authentication, module, client and rehearsal acceptance remain required as described in [P7.01](../../specs/p7/01-tenant-converter.md). A green source-contract result cannot be promoted to a migration or Phase 7 gate pass.
+
+## Running the synthetic suite
+
+Requirements: Node.js, Docker with local Postgres 15 fixture image (set `KN_MIGRATION_FIXTURE_POSTGRES_IMAGE` to the workflow's pinned fixture image), a local checkout containing the exact legacy commit, and the built converter binary. No real connections, credentials or snapshots are accepted; the harness provisions two fresh disposable Docker containers with unique names, dynamic loopback-only ports and randomly generated test-only credentials. The source role has read-only access with explicit SELECT grants and no object creation/write privileges, even though it has BYPASSRLS for cross-table completeness. Its selected-tenant scoping is the converter's independent responsibility. The target is a writable canary database without the KN schema, so `plan` must refuse. Both fixture containers are removed after the test or startup failure.
+
+```sh
+export KN_MIGRATION_REFERENCE_REPO=/path/to/legacy/kelta-checkout
+export KN_MIGRATION_CONVERTER=/path/to/target/debug/kn-migrate-from-kelta
+npm test --prefix acceptance/migration
+```
+
+The test invokes the converter directly, using the proposed tested first interface:
+
+```text
+kn-migrate-from-kelta inspect --synthetic --source-tag migration-source/v227-8c7ea76 --tenant migration-alpha
+kn-migrate-from-kelta plan --synthetic --source-tag migration-source/v227-8c7ea76 --tenant migration-alpha
+```
+
+The harness supplies only `PATH`, `KN_MIGRATION_SOURCE_DSN` and `KN_MIGRATION_TARGET_DSN` to the converter process. The test-only DSN variables are never set from ambient credentials. Refusals exit nonzero and still emit the actual structured result on stdout; accepted source inspection exits zero. Reports include `operation`, `status` (`ready` or `blocked`), `migrationReady: false`, typed `blockers` (`code`), and on accepted source inspection the exact `source` identity (`tag`, `commit`, `historyKind`, `version`, `migrationCount`), and `census: { selectedTenantCount, linkedSandboxCount, tables: [{ table, selectedRows, classification }] }`. Physical collection labels are ordinal `physical.collection-N` to avoid exposing a real tenant's identifiers. The tests compare independent selected-tenant census counts and source/target fingerprints across every invocation. The current preflight-only implementation must refuse unverified non-synthetic descriptors and the unimplemented mutation operations explicitly; those refusal cases must be replaced with valid stage-specific acceptance cases as the stages are implemented. They do not accept a fabricated success, any nonzero result in lieu of a specific blocker, a missing binary or skipped fixture.
+
+### Fixture generation
+
+The source fixture replays all 67 exact SQL files from immutable commit `8c7ea76e978892002741c76c426acbaf84186321` identified by migration-source tag `migration-source/v227-8c7ea76`. If the local tag is present, it must resolve to this commit. A fresh synthetic Flyway history records the `V1__baseline.sql` plus V162–V227 sequence; the alternate case replaces the first history row with `BASELINE@92` and requires exactly the same remaining records. The fixture generates the checksum independently over each source file using Flyway's line-based UTF-8 CRC32 algorithm. It executes the actual SQL rather than fabricating empty tables. The baseline-92 case reconstructs only the known historical marker pattern against the synthetic flattened schema. It is never proof of the production restore or of the original historical baseline's schema lineage.
+
+Fixture data uses only synthetic tenants, unrelated peer records/credentials and an eligible and ineligible selection set, including an active sandbox child. It verifies every direct tenant-scoped public table, including the module/alerting/support/billing-adjacent/flow/identity/history families, and all V202 tenantless ownership joins, including the two-hop field-version relation. Nonempty synthetic support mailbox, message, attachment, SLA, auto reply, inbound, identity, alerting, email, flow, environment, SEO, analytics and history rows exercise those census entries. Public shared tables are classified independently by the converter. The peer's mailbox must not be reported in the selected tenant's counts. Dynamic physical collections are checked separately.
+
+The helper `publicSchemaManifest()` produces ordered table/column/type/nullability and FK information from the tagged worker schema, independent of the converter. This is schema metadata from a synthetic replay. It covers the worker's base tables and its Flyway history, and excludes independently managed service schema such as kelta-ai. Production clone validation must explicitly account for any such additional service schema or deployment-specific drift before source admission. A catalog manifest with matching table/column/FK metadata is necessary evidence, but does not by itself prove all database object definitions, ownership, policies, views or data integrity. The source converter remains responsible for all checks required in its specification.
+
+### Fixture sanity check
+
+A separate developer command can verify the fixture and CRC algorithm without a converter:
+
+```sh
+KN_MIGRATION_REFERENCE_REPO=/path/to/legacy/kelta-checkout npm run fixture:self-check --prefix acceptance/migration
+```
+
+It emits only fixture validation, never a migration gate verdict. The real acceptance suite has no optional skips or stub converter.

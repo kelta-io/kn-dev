@@ -55,6 +55,11 @@ images = []
 glob = ["acceptance/**"]
 jobs = ["acceptance"]
 
+# The standalone source-contract suite executes the real tenant migration binary.
+[[path]]
+glob = ["kn-core/crates/kn-migrate-from-kelta/**"]
+jobs = ["acceptance"]
+
 # The gate runner image's inputs outside acceptance/ (acceptance/gate/Dockerfile's COPY lines):
 # acceptance.yml builds that image, so a change here runs it as well as what the path ran before.
 [[path]]
