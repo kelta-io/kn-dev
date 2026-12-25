@@ -177,6 +177,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         Reads::LegacySource,
         "P7.01 authenticates the legacy source row and checks its profile foreign key against exported profiles; it reads no target authorization projection",
     ),
+    (
+        "kn-migrate-from-kelta/src/identity_mapper.rs",
+        Reads::LegacySource,
+        "P7.01 maps authenticated legacy source users and their profile foreign keys; it does not read a target authorization projection or claim",
+    ),
 ];
 
 /// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
