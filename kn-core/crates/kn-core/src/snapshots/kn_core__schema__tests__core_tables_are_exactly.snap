@@ -122,6 +122,8 @@ job_queue_dead
 job_run
 job_type
 kn_export_catalog_guard
+legacy_migration_identity
+legacy_migration_run
 legal_hold
 lifecycle
 list_view

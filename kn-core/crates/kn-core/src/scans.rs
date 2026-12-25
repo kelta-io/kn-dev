@@ -269,6 +269,10 @@ const EMAIL_DOMAINS: &str = "an email domain's check, job or decommission (kn-de
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
 const ROOT_BINDINGS: &[(&str, &str)] = &[
+    (
+        "core-tenancy:legacy-migration",
+        "P7.01: synthetic importer scoped to the frozen PROVISIONING tenant",
+    ),
     ("core-api:formula_checks", ROUTE),
     ("core-api:records", GATE),
     ("core-authz:api", ENTRY),

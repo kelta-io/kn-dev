@@ -1117,3 +1117,149 @@ async fn sign_in_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectO
     assert!(!signin::record_login(&mut tx, user).await.unwrap());
     tx.rollback().await.unwrap();
 }
+
+fn phase7_test_plan(slug: &str) -> core_tenancy::migration::SyntheticPlan {
+    use core_tenancy::migration::{CollectionPlan, FieldKind, FieldPlan, MappedId, RecordPlan, SyntheticPlan};
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    for migration in sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration())
+    {
+        digest.update(migration.version.to_be_bytes());
+        digest.update((migration.checksum.len() as u64).to_be_bytes());
+        digest.update(&migration.checksum);
+    }
+    let id = |n| MappedId {
+        source_digest: [n; 32],
+        target: Uuid::now_v7(),
+    };
+    SyntheticPlan {
+        run: Uuid::now_v7(),
+        tenant: id(1),
+        slug: slug.to_owned(),
+        name: "Migration fixture".to_owned(),
+        source_commit: "8c7ea76e978892002741c76c426acbaf84186321".to_owned(),
+        source_manifest_digest: [7; 32],
+        target_schema_digest: digest.finalize().into(),
+        collection: CollectionPlan {
+            identity: id(2),
+            name: "migrationrows".into(),
+            prefix: "mgr".into(),
+            fields: vec![
+                FieldPlan {
+                    identity: id(3),
+                    name: "label".into(),
+                    kind: FieldKind::String,
+                },
+                FieldPlan {
+                    identity: id(4),
+                    name: "quantity".into(),
+                    kind: FieldKind::Integer,
+                },
+            ],
+            records: vec![RecordPlan {
+                identity: id(5),
+                values: [
+                    ("label".into(), json!("synthetic fixture")),
+                    ("quantity".into(), json!(17)),
+                ]
+                .into_iter()
+                .collect(),
+            }],
+        },
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn phase7_migration_provision_map_restart_and_verify(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_tenancy::migration::{ImportStage, MigrationError, SyntheticImporter};
+    let f = Fixture::new(pool, connect).await;
+    let importer = || {
+        SyntheticImporter::new(
+            f.db.clone(),
+            f.pipeline.clone(),
+            f.provisioner.clone(),
+            f.emitter.clone(),
+        )
+    };
+    let plan = phase7_test_plan("migration-fixture");
+    assert_eq!(importer().provision(&plan).await.unwrap(), ImportStage::Provisioned);
+    assert_eq!(importer().provision(&plan).await.unwrap(), ImportStage::Provisioned);
+    assert!(matches!(importer().verify(&plan).await, Err(MigrationError::Stage)));
+    let mut conn = f.tdb.admin().await;
+    let (status, admins): (String, i64) = sqlx::query_as(
+        "SELECT status,(SELECT count(*) FROM platform_user WHERE tenant_id=$1 AND user_type='INTERNAL') FROM tenant WHERE id=$1")
+        .bind(plan.tenant.target).fetch_one(&mut conn).await.unwrap();
+    assert_eq!(status, "PROVISIONING");
+    assert_eq!(admins, 0);
+    assert_eq!(importer().map(&plan).await.unwrap(), ImportStage::Mapped);
+    assert_eq!(importer().map(&plan).await.unwrap(), ImportStage::Mapped);
+    assert_eq!(importer().verify(&plan).await.unwrap(), ImportStage::Verified);
+    assert_eq!(importer().verify(&plan).await.unwrap(), ImportStage::Verified);
+    assert!(matches!(importer().activate(), Err(MigrationError::ActivationBlocked)));
+    assert!(matches!(importer().rollback(), Err(MigrationError::RollbackBlocked)));
+    let mut changed = plan.clone();
+    changed.collection.records[0]
+        .values
+        .insert("quantity".into(), json!(18));
+    assert!(matches!(
+        importer().map(&changed).await,
+        Err(MigrationError::Commitment)
+    ));
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM legacy_migration_identity WHERE tenant_id=$1")
+        .bind(plan.tenant.target)
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 5);
+    sqlx::query("UPDATE legacy_migration_identity SET target_id=$2 WHERE tenant_id=$1 AND target_id=$3")
+        .bind(plan.tenant.target)
+        .bind(Uuid::now_v7())
+        .bind(plan.collection.records[0].identity.target)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert!(matches!(importer().verify(&plan).await, Err(MigrationError::Readback)));
+}
+
+#[sqlx::test(migrations = false)]
+async fn phase7_migration_refuses_conflicts_and_rolls_back_failed_stage(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use core_tenancy::migration::{ImportStage, MigrationError, SyntheticImporter};
+    let f = Fixture::new(pool, connect).await;
+    let importer = SyntheticImporter::new(
+        f.db.clone(),
+        f.pipeline.clone(),
+        f.provisioner.clone(),
+        f.emitter.clone(),
+    );
+    let mut invalid_schema = phase7_test_plan("wrong-schema");
+    invalid_schema.target_schema_digest = [8; 32];
+    assert!(matches!(
+        importer.provision(&invalid_schema).await,
+        Err(MigrationError::Commitment)
+    ));
+    f.provision(new_tenant("occupied")).await.unwrap();
+    let occupied = phase7_test_plan("occupied");
+    assert!(matches!(
+        importer.provision(&occupied).await,
+        Err(MigrationError::Conflict)
+    ));
+
+    let mut invalid = phase7_test_plan("migration-rollback");
+    invalid.collection.fields[0].name = "invalid!".into();
+    let value = invalid.collection.records[0].values.remove("label").unwrap();
+    invalid.collection.records[0].values.insert("invalid!".into(), value);
+    assert_eq!(importer.provision(&invalid).await.unwrap(), ImportStage::Provisioned);
+    assert!(importer.map(&invalid).await.is_err());
+    let mut conn = f.tdb.admin().await;
+    let (stage, receipts): (String,i64) = sqlx::query_as("SELECT stage,(SELECT count(*) FROM legacy_migration_identity WHERE tenant_id=$1) FROM legacy_migration_run WHERE tenant_id=$1")
+        .bind(invalid.tenant.target).fetch_one(&mut conn).await.unwrap();
+    assert_eq!(stage, "PROVISIONED");
+    assert_eq!(receipts, 1);
+    assert!(matches!(importer.verify(&invalid).await, Err(MigrationError::Stage)));
+}
