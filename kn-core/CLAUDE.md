@@ -233,6 +233,8 @@ each new crate stays small (Gate 0 build budget).
 
 ## Binaries and wiring
 
+`kn-migrate-from-kelta` (spec p7/01) is an operator-only, separate migration binary. Its initial source-contract and mapping preflight uses a read-only, repeatable-read transaction against the approved legacy restore and a separate read-only target catalog check. Its source SQL operates on the legacy schema, not on KN tenant-runtime data. See [`crates/kn-migrate-from-kelta/README.md`](crates/kn-migrate-from-kelta/README.md) and the [restore inspection runbook](crates/kn-migrate-from-kelta/ops/restore-inspection.md). Its path is security-owned.
+
 - `main()` (`src/main.rs`) → `cli::main()`: parse arguments (exit `2`), read the bootstrap config
   (`kn_config::Bootstrap`) and the optional issuer base (`config::issuer_from_env()`), every
   problem of both at once (exit `78`), then `serve` or `migrate`.

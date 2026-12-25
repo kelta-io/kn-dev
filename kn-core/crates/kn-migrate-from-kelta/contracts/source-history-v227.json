@@ -1,0 +1,947 @@
+{
+  "tag": "migration-source/v227-8c7ea76",
+  "commit": "8c7ea76e978892002741c76c426acbaf84186321",
+  "version": "227",
+  "freshHistory": [
+    {
+      "version": "1",
+      "type": "SQL",
+      "script": "V1__baseline.sql",
+      "checksum": -837159610,
+      "success": true
+    },
+    {
+      "version": "162",
+      "type": "SQL",
+      "script": "V162__seed_view_analytics_permission.sql",
+      "checksum": -2094631139,
+      "success": true
+    },
+    {
+      "version": "163",
+      "type": "SQL",
+      "script": "V163__create_user_ui_preference.sql",
+      "checksum": 1086160521,
+      "success": true
+    },
+    {
+      "version": "164",
+      "type": "SQL",
+      "script": "V164__add_ui_menu_app_fields.sql",
+      "checksum": 701173797,
+      "success": true
+    },
+    {
+      "version": "165",
+      "type": "SQL",
+      "script": "V165__create_ui_translation.sql",
+      "checksum": 1545763044,
+      "success": true
+    },
+    {
+      "version": "166",
+      "type": "SQL",
+      "script": "V166__add_ui_menu_item_parent.sql",
+      "checksum": 1964558350,
+      "success": true
+    },
+    {
+      "version": "167",
+      "type": "SQL",
+      "script": "V167__portal_identity.sql",
+      "checksum": 1664153797,
+      "success": true
+    },
+    {
+      "version": "168",
+      "type": "SQL",
+      "script": "V168__chat_backend.sql",
+      "checksum": -1661478899,
+      "success": true
+    },
+    {
+      "version": "169",
+      "type": "SQL",
+      "script": "V169__telehealth_scheduling.sql",
+      "checksum": 243223472,
+      "success": true
+    },
+    {
+      "version": "170",
+      "type": "SQL",
+      "script": "V170__telehealth_video.sql",
+      "checksum": -227799406,
+      "success": true
+    },
+    {
+      "version": "171",
+      "type": "SQL",
+      "script": "V171__telehealth_archival.sql",
+      "checksum": -914237345,
+      "success": true
+    },
+    {
+      "version": "172",
+      "type": "SQL",
+      "script": "V172__availability_time_columns_to_varchar.sql",
+      "checksum": 119416585,
+      "success": true
+    },
+    {
+      "version": "173",
+      "type": "SQL",
+      "script": "V173__field_fk_cascade.sql",
+      "checksum": -959960686,
+      "success": true
+    },
+    {
+      "version": "174",
+      "type": "SQL",
+      "script": "V174__record_versioning.sql",
+      "checksum": 1205867022,
+      "success": true
+    },
+    {
+      "version": "175",
+      "type": "SQL",
+      "script": "V175__flow_run_as_user.sql",
+      "checksum": 272588436,
+      "success": true
+    },
+    {
+      "version": "176",
+      "type": "SQL",
+      "script": "V176__login_history_geo.sql",
+      "checksum": -199249555,
+      "success": true
+    },
+    {
+      "version": "177",
+      "type": "SQL",
+      "script": "V177__collection_capture_geo.sql",
+      "checksum": -188206019,
+      "success": true
+    },
+    {
+      "version": "178",
+      "type": "SQL",
+      "script": "V178__portal_billing.sql",
+      "checksum": -1536990627,
+      "success": true
+    },
+    {
+      "version": "179",
+      "type": "SQL",
+      "script": "V179__watch_model.sql",
+      "checksum": -747110579,
+      "success": true
+    },
+    {
+      "version": "180",
+      "type": "SQL",
+      "script": "V180__push_device_web_subscription.sql",
+      "checksum": -504150982,
+      "success": true
+    },
+    {
+      "version": "181",
+      "type": "SQL",
+      "script": "V181__collection_fk_cascade.sql",
+      "checksum": -1860094717,
+      "success": true
+    },
+    {
+      "version": "182",
+      "type": "SQL",
+      "script": "V182__record_version_fk_cascade.sql",
+      "checksum": -991400761,
+      "success": true
+    },
+    {
+      "version": "183",
+      "type": "SQL",
+      "script": "V183__analytics_events.sql",
+      "checksum": 1931319152,
+      "success": true
+    },
+    {
+      "version": "184",
+      "type": "SQL",
+      "script": "V184__wins.sql",
+      "checksum": -1669329077,
+      "success": true
+    },
+    {
+      "version": "185",
+      "type": "SQL",
+      "script": "V185__seo_pages.sql",
+      "checksum": -13878869,
+      "success": true
+    },
+    {
+      "version": "186",
+      "type": "SQL",
+      "script": "V186__tenant_module_signing_key.sql",
+      "checksum": 377603163,
+      "success": true
+    },
+    {
+      "version": "187",
+      "type": "SQL",
+      "script": "V187__widen_tenant_module_installed_by.sql",
+      "checksum": 1472738070,
+      "success": true
+    },
+    {
+      "version": "188",
+      "type": "SQL",
+      "script": "V188__allow_credential_resolve_audit_action.sql",
+      "checksum": 1533585261,
+      "success": true
+    },
+    {
+      "version": "189",
+      "type": "SQL",
+      "script": "V189__module_fail_closed.sql",
+      "checksum": -1781428618,
+      "success": true
+    },
+    {
+      "version": "190",
+      "type": "SQL",
+      "script": "V190__module_provisioned_resource.sql",
+      "checksum": -1530148069,
+      "success": true
+    },
+    {
+      "version": "191",
+      "type": "SQL",
+      "script": "V191__support_mailbox.sql",
+      "checksum": 1229574482,
+      "success": true
+    },
+    {
+      "version": "192",
+      "type": "SQL",
+      "script": "V192__support_mailbox_sla.sql",
+      "checksum": -1520203262,
+      "success": true
+    },
+    {
+      "version": "193",
+      "type": "SQL",
+      "script": "V193__support_mailbox_templates.sql",
+      "checksum": -125416910,
+      "success": true
+    },
+    {
+      "version": "194",
+      "type": "SQL",
+      "script": "V194__support_mailbox_auto_reply.sql",
+      "checksum": 985410931,
+      "success": true
+    },
+    {
+      "version": "195",
+      "type": "SQL",
+      "script": "V195__mailbox_attachment_sniffing.sql",
+      "checksum": -848575065,
+      "success": true
+    },
+    {
+      "version": "196",
+      "type": "SQL",
+      "script": "V196__list_view_view_type.sql",
+      "checksum": -880170604,
+      "success": true
+    },
+    {
+      "version": "197",
+      "type": "SQL",
+      "script": "V197__layout_field_column_zero.sql",
+      "checksum": -149562938,
+      "success": true
+    },
+    {
+      "version": "198",
+      "type": "SQL",
+      "script": "V198__field_tenant_scoping.sql",
+      "checksum": -264495312,
+      "success": true
+    },
+    {
+      "version": "199",
+      "type": "SQL",
+      "script": "V199__dashboard_component_report_id_optional.sql",
+      "checksum": 1937826010,
+      "success": true
+    },
+    {
+      "version": "200",
+      "type": "SQL",
+      "script": "V200__rls_system_rows_readable.sql",
+      "checksum": 657047263,
+      "success": true
+    },
+    {
+      "version": "201",
+      "type": "SQL",
+      "script": "V201__rls_pin_db_roles.sql",
+      "checksum": 857772099,
+      "success": true
+    },
+    {
+      "version": "202",
+      "type": "SQL",
+      "script": "V202__rls_tenant_less_child_tables.sql",
+      "checksum": 1051789129,
+      "success": true
+    },
+    {
+      "version": "203",
+      "type": "SQL",
+      "script": "V203__delete_stray_platform_collections.sql",
+      "checksum": -153879257,
+      "success": true
+    },
+    {
+      "version": "204",
+      "type": "SQL",
+      "script": "V204__invalidate_default_tenant_admin_passwords.sql",
+      "checksum": -1998329049,
+      "success": true
+    },
+    {
+      "version": "205",
+      "type": "SQL",
+      "script": "V205__email_template_system_rows_readable.sql",
+      "checksum": -1810421487,
+      "success": true
+    },
+    {
+      "version": "206",
+      "type": "SQL",
+      "script": "V206__collection_ownership.sql",
+      "checksum": 602550751,
+      "success": true
+    },
+    {
+      "version": "207",
+      "type": "SQL",
+      "script": "V207__drop_billing_webhook_event.sql",
+      "checksum": 199492426,
+      "success": true
+    },
+    {
+      "version": "208",
+      "type": "SQL",
+      "script": "V208__scrub_server_only_values_from_setup_audit.sql",
+      "checksum": -1586681722,
+      "success": true
+    },
+    {
+      "version": "209",
+      "type": "SQL",
+      "script": "V209__drop_legacy_billing_tables.sql",
+      "checksum": -138227783,
+      "success": true
+    },
+    {
+      "version": "210",
+      "type": "SQL",
+      "script": "V210__index_oauth2_authorization_principal_and_expiry.sql",
+      "checksum": -403209743,
+      "success": true
+    },
+    {
+      "version": "211",
+      "type": "SQL",
+      "script": "V211__flow_step_logging.sql",
+      "checksum": -1560783776,
+      "success": true
+    },
+    {
+      "version": "212",
+      "type": "SQL",
+      "script": "V212__flow_retention_days_and_execution_error_code.sql",
+      "checksum": -1110926950,
+      "success": true
+    },
+    {
+      "version": "213",
+      "type": "SQL",
+      "script": "V213__field_system_maintained.sql",
+      "checksum": -523467015,
+      "success": true
+    },
+    {
+      "version": "214",
+      "type": "SQL",
+      "script": "V214__notification.sql",
+      "checksum": -955865746,
+      "success": true
+    },
+    {
+      "version": "215",
+      "type": "SQL",
+      "script": "V215__revoke_tenant_db_role_from_tenant_roles.sql",
+      "checksum": -254895692,
+      "success": true
+    },
+    {
+      "version": "216",
+      "type": "SQL",
+      "script": "V216__flow_execution_cascade_on_flow_delete.sql",
+      "checksum": -1996972562,
+      "success": true
+    },
+    {
+      "version": "217",
+      "type": "SQL",
+      "script": "V217__user_status_anonymized.sql",
+      "checksum": 2007148425,
+      "success": true
+    },
+    {
+      "version": "218",
+      "type": "SQL",
+      "script": "V218__alert_delivery_webhook_channel.sql",
+      "checksum": 1473785958,
+      "success": true
+    },
+    {
+      "version": "219",
+      "type": "SQL",
+      "script": "V219__watch_target_synthetic.sql",
+      "checksum": -325249134,
+      "success": true
+    },
+    {
+      "version": "220",
+      "type": "SQL",
+      "script": "V220__module_service_principal.sql",
+      "checksum": 1373938040,
+      "success": true
+    },
+    {
+      "version": "221",
+      "type": "SQL",
+      "script": "V221__external_module_install.sql",
+      "checksum": -1244393845,
+      "success": true
+    },
+    {
+      "version": "222",
+      "type": "SQL",
+      "script": "V222__module_event_dead_letter.sql",
+      "checksum": 540239182,
+      "success": true
+    },
+    {
+      "version": "223",
+      "type": "SQL",
+      "script": "V223__module_async_task.sql",
+      "checksum": 144090747,
+      "success": true
+    },
+    {
+      "version": "224",
+      "type": "SQL",
+      "script": "V224__rls_pin_late_policies.sql",
+      "checksum": -1455865211,
+      "success": true
+    },
+    {
+      "version": "225",
+      "type": "SQL",
+      "script": "V225__remove_jar_module_path.sql",
+      "checksum": -294862732,
+      "success": true
+    },
+    {
+      "version": "226",
+      "type": "SQL",
+      "script": "V226__drop_jar_module_columns.sql",
+      "checksum": 1958829115,
+      "success": true
+    },
+    {
+      "version": "227",
+      "type": "SQL",
+      "script": "V227__flow_execution_started_by_source.sql",
+      "checksum": 928280677,
+      "success": true
+    }
+  ],
+  "baselineHistory": [
+    {
+      "version": "92",
+      "type": "BASELINE",
+      "script": "<< Flyway Baseline >>",
+      "checksum": null,
+      "success": true
+    },
+    {
+      "version": "162",
+      "type": "SQL",
+      "script": "V162__seed_view_analytics_permission.sql",
+      "checksum": -2094631139,
+      "success": true
+    },
+    {
+      "version": "163",
+      "type": "SQL",
+      "script": "V163__create_user_ui_preference.sql",
+      "checksum": 1086160521,
+      "success": true
+    },
+    {
+      "version": "164",
+      "type": "SQL",
+      "script": "V164__add_ui_menu_app_fields.sql",
+      "checksum": 701173797,
+      "success": true
+    },
+    {
+      "version": "165",
+      "type": "SQL",
+      "script": "V165__create_ui_translation.sql",
+      "checksum": 1545763044,
+      "success": true
+    },
+    {
+      "version": "166",
+      "type": "SQL",
+      "script": "V166__add_ui_menu_item_parent.sql",
+      "checksum": 1964558350,
+      "success": true
+    },
+    {
+      "version": "167",
+      "type": "SQL",
+      "script": "V167__portal_identity.sql",
+      "checksum": 1664153797,
+      "success": true
+    },
+    {
+      "version": "168",
+      "type": "SQL",
+      "script": "V168__chat_backend.sql",
+      "checksum": -1661478899,
+      "success": true
+    },
+    {
+      "version": "169",
+      "type": "SQL",
+      "script": "V169__telehealth_scheduling.sql",
+      "checksum": 243223472,
+      "success": true
+    },
+    {
+      "version": "170",
+      "type": "SQL",
+      "script": "V170__telehealth_video.sql",
+      "checksum": -227799406,
+      "success": true
+    },
+    {
+      "version": "171",
+      "type": "SQL",
+      "script": "V171__telehealth_archival.sql",
+      "checksum": -914237345,
+      "success": true
+    },
+    {
+      "version": "172",
+      "type": "SQL",
+      "script": "V172__availability_time_columns_to_varchar.sql",
+      "checksum": 119416585,
+      "success": true
+    },
+    {
+      "version": "173",
+      "type": "SQL",
+      "script": "V173__field_fk_cascade.sql",
+      "checksum": -959960686,
+      "success": true
+    },
+    {
+      "version": "174",
+      "type": "SQL",
+      "script": "V174__record_versioning.sql",
+      "checksum": 1205867022,
+      "success": true
+    },
+    {
+      "version": "175",
+      "type": "SQL",
+      "script": "V175__flow_run_as_user.sql",
+      "checksum": 272588436,
+      "success": true
+    },
+    {
+      "version": "176",
+      "type": "SQL",
+      "script": "V176__login_history_geo.sql",
+      "checksum": -199249555,
+      "success": true
+    },
+    {
+      "version": "177",
+      "type": "SQL",
+      "script": "V177__collection_capture_geo.sql",
+      "checksum": -188206019,
+      "success": true
+    },
+    {
+      "version": "178",
+      "type": "SQL",
+      "script": "V178__portal_billing.sql",
+      "checksum": -1536990627,
+      "success": true
+    },
+    {
+      "version": "179",
+      "type": "SQL",
+      "script": "V179__watch_model.sql",
+      "checksum": -747110579,
+      "success": true
+    },
+    {
+      "version": "180",
+      "type": "SQL",
+      "script": "V180__push_device_web_subscription.sql",
+      "checksum": -504150982,
+      "success": true
+    },
+    {
+      "version": "181",
+      "type": "SQL",
+      "script": "V181__collection_fk_cascade.sql",
+      "checksum": -1860094717,
+      "success": true
+    },
+    {
+      "version": "182",
+      "type": "SQL",
+      "script": "V182__record_version_fk_cascade.sql",
+      "checksum": -991400761,
+      "success": true
+    },
+    {
+      "version": "183",
+      "type": "SQL",
+      "script": "V183__analytics_events.sql",
+      "checksum": 1931319152,
+      "success": true
+    },
+    {
+      "version": "184",
+      "type": "SQL",
+      "script": "V184__wins.sql",
+      "checksum": -1669329077,
+      "success": true
+    },
+    {
+      "version": "185",
+      "type": "SQL",
+      "script": "V185__seo_pages.sql",
+      "checksum": -13878869,
+      "success": true
+    },
+    {
+      "version": "186",
+      "type": "SQL",
+      "script": "V186__tenant_module_signing_key.sql",
+      "checksum": 377603163,
+      "success": true
+    },
+    {
+      "version": "187",
+      "type": "SQL",
+      "script": "V187__widen_tenant_module_installed_by.sql",
+      "checksum": 1472738070,
+      "success": true
+    },
+    {
+      "version": "188",
+      "type": "SQL",
+      "script": "V188__allow_credential_resolve_audit_action.sql",
+      "checksum": 1533585261,
+      "success": true
+    },
+    {
+      "version": "189",
+      "type": "SQL",
+      "script": "V189__module_fail_closed.sql",
+      "checksum": -1781428618,
+      "success": true
+    },
+    {
+      "version": "190",
+      "type": "SQL",
+      "script": "V190__module_provisioned_resource.sql",
+      "checksum": -1530148069,
+      "success": true
+    },
+    {
+      "version": "191",
+      "type": "SQL",
+      "script": "V191__support_mailbox.sql",
+      "checksum": 1229574482,
+      "success": true
+    },
+    {
+      "version": "192",
+      "type": "SQL",
+      "script": "V192__support_mailbox_sla.sql",
+      "checksum": -1520203262,
+      "success": true
+    },
+    {
+      "version": "193",
+      "type": "SQL",
+      "script": "V193__support_mailbox_templates.sql",
+      "checksum": -125416910,
+      "success": true
+    },
+    {
+      "version": "194",
+      "type": "SQL",
+      "script": "V194__support_mailbox_auto_reply.sql",
+      "checksum": 985410931,
+      "success": true
+    },
+    {
+      "version": "195",
+      "type": "SQL",
+      "script": "V195__mailbox_attachment_sniffing.sql",
+      "checksum": -848575065,
+      "success": true
+    },
+    {
+      "version": "196",
+      "type": "SQL",
+      "script": "V196__list_view_view_type.sql",
+      "checksum": -880170604,
+      "success": true
+    },
+    {
+      "version": "197",
+      "type": "SQL",
+      "script": "V197__layout_field_column_zero.sql",
+      "checksum": -149562938,
+      "success": true
+    },
+    {
+      "version": "198",
+      "type": "SQL",
+      "script": "V198__field_tenant_scoping.sql",
+      "checksum": -264495312,
+      "success": true
+    },
+    {
+      "version": "199",
+      "type": "SQL",
+      "script": "V199__dashboard_component_report_id_optional.sql",
+      "checksum": 1937826010,
+      "success": true
+    },
+    {
+      "version": "200",
+      "type": "SQL",
+      "script": "V200__rls_system_rows_readable.sql",
+      "checksum": 657047263,
+      "success": true
+    },
+    {
+      "version": "201",
+      "type": "SQL",
+      "script": "V201__rls_pin_db_roles.sql",
+      "checksum": 857772099,
+      "success": true
+    },
+    {
+      "version": "202",
+      "type": "SQL",
+      "script": "V202__rls_tenant_less_child_tables.sql",
+      "checksum": 1051789129,
+      "success": true
+    },
+    {
+      "version": "203",
+      "type": "SQL",
+      "script": "V203__delete_stray_platform_collections.sql",
+      "checksum": -153879257,
+      "success": true
+    },
+    {
+      "version": "204",
+      "type": "SQL",
+      "script": "V204__invalidate_default_tenant_admin_passwords.sql",
+      "checksum": -1998329049,
+      "success": true
+    },
+    {
+      "version": "205",
+      "type": "SQL",
+      "script": "V205__email_template_system_rows_readable.sql",
+      "checksum": -1810421487,
+      "success": true
+    },
+    {
+      "version": "206",
+      "type": "SQL",
+      "script": "V206__collection_ownership.sql",
+      "checksum": 602550751,
+      "success": true
+    },
+    {
+      "version": "207",
+      "type": "SQL",
+      "script": "V207__drop_billing_webhook_event.sql",
+      "checksum": 199492426,
+      "success": true
+    },
+    {
+      "version": "208",
+      "type": "SQL",
+      "script": "V208__scrub_server_only_values_from_setup_audit.sql",
+      "checksum": -1586681722,
+      "success": true
+    },
+    {
+      "version": "209",
+      "type": "SQL",
+      "script": "V209__drop_legacy_billing_tables.sql",
+      "checksum": -138227783,
+      "success": true
+    },
+    {
+      "version": "210",
+      "type": "SQL",
+      "script": "V210__index_oauth2_authorization_principal_and_expiry.sql",
+      "checksum": -403209743,
+      "success": true
+    },
+    {
+      "version": "211",
+      "type": "SQL",
+      "script": "V211__flow_step_logging.sql",
+      "checksum": -1560783776,
+      "success": true
+    },
+    {
+      "version": "212",
+      "type": "SQL",
+      "script": "V212__flow_retention_days_and_execution_error_code.sql",
+      "checksum": -1110926950,
+      "success": true
+    },
+    {
+      "version": "213",
+      "type": "SQL",
+      "script": "V213__field_system_maintained.sql",
+      "checksum": -523467015,
+      "success": true
+    },
+    {
+      "version": "214",
+      "type": "SQL",
+      "script": "V214__notification.sql",
+      "checksum": -955865746,
+      "success": true
+    },
+    {
+      "version": "215",
+      "type": "SQL",
+      "script": "V215__revoke_tenant_db_role_from_tenant_roles.sql",
+      "checksum": -254895692,
+      "success": true
+    },
+    {
+      "version": "216",
+      "type": "SQL",
+      "script": "V216__flow_execution_cascade_on_flow_delete.sql",
+      "checksum": -1996972562,
+      "success": true
+    },
+    {
+      "version": "217",
+      "type": "SQL",
+      "script": "V217__user_status_anonymized.sql",
+      "checksum": 2007148425,
+      "success": true
+    },
+    {
+      "version": "218",
+      "type": "SQL",
+      "script": "V218__alert_delivery_webhook_channel.sql",
+      "checksum": 1473785958,
+      "success": true
+    },
+    {
+      "version": "219",
+      "type": "SQL",
+      "script": "V219__watch_target_synthetic.sql",
+      "checksum": -325249134,
+      "success": true
+    },
+    {
+      "version": "220",
+      "type": "SQL",
+      "script": "V220__module_service_principal.sql",
+      "checksum": 1373938040,
+      "success": true
+    },
+    {
+      "version": "221",
+      "type": "SQL",
+      "script": "V221__external_module_install.sql",
+      "checksum": -1244393845,
+      "success": true
+    },
+    {
+      "version": "222",
+      "type": "SQL",
+      "script": "V222__module_event_dead_letter.sql",
+      "checksum": 540239182,
+      "success": true
+    },
+    {
+      "version": "223",
+      "type": "SQL",
+      "script": "V223__module_async_task.sql",
+      "checksum": 144090747,
+      "success": true
+    },
+    {
+      "version": "224",
+      "type": "SQL",
+      "script": "V224__rls_pin_late_policies.sql",
+      "checksum": -1455865211,
+      "success": true
+    },
+    {
+      "version": "225",
+      "type": "SQL",
+      "script": "V225__remove_jar_module_path.sql",
+      "checksum": -294862732,
+      "success": true
+    },
+    {
+      "version": "226",
+      "type": "SQL",
+      "script": "V226__drop_jar_module_columns.sql",
+      "checksum": 1958829115,
+      "success": true
+    },
+    {
+      "version": "227",
+      "type": "SQL",
+      "script": "V227__flow_execution_started_by_source.sql",
+      "checksum": 928280677,
+      "success": true
+    }
+  ]
+}

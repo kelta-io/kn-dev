@@ -1,0 +1,1346 @@
+{
+  "platformCommit": "fd39cc7c120be4aa631b38600d9f09648469f2ca",
+  "distributionSha256": "e5dfbe3a5d2fcc67cc84e291f57a21d80401c24d8fea108c34254349240509aa",
+  "repositories": {
+    "core": [
+      {
+        "version": 1,
+        "description": "tenant",
+        "checksum": "d36917a012e205e4032e798d14a2b7f0e7c7d3441f4db552623fd4fb8ab75a8630d28538cfd09d0dca052453135eb7b4",
+        "success": true
+      },
+      {
+        "version": 2,
+        "description": "outbox",
+        "checksum": "fa041aa49fcc48c643a139e9f9f101d4a5a1551a7506dca8c0f2a80d5c170ad57c75a05799a3594f3c729601f266ca0b",
+        "success": true
+      },
+      {
+        "version": 3,
+        "description": "kernel metadata",
+        "checksum": "abb79fc479af9a696f2bc78d8e7d937a1d32a131ec4efafebb8373296016793384e828eac62a5dfeec0e8edd9c82df7c",
+        "success": true
+      },
+      {
+        "version": 4,
+        "description": "settings",
+        "checksum": "97e9ad73be65cd86eab9e5a0d9cb65df2221dbab5d60e7da5f3eb9a1f5bf95dbd4aaba57a74b6bbd7d30666f3969a324",
+        "success": true
+      },
+      {
+        "version": 5,
+        "description": "tenants users",
+        "checksum": "fa88abbc9256959b8c63405c2c98a1ea1c2394a4e31c496c83afe9e4af33210750426fcc4a50fe45729dc47983e5051d",
+        "success": true
+      },
+      {
+        "version": 6,
+        "description": "collections fields",
+        "checksum": "703571081ebd6441c8fce632ad0a6aa6af38b2073f80a34badbffda89283e46e323c3adeffa2fedbf077c919dacef6f4",
+        "success": true
+      },
+      {
+        "version": 7,
+        "description": "edge routes",
+        "checksum": "56abace68b6e834181690233f94a6cd2c6cf7e4dfaf48dea44335d0e6885a8924dd66b427b2c1d1f78c63213136f2fce",
+        "success": true
+      },
+      {
+        "version": 8,
+        "description": "ui routes",
+        "checksum": "1e7729df42d0f1eee272ea9140b0434b2ee8a840cf9eaef1e806886c2e94ebdf3e99547b847fe4d70149b125e2faafae",
+        "success": true
+      },
+      {
+        "version": 9,
+        "description": "extended field types",
+        "checksum": "2bb6a04bedb57f2436363ae454c5592dc275dfd3d1ab5a260d15c1e111e22ca25119d25d4393021b63f701e0d6237632",
+        "success": true
+      },
+      {
+        "version": 10,
+        "description": "profiles permissions",
+        "checksum": "2d7614b0402bae6bcd16a18739e33318f675999fbd01eef1227da1d8b23f2ef88625a3592e84b169a0fec3321a79fd76",
+        "success": true
+      },
+      {
+        "version": 11,
+        "description": "user tables drop tenant fk",
+        "checksum": "6345eeebb45862cf4793a4f19310333df700bf5b93dc6ed3e45a068c6e5a67981e9ce3a55fce1aa3603807af211f21e9",
+        "success": true
+      },
+      {
+        "version": 12,
+        "description": "personal access tokens",
+        "checksum": "5458e46802a7afd249e60ea73c67b4ec9f9fa0f76f4bc7af642866ee720c418b2529ec7d8fd4c0e638dc3ccac11ad947",
+        "success": true
+      },
+      {
+        "version": 13,
+        "description": "field inverse name",
+        "checksum": "ccad0734604eb882edd5377891f3872b06917c67d1392e05b200f83495028b90b32e5dbd80bc3b49d8ebdd618ce5ac43",
+        "success": true
+      },
+      {
+        "version": 14,
+        "description": "quotas tiers",
+        "checksum": "08b26f4a107e9529624a88504e9e95afdfe90b8f69ba8f3b7e03aaa8d4c34e5c2944aa372b7b4fd97e43d9cc69e422d3",
+        "success": true
+      },
+      {
+        "version": 15,
+        "description": "component catalog",
+        "checksum": "7c4c87000723652c9283bdf570fd1fba4c1540a48ae17924233825188433fb434dee0ce182ec4522ba9cbfa11ca49b4b",
+        "success": true
+      },
+      {
+        "version": 16,
+        "description": "authz revision",
+        "checksum": "1cef1afee136186bcb7219994d14e6f31d325513bd8ca9104e74fc92a57ecabea7f32e1279949e7fc4181e29ce0277d4",
+        "success": true
+      },
+      {
+        "version": 17,
+        "description": "picklists",
+        "checksum": "41957c686dd26c8f8b322273112c8e584bd69b6d60c47616563cac4b739f652b8137d0ee1720469202bf2fb88b332050",
+        "success": true
+      },
+      {
+        "version": 18,
+        "description": "message templates",
+        "checksum": "46add1751f2fbe9d5ce9b3aaf4e01490cc04312cfd5b73a02f9e587368f184e0207155317e3d16f6cf3ae917fac5d341",
+        "success": true
+      },
+      {
+        "version": 19,
+        "description": "formulas",
+        "checksum": "75385480bdbfdb5159d01cd5ffda8fcb6fb0590ab9bfbe6ab3a84ab3d6cf5324b6b36cf6fa8df65eb88710ebb7121a97",
+        "success": true
+      },
+      {
+        "version": 20,
+        "description": "identity security",
+        "checksum": "99fb23a658cb2b0d6a0744fa8596de77fcdf5986740ba2af8efb92c38b7d6bb5e266b9fe80746ac8fbd32758eac15589",
+        "success": true
+      },
+      {
+        "version": 21,
+        "description": "security audit",
+        "checksum": "a650a0f34b67893ef365c23108485d6dcded852b29c2ad05ce167248fcf1c542af68837f8056c002ac8ae890025afff7",
+        "success": true
+      },
+      {
+        "version": 22,
+        "description": "config export guards",
+        "checksum": "2a5232588aead498e892e213373a0e734df0e36c97ab156491befc606b7061b4866c7ab39734d3223d132545f6f3ad80",
+        "success": true
+      },
+      {
+        "version": 23,
+        "description": "ui views",
+        "checksum": "7904f78243cfad4698fcf5658b0b54c028e07d6c36b5e30f693520f88f811bafb1ae354b9b2b15a8ef5ff23af302085e",
+        "success": true
+      },
+      {
+        "version": 24,
+        "description": "ui menus",
+        "checksum": "ad5f3a549e0d7cb806e5be7844d232aa1d3a692c4b145605a2c84040964b2f7cb4ea6c58059938b6de5e17842dcbdffc",
+        "success": true
+      },
+      {
+        "version": 25,
+        "description": "ui slot assignments",
+        "checksum": "4fbdba3b39de972e81f9cc8d8ff651c23c41a0798b6104e4408cca54b521a78d6f13ee6e8f522ad4e868032ba4af0607",
+        "success": true
+      },
+      {
+        "version": 26,
+        "description": "field security",
+        "checksum": "24113e8961ddafc11c04376603465eb4a167a49daa51d7a733e9906076b1e140b76c709dbf56572e0a0e8a528de49921",
+        "success": true
+      },
+      {
+        "version": 27,
+        "description": "validation rules",
+        "checksum": "49d8d5138d61dad9de8e2d4f41345a2fb9f219f492395aa4697b4851a753efafe05799ba9f10a617d1e41730935c48d6",
+        "success": true
+      },
+      {
+        "version": 30,
+        "description": "migrate once",
+        "checksum": "b5ab7642035572d482af0ad8b8890457ad6d54a52954428cdba1834581a648847f05ec2d5f3c0325317d16ef7d1693aa",
+        "success": true
+      },
+      {
+        "version": 31,
+        "description": "rate admission",
+        "checksum": "1f3646451af6ac134eb4706e36295135b244693b2b1c5a034e4d6ace4706fa0678f95cc7a9d4dd3f08d1ed66464f778b",
+        "success": true
+      },
+      {
+        "version": 32,
+        "description": "field protection",
+        "checksum": "5c5154556165c60abef351d09e99fed0163cee3784a8f7ac123d5e67a8dd8226c500f3f050fa61a37681e1c0c321107b",
+        "success": true
+      },
+      {
+        "version": 33,
+        "description": "record history",
+        "checksum": "13e586705ff56250746b5a7e54c265accf7dd043aa4e55010173450ab8f6290f27ae29f74a64d595346e3928ac39ab8e",
+        "success": true
+      },
+      {
+        "version": 34,
+        "description": "setting scopes",
+        "checksum": "901d0d524b75da574698eeb38a45f0fec18d496bce4ed4427024887dafde22579a33ffe9f1f1ea49683a6f6bbbcfb484",
+        "success": true
+      },
+      {
+        "version": 35,
+        "description": "setup audit",
+        "checksum": "5ff414bb27e4eea4a839d8e8ccd09c612ccc1fa4674111bef76bd84d45c5f3fd2b1986012d90b0d86888483576a50737",
+        "success": true
+      },
+      {
+        "version": 38,
+        "description": "ui themes",
+        "checksum": "599287e2880c0338e0203ee104c717006e553c2e54c8db1a0c86b965357a348a1cee33e3f3d4510c488f20e01684327b",
+        "success": true
+      },
+      {
+        "version": 39,
+        "description": "rollup auto number",
+        "checksum": "b09e0d32bb59dc369cb7c9236efd43579510910b635f4babae3fe203c867874cfce2dd35a7b1a0be736dbe2481fa26e4",
+        "success": true
+      },
+      {
+        "version": 40,
+        "description": "slot field grants",
+        "checksum": "25ef1861bb6e02f21fddfa3cb7627661f8f3e3ccda2c837aee320f70375d674804460e7bcf110f81c160dfec30890fc8",
+        "success": true
+      },
+      {
+        "version": 41,
+        "description": "config apply",
+        "checksum": "2487f86f70cb6c39d2a4fa9b614a6315ae80ad8356c6800c70d63f96415248f8c3b9139d4ed18655196e469eed94e1ae",
+        "success": true
+      },
+      {
+        "version": 42,
+        "description": "ui route portal",
+        "checksum": "a6fbbaae1fc061a29abeb17fc4a05670d6fc0e21deaef1dfbff8a4f4d95fa459ed7b0ae6f5ddac786be6760422754408",
+        "success": true
+      },
+      {
+        "version": 43,
+        "description": "search",
+        "checksum": "08127c1a32ef49f04c50391c58fc96ee65b4abf119286e2c2384488650ceeb8c855f0a77eea0005986909fcdae9401c5",
+        "success": true
+      },
+      {
+        "version": 44,
+        "description": "list views",
+        "checksum": "91be4dfa86218a400fd9078146cb834561b6d1d724428ed5a6376094eb9024cefa8180b63aeee9726095c80a88281c23",
+        "success": true
+      },
+      {
+        "version": 45,
+        "description": "ui messages",
+        "checksum": "e71809a62bfb15567a6a8598d79005809e69fd2ef551a2e2c5b97d2cc60e6bb174ca4245f4c31c418ce7eac67f780927",
+        "success": true
+      },
+      {
+        "version": 46,
+        "description": "setup grade author permission",
+        "checksum": "9c075e78ddb455403a59022ae6aa6354a068ba8bed5b3dbaf29a37f2698683c37622a90780c32b64e0abbdc3b641dc49",
+        "success": true
+      },
+      {
+        "version": 48,
+        "description": "config bundles",
+        "checksum": "4433cc0554f6d35c09ccef6da004d0a1c3c933b596d9035ad8ae7ee80140d46ee5c00390647dd591b7a745cd4eedee67",
+        "success": true
+      },
+      {
+        "version": 49,
+        "description": "flows",
+        "checksum": "73569f712034306da7d356cc293e46cc56f8c9beac7a26375130741bade6f9160d95a3795434554b268e34c4b762e1ff",
+        "success": true
+      },
+      {
+        "version": 50,
+        "description": "jobs",
+        "checksum": "e0f90840b3ed4057805edaa20c042ffd1fa3da07508565a5ccfad1e6076d876cfb0d3710c8eeafdd39131e1698b06412",
+        "success": true
+      },
+      {
+        "version": 51,
+        "description": "credentials vault",
+        "checksum": "719762c34a170354780d443c678cedbe26bd1b271b18f8ae7ff7d8ed0d9b95826ff4db469115046c4761ca23b1702d1b",
+        "success": true
+      },
+      {
+        "version": 52,
+        "description": "retention",
+        "checksum": "bb7c1d232ca82a4d7c289b1692d01c5894fbdd7d06335bbd52722457d079ad1900d43872bf2e7ee8f63a9073e9d72f41",
+        "success": true
+      },
+      {
+        "version": 53,
+        "description": "flow runs",
+        "checksum": "036b9577a938ee29bb02e57345b9d59b4b6e1ab576982799b2fbf7561ba446aa2d92e7b5470292054cdd155cb9609269",
+        "success": true
+      },
+      {
+        "version": 54,
+        "description": "flow access",
+        "checksum": "2ea0d7e12928aa1425f274c6490e76de09f9f0cd9df87f2a409599441a2cbe3a4c4f8a518a5006b9d458aa7224d2f322",
+        "success": true
+      },
+      {
+        "version": 56,
+        "description": "wait resume",
+        "checksum": "669782e8137b72bf2d26e7b387808fbd31d1d416e5cf67beca12b776e27d458e675cfaac997d457331303b278ee7b5dc",
+        "success": true
+      },
+      {
+        "version": 57,
+        "description": "trigger input schema",
+        "checksum": "9b6b2f0831ca2f0c5f1affec7c98db518e4c7986725da119f5ffb65d13315df07d585f6a7ab6361ae8c042cd1a9ce5fb",
+        "success": true
+      },
+      {
+        "version": 58,
+        "description": "event triggers",
+        "checksum": "1a2201709c945968cb8e65ea4604ba79f2b0ead8880c4a76c11fedda44ff08b4b23c2ab4e0e2e7ca99d66309f910801b",
+        "success": true
+      },
+      {
+        "version": 59,
+        "description": "config git",
+        "checksum": "71fb52a01c18524eca675d90b0f973ea0b91aafa0401cb499217683414b4f16b366ea08fe26b516ae61a6f7e3cc4bd02",
+        "success": true
+      },
+      {
+        "version": 60,
+        "description": "flow webhooks",
+        "checksum": "ca87138e1d0e837181a79cf56b9b27f33daecd0af2c03a5a6d3d28bb975d87f45ef94eceae487b97d643839365ad5aac",
+        "success": true
+      },
+      {
+        "version": 61,
+        "description": "approvals",
+        "checksum": "55c445a66a0e55d23667cbbe0edbad93143d3c5b0e46eda9986d34d1e32ed8b5e6d11eb8e6abb1188069bd19b2280bd5",
+        "success": true
+      },
+      {
+        "version": 62,
+        "description": "record triggers",
+        "checksum": "c3792be43b49a4ce9b4d4002b7b4f2b6f47291503417f54ee902daa2985ac19f164ecd0bd98dce160aadb125ebb0caf9",
+        "success": true
+      },
+      {
+        "version": 63,
+        "description": "flow ports",
+        "checksum": "7cf00cc4362f721af26bf0ab33fba703e202a5d4714f616c2f20f145b6e09b0081e1ee9fade5504bb793fcb3f63bdbeb",
+        "success": true
+      },
+      {
+        "version": 64,
+        "description": "approvals ui",
+        "checksum": "b4423a62ad5eec7784302dd61d0c51b44eaad473aa01ce4e7ad74932e2d0820eb1ff1f0e239e0b1906b5bd95941da9b9",
+        "success": true
+      },
+      {
+        "version": 65,
+        "description": "flow run display name",
+        "checksum": "d29fc4acbdab1a3f4752dbc3eae8c6e9e2530bb7b53a9a55a3ec22d88c4ebb885a8be32782ee4623deb5e2a737bd0e01",
+        "success": true
+      },
+      {
+        "version": 66,
+        "description": "module versions",
+        "checksum": "5593f8f60b3fbc640f9ee250688020c32745c168c97620cac99592492c83f296e83f0bf8b7f726ae7ccf665976246e0a",
+        "success": true
+      },
+      {
+        "version": 68,
+        "description": "module signing keys",
+        "checksum": "7b91a94d8696824295e16fc90f438e3bbe24f20173e887eac524b3c4e09958991fffbdccaa1b401b1b9101284a7317b0",
+        "success": true
+      },
+      {
+        "version": 69,
+        "description": "service principals",
+        "checksum": "8bf2d59a0e3254d470724cda905624069e2dd586374bc10dc050a89f30850c55e587131442e0bcb05a7da85d581f5fb6",
+        "success": true
+      },
+      {
+        "version": 70,
+        "description": "tenant modules",
+        "checksum": "ce0b6cbe25da0952837533c8285e660486bee06cdc58fba52f374c5d16b98d02036e427930259299a5167be1711323f9",
+        "success": true
+      },
+      {
+        "version": 74,
+        "description": "module invocation",
+        "checksum": "da06b189e74002b5f8b4337f19ec89dc4509edde805f2c559ea7cfe9fbdf7dd4fe1d673fc5a3254b76d80fe0712f9159",
+        "success": true
+      },
+      {
+        "version": 76,
+        "description": "tenant module route",
+        "checksum": "ca5a4942dbeb06b4ba9b128fab811fd06430f0b24b5f226508f9dfd24b106e29dbecf960d6a9cce843b7f32b4f4fa972",
+        "success": true
+      },
+      {
+        "version": 77,
+        "description": "module events",
+        "checksum": "20c416c9d37583235d645df7e31b1547ffe757da0f6d3064020da448ee2296965366b2981d4c379ea1928124faa646de",
+        "success": true
+      },
+      {
+        "version": 78,
+        "description": "module event publish",
+        "checksum": "a77505122df68ad68887025823df5683ccff526a7e4453e40db3cd6c0869a9a95f5331f73a0ba4c75b9a9f407416564a",
+        "success": true
+      },
+      {
+        "version": 79,
+        "description": "module wasm binding",
+        "checksum": "3ebea57b9c5cdb1e185700e824388c5f3bfbc6fa9511cb195d1927f50fd0e9202c603ed9390a6d624f4cf45177155b4d",
+        "success": true
+      },
+      {
+        "version": 80,
+        "description": "module port calls",
+        "checksum": "2eef84f8e1d112be41e602fe416f6d0c0f5cdd6c6a7b6aa798cbf2c43bbe85f1e3d06ee430a570b9511de3b37e2ab2f2",
+        "success": true
+      },
+      {
+        "version": 84,
+        "description": "module mirror and redirect",
+        "checksum": "1feea0e4886f5d1a44e83c235a085c59fb73f0bf20db16aa7e1580d5f423a5249b92676ed92c92f46783c6f4fedb1871",
+        "success": true
+      },
+      {
+        "version": 90,
+        "description": "member quotas",
+        "checksum": "b5ae7120ae5a67ed721166af3084241b262ae618bd23b1712700f63b9aec241cc6709f621910b70264aad5d8fd4b58ac",
+        "success": true
+      },
+      {
+        "version": 91,
+        "description": "auth methods",
+        "checksum": "006f1f6a0dea6e53de47247770e3154177159d6c61ac71cf27722c85ae9a7be2c5ec97b3803480bcf0c3d4ff4f671827",
+        "success": true
+      },
+      {
+        "version": 92,
+        "description": "delegated tokens",
+        "checksum": "58b96aeacad3340f152c26ced84966b085c2a5495f5150f8779def4afabe71475806a3ff31028db610aebf8f5b8bfda8",
+        "success": true
+      },
+      {
+        "version": 93,
+        "description": "delegated runs",
+        "checksum": "aac5b58250d301ad61ef04d736b17f868df0358c7f5f3112f23ce3fa7a0f74986622445680c3d83766da0fd0cf001b96",
+        "success": true
+      },
+      {
+        "version": 94,
+        "description": "email suppressions",
+        "checksum": "8a6fddb00a094f0d3b64b764af4599e6a578ce927285df898462756afc70746e43d5747b743d40357f1f9831f0d6522d",
+        "success": true
+      },
+      {
+        "version": 95,
+        "description": "connected apps",
+        "checksum": "0d0cceb6320fc66b2abb51790496d07f32280a29bd723e7f746e0683ad77f1a02ffa4d65b407e5a5bb2d43208635b25d",
+        "success": true
+      },
+      {
+        "version": 96,
+        "description": "platform module routes",
+        "checksum": "12a95285e4b7b449e33c6ad81e95b5f29c92d56b1ae68094a4c15afc96fb2a6e4df14d2c466ea8dfcea4f1d197f588ba",
+        "success": true
+      },
+      {
+        "version": 97,
+        "description": "oidc providers",
+        "checksum": "8c80f93433b941071ee85199631787baa02f0c7b092efe6f868761bf05827d9b616b75ff2df03c0713cbdd0136b27816",
+        "success": true
+      },
+      {
+        "version": 98,
+        "description": "jit provisioning",
+        "checksum": "3e28325da494177aef81b55cb845db3abbc9742001c9aaffbb23a6754a7ae3ce39d8bf36f5fa24c7764feddf7d57a86f",
+        "success": true
+      },
+      {
+        "version": 99,
+        "description": "delegated user collections",
+        "checksum": "2012c63d71cc4eec7faa4e5f3218f0394971e0c60ae3f6580cc8002ab59dd7a57ad56da0d1f7becf9e108112b90ea525",
+        "success": true
+      },
+      {
+        "version": 100,
+        "description": "module route request headers",
+        "checksum": "ba132f6371e66084a474de525a8700b892cff175016d5a0493e66431e8a8c8db74d1cdae9fef27a4651d844bedcfec7b",
+        "success": true
+      },
+      {
+        "version": 101,
+        "description": "email verification",
+        "checksum": "e76e398d8e7718d6b696c58c0739a438281d67776cead74292f72b9a432fee10e7fd02f601344015f8f048ce572874f4",
+        "success": true
+      },
+      {
+        "version": 102,
+        "description": "connected app consent",
+        "checksum": "1b95cb29f9abd5bfaa02d8b44abee4cfe023c6aa69c44c46fce34931f70490fb972a21c307686af6fb6ddcb8fc6e4520",
+        "success": true
+      },
+      {
+        "version": 103,
+        "description": "config apply actor via",
+        "checksum": "0d0deff3aa3e71c257a67ce5eb0760fe14b26f3b30122eb1a6ccd60e13d4dbe0c434690999b9f187862961b5fa0deec1",
+        "success": true
+      },
+      {
+        "version": 104,
+        "description": "module direct actions",
+        "checksum": "0414d58acbe96b51842a7df8696418952aa76a79537780345b573617cf4f4d5d9c458e7dd5733b239fa5f896be39ec95",
+        "success": true
+      },
+      {
+        "version": 105,
+        "description": "portal signup",
+        "checksum": "ab698cddfc82da12fdb003801c4f34eb87255f63a12a782f55510fd8adcd6f3f6675cdd2a1fd8c1d811756b4fc40c0f1",
+        "success": true
+      },
+      {
+        "version": 106,
+        "description": "sandboxes",
+        "checksum": "d4fc21d496244f347ec6c1bcef6e41556d7c0bbe3239a4dbf8dab6b1093fda435fbc64db15f0da6d04d250db09d0ad49",
+        "success": true
+      },
+      {
+        "version": 107,
+        "description": "api operations",
+        "checksum": "40c87234008f5363bd8983340115bfd489157c849dcb84d45258506837b94b6b2cd2d6322a5377fa2a64f2979375f230",
+        "success": true
+      },
+      {
+        "version": 108,
+        "description": "module direct action keys",
+        "checksum": "d29cb16d67a899fcd123a115fdd91f8857dc15e3d1c5b24906c3d46b549474c87dd39df2ca60ab341873e093acb9e27e",
+        "success": true
+      },
+      {
+        "version": 109,
+        "description": "bulk jobs",
+        "checksum": "417dbebdc4a11898cab00f7da0e9aa0c27c098d97fc69ac7cbf61a070583da3f5faf1dd8803fa6aef12fddb009537eb5",
+        "success": true
+      },
+      {
+        "version": 110,
+        "description": "document templates",
+        "checksum": "2b77ed50229ae815fbf715519cc118c4005df135dbe60b8120f78c120a10da1453c70e827d038f1d80a7c65d2e5936f2",
+        "success": true
+      },
+      {
+        "version": 111,
+        "description": "documents",
+        "checksum": "4589ba371e5c4f3974fc2da4fd72cde8919a47d1811dc218ea323fddeb1a9f2b7b1ae607d872f27c9e8ebd10ac39f29a",
+        "success": true
+      },
+      {
+        "version": 112,
+        "description": "component portability",
+        "checksum": "e7ca1543f4e4bd1cd2b7eb20ffc208fc6352f1de1641fa50964d70057f02fecff922e94c6fa1c00ede35fcd31cc4b5ac",
+        "success": true
+      },
+      {
+        "version": 113,
+        "description": "field type codec",
+        "checksum": "57753bb5df0210e5c71a8a07637bcf6556e78067612f5af449bc17448a00e07e9bcf2f953217599f79fd16ce3ed06b8c",
+        "success": true
+      },
+      {
+        "version": 114,
+        "description": "hierarchical fields",
+        "checksum": "477ce601e0719844abb37003d14e14c1b362ae7dbdd7cfd0f5be26460daba043f27d1d265a3a50106c139c765ad5f74b",
+        "success": true
+      },
+      {
+        "version": 115,
+        "description": "ui hierarchies",
+        "checksum": "b24077db39cf8dde160815a6af4685efc27fc7941dce902bd29b7e572d7e03bfa839cd90976a467aa175b2dc1b8cd325",
+        "success": true
+      },
+      {
+        "version": 116,
+        "description": "component state init",
+        "checksum": "b0325fe00c4e7882aae810cd507e20135a7a74e4462c566f5724917d55827095691a67dc2b0261f8204bb838df5a4083",
+        "success": true
+      },
+      {
+        "version": 117,
+        "description": "ui view form factor",
+        "checksum": "001779e8327641af89b80f723e589782ce50bad78633cc8f897ffb866d632387392a97cdba4b01c002b786111fca10b9",
+        "success": true
+      },
+      {
+        "version": 118,
+        "description": "metrics",
+        "checksum": "bb65b70dc91d66fb4f60431d16e8ae354dffb7df5891c045634135944292787bb03285c3985a70bdb9d67abc5e20f44a",
+        "success": true
+      },
+      {
+        "version": 119,
+        "description": "operation plans",
+        "checksum": "fb1ccbc6d05a2dbf1b8a2cb50ac24ac977890b8190548797d4368ce8d7766a491cd2fc03e3ebe1bb6b5f93ff0ec4b388",
+        "success": true
+      },
+      {
+        "version": 120,
+        "description": "ui view offered to agents",
+        "checksum": "73bde61bf175ab6a6c0756010ea641de05206c4ce3e1203bbd4b42f84f2101100c259314a8bf8baec39c0fe8b83067e4",
+        "success": true
+      },
+      {
+        "version": 121,
+        "description": "applicable when",
+        "checksum": "74afa069c3af7121d19b3a82a9d75e039ec166e86ab218c445a9086b528abecbde3277dcce6a486c2da7e837cb71a5d7",
+        "success": true
+      },
+      {
+        "version": 122,
+        "description": "collection icon",
+        "checksum": "54ea015e6a77d9e35dd80fa67f88bb0bebc31a3cca2a0f91e15b72d935ef7351f9891b58a33435c54964628d7c8c7b6f",
+        "success": true
+      },
+      {
+        "version": 123,
+        "description": "flow launch active runs",
+        "checksum": "ac3a8ae76341cfcfe0a97bd66012a265a4b9759e6a9a15d7a11416c0e37297f78a35cbd7afc96d35fa457cb59f72ceed",
+        "success": true
+      },
+      {
+        "version": 124,
+        "description": "field derive",
+        "checksum": "26caa72289a511832cd54a34db59b0af3d6847ce8c79ce7b0d8f2ff985925153155e509b0a2fe232d48fa33cd21366cc",
+        "success": true
+      },
+      {
+        "version": 125,
+        "description": "rate capacity",
+        "checksum": "503c8988ce0d8b55e497de5e58b1fdc51f594062a7df49edbbdc12387896374936ca5c62e1ccb100ac762837c14babdf",
+        "success": true
+      },
+      {
+        "version": 126,
+        "description": "field display",
+        "checksum": "7da38bc3e62b0997f57ea96036f14bc4bd6d096305bbe1c22f761e519b6aff6333ff064cb5d532c2ae23e5d2e01536a0",
+        "success": true
+      },
+      {
+        "version": 127,
+        "description": "search config index",
+        "checksum": "b0ce0b18ea341e02ff76901bbc5619dec69f4fff80a947c289e8ee853cd9cb47b696d73fea2ffcb7a80e2a0e79b20bf5",
+        "success": true
+      },
+      {
+        "version": 128,
+        "description": "org tree",
+        "checksum": "effb24d78edaff56a72cadc0ec1f38ef6ce5ea60a667b746401804dc6f65a31260c909371efc14204b9f3fa0425b96b3",
+        "success": true
+      },
+      {
+        "version": 129,
+        "description": "tenant isolation init plan",
+        "checksum": "a280eaef3f1234180794533146496845d1f89ef7455a2055f374ef0a3650ef9544fe147d6fb74ac1b8de014a22e33cc0",
+        "success": true
+      },
+      {
+        "version": 130,
+        "description": "org assignments",
+        "checksum": "d9758ae74af024004af2b3dd04639bb8b151f50947b3492664818d98b574088ff2a00ed8e0a2f64131ae410277c82c26",
+        "success": true
+      },
+      {
+        "version": 131,
+        "description": "tree scope",
+        "checksum": "59cf1f9e7852d74fbbe81ff2eeb5dc9483738f96034d36b811dd6180eb94a83f5ed915cb0a6e1bf87e026935ca4e49da",
+        "success": true
+      },
+      {
+        "version": 132,
+        "description": "root write",
+        "checksum": "8760c48d26df7562341d12cb7dbad48957f7643a3e42bf5edb85b7da0070dcf706e0d51cb98409a709ea21d35df0fb2e",
+        "success": true
+      },
+      {
+        "version": 133,
+        "description": "delegated node admin",
+        "checksum": "ddee2b6fa8f42b140948785b14185cb89dffc0026e81dfb7cc6579e02aea927911d71b828ef09ad952efa596626772b1",
+        "success": true
+      },
+      {
+        "version": 134,
+        "description": "node settings",
+        "checksum": "85520cdcd5eb3c45c64942a99cc402b4113771e2587a65d3bc32d094a9db6a68008619f643e46748b47f2f41fd2752d3",
+        "success": true
+      },
+      {
+        "version": 135,
+        "description": "custom domains",
+        "checksum": "905ab452cc8325d5d1fdb99623f3cf41eaa7c654c05f15f52b7bb218f26dbdaf02b6cc107a087f70324cee823ae72b33",
+        "success": true
+      },
+      {
+        "version": 136,
+        "description": "node invitation receipt",
+        "checksum": "a341ce6901142a5af4399fb89ef602e2ecdd026ed4fd82d053702d86f2b3ea08e38d666583f21b3b6e138f1bf0d94115",
+        "success": true
+      },
+      {
+        "version": 137,
+        "description": "p9 06 work context",
+        "checksum": "5bf556a8054a9b63b3ac26d5333f6948ef5ce0fc720f025abb23381727cfa1bbecfde3ea095e82a3ba79d7a1bb0e5b1e",
+        "success": true
+      },
+      {
+        "version": 138,
+        "description": "p9 06 audit node",
+        "checksum": "a54cc37ebf33bde2f0bb5f965be7e32511e45146738f261d3cc082016b2210c4161eba51a2e8e027d6e1d3986fa78b31",
+        "success": true
+      },
+      {
+        "version": 139,
+        "description": "p9 06 event node",
+        "checksum": "ea738a43355f11a83682d1123dffdf6d50790675de93a39995cc77ebe84bb8e6a4799a647612ed0211a74a7ade5443cb",
+        "success": true
+      },
+      {
+        "version": 140,
+        "description": "p9 06 surfaces",
+        "checksum": "72da56580a7a87379176bbbc37c30955a1c2043d96719a71b5780895f425bb2c77baa446b15df222fabe694cfe0bb944",
+        "success": true
+      },
+      {
+        "version": 142,
+        "description": "customer identity",
+        "checksum": "40a0d13328b0e4f81c74ea97f8178b5591e9f09e812d002f1e403449542275331d96b3d86a03264cebc4b428b5aa1795",
+        "success": true
+      },
+      {
+        "version": 150,
+        "description": "node quotas",
+        "checksum": "70894e523f25e3e176668cac86f2cba0b09f24f81d04742d1b12a2048cb6d996d579bd7bcdc18b1a60f586555676402a",
+        "success": true
+      },
+      {
+        "version": 155,
+        "description": "org node period usage",
+        "checksum": "090ac0346c4a9c783747881f7a10dc354e0aa6bc94fbd01c49b23feb04b750a57c2afd76aa82475193c167d5b9f941d1",
+        "success": true
+      },
+      {
+        "version": 156,
+        "description": "rate node key",
+        "checksum": "1c388b07f7e7647ea34a2acd1890b61a12720010e98a44c03531502b6d4a24c979ae9ddbb9889c727a16795773232501",
+        "success": true
+      },
+      {
+        "version": 160,
+        "description": "org node lifecycle",
+        "checksum": "35de69f986b87f3e7e99d6125f8b69cb1088b6e31bd57514a1b78507aff54acccf994058b45c9c93bc95ad39dee4bdf7",
+        "success": true
+      },
+      {
+        "version": 161,
+        "description": "org node freeze",
+        "checksum": "ebf10d4b01fc0ed11f71d89586eb3b3a1fc4885faea25267a38028936c2a5c0f6f2c8ffbb24c39c931f3bb80fc8731ce",
+        "success": true
+      },
+      {
+        "version": 162,
+        "description": "org node purge updates",
+        "checksum": "99a716d9b2ee2e997dba0ed1773c5fac923bd8223402670d6430e59de52e208912bbd7199a82deaac46ea7cbc2418d13",
+        "success": true
+      },
+      {
+        "version": 170,
+        "description": "node admin settings",
+        "checksum": "cb4b0c37222da75ad6e0beeca33de0c003f626484608000b9b300710c975825e30a31f6d8dd0e8ff041d30bbda272c9e",
+        "success": true
+      },
+      {
+        "version": 190,
+        "description": "ui hierarchy root write",
+        "checksum": "c677f684f15a5ea864af37e57703e4683cb1f61d08536f2a4f3a3d7d83a1110a89d8afd15ec539c2dd670acb356f9a6d",
+        "success": true
+      },
+      {
+        "version": 200,
+        "description": "module route principal",
+        "checksum": "e61e1d0394fcc578fa314321adc51dd44e07c826a1b059344e2fefa82c597b7f36f0d71a79c2f78ea1260f84128adaae",
+        "success": true
+      },
+      {
+        "version": 210,
+        "description": "tenant schema from slug",
+        "checksum": "2e39968b5a375794df1add0e79ffdd28c9086024bee7ae552c637ef2ea5665ad72c5f9aa1aeef03900228777c80bc19d",
+        "success": true
+      },
+      {
+        "version": 220,
+        "description": "ui view system view",
+        "checksum": "fbc7bf07f85f550338c55fa65256a96b86cb49845e6fdab1e94ac94e2db9a00435385b7cc40f1f0a83048a0b284b2046",
+        "success": true
+      },
+      {
+        "version": 230,
+        "description": "seal rules",
+        "checksum": "b4a1e174641bc3777c3c5aca61bf059bd201a4f486fd07113a3418f8696fb8403ea18289f0dce957abffc1c420d4a928",
+        "success": true
+      },
+      {
+        "version": 240,
+        "description": "range keys",
+        "checksum": "deefcbcf26a9456c00c20daa9935e5a995384d458e9e217d8a1bacba3d26588a87e1d7d178c25e023228a4beb93ea09a",
+        "success": true
+      },
+      {
+        "version": 250,
+        "description": "atomic idempotency",
+        "checksum": "42e6d21bd494a63fd47c2f471b69c6e77bee6b80a6ac72a0186312d9db86b4c5693be4e714559917e7a441edfee22974",
+        "success": true
+      },
+      {
+        "version": 260,
+        "description": "money",
+        "checksum": "5738ad0a00ab1da2d026d1b75f1dc7b8422c75431c34302f5eab19aaee218a9d0ceddfa2baa77d5ad090ee57591a2f76",
+        "success": true
+      },
+      {
+        "version": 270,
+        "description": "lifecycles",
+        "checksum": "0c761f6789e1fae8db9b2f969602ab6983b5274e92ab6682bb8d7af5b6476d8de3d2c3e5d0fafd78650442febfaba0ad",
+        "success": true
+      },
+      {
+        "version": 280,
+        "description": "calendars",
+        "checksum": "6ff85e1226a8832420f0b4ba484afa94cd3af69a00bbbd3c0cce3492886504e47dfcd3350f018ab14c43848eaecfde54",
+        "success": true
+      },
+      {
+        "version": 290,
+        "description": "decision tables",
+        "checksum": "844fb48852bd7c35b12cb169cb21eb7a42632d086cba160fa767d48e455c0e01ae83644ecd8795256a2635c4631a6e1b",
+        "success": true
+      },
+      {
+        "version": 291,
+        "description": "data snapshots",
+        "checksum": "ce9c279a859b0a911cb0f075a3c2c470c21ee78c9f463d6419a482ca9055f5d006a7d8307f54a915c264e39dc2539912",
+        "success": true
+      },
+      {
+        "version": 300,
+        "description": "ledger",
+        "checksum": "4d0c20f308bf8b7ac193ad22d7748fe3e88e096de81dab538810a8525575337c971e731c988bbe0858ce796f17a04824",
+        "success": true
+      },
+      {
+        "version": 301,
+        "description": "calculations",
+        "checksum": "9afc33bd12c5b19cc9a1687ea998af8108dc98b15e74bb7de1cb336f2fb8b0a1d0a9ab7104be1fbe91f24f94bce4f802",
+        "success": true
+      },
+      {
+        "version": 302,
+        "description": "relationship reach",
+        "checksum": "9576017e1e2acb9b53000cca05c3fee0d1c374e27e3e3695312727d8d646d66c7ab1cefc8e2f2d139c4dbde9aed0ccd9",
+        "success": true
+      },
+      {
+        "version": 310,
+        "description": "audit store",
+        "checksum": "b4bcdafc2bca8221d7012c90dd3c2162040ce9e2d258d555947f6506f93646cd4c4bf64733bcee173558c63aa87628b8",
+        "success": true
+      },
+      {
+        "version": 311,
+        "description": "audit custom types",
+        "checksum": "1064f5053a14b44d47b80f40c36b306ffa2bcc9815fb24eaf4011da56f4facc45ee842ec3073c57b9538c7ab68f3ef43",
+        "success": true
+      },
+      {
+        "version": 312,
+        "description": "data keys",
+        "checksum": "df7eda0e8b30c924170008dad7ac57832d02406283b9308c154dca9712f0a9535a7a466ddaaa836c467d3b69996ff312",
+        "success": true
+      },
+      {
+        "version": 313,
+        "description": "audit module types",
+        "checksum": "cea8304820042316eabf9c130988a3835014bd9b17a67b95814dbbc0bb3c066c378516a7dc4a72d255a4c1614f759913",
+        "success": true
+      },
+      {
+        "version": 320,
+        "description": "connectors",
+        "checksum": "444f10076860c01f3d0289908bd5208ae53db909c6170d6f35fc060b1f40966b95ee3fab944b3ccf56540dc3767f53d1",
+        "success": true
+      },
+      {
+        "version": 330,
+        "description": "defined fields",
+        "checksum": "65b56774fefc1bb1c73ab938a2125a0985fb3423755c172f99fd48cfdf8f640f16fb0362739ae990d2b48cdf66559c0e",
+        "success": true
+      },
+      {
+        "version": 340,
+        "description": "analytics",
+        "checksum": "8d8c9a8b8525e90e1220b9d84a7f075d0d1ef85c13d2d69f89011cd45e64920196e006864f18cb588ce9740d846484c0",
+        "success": true
+      },
+      {
+        "version": 350,
+        "description": "connector tools",
+        "checksum": "7607749ea5db59da921f945f525c31d7956a9a73248192e658384dde4af327bd14254a255e23db95f90657537434410f",
+        "success": true
+      },
+      {
+        "version": 360,
+        "description": "erasure",
+        "checksum": "67ebcfad0fceb360cf5b9d48b6db684a99cd04692dd2e48ca0087ebbd262b493879966a44b2ca231c035441642f17dcd",
+        "success": true
+      },
+      {
+        "version": 370,
+        "description": "notification channels",
+        "checksum": "cb0999984c484d9e829dcc78d2d1247a140ab3780fb0ef80510562fa7512318d6e0aed36186577297d0de341eac6017b",
+        "success": true
+      },
+      {
+        "version": 380,
+        "description": "llm",
+        "checksum": "bfb76dc93727f6ecdbab9d8053422f0f1d8e11f5d95a2a793ef2b3426ba9785f4199b62789d7a4a85c7f7a9990e1c132",
+        "success": true
+      },
+      {
+        "version": 390,
+        "description": "defined value revalidation",
+        "checksum": "87323c38caf32547331ff2ceffea185a46835aa7c704beabd4b06b5d1b8f53cbddb66702cd31da234560a35553636b4e",
+        "success": true
+      },
+      {
+        "version": 400,
+        "description": "oidc broker",
+        "checksum": "506bf65195a5965db9842d6d20d03d2a7f2f644cb87e5107243e18a35e963fd1366adca04a98d08121349a72b19d6d5b",
+        "success": true
+      },
+      {
+        "version": 410,
+        "description": "headless app profile",
+        "checksum": "4099b19e48ffd3508ba1b49c244d993c3534daf2e6a0520b6a5893eb33fb1b6287061b8bb6da9d2834d086ac504d3380",
+        "success": true
+      },
+      {
+        "version": 415,
+        "description": "rate app key",
+        "checksum": "55ae8cb9e71080672b8f1feecb192c3611deddbeab0419fcaacca8cf6011bbcc177f9a346b0d2cfc593f552d0e99ac91",
+        "success": true
+      },
+      {
+        "version": 416,
+        "description": "deprecated attribute",
+        "checksum": "cab6e90b9a15da1c0cee0325487cf4579731cb92a4042624552e9b05da0eab01ad7d64c8d7742353a3fad289ff737f07",
+        "success": true
+      },
+      {
+        "version": 417,
+        "description": "collection id prefix",
+        "checksum": "8fa19c17f2219be838b105bf230087937cb054bfd6b3726313d57341a2987b0412d8f8247e54012c8063a62edeaf156c",
+        "success": true
+      },
+      {
+        "version": 418,
+        "description": "calculation review stage",
+        "checksum": "e588de572c6bba8bdf92c4a062ce7e1ea5ceedd16443123836bfb9ebd9f4ce043cce251dfa62a0649c7f36a8afb4ca66",
+        "success": true
+      },
+      {
+        "version": 419,
+        "description": "defined value revalidation job",
+        "checksum": "8edc8972a6bca593c62e8d0a2e3e5eecee5eaf6a1bbd84aeefa75fe3d71f33736f42f48fcaa31c0b3cbe5d0493a5c1c8",
+        "success": true
+      },
+      {
+        "version": 420,
+        "description": "defined value revalidation page",
+        "checksum": "a6a1aefce2868733f1c814707c32587c69233bdeb6907c7bb870a64b198ef6e5bb4d9e1a3158bd27fb4c25ed80c7912d",
+        "success": true
+      },
+      {
+        "version": 421,
+        "description": "defined value inheritance",
+        "checksum": "56508a8e4ca5ddb58ad3ac0c17e0380394c9d8c103983274c01a466e93308d00007431edce704229ad5104e90a614fe7",
+        "success": true
+      },
+      {
+        "version": 422,
+        "description": "revalidation catalog",
+        "checksum": "4bddd18547e0df141586c7ae20dd501962edb00eaa793134658692038e403f809e6b31bb3c3f2fbe7ed820cb89bba1ea",
+        "success": true
+      },
+      {
+        "version": 423,
+        "description": "analytics column catalog",
+        "checksum": "d4330af9c41f5d38a39d25fa24f9f8b08e2223713a513183fb459cf3b1baec524b3733a0430e4f5771a2eae953b8e793",
+        "success": true
+      },
+      {
+        "version": 424,
+        "description": "calculation chunk generation",
+        "checksum": "d8dcc266cd369c472b69a276e7fadcd524ffe9a9a37b0615a29f60a0dba8164c3d2aacf5ce15be1806cf41e7b955edcd",
+        "success": true
+      },
+      {
+        "version": 425,
+        "description": "llm root write",
+        "checksum": "d3d73e86d3356688f16d831fdbac5e5d46464411c49a5e65b841d79701784c2b9fc6209cd665a7f26a68836132c741f5",
+        "success": true
+      },
+      {
+        "version": 426,
+        "description": "record page work surface",
+        "checksum": "132204b89f7bb316d52c98c73ada30f5c06376fb0d72c96c035c1d58120e41e8ea9c173ce121cd23c9aafa13eb81e356",
+        "success": true
+      },
+      {
+        "version": 427,
+        "description": "record entries",
+        "checksum": "ae0772531c020274db2f7bd87903ba106bb43fdf34884aa62ce8a0dca41c8beb7a5500a96a832a4ff3f8fb7810927be2",
+        "success": true
+      },
+      {
+        "version": 428,
+        "description": "list selection bulk actions",
+        "checksum": "ffc37d179ca4499c185ef7fba76e19fc443cb8023ffacf7558f816a78a6a351a232f1340637e3b482145a4e322738926",
+        "success": true
+      },
+      {
+        "version": 429,
+        "description": "collection in new menu",
+        "checksum": "4b3ac8945906b029568e31e5bb9f049de2100540c7c56da3028cbde39167083745d73e83c8d7976c3110e0f40321e03f",
+        "success": true
+      },
+      {
+        "version": 430,
+        "description": "ui view templates",
+        "checksum": "677193deac71f6c9ebaacf73aa7dd4d26905d47468e54d01dd4f918ba64e3ab764a058f415785673878878af98785175",
+        "success": true
+      },
+      {
+        "version": 431,
+        "description": "org tree point reach",
+        "checksum": "687571d861854cb3fae3f65cca2d0068d6d0957d1150f5daa37197fefccb24bcc7b2ae7048d0472c3540db71c0e5a825",
+        "success": true
+      },
+      {
+        "version": 432,
+        "description": "collection owner custodian",
+        "checksum": "a0b0f4ef2d21940ba6905fd536a3e350d1e3468eb0918b3a0313e09812c96ac5039c1052327538712ad49d58c4f8263a",
+        "success": true
+      },
+      {
+        "version": 433,
+        "description": "component frames page",
+        "checksum": "3bdb739bdff3a7b884652d239a157df82bc77524e8b41a8af81622c753b178a10c88266b57b74020a54ce3ee723d002d",
+        "success": true
+      },
+      {
+        "version": 434,
+        "description": "required renderers",
+        "checksum": "a6df67de7ab574b4e273d95417a281c85bdb90b67a5757ce8abbbb7dca475952e8daa70180e1f8139da7447370903d33",
+        "success": true
+      }
+    ],
+    "identity": [
+      {
+        "version": 1,
+        "description": "identity",
+        "checksum": "a08a200fe4bbc40b178fef4229889835dd85fa0d4cb578925a4269c92220dc7e8046fb73a698d555fba2c510cf8d6feb",
+        "success": true
+      },
+      {
+        "version": 2,
+        "description": "identity outbox",
+        "checksum": "515abdbae6b326de993da7f3e161d54315fd62d0315d3243359a1aaebfbd40ac23f245fb9165ecd12ebd22e71c420bf8",
+        "success": true
+      },
+      {
+        "version": 3,
+        "description": "claim delivery",
+        "checksum": "1272e310e215b7b5da83174a6e1c617f65753cf391b8cb7ef861e555d17e1563ecfc9f5340faffcfb977fedcc3dcb0b0",
+        "success": true
+      },
+      {
+        "version": 4,
+        "description": "audit",
+        "checksum": "3835853820ba1ab847d6dc3aa114d1438376b787176ddd21ac85d398e44442f14b33cebcc122138e4303929d7f687cc3",
+        "success": true
+      },
+      {
+        "version": 5,
+        "description": "service tokens",
+        "checksum": "75b80fd791360235db1abe9b6a6be671190bd589b7bc0685490ab1face31ba65b26ee7e30b1e58a5056362ba4dfb0c5f",
+        "success": true
+      },
+      {
+        "version": 6,
+        "description": "delegated tokens",
+        "checksum": "c65937164911e7a367f433351f16d5b0119099e26e00b833c54c8bd8758a6425a2d6ba1522f99f27bbe71bf1d1375f94",
+        "success": true
+      },
+      {
+        "version": 7,
+        "description": "connected apps",
+        "checksum": "562f1a87fe9741cef0dbe0271109fcc13b8dd1958a06af182781828ecf37b4624e8de00f6677bbfe1b057c5c1381519c",
+        "success": true
+      },
+      {
+        "version": 8,
+        "description": "federated identity",
+        "checksum": "f080fbbcf4044ed6f41f6ce2e4e2b874b4876ba52ba2ad3b169e645df277d178f4e36f9cb486466b7a8a80e1e1066319",
+        "success": true
+      },
+      {
+        "version": 9,
+        "description": "password history",
+        "checksum": "9408531a14865e86d04a4b8b974ba0e5cab48408e5a541531a37a77f6584a6eea1e7919db37b6d52fb7d1e5633075bf8",
+        "success": true
+      },
+      {
+        "version": 10,
+        "description": "jit links",
+        "checksum": "d270ab841853601fc374100bee7c1a56c5a0dfbc65cba8b3cf1360893e029615de26ee2929b3d9d081c94032d175fd99",
+        "success": true
+      },
+      {
+        "version": 11,
+        "description": "recovery links",
+        "checksum": "e593a96c5dc5016abd8e08257a398893e912ba56a3442dffabbd0e3ec6ef4e888fa8c1d80b6ffde3bd2db81d539b6c94",
+        "success": true
+      },
+      {
+        "version": 12,
+        "description": "sign in links",
+        "checksum": "4efc3ac573ded6ea753d2d9e788cd1078e1e9127f006cf9c212879de1272668a34bec80e17af2e6d5418aafdae78faf8",
+        "success": true
+      },
+      {
+        "version": 13,
+        "description": "mfa",
+        "checksum": "c449137a9d3994568a209333e70adb32cfc900fe6acbddfb1520f7cf58141922f9033fd59acc88eca0a9db2816dbc404",
+        "success": true
+      },
+      {
+        "version": 14,
+        "description": "app consent",
+        "checksum": "cfed231fdaa255df494707e62f38b82dcf3cbf133445a6d4645df899589481fc5099a8e2a8c524d4931b779839493fc2",
+        "success": true
+      },
+      {
+        "version": 15,
+        "description": "headless portal",
+        "checksum": "a71c5bc8e053cb2e7bb7eb2441300342c23142690c28fca0a5a5c75117d13549daeb8a5fa1abfebe265960c2293747c8",
+        "success": true
+      },
+      {
+        "version": 16,
+        "description": "native auth",
+        "checksum": "fea3be266a1a2b6f52bb02eafd172b2d1de47bedf0532c8211b5eef9b31c1eb4b8e0e1829242e4e826fac031bcfcf855",
+        "success": true
+      },
+      {
+        "version": 17,
+        "description": "url clients",
+        "checksum": "104cfb11ea091a64075da21acb4c04905744ea2e69583bba7a22fd72b86c8d9a94353fd858abc197d516241e07583afb",
+        "success": true
+      },
+      {
+        "version": 18,
+        "description": "tenant isolation init plan",
+        "checksum": "fd5244a7428734ac65abc43aeef7269ec744b2d09dd548f41bf59b04e2413e32fb169f18ebd7f5e2511a9f4a98a906cd",
+        "success": true
+      },
+      {
+        "version": 19,
+        "description": "org assignments",
+        "checksum": "663c7ba5d0a3e0f180826a0f9f53ddf542ca2d12febb1fe64fb88b8b42c18f349289b2e6147795a55abe942d7f9c177a",
+        "success": true
+      },
+      {
+        "version": 20,
+        "description": "delivery org node",
+        "checksum": "73854914400dc94d07f48b7903788eb24335529c3fd77dc4b3ab568b9291209dfcb02e7d2af368b0be87c15939479f9f",
+        "success": true
+      },
+      {
+        "version": 21,
+        "description": "node invitations",
+        "checksum": "cc2eecc6ce67153644b0580489c556afdb8ea60a186178cc2bcb89d5361d137952e7bb2ca9e6c6e3e3de0afcb9f3eb0a",
+        "success": true
+      },
+      {
+        "version": 22,
+        "description": "p9 06 event node",
+        "checksum": "e14ceae06ce38f4e520aa7703e9c91adfac506fb7d30efe3d75aa9df1523ffcd99e6d5a7bde07c057330d693e23b10af",
+        "success": true
+      },
+      {
+        "version": 23,
+        "description": "sign in by node",
+        "checksum": "4caff5c70e73b10976825e58bb8ab1d4920b3b758d73c4c458afca5e39bbe2cb599821d25928315c0edc530bb933b65a",
+        "success": true
+      },
+      {
+        "version": 40,
+        "description": "user anonymized",
+        "checksum": "28a8ba55fabd92055db99616f98ef0a140e6d8da6c07f96629d594568a4519fd2e8f6bb4237507d37c5d945a0f23553d",
+        "success": true
+      },
+      {
+        "version": 50,
+        "description": "invitee activation",
+        "checksum": "887082e87bb85700c2690206e0dcb66254baddf3a1eaef440f61751a9524ef10b1cceac5f330ef2f2230c484b7666df5",
+        "success": true
+      },
+      {
+        "version": 60,
+        "description": "idp logout",
+        "checksum": "1a88ea5c880fea79829deef8a1357a9b7130628b284a91ea5b532789c4855e67ecbad69b8c29466e0a02e9d8663305be",
+        "success": true
+      },
+      {
+        "version": 70,
+        "description": "impersonation",
+        "checksum": "e3ad9e60e2d934f3799eff3a823302daf1d67ee4ffd58cee5f7c54d2db05141d2836bceb5349819c0c988877d1f2cc4a",
+        "success": true
+      },
+      {
+        "version": 80,
+        "description": "impersonation notice",
+        "checksum": "4c6923b42ba8c480635db2c64ae268ce2fcb8a04196bcdcbfa3bc70bcd7be730a49062b568e96817728208081cc10c3a",
+        "success": true
+      }
+    ],
+    "files": [
+      {
+        "version": 1,
+        "description": "files",
+        "checksum": "63cfb860824150d69200d7e4dd3313775ad72fd10f0e71b8f93d8b0386ed358103a5d0d9279748887d824b08f986f4b8",
+        "success": true
+      },
+      {
+        "version": 2,
+        "description": "tenant isolation init plan",
+        "checksum": "e0be3186005f72a16c6c5f003b339fecc566c01fb6373445a546d5a4aad7e5ec2616b60f2a45db2f5aa9b597cdeb70ba",
+        "success": true
+      },
+      {
+        "version": 3,
+        "description": "p9 06 event node",
+        "checksum": "99d381dea8c3223d20c5552b36d5a9dd126720cb081cedfd3cea866a62bb04ca04ae54664458970ef75665ed537d7d38",
+        "success": true
+      }
+    ],
+    "notify": [
+      {
+        "version": 1,
+        "description": "notify",
+        "checksum": "a96c7bb083a853bb6ae6b868d777983c147e9d8d2f23f88053599b26ddc2ffd247992a7c9d7781bc62633b08d7b5e699",
+        "success": true
+      },
+      {
+        "version": 2,
+        "description": "notify outbox",
+        "checksum": "a2ebac4990d4f9218ae21a2240b173076a4f186e6a062b8f471406f7ac3be0a97046eade47698f9d39345037abfe7d26",
+        "success": true
+      },
+      {
+        "version": 3,
+        "description": "email log retention",
+        "checksum": "3b36e38d08af16f904fc9d7f51274e0ce85bd4e637366a5a352e5e0cfcccd10962d30172534291c5d1b66f49c169f764",
+        "success": true
+      },
+      {
+        "version": 4,
+        "description": "flow mail",
+        "checksum": "dd0d9d6b89909ab7b89b37ac4090d8bb2a9f0d869a180a0c5e1ee22096f8698e91cd80582b4900457e8882abd5b5d2be",
+        "success": true
+      },
+      {
+        "version": 5,
+        "description": "module mail",
+        "checksum": "c6d34be72c6071fee7bd636c316da47bc914d84a1084ef88ce9e0663ae9323c0b1b528b53b26243b476867d37d05a47f",
+        "success": true
+      },
+      {
+        "version": 6,
+        "description": "tenant relay",
+        "checksum": "1f545ea7b17048a41d6126fdd1b81c6607c884547c33c18e54ec5f41c0b2f13512b903fc9139a801a2ad0b3c288dc960",
+        "success": true
+      },
+      {
+        "version": 7,
+        "description": "suppression",
+        "checksum": "3c786f5b10f95d5b9ec3f27720f278a06127662687737794eef4248536d8d80f9a503c64b3cacaecb48e9af38eafa1b9",
+        "success": true
+      },
+      {
+        "version": 8,
+        "description": "reply headers",
+        "checksum": "36f182b74314ea1d058a08a6e7666d07dc84553b7880448374b66305fb9b6b501ba7a1dfdad0c532cacad17a996f8ee8",
+        "success": true
+      },
+      {
+        "version": 9,
+        "description": "push",
+        "checksum": "2d3deed60dead98c591ad05ac8f03686ef60998591323515dfd9c7737780054cf8a16bc41d376b8177907a18d1189e56",
+        "success": true
+      },
+      {
+        "version": 10,
+        "description": "tenant isolation init plan",
+        "checksum": "48e0410e15c9238f8135d75804d92f65eaa79ffeb42da8a6e9eb722d8a9635d2639d83b09661076a0c1abbbbdf25ce60",
+        "success": true
+      },
+      {
+        "version": 11,
+        "description": "org node",
+        "checksum": "1262b467a7681b1b57b5e1171085d8aae6f18d998f4947bc3ec62c0377299eb7c87c9a99a3383ea8c64ec27983803219",
+        "success": true
+      },
+      {
+        "version": 12,
+        "description": "p9 06 event node",
+        "checksum": "0d9800a0452dd8fd101b9a5ec9ef07bbaca6ad41c52d8fa6386bf87451b734b00dbf96fddbdaa820cb6125b536529341",
+        "success": true
+      },
+      {
+        "version": 13,
+        "description": "channels",
+        "checksum": "1a20d965094f30cfa877592da44664fad197d3844aaade2682b9d681846f2a469ef6ffc2e6f7e2b899be94949a56e042",
+        "success": true
+      }
+    ]
+  }
+}

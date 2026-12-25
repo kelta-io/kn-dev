@@ -1,0 +1,24 @@
+[package]
+name = "kn-migrate-from-kelta"
+description = "Fail-closed, tenant-scoped Kelta to Kelta Next migration converter (spec p7/01)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+clap.features = ["derive", "error-context", "help", "std", "usage"]
+kn-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+sqlx.features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"]
+tokio.workspace = true
+tokio.features = ["macros", "rt-multi-thread", "time"]
