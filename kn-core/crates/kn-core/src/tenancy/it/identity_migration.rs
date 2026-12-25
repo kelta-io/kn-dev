@@ -76,8 +76,10 @@ async fn phase7_identity_artifact_to_target(pool: PgPoolOptions, connect: PgConn
             f.emitter.clone(),
         )
     };
-    assert_eq!(base.collection.fields.len(), 8);
-    assert_eq!(base.collection.records.len(), 3);
+    assert_eq!(base.collections.len(), 3);
+    let original = base.collections.iter().find(|c| c.name == "fixture_records").unwrap();
+    assert_eq!((original.fields.len(), original.records.len()), (9, 3));
+    assert_eq!(base.collections.iter().map(|c| c.records.len()).sum::<usize>(), 5);
     assert_eq!(plan.users.len(), 2);
     assert_eq!(plan.profiles.len(), 1);
     assert_eq!(plan.grants.iter().filter(|g| g.held).count(), 1);

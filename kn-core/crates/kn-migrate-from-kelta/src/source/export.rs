@@ -13,7 +13,7 @@ use super::{
     schema::{Schema, identifier},
     select_tenant,
 };
-use crate::artifact::{Export, PUBLIC_DATASETS, Snapshot};
+use crate::artifact::{ArtifactDatasets, Export, PUBLIC_DATASETS, Snapshot};
 use crate::report::{ArtifactEvidence, Blocker, Report};
 
 const CODE: &str = "ARTIFACT_EXPORT_FAILED";
@@ -51,6 +51,31 @@ pub(crate) async fn diagnostic(
         marker: snapshot.get("marker"),
         time: snapshot.get("time"),
     };
+    // Bind each inspected physical table to its own tenant-scoped metadata ID in the
+    // authenticated header, including collections with zero records. The source catalog
+    // inspection and this re-listing share the same read-only snapshot.
+    let tables: Vec<(String,String)> = sqlx::query_as(
+        "SELECT c.relname::text,co.id FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace \
+         JOIN public.collection co ON co.name=c.relname::text AND co.tenant_id=$2 AND co.system_collection IS DISTINCT FROM true \
+         WHERE n.nspname=$1 AND c.relkind IN ('r','p') ORDER BY c.relname",
+    )
+    .bind(&tenant.slug).bind(&tenant.id).fetch_all(&mut **tx).await.map_err(|_|Blocker::new(CODE))?;
+    let physical_collections = tables
+        .iter()
+        .enumerate()
+        .map(|(ordinal, (_, id))| (format!("physical.collection-{}", ordinal + 1), id.clone()))
+        .collect::<BTreeMap<_, _>>();
+    if physical_collections.len()
+        != expected_counts
+            .keys()
+            .filter(|k| k.starts_with("physical.collection-"))
+            .count()
+        || physical_collections
+            .keys()
+            .any(|key| !expected_counts.contains_key(key))
+    {
+        return Err(Blocker::new(CODE));
+    }
     let mut export = Export::start(
         path,
         key_path,
@@ -58,7 +83,10 @@ pub(crate) async fn diagnostic(
         &tenant.slug,
         &tenant.id,
         snapshot,
-        expected_counts,
+        ArtifactDatasets {
+            counts: expected_counts,
+            physical_collections,
+        },
     )?;
     for &table in PUBLIC_DATASETS {
         // These projections explicitly exclude legacy one-time email/password-reset tokens. Raw
@@ -84,17 +112,7 @@ pub(crate) async fn diagnostic(
             export.record(&format!("public.{table}"), id, data)?;
         }
     }
-    // The inspection's physical catalog validation ran within this same snapshot. Re-listing
-    // exactly the selected schema resolves the independently counted collection ordinals.
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT c.relname::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace \
-         WHERE n.nspname=$1 AND c.relkind IN ('r','p') ORDER BY c.relname",
-    )
-    .bind(&tenant.slug)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(|_| Blocker::new(CODE))?;
-    for (ordinal, table) in tables.iter().enumerate() {
+    for (ordinal, (table, _)) in tables.iter().enumerate() {
         let label = format!("physical.collection-{}", ordinal + 1);
         let qualified = format!("{}.{}", identifier(&tenant.slug), identifier(table));
         let sql = format!("SELECT r.id::text AS id,row_to_json(r)::text AS row_json FROM {qualified} r ORDER BY r.id");

@@ -22,7 +22,7 @@ use crate::provision::{ProvisionError, Provisioner};
 use crate::registry::{self, TenantRegistry};
 
 const CLAIM_TX: &str = "legacy-migration-claim";
-const MAPPING_REVISION: &str = "synthetic-typed-record-v2";
+const MAPPING_REVISION: &str = "synthetic-typed-record-v3";
 
 /// Refusal is always before committing the failed stage. The previous journal receipt remains
 /// durable and can only be resumed with the identical approved plan.
@@ -90,7 +90,7 @@ pub enum FieldKind {
     Date,
     /// UTC instant, microsecond precision.
     Datetime,
-    /// Optional lookup into this one imported collection.
+    /// Optional lookup into an imported collection.
     Lookup,
     /// True/false.
     Boolean,
@@ -174,6 +174,8 @@ pub struct FieldPlan {
     pub kind: FieldKind,
     /// Whether the legacy field requires a value.
     pub required: bool,
+    /// Mapped target collection for an optional typed lookup.
+    pub reference_collection: Option<Uuid>,
 }
 
 /// Source audit provenance. Exact UTC microsecond timestamps and opaque actor identity
@@ -250,8 +252,8 @@ pub struct SyntheticPlan {
     pub target_schema_digest: [u8; 32],
     /// Bound target deployment identity.
     pub target: TargetIdentity,
-    /// The typed collection fixture.
-    pub collection: CollectionPlan,
+    /// The typed collection fixtures and their stable reference targets.
+    pub collections: Vec<CollectionPlan>,
 }
 
 impl SyntheticPlan {
@@ -270,57 +272,27 @@ impl SyntheticPlan {
             || self.target.database_name.is_empty()
             || self.slug.trim() != self.slug
             || self.name.trim().is_empty()
-            || self.collection.fields.is_empty()
-            || self.collection.records.is_empty()
-            || self.collection.fields.len() > 32
-            || self.collection.records.len() > 1000
+            || self.collections.is_empty()
+            || self.collections.len() > 16
+            || self.collections.iter().map(|c| c.records.len()).sum::<usize>() > 1000
         {
             return Err(MigrationError::Commitment);
         }
-        let field_kinds = self
-            .collection
-            .fields
+        let names: BTreeSet<_> = self.collections.iter().map(|c| c.name.as_str()).collect();
+        let prefixes: BTreeSet<_> = self.collections.iter().map(|c| c.prefix.as_str()).collect();
+        let targets: BTreeMap<Uuid, BTreeSet<Uuid>> = self
+            .collections
             .iter()
-            .map(|f| (f.name.as_str(), f))
-            .collect::<BTreeMap<_, _>>();
-        if field_kinds.len() != self.collection.fields.len() {
+            .map(|c| (c.identity.target, c.records.iter().map(|r| r.identity.target).collect()))
+            .collect();
+        if names.len() != self.collections.len()
+            || prefixes.len() != self.collections.len()
+            || targets.len() != self.collections.len()
+        {
             return Err(MigrationError::Commitment);
         }
-        let target_records: BTreeSet<Uuid> = self.collection.records.iter().map(|r| r.identity.target).collect();
-        for record in &self.collection.records {
-            let created = record
-                .provenance
-                .created_at
-                .parse::<jiff::Timestamp>()
-                .map_err(|_| MigrationError::Commitment)?;
-            let updated = record
-                .provenance
-                .updated_at
-                .parse::<jiff::Timestamp>()
-                .map_err(|_| MigrationError::Commitment)?;
-            if created > updated || created.as_nanosecond() % 1000 != 0 || updated.as_nanosecond() % 1000 != 0 {
-                return Err(MigrationError::Commitment);
-            }
-            if record.values.len() != field_kinds.len()
-                || record.values.iter().any(|(name, value)| {
-                    field_kinds.get(name.as_str()).is_none_or(|field| {
-                        if field.kind == FieldKind::Lookup && field.required {
-                            return true;
-                        }
-                        if value.is_null() {
-                            return field.required;
-                        }
-                        !field.kind.accepts(value)
-                            || (field.kind == FieldKind::Lookup
-                                && value
-                                    .as_str()
-                                    .and_then(|v| Uuid::parse_str(v).ok())
-                                    .is_none_or(|id| !target_records.contains(&id)))
-                    })
-                })
-            {
-                return Err(MigrationError::Commitment);
-            }
+        for collection in &self.collections {
+            collection.validate(&targets)?;
         }
         let identities = self.identities();
         let mut target_ids = BTreeSet::new();
@@ -339,15 +311,73 @@ impl SyntheticPlan {
     }
 
     fn identities(&self) -> Vec<(&'static str, &MappedId)> {
-        let mut ids = vec![("tenant", &self.tenant), ("collection", &self.collection.identity)];
-        ids.extend(self.collection.fields.iter().map(|field| ("field", &field.identity)));
-        ids.extend(
-            self.collection
-                .records
-                .iter()
-                .map(|record| ("record", &record.identity)),
-        );
+        let mut ids = vec![("tenant", &self.tenant)];
+        for collection in &self.collections {
+            ids.push(("collection", &collection.identity));
+            ids.extend(collection.fields.iter().map(|field| ("field", &field.identity)));
+            ids.extend(collection.records.iter().map(|record| ("record", &record.identity)));
+        }
         ids
+    }
+}
+
+impl CollectionPlan {
+    fn validate(&self, targets: &BTreeMap<Uuid, BTreeSet<Uuid>>) -> Result<(), MigrationError> {
+        let fields: BTreeMap<_, _> = self.fields.iter().map(|f| (f.name.as_str(), f)).collect();
+        if fields.is_empty() || fields.len() != self.fields.len() || fields.len() > 32 {
+            return Err(MigrationError::Commitment);
+        }
+        for field in &self.fields {
+            match field.kind {
+                FieldKind::Lookup
+                    if field.required || field.reference_collection.is_none_or(|id| !targets.contains_key(&id)) =>
+                {
+                    return Err(MigrationError::Commitment);
+                }
+                FieldKind::Lookup => {}
+                _ if field.reference_collection.is_some() => return Err(MigrationError::Commitment),
+                _ => {}
+            }
+        }
+        for record in &self.records {
+            let created = record
+                .provenance
+                .created_at
+                .parse::<jiff::Timestamp>()
+                .map_err(|_| MigrationError::Commitment)?;
+            let updated = record
+                .provenance
+                .updated_at
+                .parse::<jiff::Timestamp>()
+                .map_err(|_| MigrationError::Commitment)?;
+            if !record.provenance.created_at.ends_with('Z')
+                || !record.provenance.updated_at.ends_with('Z')
+                || created > updated
+                || created.as_nanosecond() % 1000 != 0
+                || updated.as_nanosecond() % 1000 != 0
+            {
+                return Err(MigrationError::Commitment);
+            }
+            if record.values.len() != fields.len()
+                || record.values.iter().any(|(name, value)| {
+                    fields.get(name.as_str()).is_none_or(|field| {
+                        if value.is_null() {
+                            return field.required;
+                        }
+                        !field.kind.accepts(value)
+                            || field.reference_collection.is_some_and(|target| {
+                                value
+                                    .as_str()
+                                    .and_then(|v| Uuid::parse_str(v).ok())
+                                    .is_none_or(|id| !targets.get(&target).is_some_and(|ids| ids.contains(&id)))
+                            })
+                    })
+                })
+            {
+                return Err(MigrationError::Commitment);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -460,100 +490,123 @@ impl SyntheticImporter {
         let registry = self.pipeline.registry();
         let collections = registry.get("collections").ok_or(MigrationError::Stage)?;
         let fields = registry.get("fields").ok_or(MigrationError::Stage)?;
-        let collection_id = plan.collection.identity.target;
-        let created=self.pipeline.create_identified(&mut Tx::Tenant(&mut tx),&request,collections,
-            record(json!({"name":plan.collection.name,"idPrefix":plan.collection.prefix,"displayName":plan.collection.name})),Default::default(),collection_id).await?;
-        let mut pending = created.pending;
-        write_identity(&mut tx, plan.run, "collection", &plan.collection.identity).await?;
-        for field in &plan.collection.fields {
-            let mut body = record(
-                json!({"collectionId":collection_id.to_string(),"name":field.name,"fieldType":field.kind.name(),"required":field.required}),
-            );
-            if field.kind == FieldKind::Lookup {
-                body.insert("referenceCollectionId".into(), json!(collection_id));
-            }
-            let written = self
+        let mut pending = Vec::new();
+        // Every collection is created before any reference definitions: target DDL can resolve
+        // its referenced collection even when the source field points forward or forms a cycle.
+        for collection in &plan.collections {
+            let id = collection.identity.target;
+            let created = self
                 .pipeline
                 .create_identified(
                     &mut Tx::Tenant(&mut tx),
                     &request,
-                    fields,
-                    body,
+                    collections,
+                    record(json!({"name":collection.name,"idPrefix":collection.prefix,"displayName":collection.name})),
                     Default::default(),
-                    field.identity.target,
+                    id,
                 )
                 .await?;
-            pending.extend(written.pending);
-            write_identity(&mut tx, plan.run, "field", &field.identity).await?;
+            pending.extend(created.pending);
+            write_identity(&mut tx, plan.run, "collection", &collection.identity).await?;
         }
-        let definition = core_storage::definition::load_one(&mut tx, collection_id)
-            .await?
-            .ok_or(MigrationError::Readback)?;
-        let collection = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
-        let lookups: BTreeSet<&str> = plan
-            .collection
-            .fields
-            .iter()
-            .filter(|field| field.kind == FieldKind::Lookup)
-            .map(|field| field.name.as_str())
-            .collect();
-        for imported in &plan.collection.records {
-            let body = imported
-                .values
-                .iter()
-                .map(|(name, value)| {
-                    (
-                        name.clone(),
-                        if lookups.contains(name.as_str()) {
-                            Value::Null
-                        } else {
-                            value.clone()
-                        },
-                    )
-                })
-                .collect();
-            let written = self
-                .pipeline
-                .create_identified(
-                    &mut Tx::Tenant(&mut tx),
-                    &request,
-                    &collection,
-                    body,
-                    Default::default(),
-                    imported.identity.target,
-                )
-                .await?;
-            pending.extend(written.pending);
-            write_identity(&mut tx, plan.run, "record", &imported.identity).await?;
-            let provenance = serde_json::to_value(&imported.provenance).map_err(|_| MigrationError::Commitment)?;
-            let changed = sqlx::query("UPDATE legacy_migration_identity SET source_provenance=$3 WHERE tenant_id=$1 AND run_id=$2 AND target_id=$4 AND source_resource='record'")
-                .bind(tx.tenant().as_uuid()).bind(plan.run).bind(provenance).bind(imported.identity.target)
-                .execute(tx.conn()).await?.rows_affected();
-            if changed != 1 {
-                return Err(MigrationError::Stage);
-            }
-        }
-        // Resolve references after every stable target identity exists. This also supports cycles
-        // of optional self-lookups without bypassing the normal reference checker.
-        for imported in &plan.collection.records {
-            let body: Record = imported
-                .values
-                .iter()
-                .filter(|(name, value)| lookups.contains(name.as_str()) && !value.is_null())
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect();
-            if !body.is_empty() {
+        for collection in &plan.collections {
+            for field in &collection.fields {
+                let mut body = record(
+                    json!({"collectionId":collection.identity.target.to_string(),"name":field.name,"fieldType":field.kind.name(),"required":field.required}),
+                );
+                if let Some(target) = field.reference_collection {
+                    body.insert("referenceCollectionId".into(), json!(target));
+                }
                 let written = self
                     .pipeline
-                    .update(
+                    .create_identified(
                         &mut Tx::Tenant(&mut tx),
                         &request,
-                        &collection,
-                        imported.identity.target,
+                        fields,
                         body,
+                        Default::default(),
+                        field.identity.target,
                     )
                     .await?;
                 pending.extend(written.pending);
+                write_identity(&mut tx, plan.run, "field", &field.identity).await?;
+            }
+        }
+        let mut resolved = Vec::new();
+        for collection in &plan.collections {
+            let definition = core_storage::definition::load_one(&mut tx, collection.identity.target)
+                .await?
+                .ok_or(MigrationError::Readback)?;
+            let target = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
+            let lookups: BTreeSet<&str> = collection
+                .fields
+                .iter()
+                .filter(|f| f.kind == FieldKind::Lookup)
+                .map(|f| f.name.as_str())
+                .collect();
+            resolved.push((collection, target, lookups));
+        }
+        // Insert every physical record without its optional references. All stable identities
+        // then exist before any reference value is assigned via the ordinary checked pipeline.
+        for (collection, target, lookups) in &resolved {
+            for imported in &collection.records {
+                let body = imported
+                    .values
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.clone(),
+                            if lookups.contains(name.as_str()) {
+                                Value::Null
+                            } else {
+                                value.clone()
+                            },
+                        )
+                    })
+                    .collect();
+                let written = self
+                    .pipeline
+                    .create_identified(
+                        &mut Tx::Tenant(&mut tx),
+                        &request,
+                        target,
+                        body,
+                        Default::default(),
+                        imported.identity.target,
+                    )
+                    .await?;
+                pending.extend(written.pending);
+                write_identity(&mut tx, plan.run, "record", &imported.identity).await?;
+                let provenance = serde_json::to_value(&imported.provenance).map_err(|_| MigrationError::Commitment)?;
+                let changed = sqlx::query("UPDATE legacy_migration_identity SET source_provenance=$3 WHERE tenant_id=$1 AND run_id=$2 AND target_id=$4 AND source_resource='record'")
+                    .bind(tx.tenant().as_uuid()).bind(plan.run).bind(provenance).bind(imported.identity.target)
+                    .execute(tx.conn()).await?.rows_affected();
+                if changed != 1 {
+                    return Err(MigrationError::Stage);
+                }
+            }
+        }
+        for (collection, target, lookups) in &resolved {
+            for imported in &collection.records {
+                let body: Record = imported
+                    .values
+                    .iter()
+                    .filter(|(name, value)| lookups.contains(name.as_str()) && !value.is_null())
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                if !body.is_empty() {
+                    let written = self
+                        .pipeline
+                        .update(
+                            &mut Tx::Tenant(&mut tx),
+                            &request,
+                            target,
+                            imported.identity.target,
+                            body,
+                        )
+                        .await?;
+                    pending.extend(written.pending);
+                }
             }
         }
         self.readback(&mut tx, plan).await?;
@@ -620,54 +673,89 @@ impl SyntheticImporter {
 
     async fn readback(&self, tx: &mut TenantTx<'_>, plan: &SyntheticPlan) -> Result<(), MigrationError> {
         let registry = self.pipeline.registry();
-        let collection_id = plan.collection.identity.target;
-        let definition = core_storage::definition::load_one(tx, collection_id)
-            .await?
-            .ok_or(MigrationError::Readback)?;
-        if definition.name != plan.collection.name
-            || definition.id_prefix.as_deref() != Some(&plan.collection.prefix)
-            || !definition.active
-            || definition
-                .fields
-                .iter()
-                .filter(|field| field.active && !field.is_audit())
-                .count()
-                != plan.collection.fields.len()
-        {
+        let names: BTreeMap<_, _> = plan
+            .collections
+            .iter()
+            .map(|c| (c.identity.target, c.name.as_str()))
+            .collect();
+        let custom_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM collection WHERE tenant_id=$1 AND system_collection=false")
+                .bind(tx.tenant().as_uuid())
+                .fetch_one(tx.conn())
+                .await?;
+        if custom_count != plan.collections.len() as i64 {
             return Err(MigrationError::Readback);
         }
-        for field in &plan.collection.fields {
-            let actual = definition.field(&field.name).ok_or(MigrationError::Readback)?;
-            if actual.id != field.identity.target
-                || !actual.active
-                || actual.type_key != field.kind.name()
-                || actual.required != field.required
-                || actual.reference_target.as_deref()
-                    != (field.kind == FieldKind::Lookup).then_some(plan.collection.name.as_str())
+        for collection in &plan.collections {
+            let definition = core_storage::definition::load_one(tx, collection.identity.target)
+                .await?
+                .ok_or(MigrationError::Readback)?;
+            if definition.name != collection.name
+                || definition.id_prefix.as_deref() != Some(&collection.prefix)
+                || !definition.active
+                || definition
+                    .fields
+                    .iter()
+                    .filter(|field| field.active && !field.is_audit())
+                    .count()
+                    != collection.fields.len()
             {
                 return Err(MigrationError::Readback);
             }
-        }
-        let collection = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
-        for imported in &plan.collection.records {
-            let actual = store::find(&mut Tx::Tenant(tx), &collection, imported.identity.target, false)
-                .await?
-                .ok_or(MigrationError::Readback)?;
-            if plan.collection.fields.iter().any(|field| {
-                actual
-                    .get(&field.name)
-                    .zip(imported.values.get(&field.name))
-                    .is_none_or(|(a, e)| !field.kind.equivalent(a, e))
-            }) {
+            for field in &collection.fields {
+                let actual = definition.field(&field.name).ok_or(MigrationError::Readback)?;
+                if actual.id != field.identity.target
+                    || !actual.active
+                    || actual.type_key != field.kind.name()
+                    || actual.required != field.required
+                    || actual.reference_target.as_deref()
+                        != field.reference_collection.and_then(|id| names.get(&id).copied())
+                {
+                    return Err(MigrationError::Readback);
+                }
+            }
+            let field_ids: Vec<_> = collection.fields.iter().map(|field| field.identity.target).collect();
+            let stored_references: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+                "SELECT id,reference_collection_id FROM field WHERE tenant_id=$1 AND collection_id=$2 AND id=ANY($3)",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(collection.identity.target)
+            .bind(&field_ids)
+            .fetch_all(tx.conn())
+            .await?;
+            let expected_references: BTreeMap<_, _> = collection
+                .fields
+                .iter()
+                .map(|field| (field.identity.target, field.reference_collection))
+                .collect();
+            if stored_references.into_iter().collect::<BTreeMap<_, _>>() != expected_references {
+                return Err(MigrationError::Readback);
+            }
+            let target = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
+            for imported in &collection.records {
+                let actual = store::find(&mut Tx::Tenant(tx), &target, imported.identity.target, false)
+                    .await?
+                    .ok_or(MigrationError::Readback)?;
+                if collection.fields.iter().any(|field| {
+                    actual
+                        .get(&field.name)
+                        .zip(imported.values.get(&field.name))
+                        .is_none_or(|(a, e)| !field.kind.equivalent(a, e))
+                }) {
+                    return Err(MigrationError::Readback);
+                }
+            }
+            let count = store::count_matching(&mut Tx::Tenant(tx), &target, &[], None).await?;
+            if count != collection.records.len() as i64 {
                 return Err(MigrationError::Readback);
             }
         }
         let provenance: Vec<(Uuid, Option<Value>)> = sqlx::query_as("SELECT target_id,source_provenance FROM legacy_migration_identity WHERE tenant_id=$1 AND run_id=$2 AND source_resource='record'")
             .bind(tx.tenant().as_uuid()).bind(plan.run).fetch_all(tx.conn()).await?;
         let expected_provenance = plan
-            .collection
-            .records
+            .collections
             .iter()
+            .flat_map(|collection| collection.records.iter())
             .map(|r| {
                 let value = serde_json::to_value(&r.provenance).map_err(|_| MigrationError::Commitment)?;
                 Ok((r.identity.target, value))
@@ -692,12 +780,6 @@ impl SyntheticImporter {
             .map(|(resource, id)| (resource.to_owned(), id.source_digest.to_vec(), id.target))
             .collect();
         if actual != expected {
-            return Err(MigrationError::Readback);
-        }
-        // Only the supported collection is read, in the tenant's scoped data table, using the
-        // existing store. Check count through the collection's normal query representation.
-        let count = store::count_matching(&mut Tx::Tenant(tx), &collection, &[], None).await?;
-        if count != plan.collection.records.len() as i64 {
             return Err(MigrationError::Readback);
         }
         Ok(())

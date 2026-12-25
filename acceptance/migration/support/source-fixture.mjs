@@ -522,6 +522,52 @@ export class SourceFixture {
     `);
   }
 
+  populateMultiCollections() {
+    const original = 'a1000000-0000-4000-8000-000000000004';
+    // Metadata IDs deliberately sort differently from physical table names. A repeated record
+    // ID in different collections must acquire two distinct stable target identities.
+    const related = 'a0000000-0000-4000-8000-000000000010';
+    const empty = 'a0000000-0000-4000-8000-000000000011';
+    const peer = 'b0000000-0000-4000-8000-000000000010';
+    const alpha = 'a1000000-0000-4000-8000-000000000006';
+    const beta = 'a1000000-0000-4000-8000-000000000007';
+    const relatedBeta = 'a1000000-0000-4000-8000-000000000009';
+    const peerRecord = 'b0000000-0000-4000-8000-000000000999';
+    this.source.execute(`
+      BEGIN;
+      INSERT INTO collection (id,name,tenant_id) VALUES
+        ('${related}','fixture_related','${SELECTED_ID}'),
+        ('${empty}','fixture_empty','${SELECTED_ID}'),
+        ('${peer}','fixture_related','${OTHER_ID}');
+      INSERT INTO field (id,collection_id,name,type,column_name,tenant_id,reference_collection_id,reference_target,relationship_type) VALUES
+        ('a1200000-0000-4000-8000-000000000001','${original}','related_record','LOOKUP','related_record','${SELECTED_ID}','${related}','fixture_related','LOOKUP'),
+        ('a1200000-0000-4000-8000-000000000002','${related}','label','STRING','label','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1200000-0000-4000-8000-000000000003','${related}','back_record','LOOKUP','back_record','${SELECTED_ID}','${original}','fixture_records','LOOKUP'),
+        ('a1200000-0000-4000-8000-000000000004','${empty}','label','STRING','label','${SELECTED_ID}',NULL,NULL,NULL),
+        ('b1200000-0000-4000-8000-000000000001','${peer}','label','STRING','label','${OTHER_ID}',NULL,NULL,NULL);
+      ALTER TABLE "migration-alpha".fixture_records ADD COLUMN related_record varchar(36);
+      UPDATE "migration-alpha".fixture_records SET related_record='${alpha}' WHERE id='${alpha}';
+      UPDATE "migration-alpha".fixture_records SET related_record='${relatedBeta}' WHERE id='${beta}';
+      CREATE TABLE "migration-alpha".fixture_related (
+        id varchar(36) PRIMARY KEY, created_by varchar(36), updated_by varchar(36),
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, record_type_id varchar(36),
+        label text, back_record varchar(36)
+      );
+      INSERT INTO "migration-alpha".fixture_related VALUES
+        ('${alpha}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'related-alpha','${alpha}'),
+        ('${relatedBeta}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'related-beta','${beta}');
+      CREATE TABLE "migration-alpha".fixture_empty (
+        id varchar(36) PRIMARY KEY, created_by varchar(36), updated_by varchar(36),
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, record_type_id varchar(36), label text
+      );
+      CREATE TABLE "migration-beta".fixture_related (LIKE "migration-alpha".fixture_empty INCLUDING ALL);
+      INSERT INTO "migration-beta".fixture_related VALUES
+        ('${peerRecord}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'peer-related');
+      GRANT SELECT ON "migration-alpha".fixture_related, "migration-alpha".fixture_empty, "migration-beta".fixture_related TO kn_migration_reader;
+      COMMIT;
+    `);
+  }
+
   linkSandbox(enabled) {
     if (enabled) {
       this.source.execute(`

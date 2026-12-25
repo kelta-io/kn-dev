@@ -34,7 +34,7 @@ pub struct PlanError;
 
 /// Opens and verifies the entire encrypted artifact before returning any import plan. The
 /// caller supplies an independent manifest commitment and a dedicated synthetic target.
-/// Only one synthetic collection with explicitly supported typed fields and optional self-lookups is supported.
+/// Supports bounded synthetic collections, explicitly typed fields and optional typed lookups.
 pub fn load_plan(
     path: &Path,
     key_path: &Path,
@@ -52,7 +52,9 @@ pub fn load_plan(
     if verified.commitment != approval.manifest_digest {
         return Err(PlanError);
     }
-    let (tenant, name, collection) = projection.finish(tenant_slug).map_err(|_| PlanError)?;
+    let (tenant, name, collections) = projection
+        .finish(tenant_slug, &verified.physical_collections)
+        .map_err(|_| PlanError)?;
     let plan = SyntheticPlan {
         run: verified.evidence.run_id,
         tenant,
@@ -62,7 +64,7 @@ pub fn load_plan(
         source_manifest_digest: verified.commitment,
         target_schema_digest: approval.target_schema_digest,
         target: approval.target,
-        collection,
+        collections,
     };
     plan.validate().map_err(|_| PlanError)?;
     Ok(plan)
@@ -71,9 +73,9 @@ pub fn load_plan(
 #[derive(Default)]
 struct Projection {
     tenant: Option<(MappedId, Value)>,
-    collection: Option<(MappedId, Value, String)>,
+    collections: BTreeMap<String, (MappedId, Value)>,
     fields: Vec<(MappedId, Value)>,
-    records: Vec<PhysicalRecord>,
+    records: BTreeMap<String, Vec<PhysicalRecord>>,
 }
 
 struct PhysicalRecord {
@@ -113,208 +115,310 @@ fn string<'a>(row: &'a Value, field: &str) -> Result<&'a str, Blocker> {
 impl Projection {
     fn accept(&mut self, record: &Record) -> Result<(), Blocker> {
         match record.dataset.as_str() {
-            "public.tenant" | "public.collection" | "public.field" | "physical.collection-1" => {}
-            dataset if dataset.starts_with("physical.") => return Err(unsupported()),
+            "public.tenant" | "public.collection" | "public.field" => {}
+            dataset if dataset.starts_with("physical.collection-") => {}
             _ => return Ok(()),
         }
         let row = serde_json::from_str(&record.row_json).map_err(|_| unsupported())?;
         let identity = mapped(record);
         match record.dataset.as_str() {
             "public.tenant" if self.tenant.is_none() => self.tenant = Some((identity, row)),
-            "public.collection" if self.collection.is_none() => {
-                self.collection = Some((identity, row, record.legacy_id.clone()));
+            "public.collection" if self.collections.len() < 16 => {
+                if self
+                    .collections
+                    .insert(record.legacy_id.clone(), (identity, row))
+                    .is_some()
+                {
+                    return Err(unsupported());
+                }
             }
-            "public.field" if self.fields.len() < 32 => self.fields.push((identity, row)),
-            "physical.collection-1" if self.records.len() < 1000 => {
+            "public.field" if self.fields.len() < 16 * 32 => self.fields.push((identity, row)),
+            dataset
+                if dataset.starts_with("physical.collection-")
+                    && self.records.values().map(Vec::len).sum::<usize>() < 1000 =>
+            {
                 let raw = serde_json::from_str(&record.row_json).map_err(|_| unsupported())?;
-                self.records.push(PhysicalRecord {
-                    identity,
-                    row,
-                    legacy_id: record.legacy_id.clone(),
-                    raw,
-                })
+                self.records
+                    .entry(dataset.to_owned())
+                    .or_default()
+                    .push(PhysicalRecord {
+                        identity,
+                        row,
+                        legacy_id: record.legacy_id.clone(),
+                        raw,
+                    })
             }
             _ => return Err(unsupported()),
         }
         Ok(())
     }
 
-    fn finish(self, tenant_slug: &str) -> Result<(MappedId, String, CollectionPlan), Blocker> {
+    fn finish(
+        self,
+        tenant_slug: &str,
+        physical_collections: &BTreeMap<String, String>,
+    ) -> Result<(MappedId, String, Vec<CollectionPlan>), Blocker> {
         let (tenant, tenant_row) = self.tenant.ok_or_else(unsupported)?;
         if string(&tenant_row, "slug")? != tenant_slug {
             return Err(unsupported());
         }
         let name = string(&tenant_row, "name")?.to_owned();
-        let (collection, collection_row, legacy_collection) = self.collection.ok_or_else(unsupported)?;
-        let collection_name = string(&collection_row, "name")?.to_owned();
-        if collection_row.get("active") != Some(&Value::Bool(true))
-            || string(&collection_row, "owner_scope")? != "NONE"
-            || ["system_collection", "capture_geo", "track_history"]
+        if physical_collections.len() != self.collections.len() || self.collections.is_empty() {
+            return Err(unsupported());
+        }
+        let catalog: BTreeMap<String, (String, uuid::Uuid)> = self
+            .collections
+            .iter()
+            .map(|(id, (mapped, row))| Ok((id.clone(), (string(row, "name")?.to_owned(), mapped.target))))
+            .collect::<Result<_, Blocker>>()?;
+        let names: BTreeMap<_, _> = catalog.values().map(|(name, id)| (name.clone(), *id)).collect();
+        if names.len() != catalog.len() {
+            return Err(unsupported());
+        }
+        let mut fields_by_collection: BTreeMap<String, Vec<(MappedId, Value)>> = BTreeMap::new();
+        for (id, row) in self.fields {
+            fields_by_collection
+                .entry(string(&row, "collection_id")?.to_owned())
+                .or_default()
+                .push((id, row));
+        }
+        let mut source_records = self.records;
+        let mut records_by_collection = BTreeMap::new();
+        let mut record_targets = BTreeMap::new();
+        for (dataset, legacy_id) in physical_collections {
+            let (_, target_id) = catalog.get(legacy_id).ok_or_else(unsupported)?;
+            let records = source_records.remove(dataset).unwrap_or_default();
+            let identities: BTreeMap<_, _> = records
                 .iter()
-                .any(|key| collection_row.get(key) == Some(&Value::Bool(true)))
+                .map(|r| (r.legacy_id.clone(), r.identity.target))
+                .collect();
+            if identities.len() != records.len()
+                || record_targets.insert(*target_id, identities).is_some()
+                || records_by_collection.insert(legacy_id.clone(), records).is_some()
+            {
+                return Err(unsupported());
+            }
+        }
+        if !source_records.is_empty() {
+            return Err(unsupported());
+        }
+        let lookup_catalog = LookupCatalog {
+            definitions: catalog,
+            names,
+            records: record_targets,
+        };
+        let mut collections = Vec::new();
+        for (index, (legacy_id, (identity, collection_row))) in self.collections.into_iter().enumerate() {
+            let source_fields = fields_by_collection.remove(&legacy_id).ok_or_else(unsupported)?;
+            let source_records = records_by_collection.remove(&legacy_id).ok_or_else(unsupported)?;
+            let prefix = format!(
+                "mg{}",
+                char::from(b'a' + u8::try_from(index).map_err(|_| unsupported())?)
+            );
+            collections.push(build_collection(
+                identity,
+                collection_row,
+                source_fields,
+                source_records,
+                prefix,
+                &lookup_catalog,
+            )?);
+        }
+        if !fields_by_collection.is_empty() || !records_by_collection.is_empty() {
+            return Err(unsupported());
+        }
+        Ok((tenant, name, collections))
+    }
+}
+
+struct LookupCatalog {
+    definitions: BTreeMap<String, (String, uuid::Uuid)>,
+    names: BTreeMap<String, uuid::Uuid>,
+    records: BTreeMap<uuid::Uuid, BTreeMap<String, uuid::Uuid>>,
+}
+
+fn build_collection(
+    collection: MappedId,
+    collection_row: Value,
+    source_fields: Vec<(MappedId, Value)>,
+    source_records: Vec<PhysicalRecord>,
+    prefix: String,
+    catalog: &LookupCatalog,
+) -> Result<CollectionPlan, Blocker> {
+    let collection_name = string(&collection_row, "name")?.to_owned();
+    if collection_row.get("active") != Some(&Value::Bool(true))
+        || string(&collection_row, "owner_scope")? != "NONE"
+        || ["system_collection", "capture_geo", "track_history"]
+            .iter()
+            .any(|key| collection_row.get(key) == Some(&Value::Bool(true)))
+        || [
+            "adapter_config",
+            "display_field_id",
+            "owner_field",
+            "description",
+            "path",
+            "display_name",
+        ]
+        .iter()
+        .any(|key| collection_row.get(key).is_some_and(|value| !value.is_null()))
+    {
+        return Err(unsupported());
+    }
+    let mut columns = BTreeMap::new();
+    let mut fields = Vec::new();
+    for (identity, field) in source_fields {
+        if field.get("active") != Some(&Value::Bool(true))
             || [
-                "adapter_config",
-                "display_field_id",
-                "owner_field",
+                "system_maintained",
+                "unique_constraint",
+                "indexed",
+                "track_history",
+                "immutable",
+                "cascade_delete",
+                "searchable",
+            ]
+            .iter()
+            .any(|key| field.get(key) == Some(&Value::Bool(true)))
+            || [
+                "default_value",
+                "auto_number_sequence_name",
+                "relationship_name",
                 "description",
-                "path",
                 "display_name",
             ]
             .iter()
-            .any(|key| collection_row.get(key).is_some_and(|value| !value.is_null()))
+            .any(|key| field.get(key).is_some_and(|value| !value.is_null()))
+            || ["constraints", "field_type_config"].iter().any(|key| {
+                field
+                    .get(key)
+                    .is_some_and(|value| !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty()))
+            })
+            || field
+                .get("field_order")
+                .and_then(Value::as_i64)
+                .is_some_and(|order| order != 0)
         {
             return Err(unsupported());
         }
-        let mut columns = BTreeMap::new();
-        let mut fields = Vec::new();
-        for (identity, field) in self.fields {
-            if string(&field, "collection_id")? != legacy_collection {
+        let required = field.get("required").and_then(Value::as_bool).ok_or_else(unsupported)?;
+        let name = string(&field, "name")?.to_owned();
+        let column = string(&field, "column_name")?.to_owned();
+        let kind = match string(&field, "type")? {
+            "STRING" => FieldKind::String,
+            "INTEGER" => FieldKind::Integer,
+            "LONG" => FieldKind::Long,
+            "DOUBLE" => FieldKind::Double,
+            "PERCENT" => FieldKind::Percent,
+            "DATE" => FieldKind::Date,
+            "DATETIME" => FieldKind::Datetime,
+            "LOOKUP" | "REFERENCE" => FieldKind::Lookup,
+            "BOOLEAN" => FieldKind::Boolean,
+            _ => return Err(unsupported()),
+        };
+        let reference_id = field.get("reference_collection_id").and_then(Value::as_str);
+        let reference_name = field.get("reference_target").and_then(Value::as_str);
+        let relationship = field.get("relationship_type").and_then(Value::as_str);
+        let reference_collection = if kind == FieldKind::Lookup {
+            if required || relationship.is_some_and(|kind| kind != "LOOKUP") {
                 return Err(unsupported());
             }
-            if field.get("active") != Some(&Value::Bool(true))
-                || [
-                    "system_maintained",
-                    "unique_constraint",
-                    "indexed",
-                    "track_history",
-                    "immutable",
-                    "cascade_delete",
-                    "searchable",
-                ]
-                .iter()
-                .any(|key| field.get(key) == Some(&Value::Bool(true)))
-                || [
-                    "default_value",
-                    "auto_number_sequence_name",
-                    "relationship_name",
-                    "description",
-                    "display_name",
-                ]
-                .iter()
-                .any(|key| field.get(key).is_some_and(|value| !value.is_null()))
-                || ["constraints", "field_type_config"].iter().any(|key| {
-                    field
-                        .get(key)
-                        .is_some_and(|value| !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty()))
+            let by_id = reference_id
+                .map(|id| {
+                    catalog
+                        .definitions
+                        .get(id)
+                        .map(|(_, target)| *target)
+                        .ok_or_else(unsupported)
                 })
-                || field
-                    .get("field_order")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|order| order != 0)
-            {
+                .transpose()?;
+            let by_name = reference_name
+                .map(|name| catalog.names.get(name).copied().ok_or_else(unsupported))
+                .transpose()?;
+            if by_id.zip(by_name).is_some_and(|(a, b)| a != b) {
                 return Err(unsupported());
             }
-            let required = field.get("required").and_then(Value::as_bool).ok_or_else(unsupported)?;
-            let name = string(&field, "name")?.to_owned();
-            let column = string(&field, "column_name")?.to_owned();
-            let kind = match string(&field, "type")? {
-                "STRING" => FieldKind::String,
-                "INTEGER" => FieldKind::Integer,
-                "LONG" => FieldKind::Long,
-                "DOUBLE" => FieldKind::Double,
-                "PERCENT" => FieldKind::Percent,
-                "DATE" => FieldKind::Date,
-                "DATETIME" => FieldKind::Datetime,
-                "LOOKUP" | "REFERENCE" => FieldKind::Lookup,
-                "BOOLEAN" => FieldKind::Boolean,
-                _ => return Err(unsupported()),
-            };
-            let reference_id = field.get("reference_collection_id").and_then(Value::as_str);
-            let reference_name = field.get("reference_target").and_then(Value::as_str);
-            let relationship = field.get("relationship_type").and_then(Value::as_str);
-            if kind == FieldKind::Lookup {
-                if required
-                    || (reference_id.is_none() && reference_name.is_none())
-                    || reference_id.is_some_and(|id| id != legacy_collection)
-                    || reference_name.is_some_and(|name| name != collection_name)
-                    || relationship.is_some_and(|kind| kind != "LOOKUP")
-                {
-                    return Err(unsupported());
-                }
-            } else if reference_id.is_some() || reference_name.is_some() || relationship.is_some() {
+            Some(by_id.or(by_name).ok_or_else(unsupported)?)
+        } else {
+            if reference_id.is_some() || reference_name.is_some() || relationship.is_some() {
                 return Err(unsupported());
             }
-            if columns.insert(column, (name.clone(), kind)).is_some() {
-                return Err(unsupported());
-            }
-            fields.push(FieldPlan {
-                identity,
-                name,
-                kind,
-                required,
-            });
-        }
-        if fields.is_empty() || self.records.is_empty() {
+            None
+        };
+        if columns
+            .insert(column, (name.clone(), kind, reference_collection))
+            .is_some()
+        {
             return Err(unsupported());
         }
-        let mut records = Vec::new();
-        let targets: BTreeMap<_, _> = self
-            .records
-            .iter()
-            .map(|record| (record.legacy_id.clone(), record.identity.target))
-            .collect();
-        for physical in self.records {
-            let row = physical.row.as_object().ok_or_else(unsupported)?;
-            if row.keys().any(|key| {
-                !columns.contains_key(key)
-                    && !matches!(
-                        key.as_str(),
-                        "id" | "created_by" | "updated_by" | "created_at" | "updated_at" | "record_type_id"
-                    )
-            }) || row.get("record_type_id").is_some_and(|value| !value.is_null())
-            {
-                return Err(unsupported());
-            }
-            let values = columns
-                .iter()
-                .map(|(column, (name, kind))| {
-                    let value = row.get(column).ok_or_else(unsupported)?;
-                    Ok((
-                        name.clone(),
-                        normalize(
-                            *kind,
-                            value,
-                            physical.raw.get(column).ok_or_else(unsupported)?.get(),
-                            &targets,
-                        )?,
-                    ))
-                })
-                .collect::<Result<_, _>>()?;
-            let actor = |key: &str| -> Result<Option<[u8; 32]>, Blocker> {
-                match row.get(key).ok_or_else(unsupported)? {
-                    Value::Null => Ok(None),
-                    Value::String(actor) if !actor.is_empty() => {
-                        Ok(Some(identity_digest("public.platform_user", actor)))
-                    }
-                    _ => Err(unsupported()),
-                }
-            };
-            let provenance = RecordProvenance {
-                created_at: utc(row.get("created_at").ok_or_else(unsupported)?)?,
-                updated_at: utc(row.get("updated_at").ok_or_else(unsupported)?)?,
-                created_by: actor("created_by")?,
-                updated_by: actor("updated_by")?,
-            };
-            records.push(RecordPlan {
-                identity: physical.identity,
-                values,
-                provenance,
-            });
-        }
-        // The fixture has one collection, no imported wire-ID mapping. A fixed, fixture-only
-        // prefix is reserved by the target's normal collection pipeline.
-        Ok((
-            tenant,
+        fields.push(FieldPlan {
+            identity,
             name,
-            CollectionPlan {
-                identity: collection,
-                name: collection_name,
-                prefix: "mgr".into(),
-                fields,
-                records,
-            },
-        ))
+            kind,
+            required,
+            reference_collection,
+        });
     }
+    if fields.is_empty() {
+        return Err(unsupported());
+    }
+    let mut records = Vec::new();
+    let no_targets = BTreeMap::new();
+    for physical in source_records {
+        let row = physical.row.as_object().ok_or_else(unsupported)?;
+        if row.keys().any(|key| {
+            !columns.contains_key(key)
+                && !matches!(
+                    key.as_str(),
+                    "id" | "created_by" | "updated_by" | "created_at" | "updated_at" | "record_type_id"
+                )
+        }) || row.get("record_type_id").is_some_and(|value| !value.is_null())
+        {
+            return Err(unsupported());
+        }
+        let values = columns
+            .iter()
+            .map(|(column, (name, kind, reference_collection))| {
+                let value = row.get(column).ok_or_else(unsupported)?;
+                Ok((
+                    name.clone(),
+                    normalize(
+                        *kind,
+                        value,
+                        physical.raw.get(column).ok_or_else(unsupported)?.get(),
+                        reference_collection
+                            .map(|id| catalog.records.get(&id).ok_or_else(unsupported))
+                            .transpose()?
+                            .unwrap_or(&no_targets),
+                    )?,
+                ))
+            })
+            .collect::<Result<_, _>>()?;
+        let actor = |key: &str| -> Result<Option<[u8; 32]>, Blocker> {
+            match row.get(key).ok_or_else(unsupported)? {
+                Value::Null => Ok(None),
+                Value::String(actor) if !actor.is_empty() => Ok(Some(identity_digest("public.platform_user", actor))),
+                _ => Err(unsupported()),
+            }
+        };
+        let provenance = RecordProvenance {
+            created_at: utc(row.get("created_at").ok_or_else(unsupported)?)?,
+            updated_at: utc(row.get("updated_at").ok_or_else(unsupported)?)?,
+            created_by: actor("created_by")?,
+            updated_by: actor("updated_by")?,
+        };
+        records.push(RecordPlan {
+            identity: physical.identity,
+            values,
+            provenance,
+        });
+    }
+    Ok(CollectionPlan {
+        identity: collection,
+        name: collection_name,
+        prefix,
+        fields,
+        records,
+    })
 }
 
 /// The synthetic fixture uses the pinned runtime's UTC interpretation of local datetime

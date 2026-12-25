@@ -346,7 +346,8 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     const frames = independentFrames(bytes, key);
     assert.equal(frames[0].type, 'header');
     assert.equal(frames[0].data.tenantId, SELECTED_ID);
-    assert.equal(frames[0].data.kind, 'synthetic-partial-v2');
+    assert.equal(frames[0].data.kind, 'synthetic-partial-v3');
+    assert.deepEqual(frames[0].data.physicalCollections, { 'physical.collection-1': 'a1000000-0000-4000-8000-000000000004' });
     assert.equal(frames.at(-1).type, 'end');
     assert.ok(frames[0].data.snapshot);
     assert.ok(frames[0].data.snapshotTime);
