@@ -1,6 +1,6 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Draft for review, two independently testable work items. No gate pass claimed.
+> **Status:** Recommended design approved by Craig on 2026-12-25; two independently testable work items, implementation and gate evidence pending.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope
@@ -73,6 +73,8 @@ completion and audit. No bypass of required parent attachment routes or anonymou
   namespace only with approved object migration and checksum reconciliation.
 
 ## 4. Review decisions
+
+Craig approved the recommended designs on 2026-12-25: fixed opt-in public projections with a minimum group of three, explicitly enabled scoped guest image intake, immediate publication revocation and the narrow module alternative if required. Review the projection freshness and existing-consent evidence during implementation.
 
 - Q1: approve fixed, least-privilege tenant module/collection projection, not a general core
   cross-owner aggregate bypass. Decide whether public group minimum 3 is appropriate, and

@@ -1,6 +1,6 @@
 # P6.13 — Alerting wins, public ticker and catalog-backed target resolution (security)
 
-> **Status:** Draft for review; no implementation or change to gate claims.
+> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
 > **Repos:** kn-alerting, kn-dev (acceptance, inventory); protocol changes to module package only.
 > **Extractor session:** migration-readiness extractor. Implementer: a separate session.
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `kelta-worker/.../controller/{Win,Watch}Controller.java`, `repository/WinRepository.java`, and specs p6/01, p6/02, p4/13, p5/01.
@@ -34,7 +34,9 @@ real history; preserve them. Generic module names and fields only.
 3. Prefer operator-synchronized catalog pre-seeding where feasible (normal record API). For on-demand resolution, tenant-managed bounded settings map source → catalog collection and approved fields external id, display name, optional category, eligibility. Validate collection is data; id field is immutable unique and typed string; fields readable under approved install grant. The module manifest needs an install-time exact catalog object/field grant; if current module consent cannot parameterize a tenant catalog, supply a small tenant-owned module using the same target API instead of weakening generic module consent. Do not accept a client-named collection or field. No external host lookups. Expose required `POST /target-resolutions` with `KN_ALERTING__RESOLVE_TARGET`, verified member, `data.type=target-resolutions`, attributes `{source,externalId}` only. Read trusted catalog eligibility and create target as module only if approved. Existing inactive target cannot be resurrected by user. Return `200` target UUID for resolution or `201` created. Then member submits p6/01 watch, which enforces quota, owner and channels. Admission caps/bounds per source and tenant use existing module route budgets. Avoid separate reservation or multi-resource transaction: finite trusted catalog eliminates arbitrary residual targets and demand is watch-driven. Seed an operator job to synchronize eligibility changes and retire inactive source items. Already active targets remain resolvable by `source/externalId` under current member grants with or without configured promotion.
 4. Migration maps old wins, `member_id`, target/watch/alert references, category, summary, quantity, consent/claimant label and claimedAt through reviewed ID map. Invalid ownership refs or unsupported fields are blocking dispositions. Do not replay publication side effects; verified counts and ticker visible subset. Use `ownerScope` and package schema upgrade plan; widen manifest only for exact new operations and public route, reviewed consent and prior module version in upgrade gate.
 
-## 4. Questions for review
+## 4. Review decisions
+
+Craig approved the recommended designs on 2026-12-25. Both decisions are approved as recommended.
 
 - Q1: accept explicit first-name opt-in separate from public summary for new wins, preserve imported public labels as originally consented? Recommend yes. Public per-target count only opted-in wins; authenticated staff aggregate retains all.
 - Q2: accept catalog-backed resolution instead of client-supplied metadata and separate watch create with existing quota? Recommend yes. If a catalog cannot be placed under an exact declared consent, operator-preseed it or build a tenant-owned integration module; no broad manifest grant.

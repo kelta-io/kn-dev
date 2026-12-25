@@ -1,6 +1,6 @@
 # P6.16 — Billing checkout and portal return to an approved customer app (security)
 
-> **Status:** Draft, awaiting review of one product choice. No implementation or gate claim.
+> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
 > **Repos:** kn-billing, kn-dev (acceptance, inventory), kn-protocol (if a shared schema is required).
 > **Reference:** Legacy billing module `allowedReturnOrigins` and `successUrl`, `cancelUrl`, `returnUrl`; deliberately omitted by spec p4/12 C8/C14/C33. Current `kn-billing/crates/kn-billing/src/routes/{mod,checkout,portal}.rs`, `module/package/module-settings.json`; KN p10/15 external customer app, p4/06 redirect answer and settings claim, p5/08 connected apps.
 
@@ -45,7 +45,9 @@ new external checkouts without operator action. This touches security paths and 
 contract/reviewer. Do not introduce app-context JWT claim, full connected-app object read, or
 browser-trusted Origin merely to implement this job. One approved app-to-module relation is enough.
 
-## 3. Review questions
+## 3. Review decisions
+
+Craig approved a single exact admin-approved external return origin (choice A) with registered-origin preflight and path-only status convention on 2026-12-25. Rehearsal will establish exact routes and session lifetime.
 
 - Q1: Does the external app need direct Stripe return after success/cancel/customer portal? If the
   shell landing with fixed link to app is acceptable and tested, keep p4/12 unchanged. Recommend

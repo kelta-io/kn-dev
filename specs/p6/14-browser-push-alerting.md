@@ -1,6 +1,6 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Draft for review. No implementation or passing gate claim.
+> **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
@@ -33,7 +33,9 @@ delivery log, send/port, rate/cost settings, queue and account ownership.
 - Browser devices are not native token strings; register distinct subscription fields and never answer them. Persist protected material only as required to encrypt/deliver, retain deletion and backup lifecycle of existing device registry. Determine encryption-at-rest mechanism under p10/18 and existing vault policy before implementation; if it cannot serve Web Push device secrets, require the narrow new protected storage/rotation path in the security review.
 - Publish the existing `push-devices` schema extension, key read schema, provider enum, credential type definition and generated contracts. Mark device and key-private operations as never MCP-exposed; only public key may be exposed in customer app OpenAPI. Update p10/13 provider docs and p6/02 channel list, don't mark SMS/FCM as newly completed by this slice.
 
-## 4. Questions for review
+## 4. Review decisions
+
+Craig approved the recommended designs on 2026-12-25. Both decisions are approved as recommended; the exact provider origin list and key custody remain implementation/rehearsal evidence.
 
 - Q1: confirm tenant/app-scoped versioned VAPID key, read public key only to signed active member of registered web app, and old-key continuation/re-enrollment rule. Recommend yes. Confirm approved Web Push provider origins and allow isolated provider stand-in only; no arbitrary destinations.
 - Q2: use p10/13 push provider and v4 send, with separate delivery id status and existing preference/entitlement enforcement, default email. Recommend yes. Module upgrade must request only the widened capability.
