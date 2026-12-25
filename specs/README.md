@@ -35,3 +35,5 @@ is changed in the spec with a note, in the same PR.
 | [ops](ops/) | Operations and cross-cutting engineering |
 
 Each individual spec owns its status. For a complete current index, run `python3 scripts/project_docs.py --ref HEAD` from the root. The catalog includes every spec, its declared lifecycle and separate committed gate results. Phase READMEs preserve planning and design history. See the [documentation workflow](../docs/documentation-workflow.md).
+
+A phase with a committed passing gate has a gate closure in the catalog. Historical maintainer close decisions live in that phase's `closeout.json`, linked to the decision record. A grouped phase still follows its spec's group exit checks.
