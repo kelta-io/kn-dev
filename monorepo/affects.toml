@@ -32,6 +32,11 @@ paths = [
 reads = ["Cargo.toml", "rust-toolchain.toml", ".cargo/**", ".github/workflows/ci.yml", ".github/actions/**"]
 cargo = ["kn-ui-core-ffi"]
 
+# The migration rehearsals consume the converter and the kn-core lib test harness.
+[scoped.migration]
+reads = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/**", ".config/**", ".github/workflows/ci.yml", ".github/actions/**", "scripts/affected.py", "monorepo/affects.toml"]
+cargo = ["kn-core", "kn-migrate-from-kelta"]
+
 [nothing]
 paths = [
   "**/*.md", "specs/**", "docs/**", "**/docs/**", "reports/**", "inventory/**", "ROADMAP.md",
@@ -51,20 +56,22 @@ glob = ["compose*.yaml", "compose/**"]
 rust = ["kn"]
 images = []
 
-[[path]]
-glob = ["acceptance/**"]
-jobs = ["acceptance"]
-
 # The migration suite also rehearses the synthetic target importer against a migrated KN database.
 [[path]]
 glob = [
+  "acceptance/migration/**", ".github/workflows/migration-acceptance.yml", ".github/workflows/acceptance.yml",
+  ".github/scripts/migration-target-artifact.py", "scripts/test_migration_target_artifact.py",
   "kn-core/crates/kn-migrate-from-kelta/**",
   "kn-core/crates/core-tenancy/src/migration.rs", "kn-core/crates/core-tenancy/src/migration/**", "kn-core/crates/core-tenancy/src/provision.rs",
   "kn-core/crates/kn-core/src/tenancy/it.rs", "kn-core/crates/kn-core/src/tenancy/it/identity_migration.rs", "kn-core/crates/kn-core/migrations/0435_phase7_migration_journal.sql",
   "kn-core/crates/kn-core/migrations/0436_phase7_record_provenance.sql",
   "kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql",
-  "scripts/test-db.sh",
+  "scripts/test-db.sh", "kn-sdk-rust/crates/kn-config/**",
 ]
+jobs = ["acceptance", "migration"]
+
+[[path]]
+glob = ["acceptance/**"]
 jobs = ["acceptance"]
 
 # The gate runner image's inputs outside acceptance/ (acceptance/gate/Dockerfile's COPY lines):

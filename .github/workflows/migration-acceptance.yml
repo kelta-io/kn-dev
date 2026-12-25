@@ -1,0 +1,84 @@
+name: migration acceptance
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # P7.01 source contract tests execute the actual converter against isolated synthetic data.
+  # The hosted runner's local Docker daemon and loopback-published fixture ports are isolated to
+  # this job. The fixture requires loopback-only DSNs and never accepts production descriptors.
+  migration-source-contract:
+    name: migration source contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Only the source converter is compiled locally.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/download-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: migration-target-test
+          path: ${{ runner.temp }}/migration-target
+      - name: Verify exact synthetic target integration test
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/migration-target-artifact.py verify "$RUNNER_TEMP/migration-target"
+          echo "KN_MIGRATION_TARGET_TEST_BINARY=$RUNNER_TEMP/migration-target/kn-core-migration-test" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          repository: kelta-io/kelta
+          ref: refs/tags/migration-source/v227-8c7ea76
+          path: .reference/kelta
+          persist-credentials: false
+      - name: Verify immutable reference tag
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          expected=8c7ea76e978892002741c76c426acbaf84186321
+          test "$(git -C .reference/kelta rev-parse HEAD)" = "$expected"
+          test "$(git -C .reference/kelta rev-parse 'refs/tags/migration-source/v227-8c7ea76^{commit}')" = "$expected"
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+      - name: Build the migration converter
+        timeout-minutes: 10
+        run: cargo build --locked -p kn-migrate-from-kelta
+      - name: Execute synthetic source-contract acceptance
+        timeout-minutes: 5
+        env:
+          KN_MIGRATION_REFERENCE_REPO: ${{ github.workspace }}/.reference/kelta
+          KN_MIGRATION_CONVERTER: ${{ github.workspace }}/target/debug/kn-migrate-from-kelta
+          KN_MIGRATION_FIXTURE_POSTGRES_IMAGE: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+        working-directory: acceptance/migration
+        run: |
+          set -euo pipefail
+          docker pull "$KN_MIGRATION_FIXTURE_POSTGRES_IMAGE"
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Execute synthetic artifact-to-target rehearsal
+        timeout-minutes: 10
+        env:
+          KN_MIGRATION_REFERENCE_REPO: ${{ github.workspace }}/.reference/kelta
+          KN_MIGRATION_CONVERTER: ${{ github.workspace }}/target/debug/kn-migrate-from-kelta
+          KN_MIGRATION_FIXTURE_POSTGRES_IMAGE: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+        run: |
+          set -euo pipefail
+          export KN_TEST_DB_KEY="phase7-artifact-target-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'scripts/test-db.sh down' EXIT
+          yq --version
+          eval "$(scripts/test-db.sh up)"
+          npm run target:rehearsal --prefix acceptance/migration
+          npm run target:identity-rehearsal --prefix acceptance/migration
