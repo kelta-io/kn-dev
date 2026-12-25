@@ -190,9 +190,9 @@ function fixtureRows() {
       ('${B_USER}', '${OTHER_ID}', 'migration-beta@example.invalid', 'migration-beta', 'b1000000-0000-4000-8000-000000000003'),
       ('b1000000-0000-4000-8000-000000000004', '${OTHER_ID}', 'migration-peer@example.invalid', 'migration-peer', 'b1000000-0000-4000-8000-000000000003');
 
-    INSERT INTO user_credential (user_id, password_hash) VALUES
-      ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
-      ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka');
+    INSERT INTO user_credential (user_id, password_hash, password_changed_at) VALUES
+      ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka', '2026-07-07T03:00:00Z'),
+      ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka', '2026-07-07T03:00:00Z');
     INSERT INTO password_history (user_id, password_hash) VALUES
       ('${A_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
       ('${B_USER}', '$2b$04$wveRMxj2Uyt7FRG/g7h9/uA1IHL0ur/J1Zoq9Y5lFbtcK959lE4ka'),
@@ -467,10 +467,12 @@ export class SourceFixture {
     this.source.execute(['BEGIN;', ...statements, 'COMMIT;'].join('\n'));
   }
 
-  invoke(converter, command, { tenant = SELECTED_TENANT, tag = SOURCE_TAG, synthetic = true } = {}) {
+  invoke(converter, command, { tenant = SELECTED_TENANT, tag = SOURCE_TAG, synthetic = true, artifact, artifactKeyFile } = {}) {
     // Only fixture loopback connections are supplied, never read ambient source/target DSNs.
     const args = [command, '--source-tag', tag, '--tenant', tenant];
     if (synthetic) args.push('--synthetic');
+    if (artifact) args.push('--artifact', artifact);
+    if (artifactKeyFile) args.push('--artifact-key-file', artifactKeyFile);
     return run(converter, args, {
       env: { PATH: process.env.PATH, KN_MIGRATION_SOURCE_DSN: this.sourceDsn, KN_MIGRATION_TARGET_DSN: this.targetDsn },
       allowFailure: true,
@@ -485,6 +487,85 @@ export class SourceFixture {
     assert.notEqual(write.status, 0, 'reader must lack write privileges even if it requests read-write');
     const create = this.source.readerExecute('BEGIN READ WRITE; CREATE TABLE public.fixture_write_attempt(id int); COMMIT;', this.readerPassword);
     assert.notEqual(create.status, 0, 'reader must lack create privileges');
+  }
+
+  populateTypedRecords() {
+    const collection = 'a1000000-0000-4000-8000-000000000004';
+    const anchor = 'a1000000-0000-4000-8000-000000000006';
+    const other = 'a1000000-0000-4000-8000-000000000007';
+    const empty = 'a1000000-0000-4000-8000-000000000008';
+    this.source.execute(`
+      BEGIN;
+      UPDATE field SET required=true WHERE collection_id='${collection}' AND tenant_id='${SELECTED_ID}' AND name='label';
+      INSERT INTO field (id,collection_id,name,type,column_name,tenant_id,reference_collection_id,reference_target,relationship_type) VALUES
+        ('a1100000-0000-4000-8000-000000000001','${collection}','wide_number','LONG','wide_number','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000002','${collection}','ratio','PERCENT','ratio','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000003','${collection}','score','DOUBLE','score','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000004','${collection}','observed_on','DATE','observed_on','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000005','${collection}','observed_at','DATETIME','observed_at','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000006','${collection}','flag','BOOLEAN','flag','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000007','${collection}','parent_record','LOOKUP','parent_record','${SELECTED_ID}','${collection}','fixture_records','LOOKUP');
+      ALTER TABLE "migration-alpha".fixture_records ADD COLUMN wide_number bigint,
+        ADD COLUMN ratio numeric(8,4), ADD COLUMN score double precision,
+        ADD COLUMN observed_on date, ADD COLUMN observed_at timestamp,
+        ADD COLUMN flag boolean, ADD COLUMN parent_record varchar(36);
+      UPDATE "migration-alpha".fixture_records SET wide_number=9007199254740993,
+        ratio=-9999.9999,score=0.125,observed_on='2024-02-29',observed_at='2026-01-02 03:04:05.123456',
+        flag=true,parent_record='${other}',created_at='2026-01-01 00:00:00.123456',
+        updated_at='2026-01-02 00:00:00.654321' WHERE id='${anchor}';
+      INSERT INTO "migration-alpha".fixture_records
+        (id, created_by, updated_by, created_at, updated_at, label, wide_number, ratio, score, observed_on, observed_at, flag, parent_record)
+      VALUES
+        ('${other}',NULL,NULL,'2026-01-03 01:02:03.123456','2026-01-04 01:02:03.654321','beta',-9223372036854775808,12.3400,-2.5,'2026-01-03','2026-01-04 05:06:07.654321',false,'${anchor}'),
+        ('${empty}',NULL,NULL,'2026-01-05','2026-01-05','nulls',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+      COMMIT;
+    `);
+  }
+
+  populateMultiCollections() {
+    const original = 'a1000000-0000-4000-8000-000000000004';
+    // Metadata IDs deliberately sort differently from physical table names. A repeated record
+    // ID in different collections must acquire two distinct stable target identities.
+    const related = 'a0000000-0000-4000-8000-000000000010';
+    const empty = 'a0000000-0000-4000-8000-000000000011';
+    const peer = 'b0000000-0000-4000-8000-000000000010';
+    const alpha = 'a1000000-0000-4000-8000-000000000006';
+    const beta = 'a1000000-0000-4000-8000-000000000007';
+    const relatedBeta = 'a1000000-0000-4000-8000-000000000009';
+    const peerRecord = 'b0000000-0000-4000-8000-000000000999';
+    this.source.execute(`
+      BEGIN;
+      INSERT INTO collection (id,name,tenant_id) VALUES
+        ('${related}','fixture_related','${SELECTED_ID}'),
+        ('${empty}','fixture_empty','${SELECTED_ID}'),
+        ('${peer}','fixture_related','${OTHER_ID}');
+      INSERT INTO field (id,collection_id,name,type,column_name,tenant_id,reference_collection_id,reference_target,relationship_type) VALUES
+        ('a1200000-0000-4000-8000-000000000001','${original}','related_record','LOOKUP','related_record','${SELECTED_ID}','${related}','fixture_related','LOOKUP'),
+        ('a1200000-0000-4000-8000-000000000002','${related}','label','STRING','label','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1200000-0000-4000-8000-000000000003','${related}','back_record','LOOKUP','back_record','${SELECTED_ID}','${original}','fixture_records','LOOKUP'),
+        ('a1200000-0000-4000-8000-000000000004','${empty}','label','STRING','label','${SELECTED_ID}',NULL,NULL,NULL),
+        ('b1200000-0000-4000-8000-000000000001','${peer}','label','STRING','label','${OTHER_ID}',NULL,NULL,NULL);
+      ALTER TABLE "migration-alpha".fixture_records ADD COLUMN related_record varchar(36);
+      UPDATE "migration-alpha".fixture_records SET related_record='${alpha}' WHERE id='${alpha}';
+      UPDATE "migration-alpha".fixture_records SET related_record='${relatedBeta}' WHERE id='${beta}';
+      CREATE TABLE "migration-alpha".fixture_related (
+        id varchar(36) PRIMARY KEY, created_by varchar(36), updated_by varchar(36),
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, record_type_id varchar(36),
+        label text, back_record varchar(36)
+      );
+      INSERT INTO "migration-alpha".fixture_related VALUES
+        ('${alpha}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'related-alpha','${alpha}'),
+        ('${relatedBeta}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'related-beta','${beta}');
+      CREATE TABLE "migration-alpha".fixture_empty (
+        id varchar(36) PRIMARY KEY, created_by varchar(36), updated_by varchar(36),
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, record_type_id varchar(36), label text
+      );
+      CREATE TABLE "migration-beta".fixture_related (LIKE "migration-alpha".fixture_empty INCLUDING ALL);
+      INSERT INTO "migration-beta".fixture_related VALUES
+        ('${peerRecord}',NULL,NULL,'2026-01-01','2026-01-02',NULL,'peer-related');
+      GRANT SELECT ON "migration-alpha".fixture_related, "migration-alpha".fixture_empty, "migration-beta".fixture_related TO kn_migration_reader;
+      COMMIT;
+    `);
   }
 
   linkSandbox(enabled) {

@@ -11,7 +11,16 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+synthetic-target = ["dep:core-tenancy", "dep:rust_decimal", "serde_json/raw_value"]
+
 [dependencies]
+core-tenancy = { workspace = true, features = ["testing"], optional = true }
+rust_decimal = { workspace = true, optional = true }
+aws-lc-rs.workspace = true
+bcrypt.workspace = true
+jiff.workspace = true
+futures.workspace = true
 clap.workspace = true
 clap.features = ["derive", "error-context", "help", "std", "usage"]
 kn-config.workspace = true
@@ -20,5 +29,9 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 sqlx.features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"]
+thiserror.workspace = true
 tokio.workspace = true
 tokio.features = ["macros", "rt-multi-thread", "time"]
+uuid.workspace = true
+uuid.features = ["v7", "serde"]
+zeroize.workspace = true

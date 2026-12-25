@@ -40,6 +40,8 @@ enum Reads {
     /// Tenant-wide authority, or a path only a root binding reaches (the edge admits a non-root
     /// binding only on R28's list): the projection, which is the root assignment's.
     Root,
+    /// An isolated legacy database row in a converter artifact; never a KN principal or claim.
+    LegacySource,
 }
 
 /// Every non-test source that names `platform_user` and `profile_id`, by path under `crates/`,
@@ -170,6 +172,21 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         Reads::Holders,
         "create-root-assignments reads the projection once to create the assignments",
     ),
+    (
+        "kn-migrate-from-kelta/src/artifact.rs",
+        Reads::LegacySource,
+        "P7.01 authenticates the legacy source row and checks its profile foreign key against exported profiles; it reads no target authorization projection",
+    ),
+    (
+        "kn-migrate-from-kelta/src/identity_mapper.rs",
+        Reads::LegacySource,
+        "P7.01 maps authenticated legacy source users and their profile foreign keys; it does not read a target authorization projection or claim",
+    ),
+    (
+        "core-tenancy/src/migration/identity.rs",
+        Reads::Root,
+        "P7.01 synthetic target readback reconciles the imported user's root profile projection and its independently written root assignment; no live admission",
+    ),
 ];
 
 /// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
@@ -269,6 +286,14 @@ const EMAIL_DOMAINS: &str = "an email domain's check, job or decommission (kn-de
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
 const ROOT_BINDINGS: &[(&str, &str)] = &[
+    (
+        "core-tenancy:legacy-migration",
+        "P7.01: synthetic importer scoped to the frozen PROVISIONING tenant",
+    ),
+    (
+        "core-tenancy:legacy-migration-identity",
+        "P7.01: isolated synthetic identity stage scoped to the frozen PROVISIONING tenant",
+    ),
     ("core-api:formula_checks", ROUTE),
     ("core-api:records", GATE),
     ("core-authz:api", ENTRY),

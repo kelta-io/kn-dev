@@ -27,6 +27,34 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(res.jobs, {"guards"})
         self.assertEqual(res.images, {})
 
+    def test_migration_acceptance_only_builds_exact_target_archive(self):
+        for path in ("acceptance/migration/fixture.mjs", ".github/workflows/migration-acceptance.yml",
+                     ".github/scripts/migration-target-artifact.py", "scripts/test_migration_target_artifact.py"):
+            with self.subTest(path=path):
+                out = affected.outputs(affected.compute([path]))
+                self.assertEqual(out["job_migration"], "true")
+                self.assertEqual(out["rust_tests"], "false")
+                self.assertEqual(out["rust_build"], "true")
+                self.assertEqual(out["rust_build_packages"], "-p kn-core")
+                self.assertEqual(json.loads(out["rust_archive_groups"]),
+                                 [{"group": "core", "filter": "package(kn-core)"}])
+
+    def test_other_acceptance_changes_do_not_compile_core(self):
+        out = affected.outputs(affected.compute(["acceptance/gate/verdict.mjs"]))
+        self.assertEqual(out["job_acceptance"], "true")
+        self.assertEqual(out["job_migration"], "false")
+        self.assertEqual(out["rust_build"], "false")
+
+    def test_migration_needs_archive_even_when_all_core_shards_passed(self):
+        res = affected.compute(["kn-core/crates/kn-core/src/tenancy/it.rs"])
+        with mock.patch.object(affected, "input_keys", side_effect=lambda units, *_: {key: "passed" for key in units}):
+            with redirect_stderr(io.StringIO()):
+                out = affected.outputs(res, passed={"passed"})
+        self.assertEqual(out["rust_tests"], "false")
+        self.assertEqual(out["rust_build_packages"], "-p kn-core")
+        self.assertEqual(json.loads(out["rust_archive_groups"]),
+                         [{"group": "core", "filter": "package(kn-core)"}])
+
     def test_kn_db_affects_every_rust_group(self):
         res = affected.compute(["kn-sdk-rust/crates/kn-db/src/lib.rs"])
         self.assertFalse(res.everything)

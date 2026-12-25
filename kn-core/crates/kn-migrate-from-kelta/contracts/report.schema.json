@@ -54,6 +54,17 @@
           }
         }
       }
+    },
+    "diagnosticArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "rowCount", "datasetCount", "integrityVerified"],
+      "properties": {
+        "runId": {"type": "string", "format": "uuid"},
+        "rowCount": {"type": "integer", "minimum": 0},
+        "datasetCount": {"type": "integer", "minimum": 0},
+        "integrityVerified": {"type": "boolean"}
+      }
     }
   }
 }

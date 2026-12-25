@@ -15,6 +15,8 @@
 pub mod domains;
 pub mod email_domains;
 pub mod lifecycle;
+#[cfg(any(test, feature = "testing"))]
+pub mod migration;
 pub mod provision;
 pub mod reads;
 pub mod registry;

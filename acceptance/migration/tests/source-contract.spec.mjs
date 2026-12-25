@@ -2,11 +2,15 @@
 // synthetic, independently replayed source. Missing binary, fixture or result is a failure.
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, chmodSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   SourceFixture, SOURCE_TAG, SOURCE_COMMIT, SOURCE_VERSION, SOURCE_MIGRATION_COUNT,
-  SELECTED_TENANT,
+  SELECTED_TENANT, SELECTED_ID, OTHER_ID,
 } from '../support/source-fixture.mjs';
+import { independentFrames } from '../support/artifact.mjs';
 
 let fixture;
 let converter;
@@ -317,5 +321,165 @@ test('blocks unsupported legacy password verifiers during mapping planning', () 
     `UPDATE user_credential SET password_hash='fixture-malformed' WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');`,
     `UPDATE user_credential SET password_hash='${credential.replaceAll("'", "''")}' WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');`,
     () => assertBlocked(invoke('plan'), 'PASSWORD_VERIFIER_UNSUPPORTED'),
+  );
+});
+
+
+
+
+test('synthetic partial export creates an authenticated scoped artifact and stable UUIDv7 identity map without target writes', () => {
+  const work = mkdtempSync(join(tmpdir(), 'kn-migration-artifact-'));
+  chmodSync(work, 0o700);
+  const artifact = join(work, 'diagnostic.knm');
+  const artifactKeyFile = join(work, 'key');
+  const key = randomBytes(32);
+  writeFileSync(artifactKeyFile, key, { mode: 0o600, flag: 'wx' });
+  try {
+    const exported = invoke('export', { artifact, artifactKeyFile });
+    assertBlocked(exported, 'PARTIAL_SYNTHETIC_EXPORT');
+    assertBlocked(exported, 'MAPPERS_NOT_IMPLEMENTED');
+    assert.equal(exported.report.diagnosticArtifact.integrityVerified, false);
+    assert.equal(statSync(artifact).mode & 0o777, 0o600);
+    const bytes = readFileSync(artifact);
+    assert.equal(bytes.includes(Buffer.from('migration-alpha@example.invalid')), false, 'source rows must be encrypted');
+    assert.equal(bytes.includes(Buffer.from(SELECTED_ID)), false, 'legacy identity mapping must be encrypted');
+    const frames = independentFrames(bytes, key);
+    assert.equal(frames[0].type, 'header');
+    assert.equal(frames[0].data.tenantId, SELECTED_ID);
+    assert.equal(frames[0].data.kind, 'synthetic-partial-v3');
+    assert.deepEqual(frames[0].data.physicalCollections, { 'physical.collection-1': 'a1000000-0000-4000-8000-000000000004' });
+    assert.equal(frames.at(-1).type, 'end');
+    assert.ok(frames[0].data.snapshot);
+    assert.ok(frames[0].data.snapshotTime);
+    assert.match(frames[0].data.sourceSchemaDigest, /^[0-9a-f]{64}$/);
+    const digest = createHash('sha256');
+    const datasetDigests = new Map();
+    function updateDigest(hasher, bytes) {
+      const length = Buffer.alloc(8);
+      length.writeBigUInt64BE(BigInt(bytes.length));
+      hasher.update(length).update(bytes);
+    }
+    for (const dataset of Object.keys(frames[0].data.expectedCounts)) {
+      const hasher = createHash('sha256');
+      updateDigest(hasher, Buffer.from(dataset));
+      datasetDigests.set(dataset, hasher);
+    }
+    for (const frame of frames.filter(({ type }) => type === 'record')) {
+      updateDigest(digest, frame.encoded);
+      updateDigest(datasetDigests.get(frame.data.dataset), frame.encoded);
+    }
+    assert.equal(digest.digest('hex'), frames.at(-1).data.payloadSha256);
+    assert.deepEqual(Object.fromEntries([...datasetDigests].map(([dataset, hasher]) => [dataset, hasher.digest('hex')])), frames.at(-1).data.datasetSha256);
+    const rows = frames.filter((frame) => frame.type === 'record').map((frame) => frame.data);
+    assert.equal(rows.length, exported.report.diagnosticArtifact.rowCount);
+    assert.equal(new Set(rows.map(({ targetId }) => targetId)).size, rows.length);
+    for (const row of rows) {
+      assert.match(row.targetId, /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+      assert.ok(!row.rowJson.includes(OTHER_ID), 'peer tenant identity cannot enter encrypted source projection');
+      const data = JSON.parse(row.rowJson);
+      if (data.tenant_id != null) assert.equal(data.tenant_id, SELECTED_ID);
+      assert.equal(data.id, row.legacyId);
+      assert.equal(Object.hasOwn(data, 'email_verification_token'), false);
+      assert.equal(Object.hasOwn(data, 'reset_token'), false);
+    }
+    assert.equal(rows.filter((row) => row.dataset === 'public.platform_user').length, 1);
+    assert.equal(rows.filter((row) => row.dataset === 'public.user_credential').length, 1);
+    assert.equal(rows.filter((row) => row.dataset === 'physical.collection-1').length, 1);
+    const verified = invoke('verify', { artifact, artifactKeyFile });
+    assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
+    assert.equal(verified.report.diagnosticArtifact.integrityVerified, true);
+    assert.equal(verified.report.diagnosticArtifact.runId, exported.report.diagnosticArtifact.runId);
+    assert.equal(verified.report.diagnosticArtifact.rowCount, rows.length);
+    assert.deepEqual(verified.report.identityProjection, {
+      profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
+    });
+    assert.ok(!JSON.stringify(verified.report).includes('migration-alpha@example.invalid'));
+
+    const otherScope = invoke('verify', { tenant: 'migration-beta', artifact, artifactKeyFile });
+    assertBlocked(otherScope, 'ARTIFACT_INTEGRITY_FAILED');
+    const wrongKey = join(work, 'wrong-key');
+    writeFileSync(wrongKey, randomBytes(32), { mode: 0o600, flag: 'wx' });
+    assertBlocked(invoke('verify', { artifact, artifactKeyFile: wrongKey }), 'ARTIFACT_INTEGRITY_FAILED');
+    chmodSync(wrongKey, 0o644);
+    assertBlocked(invoke('verify', { artifact, artifactKeyFile: wrongKey }), 'ARTIFACT_KEY_INVALID');
+    const tampered = join(work, 'tampered.knm');
+    const changed = Buffer.from(bytes);
+    changed[changed.length - 5] ^= 1;
+    writeFileSync(tampered, changed, { mode: 0o600, flag: 'wx' });
+    assertBlocked(invoke('verify', { artifact: tampered, artifactKeyFile }), 'ARTIFACT_INTEGRITY_FAILED');
+    const truncated = join(work, 'truncated.knm');
+    writeFileSync(truncated, bytes.subarray(0, -10), { mode: 0o600, flag: 'wx' });
+    assertBlocked(invoke('verify', { artifact: truncated, artifactKeyFile }), 'ARTIFACT_INTEGRITY_FAILED');
+    assertBlocked(invoke('export', { artifact, artifactKeyFile }), 'ARTIFACT_EXPORT_FAILED');
+    assert.deepEqual(readFileSync(artifact), bytes, 'a repeated export cannot overwrite a durable run identity map');
+    const noArtifact = join(work, 'non-synthetic.knm');
+    const refused = fixture.invoke(converter, 'export', { synthetic: false, artifact: noArtifact, artifactKeyFile });
+    assert.notEqual(refused.status, 0);
+    assert.equal(existsSync(noArtifact), false, 'only the explicit synthetic operation can export partial data');
+  } finally {
+    key.fill(0);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+
+test('authenticated identity projection accounts for a PAT and rejects an unsupported digest without exposing it', () => {
+  const work = mkdtempSync(join(tmpdir(), 'kn-migration-identity-'));
+  chmodSync(work, 0o700);
+  const artifactKeyFile = join(work, 'key');
+  const key = randomBytes(32);
+  writeFileSync(artifactKeyFile, key, { mode: 0o600, flag: 'wx' });
+  const digest = createHash('sha256').update('klt_test-synthetic-fixture-token').digest('hex').toUpperCase();
+  const tokenId = 'a1000000-0000-4000-8000-000000000098';
+  try {
+    withSqlMutation(
+      `INSERT INTO user_api_token (id,tenant_id,user_id,name,token_prefix,token_hash,expires_at,revoked) SELECT '${tokenId}',tenant_id,id,'Synthetic fixture token','klt_test','${digest}','2030-01-01',true FROM public.platform_user WHERE username='migration-alpha';`,
+      `DELETE FROM user_api_token WHERE id='${tokenId}';`,
+      () => {
+        const artifact = join(work, 'with-pat.knm');
+        assertBlocked(invoke('export', { artifact, artifactKeyFile }), 'PARTIAL_SYNTHETIC_EXPORT');
+        const verified = invoke('verify', { artifact, artifactKeyFile });
+        assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
+        assert.deepEqual(verified.report.identityProjection, {
+          profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
+        });
+        const report = JSON.stringify(verified.report);
+        assert.ok(!report.includes(digest) && !report.includes(digest.toLowerCase()));
+        assert.ok(!report.includes(tokenId) && !report.includes('Synthetic fixture token'));
+        withSqlMutation(
+          `UPDATE user_api_token SET token_hash='unsupported-fixture',revoked=false WHERE id='${tokenId}';`,
+          `UPDATE user_api_token SET token_hash='${digest}',revoked=true WHERE id='${tokenId}';`,
+          () => {
+            const unsupported = join(work, 'invalid-pat.knm');
+            assertBlocked(invoke('export', { artifact: unsupported, artifactKeyFile }), 'PARTIAL_SYNTHETIC_EXPORT');
+            const refused = invoke('verify', { artifact: unsupported, artifactKeyFile });
+            assertBlocked(refused, 'PAT_HASH_UNSUPPORTED');
+            assert.equal(refused.report.identityProjection, undefined);
+            assert.ok(!JSON.stringify(refused.report).includes('unsupported-fixture'));
+          },
+        );
+      },
+    );
+  } finally {
+    key.fill(0);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+
+test('planning rejects a username equal to another user’s normalized email', () => {
+  const userId = 'a1000000-0000-4000-8000-000000000097';
+  withSqlMutation(
+    `INSERT INTO platform_user (id, tenant_id, email, username) VALUES ('${userId}', '${SELECTED_ID}', 'alias@example.invalid', 'MIGRATION-ALPHA@EXAMPLE.INVALID');`,
+    `DELETE FROM platform_user WHERE id='${userId}';`,
+    () => assertBlocked(invoke('plan'), 'IDENTITY_LOGIN_COLLISION'),
+  );
+});
+
+test('planning rejects a password verifier without an original password clock', () => {
+  withSqlMutation(
+    "UPDATE user_credential SET password_changed_at=NULL WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');",
+    "UPDATE user_credential SET password_changed_at='2026-07-07T03:00:00Z' WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');",
+    () => assertBlocked(invoke('plan'), 'PASSWORD_CLOCK_UNRESOLVED'),
   );
 });

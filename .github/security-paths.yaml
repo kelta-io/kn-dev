@@ -69,6 +69,9 @@ paths:
   - path: /acceptance/tenant-modules/support/certs/
     spec: p6/11
     reason: "the SNS fixture's CA, leaf and signing keys decide which SNS signer the Phase 6 gate's kn-support trusts (kn-dev spec p6/11 C11)"
+  - path: /acceptance/migration/
+    spec: p7/01
+    reason: "The synthetic migration acceptance fixture and its independent identity, scoping, source history, and artifact verification checks enforce the converter's data isolation evidence."
   - path: /kn-core/crates/kn-migrate-from-kelta/
     spec: p7/01
     reason: "The migration converter has access to the legacy tenant source and validates all ownership boundaries; its eventual target writes and activation require security review."
@@ -702,6 +705,21 @@ paths:
   - path: /kn-core/crates/core-tenancy/src/sandboxes.rs
     spec: p6/03
     reason: "sandbox provisioning: the SandboxRequest and SandboxTarget capabilities and the owner evidence; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant"
+  - path: /kn-core/crates/core-tenancy/src/migration/identity.rs
+    spec: p7/01
+    reason: "private synthetic target identity mapping, root grants, credential and PAT insertion and scoped readback"
+  - path: /kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql
+    spec: p7/01
+    reason: "tenant migration identity stage commitment and private credential mapping receipts"
+  - path: /kn-core/crates/core-tenancy/src/migration.rs
+    spec: p7/01
+    reason: "private synthetic importer, target commitments and tenant-bound mapping readback"
+  - path: /kn-core/crates/kn-core/migrations/0436_phase7_record_provenance.sql
+    spec: p7/01
+    reason: "source record audit provenance in private tenant-scoped migration receipts"
+  - path: /kn-core/crates/kn-core/migrations/0435_phase7_migration_journal.sql
+    spec: p7/01
+    reason: "migration journal tenant isolation and immutable receipt constraints"
   - path: /kn-core/crates/core-tenancy/src/provision.rs
     spec: p6/03
     reason: "tenant provisioning, reachable from a tenant admin's request through provision_sandbox"

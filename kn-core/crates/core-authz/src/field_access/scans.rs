@@ -120,7 +120,12 @@ fn platform_writers_are_used_only_by_their_owners() {
         ),
         (
             concat!("PlatformWriter::", "CONVERTER"),
-            &["core-metadata/src/actor.rs"],
+            &[
+                "core-metadata/src/actor.rs",
+                "core-tenancy/src/provision.rs",
+                "core-tenancy/src/migration.rs",
+                "core-tenancy/src/migration/identity.rs",
+            ],
         ),
         (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
         // Kn-dev spec p3/11 C9: the approvals engine's outcome writes; the pipeline names it for
@@ -438,6 +443,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-query/src/engine.rs",
             "core-settings/src/service.rs",
             "core-tenancy/src/provision.rs",
+            // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
+            "core-tenancy/src/migration.rs",
             // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
             "kn-core/src/record_tools/literals.rs",
             // Spec p3/07 C4: a slim record event's record, read again to match a record trigger's
@@ -499,6 +506,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-migrate-from-kelta/src/connection.rs",
             "kn-migrate-from-kelta/src/connection/target.rs",
             "kn-migrate-from-kelta/src/source.rs",
+            // The synthetic-only partial artifact streams scoped rows into a private authenticated
+            // file; it exposes no Kelta Next API field and has no real-source export path.
+            "kn-migrate-from-kelta/src/source/export.rs",
             "kn-migrate-from-kelta/src/source/physical.rs",
             "kn-migrate-from-kelta/src/source/plan.rs",
             "kn-migrate-from-kelta/src/source/schema.rs",
@@ -855,6 +865,11 @@ fn raw_sql_reads_are_the_checked_list() {
             // internal registry serves its five ids.
             "core-tenancy/src/domains/claim.rs",
             "core-tenancy/src/provision.rs",
+            // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
+            "core-tenancy/src/migration.rs",
+            // P7.01: isolated target identity rehearsal reads its own root grants, users,
+            // credentials, history and PAT receipts; no credential or record field is served.
+            "core-tenancy/src/migration/identity.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
             // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the
