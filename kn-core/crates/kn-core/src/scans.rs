@@ -390,6 +390,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),
+    ("kn-core:protection/web-push", OPERATOR),
     ("kn-core:record_tools", FLOW),
     ("kn-core:settings", BACKGROUND),
     ("kn-core:tenancy", BACKGROUND),

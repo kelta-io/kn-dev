@@ -131,6 +131,74 @@ fn choose<'a>(
     Ok((row, properties))
 }
 
+/// Validate a current or versioned VAPID binding under the caller's tenant transaction and
+/// hold the app/credential locks through the registration or audited capability read.
+async fn checked_key(
+    tx: &mut TenantTx<'_>,
+    keys: &core_protection::FieldKeys,
+    app_id: &str,
+    version: Option<&str>,
+) -> Result<Result<(Row, Properties, core_vault::SecretValue), Refusal>, kn_service::BoxError> {
+    let tenant = tx.tenant().as_uuid();
+    let Some(redirects) = redirect_uris(tx, app_id).await? else {
+        return Ok(Err(refused("the app is not an active public web app")));
+    };
+    let raw:Vec<(Uuid,String,Value)>=sqlx::query_as("SELECT id,name,properties FROM credential WHERE tenant_id=$1 AND credential_type=$2 AND active AND properties->>'appId'=$3 ORDER BY name FOR SHARE")
+        .bind(tenant).bind(web_push::TYPE).bind(app_id).fetch_all(tx.conn()).await?;
+    let rows: Vec<Row> = raw
+        .into_iter()
+        .map(|(id, name, properties)| Row { id, name, properties })
+        .collect();
+    let (row, properties) = match choose(&rows, app_id, version, &redirects) {
+        Ok(pair) => pair,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let Some(binding) = super::embedded_types()
+        .get(web_push::TYPE)
+        .and_then(|kind| kind.binding_digest(&row.properties))
+    else {
+        return Ok(Err(refused("the credential binding is invalid")));
+    };
+    let mut owner = Tx::Tenant(tx);
+    let Some(envelope) = store::envelope(&mut owner, row.id).await? else {
+        return Ok(Err(refused("the VAPID key is unset")));
+    };
+    let slot = Slot {
+        scope: VaultScope::Tenant(tenant),
+        credential: row.id,
+        credential_type: web_push::TYPE,
+        binding,
+    };
+    let Ok(secret) = core_vault::open(keys, &slot, &envelope).await else {
+        return Ok(Err(refused("the credential envelope does not open")));
+    };
+    if !properties.matches_key(secret.expose()) {
+        return Ok(Err(refused("the VAPID pair does not match")));
+    }
+    Ok(Ok((
+        Row {
+            id: row.id,
+            name: row.name.clone(),
+            properties: row.properties.clone(),
+        },
+        properties,
+        secret,
+    )))
+}
+
+/// New enrollment can only select the one validated current key of this exact app.
+pub(super) async fn current_key(
+    tx: &mut TenantTx<'_>,
+    keys: &core_protection::FieldKeys,
+    app_id: &str,
+) -> Result<Properties, super::web_push_store::Error> {
+    let (_, properties, _) = checked_key(tx, keys, app_id, None)
+        .await
+        .map_err(|_| super::web_push_store::Error::Unavailable)?
+        .map_err(|_| super::web_push_store::Error::Refused)?;
+    Ok(properties)
+}
+
 /// The internal capability checks the tenant, app, configured origin, key id/version, secret
 /// envelope binding and actual EC pair before returning any key metadata or secret.
 pub(crate) async fn read(
@@ -156,42 +224,12 @@ pub(crate) async fn read(
         .db
         .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/web-push"))
         .await?;
-    let Some(redirects) = redirect_uris(&mut tx, &request.app_id).await? else {
-        return Ok(Err(refused("the app is not an active public web app")));
-    };
-    let raw:Vec<(Uuid,String,Value)>=sqlx::query_as("SELECT id,name,properties FROM credential WHERE tenant_id=$1 AND credential_type=$2 AND active AND properties->>'appId'=$3 ORDER BY name FOR SHARE")
-        .bind(tenant.id.as_uuid()).bind(web_push::TYPE).bind(&request.app_id).fetch_all(tx.conn()).await?;
-    let rows: Vec<Row> = raw
-        .into_iter()
-        .map(|(id, name, properties)| Row { id, name, properties })
-        .collect();
-    let (row, properties) = match choose(&rows, &request.app_id, request.key_version.as_deref(), &redirects) {
-        Ok(pair) => pair,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    let Some(binding) = state
-        .types
-        .get(web_push::TYPE)
-        .and_then(|kind| kind.binding_digest(&row.properties))
-    else {
-        return Ok(Err(refused("the credential binding is invalid")));
-    };
+    let (row, _, secret) =
+        match checked_key(&mut tx, &state.keys, &request.app_id, request.key_version.as_deref()).await? {
+            Ok(key) => key,
+            Err(reason) => return Ok(Err(reason)),
+        };
     let mut owner = Tx::Tenant(&mut tx);
-    let Some(envelope) = store::envelope(&mut owner, row.id).await? else {
-        return Ok(Err(refused("the VAPID key is unset")));
-    };
-    let slot = Slot {
-        scope: VaultScope::Tenant(tenant.id.as_uuid()),
-        credential: row.id,
-        credential_type: web_push::TYPE,
-        binding,
-    };
-    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope).await else {
-        return Ok(Err(refused("the credential envelope does not open")));
-    };
-    if !properties.matches_key(secret.expose()) {
-        return Ok(Err(refused("the VAPID pair does not match")));
-    }
     store::mark_used(&mut owner, row.id).await?;
     let seconds = state
         .settings
