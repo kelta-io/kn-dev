@@ -1120,7 +1120,7 @@ async fn sign_in_reads_are_tenant_bound(pool: PgPoolOptions, connect: PgConnectO
 
 async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::SyntheticPlan {
     use core_tenancy::migration::{
-        CollectionPlan, FieldKind, FieldPlan, MappedId, RecordPlan, SyntheticPlan, TargetIdentity,
+        CollectionPlan, FieldKind, FieldPlan, MappedId, RecordPlan, RecordProvenance, SyntheticPlan, TargetIdentity,
     };
     use sha2::{Digest, Sha256};
 
@@ -1166,11 +1166,13 @@ async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::S
                     identity: id(3),
                     name: "label".into(),
                     kind: FieldKind::String,
+                    required: false,
                 },
                 FieldPlan {
                     identity: id(4),
                     name: "quantity".into(),
                     kind: FieldKind::Integer,
+                    required: false,
                 },
             ],
             records: vec![RecordPlan {
@@ -1181,6 +1183,12 @@ async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::S
                 ]
                 .into_iter()
                 .collect(),
+                provenance: RecordProvenance {
+                    created_at: "2026-01-01T00:00:00.123456Z".into(),
+                    updated_at: "2026-01-02T00:00:00.654321Z".into(),
+                    created_by: None,
+                    updated_by: Some([6; 32]),
+                },
             }],
         },
     }
@@ -1317,15 +1325,64 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     assert_eq!(plan.run.to_string(), expected["runId"]);
     assert_eq!(plan.tenant.target.to_string(), expected["tenantId"]);
     assert_eq!(plan.collection.identity.target.to_string(), expected["collectionId"]);
+    assert_eq!(plan.collection.fields.len(), 8);
+    assert_eq!(plan.collection.records.len(), 3);
+    for field in &plan.collection.fields {
+        assert_eq!(field.required, field.name == "label");
+        assert_eq!(field.identity.target.to_string(), expected["fieldIds"][&field.name]);
+    }
+    for record in &plan.collection.records {
+        assert_eq!(
+            record.identity.target.to_string(),
+            expected["recordIds"][record.values["label"].as_str().unwrap()]
+        );
+    }
+    let alpha = plan
+        .collection
+        .records
+        .iter()
+        .find(|record| record.values["label"] == "alpha")
+        .unwrap();
+    let beta = plan
+        .collection
+        .records
+        .iter()
+        .find(|record| record.values["label"] == "beta")
+        .unwrap();
+    let nulls = plan
+        .collection
+        .records
+        .iter()
+        .find(|record| record.values["label"] == "nulls")
+        .unwrap();
+    assert_eq!(alpha.values["wide_number"], json!(9_007_199_254_740_993_i64));
+    assert_eq!(beta.values["wide_number"], json!(i64::MIN));
+    assert_eq!(alpha.values["ratio"], json!("-9999.9999"));
+    assert_eq!(beta.values["ratio"], json!("12.3400"));
+    assert_eq!(alpha.values["observed_on"], json!("2024-02-29"));
+    assert_eq!(alpha.values["observed_at"], json!("2026-01-02T03:04:05.123456Z"));
+    assert_eq!(beta.values["observed_at"], json!("2026-01-04T05:06:07.654321Z"));
+    assert_eq!(alpha.values["parent_record"], json!(beta.identity.target));
+    assert_eq!(beta.values["parent_record"], json!(alpha.identity.target));
+    assert_eq!(alpha.values["score"], json!(0.125));
+    assert_eq!(beta.values["score"], json!(-2.5));
+    assert_eq!(alpha.values["flag"], json!(true));
+    assert_eq!(beta.values["flag"], json!(false));
+    for field in plan.collection.fields.iter().filter(|field| field.name != "label") {
+        assert_eq!(nulls.values[&field.name], Value::Null);
+    }
+    assert_eq!(alpha.provenance.created_at, "2026-01-01T00:00:00.123456Z");
+    assert_eq!(alpha.provenance.updated_at, "2026-01-02T00:00:00.654321Z");
     assert_eq!(
-        plan.collection.fields[0].identity.target.to_string(),
-        expected["fieldId"]
+        json!(alpha.provenance.created_by),
+        expected["actorDigests"]["alpha"]["createdBy"]
     );
     assert_eq!(
-        plan.collection.records[0].identity.target.to_string(),
-        expected["recordId"]
+        json!(alpha.provenance.updated_by),
+        expected["actorDigests"]["alpha"]["updatedBy"]
     );
-    assert_eq!(plan.collection.records[0].values["label"], json!("alpha"));
+    assert_eq!(alpha.provenance.created_by, alpha.provenance.updated_by);
+    assert!(beta.provenance.created_by.is_none());
 
     let importer = || {
         SyntheticImporter::new(
@@ -1359,5 +1416,49 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     let (status, admins, receipts): (String,i64,i64) = sqlx::query_as(
         "SELECT status,(SELECT count(*) FROM platform_user WHERE tenant_id=$1 AND user_type='INTERNAL'),(SELECT count(*) FROM legacy_migration_identity WHERE tenant_id=$1) FROM tenant WHERE id=$1")
         .bind(plan.tenant.target).fetch_one(&mut conn).await.unwrap();
-    assert_eq!((status.as_str(), admins, receipts), ("PROVISIONING", 0, 4));
+    assert_eq!((status.as_str(), admins, receipts), ("PROVISIONING", 0, 13));
+    // Mutating target receipt provenance must invalidate independent verification.
+    sqlx::query("UPDATE legacy_migration_identity SET source_provenance = jsonb_set(source_provenance,'{created_at}',to_jsonb('2020-01-01T00:00:00Z'::text)) WHERE tenant_id=$1 AND target_id=$2")
+        .bind(plan.tenant.target).bind(alpha.identity.target).execute(&mut conn).await.unwrap();
+    assert!(matches!(
+        importer().verify(&restarted).await,
+        Err(MigrationError::Readback)
+    ));
+}
+
+/// Authenticated source artifacts with a dangling lookup or unsupported metadata are refused
+/// before the target importer receives a plan. The dedicated fixture runner invokes this test.
+#[test]
+#[ignore = "requires acceptance/migration synthetic artifact replay harness"]
+fn phase7_migration_rejects_physical_artifact() {
+    use core_tenancy::migration::TargetIdentity;
+    use kn_migrate_from_kelta::synthetic_target::{Approval, load_plan};
+    use std::path::PathBuf;
+    let artifact = PathBuf::from(std::env::var("KN_MIGRATION_SYNTHETIC_ARTIFACT").unwrap());
+    let key = PathBuf::from(std::env::var("KN_MIGRATION_SYNTHETIC_KEY").unwrap());
+    let commitment = std::env::var("KN_MIGRATION_SYNTHETIC_COMMITMENT").unwrap();
+    let manifest_digest = (0..32)
+        .map(|n| u8::from_str_radix(&commitment[n * 2..n * 2 + 2], 16).unwrap())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let approval = Approval {
+        manifest_digest,
+        target_schema_digest: [1; 32],
+        target: TargetIdentity {
+            system_identifier: "1".into(),
+            database_oid: "2".into(),
+            database_name: "negative-fixture".into(),
+        },
+    };
+    assert!(
+        load_plan(
+            &artifact,
+            &key,
+            "migration-source/v227-8c7ea76",
+            "migration-alpha",
+            approval
+        )
+        .is_err()
+    );
 }

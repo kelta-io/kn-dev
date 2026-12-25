@@ -21,6 +21,7 @@ core-outbox.workspace = true
 core-settings.workspace = true
 core-storage.workspace = true
 sha2.workspace = true
+rust_decimal.workspace = true
 futures.workspace = true
 getrandom.workspace = true
 idna.workspace = true

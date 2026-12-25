@@ -43,7 +43,7 @@ The synthetic partial-artifact case additionally decrypts the selected tenant pr
 
 ## Synthetic artifact-to-target rehearsal
 
-The separate target rehearsal exercises an actual export from the pinned legacy source fixture and a fresh database migrated by the normal KN test framework. It independently decrypts the artifact, computes the approved header/final-manifest digest and checks all four mapped identities, a typed record value, restart, target readback, wrong manifest and destination refusal. The target importer is test-feature-only and the CLI still refuses every import and activation. The source fixture and its unused target fixture must remain unchanged.
+The separate target rehearsal exercises an actual export from the pinned legacy source fixture and a fresh database migrated by the normal KN test framework. It independently decrypts the artifact, computes the approved header/final-manifest digest and checks every mapped collection/field/record identity, exact LONG/PERCENT/DOUBLE/DATE/DATETIME/BOOLEAN/STRING values, explicit nulls, cyclic LOOKUP references, original audit timestamp and actor-digest receipts, restart, target readback, wrong manifest and destination refusal. It also exports authenticated negative fixtures for dangling lookups, a null required field and unsupported immutable metadata and confirms they produce no import plan. The target importer is test-feature-only and the CLI still refuses every import and activation. The source fixture and its unused target fixture must remain unchanged.
 
 To execute the target rehearsal, build the converter and the KN library test binary. Start the repository's isolated test database in the same checkout using a unique key, set the path to the actual KN test executable, and run the dedicated harness.
 
@@ -60,7 +60,6 @@ npm run target:rehearsal --prefix acceptance/migration
 scripts/test-db.sh down
 ```
 
-This narrow projection excludes users, credentials, authorization grants, module data, legacy actor and timestamp mapping, and all unsupported data families. It cannot establish production migration readiness.
-
+This narrow projection excludes users, credentials, authorization grants, module data, legacy actor rebinding to target users and native historical audit stamps, and all unsupported data families. It cannot establish production migration readiness.
 
 The source-contract suite also verifies the authenticated artifact's private identity mapper, incl. credential clocks, normalized login collision checks, bcrypt/history rows and a synthetic PAT. It checks only safe aggregate counts in the report and confirms malformed live PATs block without exposing a digest. Mapper unit tests compare typed references and original credential bytes/clocks independently; neither result claims target authentication or migration readiness.

@@ -708,6 +708,9 @@ paths:
   - path: /kn-core/crates/core-tenancy/src/migration.rs
     spec: p7/01
     reason: "private synthetic importer, target commitments and tenant-bound mapping readback"
+  - path: /kn-core/crates/kn-core/migrations/0436_phase7_record_provenance.sql
+    spec: p7/01
+    reason: "source record audit provenance in private tenant-scoped migration receipts"
   - path: /kn-core/crates/kn-core/migrations/0435_phase7_migration_journal.sql
     spec: p7/01
     reason: "migration journal tenant isolation and immutable receipt constraints"
