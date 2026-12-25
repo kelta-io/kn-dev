@@ -4281,9 +4281,11 @@ name = "kn-migrate-from-kelta"
 version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
+ "bcrypt",
  "clap",
  "core-tenancy",
  "futures",
+ "jiff",
  "kn-config",
  "serde",
  "serde_json",

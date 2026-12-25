@@ -389,6 +389,11 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     assert.equal(verified.report.diagnosticArtifact.integrityVerified, true);
     assert.equal(verified.report.diagnosticArtifact.runId, exported.report.diagnosticArtifact.runId);
     assert.equal(verified.report.diagnosticArtifact.rowCount, rows.length);
+    assert.deepEqual(verified.report.identityProjection, {
+      profiles: 1, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
+    });
+    assert.ok(!JSON.stringify(verified.report).includes('migration-alpha@example.invalid'));
+
     const otherScope = invoke('verify', { tenant: 'migration-beta', artifact, artifactKeyFile });
     assertBlocked(otherScope, 'ARTIFACT_INTEGRITY_FAILED');
     const wrongKey = join(work, 'wrong-key');
@@ -414,4 +419,66 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     key.fill(0);
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+
+test('authenticated identity projection accounts for a PAT and rejects an unsupported digest without exposing it', () => {
+  const work = mkdtempSync(join(tmpdir(), 'kn-migration-identity-'));
+  chmodSync(work, 0o700);
+  const artifactKeyFile = join(work, 'key');
+  const key = randomBytes(32);
+  writeFileSync(artifactKeyFile, key, { mode: 0o600, flag: 'wx' });
+  const digest = createHash('sha256').update('klt_test-synthetic-fixture-token').digest('hex').toUpperCase();
+  const tokenId = 'a1000000-0000-4000-8000-000000000098';
+  try {
+    withSqlMutation(
+      `INSERT INTO user_api_token (id,tenant_id,user_id,name,token_prefix,token_hash,expires_at,revoked) SELECT '${tokenId}',tenant_id,id,'Synthetic fixture token','klt_test','${digest}','2030-01-01',true FROM public.platform_user WHERE username='migration-alpha';`,
+      `DELETE FROM user_api_token WHERE id='${tokenId}';`,
+      () => {
+        const artifact = join(work, 'with-pat.knm');
+        assertBlocked(invoke('export', { artifact, artifactKeyFile }), 'PARTIAL_SYNTHETIC_EXPORT');
+        const verified = invoke('verify', { artifact, artifactKeyFile });
+        assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
+        assert.deepEqual(verified.report.identityProjection, {
+          profiles: 1, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
+        });
+        const report = JSON.stringify(verified.report);
+        assert.ok(!report.includes(digest) && !report.includes(digest.toLowerCase()));
+        assert.ok(!report.includes(tokenId) && !report.includes('Synthetic fixture token'));
+        withSqlMutation(
+          `UPDATE user_api_token SET token_hash='unsupported-fixture',revoked=false WHERE id='${tokenId}';`,
+          `UPDATE user_api_token SET token_hash='${digest}',revoked=true WHERE id='${tokenId}';`,
+          () => {
+            const unsupported = join(work, 'invalid-pat.knm');
+            assertBlocked(invoke('export', { artifact: unsupported, artifactKeyFile }), 'PARTIAL_SYNTHETIC_EXPORT');
+            const refused = invoke('verify', { artifact: unsupported, artifactKeyFile });
+            assertBlocked(refused, 'PAT_HASH_UNSUPPORTED');
+            assert.equal(refused.report.identityProjection, undefined);
+            assert.ok(!JSON.stringify(refused.report).includes('unsupported-fixture'));
+          },
+        );
+      },
+    );
+  } finally {
+    key.fill(0);
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+
+test('planning rejects a username equal to another user’s normalized email', () => {
+  const userId = 'a1000000-0000-4000-8000-000000000097';
+  withSqlMutation(
+    `INSERT INTO platform_user (id, tenant_id, email, username) VALUES ('${userId}', '${SELECTED_ID}', 'alias@example.invalid', 'MIGRATION-ALPHA@EXAMPLE.INVALID');`,
+    `DELETE FROM platform_user WHERE id='${userId}';`,
+    () => assertBlocked(invoke('plan'), 'IDENTITY_LOGIN_COLLISION'),
+  );
+});
+
+test('planning rejects a password verifier without an original password clock', () => {
+  withSqlMutation(
+    "UPDATE user_credential SET password_changed_at=NULL WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');",
+    "UPDATE user_credential SET password_changed_at='2026-07-07T03:00:00Z' WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');",
+    () => assertBlocked(invoke('plan'), 'PASSWORD_CLOCK_UNRESOLVED'),
+  );
 });

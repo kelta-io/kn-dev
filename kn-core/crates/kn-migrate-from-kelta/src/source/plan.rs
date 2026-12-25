@@ -22,6 +22,14 @@ pub(super) async fn validate(
             "SELECT EXISTS (SELECT 1 FROM public.platform_user WHERE tenant_id = $1 AND username IS NOT NULL AND btrim(username) <> '' GROUP BY lower(btrim(username)) HAVING count(*) > 1)",
         ),
         (
+            "IDENTITY_LOGIN_COLLISION",
+            "SELECT EXISTS (SELECT 1 FROM public.platform_user u JOIN public.platform_user v ON v.tenant_id=u.tenant_id AND v.id<>u.id WHERE u.tenant_id=$1 AND u.username IS NOT NULL AND lower(btrim(u.username))=lower(btrim(v.email)))",
+        ),
+        (
+            "IDENTITY_USERNAME_UNSUPPORTED",
+            "SELECT EXISTS (SELECT 1 FROM public.platform_user WHERE tenant_id=$1 AND username IS NOT NULL AND btrim(username)<>'' AND btrim(username) !~ '^[A-Za-z0-9._@+-]+$')",
+        ),
+        (
             "IDENTITY_MFA_REENROLLMENT_REQUIRED",
             "SELECT EXISTS (SELECT 1 FROM public.platform_user u WHERE u.tenant_id = $1 AND (u.mfa_enabled IS TRUE OR EXISTS (SELECT 1 FROM public.user_totp_secret t WHERE t.user_id=u.id AND t.verified IS TRUE)))",
         ),
@@ -36,6 +44,10 @@ pub(super) async fn validate(
         (
             "PASSWORD_ENROLLMENT_REQUIRED",
             "SELECT EXISTS (SELECT 1 FROM public.user_credential c JOIN public.platform_user u ON u.id=c.user_id WHERE u.tenant_id = $1 AND u.status='ACTIVE' AND c.password_hash='')",
+        ),
+        (
+            "PASSWORD_CLOCK_UNRESOLVED",
+            "SELECT EXISTS (SELECT 1 FROM public.user_credential c JOIN public.platform_user u ON u.id=c.user_id WHERE u.tenant_id=$1 AND c.password_hash<>'' AND c.password_changed_at IS NULL)",
         ),
         // V204 documents this literal as the obsolete public default verifier. It is not a
         // tenant secret. Refuse it even if its force-change bit was independently modified.

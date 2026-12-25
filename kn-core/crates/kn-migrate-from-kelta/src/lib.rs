@@ -3,6 +3,7 @@
 
 mod artifact;
 mod connection;
+mod identity_mapper;
 mod report;
 mod source;
 
@@ -79,7 +80,13 @@ async fn preflight(args: Args) -> Report {
     if matches!(args.operation, Operation::Verify) {
         if let (Some(path), Some(key)) = (args.artifact.as_deref(), args.artifact_key_file.as_deref()) {
             match artifact::verify(path, key, &manifest, &args.source_tag, &args.tenant) {
-                Ok(evidence) => report.diagnostic_artifact = Some(evidence),
+                Ok((evidence, identity)) => {
+                    report.diagnostic_artifact = Some(evidence);
+                    match identity {
+                        Ok(evidence) => report.identity_projection = Some(evidence),
+                        Err(blocker) => report.block(blocker),
+                    }
+                }
                 Err(blocker) => report.block(blocker),
             }
         }
