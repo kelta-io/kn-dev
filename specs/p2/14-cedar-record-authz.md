@@ -301,6 +301,36 @@ users never bypass read-only, protected-record or other metadata guards.
     `::committed_seed_event_storm_loads_and_compiles_once_per_head` (a full reload on a ready
     follower keeps the stamp).
 
+- **Durable-head observation and generation priority (Craig approved 2026-12-25, Phase 5
+  gate [51817758897](https://github.com/kelta-io/kn-dev/actions/runs/51817758897)).** Both
+  topologies failed during fixture setup with stale authorization revisions. An authenticated
+  request's durable-head observation previously called event invalidation, which incremented
+  the build epoch and could cancel the last in-flight build even when that build had already
+  loaded the observed revision. The event handler then discarded the publication as superseded
+  without another event to rebuild it. Instead, a durable minimum is raised atomically under the
+  snapshot write lock, closes a behind bundle and preserves a matching in-flight build. A
+  stale build still fails the publication watermark check; an ordinary config invalidation,
+  loss or actual newer lifecycle event retains the existing epoch barriers. No request fills
+  a warm snapshot. Identity admissions fence the durable revision before testing the profile.
+  The internal edge document reads the authoritative head once and refuses a requested future
+  generation without closing the current bundle. Its wait budget is unchanged.
+  - Core also subscribes to durable `authz-generations` on an independent generation-only
+    consumer. It runs the existing authorization observe/apply lifecycle and realtime suspension
+    and recomputation without waiting for unrelated ordinary metadata handlers. The primary
+    subscription remains the startup, transport loss, full reload and readiness authority; the
+    priority consumer ignores reloads and cannot reopen a lost follower. Both subscriptions share
+    delivery-ID deduplication and the entire tenant publication fence. Observation and in-flight
+    apply registration are atomic under the config registry lock so a late duplicate cannot
+    invalidate after publication. No new authorization decision or grant is evaluated on stale data.
+  - Tests: `snapshot::tests::a_durable_minimum_does_not_cancel_a_matching_in_flight_build`,
+    `::a_newer_durable_minimum_refuses_a_stale_build_and_cannot_reopen_after_loss`,
+    `kn_nats::config::tests::unseen_observation_is_atomic_with_apply_registration`, and
+    `authz_it::lifecycle_builds::durable_head_observed_during_last_row_event_keeps_its_publication`
+    (the final row delivery races a request reading the durable head), and
+    `::priority_generation_converges_before_primary_backlog_drains` (real generation delivery,
+    blocked primary, revocation and observed-loss refusal). The
+    existing no-event/no-publication and lost-follower tests retain their refusal behavior.
+
 ### Read/write integration and partial evaluation
 
 `core-authz::read_scope` remains the sole production maker of `ReadScope`. The gate and the

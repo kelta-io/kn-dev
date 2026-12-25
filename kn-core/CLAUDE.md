@@ -945,14 +945,17 @@ P2/13 uses `kn_routes::ApiPrefixes::contract()` for both route migration and res
 collection names; there is no separate Core prefix copy. `platform.public-base-url` defaults
 to blank. Edge/identity setting packages are kn-protocol's `modules/`, read in place.
 
-## P2/14 implementation in progress
+## P2/14 authorization lifecycle
 
 `core-authz::snapshot` owns the pure tenant publication barrier: JSON-safe durable revisions,
 maximum invalidation watermark, follower epoch/readiness, served registry fingerprint match,
 and atomic complete-snapshot publication. Decisions execute under `with_current` so invalidated
-handles cannot survive as authorization leases. Only startup/config follower lifecycle may call
-mutation methods; runtime wiring, compiler, transactional revision/outbox and gate integration
-remain pending. See `docs/authorization.md`; this increment is not acceptance completion.
+handles cannot survive as authorization leases. Only startup/config follower lifecycle publishes
+bundles. A request can atomically raise the durable minimum and close a behind bundle, without
+cancelling a matching in-flight build. The generation-only subscription in `settings.rs` accelerates
+live durable notifications, shares delivery-ID deduplication with the primary subscription and
+ignores recovery/reload. The primary remains responsible for lifecycle startup, recovery and readiness.
+See `docs/authorization.md` and spec p2/14 (2026-12-25).
 
 Ordinary P2/14 config bursts may revalidate the identical complete bundle only after an
 RR authoritative same-head/status read and atomic same-follower/ticket/watermark/metadata
