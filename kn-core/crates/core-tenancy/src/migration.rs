@@ -19,7 +19,7 @@ use crate::provision::{ProvisionError, Provisioner};
 use crate::registry::{self, TenantRegistry};
 
 const CLAIM_TX: &str = "legacy-migration-claim";
-const MAPPING_REVISION: &str = "synthetic-typed-record-v1";
+const MAPPING_REVISION: &str = "synthetic-typed-record-v2";
 
 /// Refusal is always before committing the failed stage. The previous journal receipt remains
 /// durable and can only be resumed with the identical approved plan.
@@ -77,6 +77,18 @@ pub enum FieldKind {
     String,
     /// Signed integer.
     Integer,
+    /// Signed 64-bit integer.
+    Long,
+    /// Finite IEEE 754 double.
+    Double,
+    /// Exact scale-four decimal.
+    Percent,
+    /// Calendar date.
+    Date,
+    /// UTC instant, microsecond precision.
+    Datetime,
+    /// Optional lookup into this one imported collection.
+    Lookup,
     /// True/false.
     Boolean,
 }
@@ -86,13 +98,63 @@ impl FieldKind {
         match self {
             Self::String => "STRING",
             Self::Integer => "INTEGER",
+            Self::Long => "LONG",
+            Self::Double => "DOUBLE",
+            Self::Percent => "PERCENT",
+            Self::Date => "DATE",
+            Self::Datetime => "DATETIME",
+            Self::Lookup => "LOOKUP",
             Self::Boolean => "BOOLEAN",
+        }
+    }
+    fn equivalent(self, actual: &Value, expected: &Value) -> bool {
+        if actual.is_null() || expected.is_null() {
+            return actual == expected;
+        }
+        match self {
+            Self::Datetime => {
+                let parse = |v: &Value| v.as_str().and_then(|s| s.parse::<jiff::Timestamp>().ok());
+                parse(actual).zip(parse(expected)).is_some_and(|(a, b)| a == b)
+            }
+            Self::Percent => {
+                let parse = |v: &Value| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .or_else(|| v.as_number().map(ToString::to_string))
+                        .and_then(|s| s.parse::<rust_decimal::Decimal>().ok())
+                };
+                parse(actual).zip(parse(expected)).is_some_and(|(a, b)| a == b)
+            }
+            Self::Double => actual
+                .as_f64()
+                .zip(expected.as_f64())
+                .is_some_and(|(a, b)| a.to_bits() == b.to_bits()),
+            _ => actual == expected,
         }
     }
     fn accepts(self, value: &Value) -> bool {
         match self {
             Self::String => value.is_string(),
-            Self::Integer => value.as_i64().is_some(),
+            Self::Integer => value.as_i64().is_some_and(|n| i32::try_from(n).is_ok()),
+            Self::Long => value.as_i64().is_some(),
+            Self::Double => value.as_f64().is_some_and(f64::is_finite),
+            Self::Percent => value
+                .as_str()
+                .and_then(|n| n.parse::<rust_decimal::Decimal>().ok())
+                .is_some_and(|n| n.scale() == 4 && n.abs() < rust_decimal::Decimal::from(10_000)),
+            Self::Date => value
+                .as_str()
+                .and_then(|v| v.parse::<jiff::civil::Date>().ok())
+                .is_some(),
+            Self::Datetime => value
+                .as_str()
+                .filter(|v| v.ends_with('Z'))
+                .and_then(|v| v.parse::<jiff::Timestamp>().ok())
+                .is_some_and(|v| v.as_nanosecond() % 1000 == 0),
+            Self::Lookup => value
+                .as_str()
+                .and_then(|v| Uuid::parse_str(v).ok())
+                .is_some_and(|v| v.get_version_num() == 7),
             Self::Boolean => value.is_boolean(),
         }
     }
@@ -107,6 +169,23 @@ pub struct FieldPlan {
     pub name: String,
     /// The target field type.
     pub kind: FieldKind,
+    /// Whether the legacy field requires a value.
+    pub required: bool,
+}
+
+/// Source audit provenance. Exact UTC microsecond timestamps and opaque actor identity
+/// digests survive the rehearsal; normal KN audit stamps remain native pending the identity
+/// and historical-audit mappers. Null source actors stay null.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RecordProvenance {
+    /// Source creation instant.
+    pub created_at: String,
+    /// Source last update instant.
+    pub updated_at: String,
+    /// Source creator identity digest (or null).
+    pub created_by: Option<[u8; 32]>,
+    /// Source updater identity digest (or null).
+    pub updated_by: Option<[u8; 32]>,
 }
 
 /// A typed record, with exact stable mapping and target values.
@@ -116,6 +195,8 @@ pub struct RecordPlan {
     pub identity: MappedId,
     /// The typed values of the imported fields, by name.
     pub values: BTreeMap<String, Value>,
+    /// Historical source audit provenance.
+    pub provenance: RecordProvenance,
 }
 
 /// One complete synthetic collection projection. Real module, identity, workflow and other
@@ -175,7 +256,8 @@ impl SyntheticPlan {
         Ok(TenantId::from_uuid(self.tenant.target)?)
     }
 
-    fn validate(&self) -> Result<[u8; 32], MigrationError> {
+    /// Validate all typed values and references and return the immutable plan commitment.
+    pub fn validate(&self) -> Result<[u8; 32], MigrationError> {
         if self.run.get_version_num() != 7
             || self.source_commit != "8c7ea76e978892002741c76c426acbaf84186321"
             || self.tenant.source_digest == [0; 32]
@@ -196,17 +278,43 @@ impl SyntheticPlan {
             .collection
             .fields
             .iter()
-            .map(|f| (f.name.as_str(), f.kind))
+            .map(|f| (f.name.as_str(), f))
             .collect::<BTreeMap<_, _>>();
         if field_kinds.len() != self.collection.fields.len() {
             return Err(MigrationError::Commitment);
         }
+        let target_records: BTreeSet<Uuid> = self.collection.records.iter().map(|r| r.identity.target).collect();
         for record in &self.collection.records {
+            let created = record
+                .provenance
+                .created_at
+                .parse::<jiff::Timestamp>()
+                .map_err(|_| MigrationError::Commitment)?;
+            let updated = record
+                .provenance
+                .updated_at
+                .parse::<jiff::Timestamp>()
+                .map_err(|_| MigrationError::Commitment)?;
+            if created > updated || created.as_nanosecond() % 1000 != 0 || updated.as_nanosecond() % 1000 != 0 {
+                return Err(MigrationError::Commitment);
+            }
             if record.values.len() != field_kinds.len()
-                || record
-                    .values
-                    .iter()
-                    .any(|(name, value)| field_kinds.get(name.as_str()).is_none_or(|kind| !kind.accepts(value)))
+                || record.values.iter().any(|(name, value)| {
+                    field_kinds.get(name.as_str()).is_none_or(|field| {
+                        if field.kind == FieldKind::Lookup && field.required {
+                            return true;
+                        }
+                        if value.is_null() {
+                            return field.required;
+                        }
+                        !field.kind.accepts(value)
+                            || (field.kind == FieldKind::Lookup
+                                && value
+                                    .as_str()
+                                    .and_then(|v| Uuid::parse_str(v).ok())
+                                    .is_none_or(|id| !target_records.contains(&id)))
+                    })
+                })
             {
                 return Err(MigrationError::Commitment);
             }
@@ -355,8 +463,23 @@ impl SyntheticImporter {
         let mut pending = created.pending;
         write_identity(&mut tx, plan.run, "collection", &plan.collection.identity).await?;
         for field in &plan.collection.fields {
-            let written=self.pipeline.create_identified(&mut Tx::Tenant(&mut tx),&request,fields,
-                record(json!({"collectionId":collection_id.to_string(),"name":field.name,"fieldType":field.kind.name()})),Default::default(),field.identity.target).await?;
+            let mut body = record(
+                json!({"collectionId":collection_id.to_string(),"name":field.name,"fieldType":field.kind.name(),"required":field.required}),
+            );
+            if field.kind == FieldKind::Lookup {
+                body.insert("referenceCollectionId".into(), json!(collection_id));
+            }
+            let written = self
+                .pipeline
+                .create_identified(
+                    &mut Tx::Tenant(&mut tx),
+                    &request,
+                    fields,
+                    body,
+                    Default::default(),
+                    field.identity.target,
+                )
+                .await?;
             pending.extend(written.pending);
             write_identity(&mut tx, plan.run, "field", &field.identity).await?;
         }
@@ -364,11 +487,27 @@ impl SyntheticImporter {
             .await?
             .ok_or(MigrationError::Readback)?;
         let collection = definition.resolve(registry).map_err(|_| MigrationError::Readback)?;
+        let lookups: BTreeSet<&str> = plan
+            .collection
+            .fields
+            .iter()
+            .filter(|field| field.kind == FieldKind::Lookup)
+            .map(|field| field.name.as_str())
+            .collect();
         for imported in &plan.collection.records {
             let body = imported
                 .values
                 .iter()
-                .map(|(name, value)| (name.clone(), value.clone()))
+                .map(|(name, value)| {
+                    (
+                        name.clone(),
+                        if lookups.contains(name.as_str()) {
+                            Value::Null
+                        } else {
+                            value.clone()
+                        },
+                    )
+                })
                 .collect();
             let written = self
                 .pipeline
@@ -383,6 +522,36 @@ impl SyntheticImporter {
                 .await?;
             pending.extend(written.pending);
             write_identity(&mut tx, plan.run, "record", &imported.identity).await?;
+            let provenance = serde_json::to_value(&imported.provenance).map_err(|_| MigrationError::Commitment)?;
+            let changed = sqlx::query("UPDATE legacy_migration_identity SET source_provenance=$3 WHERE tenant_id=$1 AND run_id=$2 AND target_id=$4 AND source_resource='record'")
+                .bind(tx.tenant().as_uuid()).bind(plan.run).bind(provenance).bind(imported.identity.target)
+                .execute(tx.conn()).await?.rows_affected();
+            if changed != 1 {
+                return Err(MigrationError::Stage);
+            }
+        }
+        // Resolve references after every stable target identity exists. This also supports cycles
+        // of optional self-lookups without bypassing the normal reference checker.
+        for imported in &plan.collection.records {
+            let body: Record = imported
+                .values
+                .iter()
+                .filter(|(name, value)| lookups.contains(name.as_str()) && !value.is_null())
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            if !body.is_empty() {
+                let written = self
+                    .pipeline
+                    .update(
+                        &mut Tx::Tenant(&mut tx),
+                        &request,
+                        &collection,
+                        imported.identity.target,
+                        body,
+                    )
+                    .await?;
+                pending.extend(written.pending);
+            }
         }
         self.readback(&mut tx, plan).await?;
         advance(&mut tx, plan.run, "PROVISIONED", "MAPPED").await?;
@@ -466,7 +635,13 @@ impl SyntheticImporter {
         }
         for field in &plan.collection.fields {
             let actual = definition.field(&field.name).ok_or(MigrationError::Readback)?;
-            if actual.id != field.identity.target || !actual.active || actual.type_key != field.kind.name() {
+            if actual.id != field.identity.target
+                || !actual.active
+                || actual.type_key != field.kind.name()
+                || actual.required != field.required
+                || actual.reference_target.as_deref()
+                    != (field.kind == FieldKind::Lookup).then_some(plan.collection.name.as_str())
+            {
                 return Err(MigrationError::Readback);
             }
         }
@@ -475,13 +650,33 @@ impl SyntheticImporter {
             let actual = store::find(&mut Tx::Tenant(tx), &collection, imported.identity.target, false)
                 .await?
                 .ok_or(MigrationError::Readback)?;
-            if imported
-                .values
-                .iter()
-                .any(|(name, value)| actual.get(name) != Some(value))
-            {
+            if plan.collection.fields.iter().any(|field| {
+                actual
+                    .get(&field.name)
+                    .zip(imported.values.get(&field.name))
+                    .is_none_or(|(a, e)| !field.kind.equivalent(a, e))
+            }) {
                 return Err(MigrationError::Readback);
             }
+        }
+        let provenance: Vec<(Uuid, Option<Value>)> = sqlx::query_as("SELECT target_id,source_provenance FROM legacy_migration_identity WHERE tenant_id=$1 AND run_id=$2 AND source_resource='record'")
+            .bind(tx.tenant().as_uuid()).bind(plan.run).fetch_all(tx.conn()).await?;
+        let expected_provenance = plan
+            .collection
+            .records
+            .iter()
+            .map(|r| {
+                let value = serde_json::to_value(&r.provenance).map_err(|_| MigrationError::Commitment)?;
+                Ok((r.identity.target, value))
+            })
+            .collect::<Result<BTreeMap<_, _>, MigrationError>>()?;
+        if provenance.into_iter().collect::<BTreeMap<_, _>>()
+            != expected_provenance
+                .into_iter()
+                .map(|(id, value)| (id, Some(value)))
+                .collect()
+        {
+            return Err(MigrationError::Readback);
         }
         // The durable receipts distinguish each mapped row even when two legacy classes used the
         // same identifier. An extra or missing receipt is a reconciliation failure.

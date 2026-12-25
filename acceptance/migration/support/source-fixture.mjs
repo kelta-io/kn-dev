@@ -489,6 +489,39 @@ export class SourceFixture {
     assert.notEqual(create.status, 0, 'reader must lack create privileges');
   }
 
+  populateTypedRecords() {
+    const collection = 'a1000000-0000-4000-8000-000000000004';
+    const anchor = 'a1000000-0000-4000-8000-000000000006';
+    const other = 'a1000000-0000-4000-8000-000000000007';
+    const empty = 'a1000000-0000-4000-8000-000000000008';
+    this.source.execute(`
+      BEGIN;
+      UPDATE field SET required=true WHERE collection_id='${collection}' AND tenant_id='${SELECTED_ID}' AND name='label';
+      INSERT INTO field (id,collection_id,name,type,column_name,tenant_id,reference_collection_id,reference_target,relationship_type) VALUES
+        ('a1100000-0000-4000-8000-000000000001','${collection}','wide_number','LONG','wide_number','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000002','${collection}','ratio','PERCENT','ratio','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000003','${collection}','score','DOUBLE','score','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000004','${collection}','observed_on','DATE','observed_on','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000005','${collection}','observed_at','DATETIME','observed_at','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000006','${collection}','flag','BOOLEAN','flag','${SELECTED_ID}',NULL,NULL,NULL),
+        ('a1100000-0000-4000-8000-000000000007','${collection}','parent_record','LOOKUP','parent_record','${SELECTED_ID}','${collection}','fixture_records','LOOKUP');
+      ALTER TABLE "migration-alpha".fixture_records ADD COLUMN wide_number bigint,
+        ADD COLUMN ratio numeric(8,4), ADD COLUMN score double precision,
+        ADD COLUMN observed_on date, ADD COLUMN observed_at timestamp,
+        ADD COLUMN flag boolean, ADD COLUMN parent_record varchar(36);
+      UPDATE "migration-alpha".fixture_records SET wide_number=9007199254740993,
+        ratio=-9999.9999,score=0.125,observed_on='2024-02-29',observed_at='2026-01-02 03:04:05.123456',
+        flag=true,parent_record='${other}',created_at='2026-01-01 00:00:00.123456',
+        updated_at='2026-01-02 00:00:00.654321' WHERE id='${anchor}';
+      INSERT INTO "migration-alpha".fixture_records
+        (id, created_by, updated_by, created_at, updated_at, label, wide_number, ratio, score, observed_on, observed_at, flag, parent_record)
+      VALUES
+        ('${other}',NULL,NULL,'2026-01-03 01:02:03.123456','2026-01-04 01:02:03.654321','beta',-9223372036854775808,12.3400,-2.5,'2026-01-03','2026-01-04 05:06:07.654321',false,'${anchor}'),
+        ('${empty}',NULL,NULL,'2026-01-05','2026-01-05','nulls',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+      COMMIT;
+    `);
+  }
+
   linkSandbox(enabled) {
     if (enabled) {
       this.source.execute(`
