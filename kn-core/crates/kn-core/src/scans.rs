@@ -40,6 +40,8 @@ enum Reads {
     /// Tenant-wide authority, or a path only a root binding reaches (the edge admits a non-root
     /// binding only on R28's list): the projection, which is the root assignment's.
     Root,
+    /// An isolated legacy database row in a converter artifact; never a KN principal or claim.
+    LegacySource,
 }
 
 /// Every non-test source that names `platform_user` and `profile_id`, by path under `crates/`,
@@ -169,6 +171,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "kn-core/src/migrate/org_tree.rs",
         Reads::Holders,
         "create-root-assignments reads the projection once to create the assignments",
+    ),
+    (
+        "kn-migrate-from-kelta/src/artifact.rs",
+        Reads::LegacySource,
+        "P7.01 authenticates the legacy source row and checks its profile foreign key against exported profiles; it reads no target authorization projection",
     ),
 ];
 
