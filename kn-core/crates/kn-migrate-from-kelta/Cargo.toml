@@ -11,7 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+synthetic-target = ["dep:core-tenancy"]
+
 [dependencies]
+core-tenancy = { workspace = true, features = ["testing"], optional = true }
 aws-lc-rs.workspace = true
 futures.workspace = true
 clap.workspace = true
@@ -22,6 +26,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 sqlx.features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"]
+thiserror.workspace = true
 tokio.workspace = true
 tokio.features = ["macros", "rt-multi-thread", "time"]
 uuid.workspace = true

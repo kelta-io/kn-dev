@@ -52,7 +52,7 @@ jobs:
           # Not a pipe into grep -q: under pipefail, grep exiting at its first match kills git with
           # SIGPIPE on a large diff, and the pipeline reads as "no match".
           changed=$(git diff --name-only "$BASE" HEAD)
-          if grep -Eq '^(acceptance/migration/|kn-core/crates/kn-migrate-from-kelta/|kn-sdk-rust/crates/kn-config/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/workflows/acceptance\.yml$)' <<<"$changed"; then
+          if grep -Eq '^(acceptance/migration/|kn-core/crates/kn-migrate-from-kelta/|kn-core/crates/core-tenancy/src/(migration|provision)\.rs$|kn-core/crates/kn-core/src/tenancy/it\.rs$|kn-core/crates/kn-core/migrations/0435_phase7_migration_journal\.sql$|scripts/test-db\.sh$|kn-sdk-rust/crates/kn-config/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/workflows/acceptance\.yml$)' <<<"$changed"; then
             echo "migration=true" >> "$GITHUB_OUTPUT"
           else
             echo "migration=false" >> "$GITHUB_OUTPUT"
@@ -245,7 +245,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.migration == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -284,6 +284,27 @@ jobs:
           docker pull "$KN_MIGRATION_FIXTURE_POSTGRES_IMAGE"
           npm ci --no-audit --no-fund
           npm test
+      - name: Build synthetic target integration test
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/kn-migration-target-build.jsonl"
+          cargo test --locked -p kn-core --lib --no-run --message-format=json > "$output"
+          binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "kn_core" and .profile.test and .executable != null) | .executable' "$output")
+          test -x "$binary"
+          echo "KN_MIGRATION_TARGET_TEST_BINARY=$binary" >> "$GITHUB_ENV"
+      - name: Execute synthetic artifact-to-target rehearsal
+        timeout-minutes: 10
+        env:
+          KN_MIGRATION_REFERENCE_REPO: ${{ github.workspace }}/.reference/kelta
+          KN_MIGRATION_CONVERTER: ${{ github.workspace }}/target/debug/kn-migrate-from-kelta
+          KN_MIGRATION_FIXTURE_POSTGRES_IMAGE: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+        run: |
+          set -euo pipefail
+          export KN_TEST_DB_KEY="phase7-artifact-target-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'scripts/test-db.sh down' EXIT
+          eval "$(scripts/test-db.sh up)"
+          npm run target:rehearsal --prefix acceptance/migration
 
   quality-gate:
     name: acceptance / Quality Gate

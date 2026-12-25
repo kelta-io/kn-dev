@@ -1,6 +1,6 @@
 //! Synthetic-only authenticated migration diagnostic artifacts. The partial row projection and
-//! UUIDv7 identity map are usable in this fixture. An artifact is never an approved migration
-//! manifest or an importer input until the complete canonical mappers and target journal exist.
+//! UUIDv7 identity map are usable in the synthetic target test adapter. This partial artifact
+//! cannot be used as a real migration manifest until the complete mappers and gates exist.
 
 mod envelope;
 
@@ -50,13 +50,13 @@ struct Header {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Record {
-    dataset: String,
-    legacy_id: String,
-    target_id: Uuid,
+pub(crate) struct Record {
+    pub(crate) dataset: String,
+    pub(crate) legacy_id: String,
+    pub(crate) target_id: Uuid,
     // PostgreSQL's native JSON text is encrypted as a string. Do not parse/re-encode numeric
     // data on export. A future mapper will use type tags and canonical normalized projection.
-    row_json: String,
+    pub(crate) row_json: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -288,12 +288,37 @@ pub(crate) fn verify(
     source_tag: &str,
     tenant_slug: &str,
 ) -> Result<ArtifactEvidence, Blocker> {
+    Ok(verify_with(path, key_path, release, source_tag, tenant_slug, |_| Ok(()))?.evidence)
+}
+
+pub(crate) struct VerifiedArtifact {
+    pub(crate) evidence: ArtifactEvidence,
+    #[cfg(feature = "synthetic-target")]
+    pub(crate) commitment: [u8; 32],
+    #[cfg(feature = "synthetic-target")]
+    pub(crate) source_commit: String,
+}
+
+pub(crate) fn verify_with(
+    path: &Path,
+    key_path: &Path,
+    release: &crate::source::Release,
+    source_tag: &str,
+    tenant_slug: &str,
+    mut on_record: impl FnMut(&Record) -> Result<(), Blocker>,
+) -> Result<VerifiedArtifact, Blocker> {
     let code = "ARTIFACT_INTEGRITY_FAILED";
     let key = key(key_path)?;
     let expected_target = target::Release::load()?;
     let mut reader = Reader::open(path, &key)?;
     let Some(encoded) = reader.frame()? else {
         return Err(Blocker::new(code));
+    };
+    #[cfg(feature = "synthetic-target")]
+    let mut commitment = {
+        let mut digest = Sha256::new();
+        pending(&mut digest, encoded.as_ref());
+        digest
     };
     let header: Frame = serde_json::from_slice(encoded.as_ref()).map_err(|_| Blocker::new(code))?;
     let Frame::Header(header) = header else {
@@ -416,6 +441,7 @@ pub(crate) fn verify(
                     return Err(Blocker::new(code));
                 }
                 accounting.add(record, encoded.as_ref(), code)?;
+                on_record(record)?;
             }
             Frame::End(recorded) => {
                 let independently_computed = accounting.finish();
@@ -428,11 +454,20 @@ pub(crate) fn verify(
                 {
                     return Err(Blocker::new(code));
                 }
-                return Ok(ArtifactEvidence {
-                    run_id: h.run_id,
-                    row_count: recorded.row_count,
-                    dataset_count: recorded.dataset_counts.len(),
-                    integrity_verified: true,
+                return Ok(VerifiedArtifact {
+                    evidence: ArtifactEvidence {
+                        run_id: h.run_id,
+                        row_count: recorded.row_count,
+                        dataset_count: recorded.dataset_counts.len(),
+                        integrity_verified: true,
+                    },
+                    #[cfg(feature = "synthetic-target")]
+                    commitment: {
+                        pending(&mut commitment, encoded.as_ref());
+                        commitment.finalize().into()
+                    },
+                    #[cfg(feature = "synthetic-target")]
+                    source_commit: h.source_commit.clone(),
                 });
             }
         }

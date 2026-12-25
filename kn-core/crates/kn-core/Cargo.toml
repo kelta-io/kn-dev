@@ -116,6 +116,7 @@ core-config.workspace = true
 core-flows = { workspace = true, features = ["testing"] }
 core-query = { workspace = true, features = ["testing"] }
 core-tenancy = { workspace = true, features = ["testing"] }
+kn-migrate-from-kelta = { path = "../kn-migrate-from-kelta", features = ["synthetic-target"] }
 insta.workspace = true
 jiff.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
