@@ -317,8 +317,10 @@ impl Projection {
     }
 }
 
-/// Legacy physical timestamps are PostgreSQL timestamp-without-time-zone from the pinned
-/// worker's UTC storage convention. Refuse offset-bearing or sub-microsecond values.
+/// The synthetic fixture uses the pinned runtime's UTC interpretation of local datetime
+/// strings (PhysicalTableStorageAdapter.convertValueForStorage). An actual deployment's
+/// historical timezone convention still needs independent approval. Reject offset-bearing or
+/// sub-microsecond physical values.
 fn utc(value: &Value) -> Result<String, Blocker> {
     let source = value.as_str().ok_or_else(unsupported)?;
     // The verified PostgreSQL source column is timestamp without time zone. A forged
@@ -386,5 +388,59 @@ fn normalize(
         }
         FieldKind::Boolean if value.is_boolean() => Ok(value.clone()),
         _ => Err(unsupported()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn physical_values_reconcile_exact_precision_and_nulls() {
+        let targets = BTreeMap::new();
+        let wide = json!(9_007_199_254_740_993_i64);
+        assert_eq!(
+            normalize(FieldKind::Long, &wide, "9007199254740993", &targets).ok(),
+            Some(wide.clone())
+        );
+        assert!(normalize(FieldKind::Integer, &wide, "9007199254740993", &targets).is_err());
+        assert_eq!(
+            normalize(FieldKind::Percent, &json!(-9999.9999), "-9999.9999", &targets).ok(),
+            Some(json!("-9999.9999"))
+        );
+        assert_eq!(
+            normalize(FieldKind::Percent, &json!(12.34), "12.3400", &targets).ok(),
+            Some(json!("12.3400"))
+        );
+        assert!(normalize(FieldKind::Percent, &json!(12.34567), "12.34567", &targets).is_err());
+        assert!(normalize(FieldKind::Double, &json!(-0.0), "-0.0", &targets).is_err());
+        assert_eq!(
+            normalize(FieldKind::Long, &Value::Null, "null", &targets).ok(),
+            Some(Value::Null)
+        );
+    }
+
+    #[test]
+    fn physical_datetime_and_lookup_refuse_ambiguous_source_values() {
+        let mapped = uuid::Uuid::now_v7();
+        let targets = BTreeMap::from([("legacy-id".into(), mapped)]);
+        assert_eq!(
+            normalize(FieldKind::Datetime, &json!("2026-01-02T03:04:05.123456"), "", &targets).ok(),
+            Some(json!("2026-01-02T03:04:05.123456Z"))
+        );
+        assert!(normalize(FieldKind::Datetime, &json!("2026-01-02T03:04:05+02:00"), "", &targets).is_err());
+        assert!(normalize(FieldKind::Datetime, &json!("2026-01-02T03:04:05.1234567"), "", &targets).is_err());
+        assert_eq!(
+            normalize(FieldKind::Lookup, &json!("legacy-id"), "", &targets).ok(),
+            Some(json!(mapped))
+        );
+        assert!(normalize(FieldKind::Lookup, &json!("missing-id"), "", &targets).is_err());
+        assert_eq!(
+            normalize(FieldKind::Lookup, &Value::Null, "null", &targets).ok(),
+            Some(Value::Null)
+        );
     }
 }
