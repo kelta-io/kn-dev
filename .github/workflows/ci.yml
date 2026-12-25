@@ -500,7 +500,19 @@ jobs:
         timeout-minutes: 10
         run: cargo fetch --locked
       # Extracted into the checkout, so target/ sits where the build put it: env!() paths the
-      # build compiled in (CARGO_BIN_EXE_*, CARGO_MANIFEST_DIR) hold on every runner.
+      # build compiled in (CARGO_BIN_EXE_*, CARGO_MANIFEST_DIR) hold on every runner. Once per job:
+      # it takes 30 s, and minutes when every shard extracts at the same time. Every run below
+      # reuses it through $NEXTEST_REUSE.
+      - name: Unpack the test archive
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          cargo nextest list --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+            --extract-to . --extract-overwrite -E 'none()' > /dev/null
+          rm -f "$RUNNER_TEMP/nextest.tar.zst"
+          meta=target/nextest
+          test -s "$meta/binaries-metadata.json" && test -s "$meta/cargo-metadata.json"
+          echo "NEXTEST_REUSE=--binaries-metadata $meta/binaries-metadata.json --cargo-metadata $meta/cargo-metadata.json --workspace-remap . --target-dir-remap target" >> "$GITHUB_ENV"
       - name: Fast tests
         if: matrix.fast_profile != ''
         timeout-minutes: 30
@@ -509,8 +521,8 @@ jobs:
           FILTER: ${{ matrix.filter }}
           PROFILE: ${{ matrix.fast_profile }}
         run: |
-          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
-            --extract-to . --extract-overwrite --no-tests=pass --profile "$PROFILE" -E "$FILTER"
+          # shellcheck disable=SC2086 # a list of arguments
+          cargo nextest run $NEXTEST_REUSE --no-tests=pass --profile "$PROFILE" -E "$FILTER"
       - id: services
         uses: ./.github/actions/test-services
         timeout-minutes: 5
@@ -526,8 +538,8 @@ jobs:
           WARM: ${{ matrix.warm_filter }}
         run: |
           set -euo pipefail
-          common=(--archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . --extract-to . --extract-overwrite
-                  --profile ci --no-tests=pass --no-fail-fast)
+          read -ra reuse <<< "$NEXTEST_REUSE"
+          common=("${reuse[@]}" --profile ci --no-tests=pass --no-fail-fast)
           # The template databases, side by side. The partitions run these tests again, so a failure
           # here is reported there.
           if [ -n "$WARM" ]; then

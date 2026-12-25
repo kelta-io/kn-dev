@@ -364,7 +364,7 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
 
    **As built, the shards compile once.** The `Rust build` job builds one `cargo nextest archive`
    of every package a shard tests, and each shard runs its own `package(...)` filter and partition
-   from that archive. `Rust doc tests` builds the doc tests beside it. With the cache, compiling is
+   from that archive, unpacked once per shard. `Rust doc tests` builds the doc tests beside it. With the cache, compiling is
    mostly linking. Each group's `postgres` and `nats` test services are set per shard in
    `affects.toml`'s `[groups.*]`, as the old repo's CI started them.
 
