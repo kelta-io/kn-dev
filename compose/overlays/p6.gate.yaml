@@ -16,6 +16,15 @@
 x-kn-phase: 6
 
 services:
+  # P6.16: all Stripe calls still reach the stack's stripe-mock, through the gate runner.
+  # The recorder is private, never used by installed/development or Phase 5 gate stacks.
+  kn-billing:
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      KN_BILLING_STRIPE_API_BASE: http://module-fixture:12112
+
   minio:
     ports: !reset []
   minio-init:

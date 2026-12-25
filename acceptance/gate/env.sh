@@ -100,7 +100,7 @@ case "$suite" in
     esac ;;
   settings-propagation) [[ -z "$script" || "$script" == settings-propagation.sh ]] || usage ;;
   edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
-  kn-conformance | kn-conformance-alerting | kn-conformance-support | kn-conformance-campaigns) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
+  kn-conformance | kn-conformance-alerting | kn-conformance-support | kn-conformance-campaigns | kn-conformance-billing-external-return) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
   kn-conformance-files) [[ -z "$script" || "$script" == conformance-files.sh ]] || usage ;;
   kn-conformance-notify) [[ -z "$script" || "$script" == conformance-notify.sh ]] || usage ;;
   kn-conformance-p5) [[ -z "$script" || "$script" == conformance-p5.sh ]] || usage ;;
@@ -521,7 +521,7 @@ case "$suite" in
     mint DELEGATE_TOKEN "$GATE_A_ISSUER" "$GATE_DELEGATE_USERNAME" GATE_DELEGATE_PASSWORD
     mint SESSION_TOKEN "$GATE_A_ISSUER" "$GATE_SESSION_USERNAME" GATE_SESSION_PASSWORD
     export SESSION_CLIENT_ID="$GATE_TOKEN_CLIENT" ;;
-  kn-conformance | kn-conformance-alerting | kn-conformance-support | kn-conformance-campaigns)
+  kn-conformance | kn-conformance-alerting | kn-conformance-support | kn-conformance-campaigns | kn-conformance-billing-external-return)
     # acceptance/modules/conformance.sh (spec p4/15 C7; the Phase 6 entries pick their target with
     # the list's TARGETS, spec p6/11 C6): the gate's compose command, through which it runs the
     # kit, and the secret inventory its input fixtures' secrets are registered in. It needs no

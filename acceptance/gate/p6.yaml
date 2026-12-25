@@ -33,6 +33,7 @@ groups:
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
   campaigns: { slices: [p6/08], needs: [], why: "kn-campaigns: campaigns, sends and recipients (spec p6/11 C9)" }
   bulk-jobs: { slices: [p6/09], needs: [], why: "bulk record jobs (core; spec p6/11 C9)" }
+  billing-external-return: { slices: [p6/16], needs: [], why: "kn-billing: approved customer app return (requires reviewed v0.6.0+ pin)" }
 notGated:
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
 suites:                                # in run order
@@ -57,6 +58,10 @@ suites:                                # in run order
   - { id: kn-conformance-campaigns, group: campaigns, dir: acceptance/modules, env: { TARGETS: kn-campaigns }, probes: { conformance.sh: 41 } }
   # Bulk record jobs (spec p6/09; joined by spec p6/11 C9): acceptance/automation's bulk-jobs.spec.ts.
   - { id: kn-bulk-jobs, group: bulk-jobs, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-09", cases: 38, timeout: 1800 }
+  # P6.16: the runner's Stripe capture proxy verifies exact fixed return fields and the
+  # Stripe mock's idempotency behavior; uses the Phase 4 billing/module fixture and admin token.
+  - { id: kn-billing-external-return, group: billing-external-return, dir: acceptance/modules, fixture: kn-modules, grep: "@p6-16", cases: 7, timeout: 1800, env: { STRIPE_CAPTURE_URL: "http://127.0.0.1:12112" } }
+  - { id: kn-conformance-billing-external-return, group: billing-external-return, dir: acceptance/modules, env: { TARGETS: kn-billing }, probes: { conformance.sh: 53 } }
 exclude:
   - case: "acceptance/modules/conformance-files.sh › *"
     topologies: [all-in-one]

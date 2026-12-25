@@ -2553,6 +2553,23 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         assert!(flags.is_empty(), "{name} sets {BILLING_INSECURE_HTTP}: {flags:?}");
         let mocks = mentions_of(&file, STRIPE_MOCK);
         assert!(mocks.is_empty(), "{name} names {STRIPE_MOCK}: {mocks:?}");
+        // P6.16's Stripe request recorder is only the runner in the Phase 6+ gate stack (the
+        // Phase 6 overlays are cumulative). It forwards to the same mock, never to Stripe.
+        let phase_six = PHASE_SIX_GATE_OVERLAYS.iter().any(|(overlay, _)| *overlay == name);
+        let capture = mentions_of(&file, "module-fixture:12112");
+        if phase_six {
+            assert_eq!(
+                env(&file, "kn-billing", "KN_BILLING_STRIPE_API_BASE"),
+                "http://module-fixture:12112",
+                "{name}: billing reaches the gate-only Stripe recorder"
+            );
+        } else {
+            assert!(
+                capture.is_empty(),
+                "{name} names the gate-only Stripe recorder: {capture:?}"
+            );
+        }
+
         if gates.contains(&name.as_str()) {
             continue;
         }
