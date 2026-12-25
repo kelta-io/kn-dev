@@ -67,7 +67,9 @@ def test_listing(path):
     if linked.returncode != 0 or "not found" in linked.stdout + linked.stderr:
         raise ValueError(f"migration target test has unavailable shared libraries:\n{linked.stdout}{linked.stderr}")
     listing = subprocess.check_output([str(path), "--list"], text=True)
-    tests = {line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")}
+    # The build runner's system Python predates str.removesuffix (Python 3.9).
+    suffix = ": test"
+    tests = {line[:-len(suffix)] for line in listing.splitlines() if line.endswith(suffix)}
     missing = REQUIRED_TESTS - tests
     if missing:
         raise ValueError(f"migration target harness missing required tests: {sorted(missing)}")
