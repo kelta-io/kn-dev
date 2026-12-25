@@ -467,10 +467,12 @@ export class SourceFixture {
     this.source.execute(['BEGIN;', ...statements, 'COMMIT;'].join('\n'));
   }
 
-  invoke(converter, command, { tenant = SELECTED_TENANT, tag = SOURCE_TAG, synthetic = true } = {}) {
+  invoke(converter, command, { tenant = SELECTED_TENANT, tag = SOURCE_TAG, synthetic = true, artifact, artifactKeyFile } = {}) {
     // Only fixture loopback connections are supplied, never read ambient source/target DSNs.
     const args = [command, '--source-tag', tag, '--tenant', tenant];
     if (synthetic) args.push('--synthetic');
+    if (artifact) args.push('--artifact', artifact);
+    if (artifactKeyFile) args.push('--artifact-key-file', artifactKeyFile);
     return run(converter, args, {
       env: { PATH: process.env.PATH, KN_MIGRATION_SOURCE_DSN: this.sourceDsn, KN_MIGRATION_TARGET_DSN: this.targetDsn },
       allowFailure: true,

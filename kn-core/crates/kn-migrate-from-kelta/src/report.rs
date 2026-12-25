@@ -60,6 +60,8 @@ pub(crate) struct Report {
     pub(crate) source: Option<SourceEvidence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) census: Option<Census>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) diagnostic_artifact: Option<ArtifactEvidence>,
 }
 
 impl Report {
@@ -71,6 +73,7 @@ impl Report {
             blockers: Vec::new(),
             source: None,
             census: None,
+            diagnostic_artifact: None,
         }
     }
 
@@ -78,4 +81,13 @@ impl Report {
         self.status = "blocked";
         self.blockers.push(blocker);
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ArtifactEvidence {
+    pub(crate) run_id: uuid::Uuid,
+    pub(crate) row_count: u64,
+    pub(crate) dataset_count: usize,
+    pub(crate) integrity_verified: bool,
 }

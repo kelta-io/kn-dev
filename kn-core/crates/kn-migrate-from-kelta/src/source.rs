@@ -1,6 +1,7 @@
 //! Source contract and census. Dynamic identifiers come only from the immutable schema contract
 //! or verified catalog entries from the selected tenant's physical schema. Data values are bound.
 
+mod export;
 mod physical;
 mod plan;
 mod schema;
@@ -83,6 +84,25 @@ impl Release {
         })
     }
 }
+
+impl Release {
+    pub(crate) fn accepts_evidence(&self, tag: &str, commit: &str, digest: &str) -> bool {
+        if self.tag != tag || self.commit != commit {
+            return false;
+        }
+        [&self.fresh_history, &self.baseline_history].iter().any(|history| {
+            serde_json::to_vec(history).ok().is_some_and(|encoded| {
+                let expected: String = Sha256::digest(encoded)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                expected == digest
+            })
+        })
+    }
+}
+
+pub(crate) use export::diagnostic;
 
 pub(crate) async fn inspect(
     tx: &mut Transaction<'_, Postgres>,

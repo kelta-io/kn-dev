@@ -4277,13 +4277,17 @@ dependencies = [
 name = "kn-migrate-from-kelta"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "clap",
+ "futures",
  "kn-config",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
  "tokio",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
