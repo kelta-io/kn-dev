@@ -289,7 +289,10 @@ jobs:
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/kn-migration-target-build.jsonl"
-          cargo test --locked -p kn-core --lib --no-run --message-format=json > "$output"
+          if ! cargo test --locked -p kn-core --lib --no-run --message-format=json > "$output"; then
+            jq -r 'select(.reason == "compiler-message") | .message.rendered // empty' "$output" >&2
+            exit 1
+          fi
           binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "kn_core" and .profile.test and .executable != null) | .executable' "$output")
           test -x "$binary"
           echo "KN_MIGRATION_TARGET_TEST_BINARY=$binary" >> "$GITHUB_ENV"
@@ -303,6 +306,15 @@ jobs:
           set -euo pipefail
           export KN_TEST_DB_KEY="phase7-artifact-target-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           trap 'scripts/test-db.sh down' EXIT
+          # Use the same pinned yq image as the CI workflow contract checks; the hosted
+          # runner's preinstalled yq implementation/version need not be assumed.
+          mkdir -p "$RUNNER_TEMP/kn-phase7-tools"
+          cat > "$RUNNER_TEMP/kn-phase7-tools/yq" <<'SH'
+          #!/bin/sh
+          exec docker run --rm -i docker.io/mikefarah/yq:4.54.1@sha256:4b3d9475d65571d28cbb19544d3820ec2945e4c8b2f18279394282b8dc3a592e "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/kn-phase7-tools/yq"
+          export PATH="$RUNNER_TEMP/kn-phase7-tools:$PATH"
           eval "$(scripts/test-db.sh up)"
           npm run target:rehearsal --prefix acceptance/migration
 
