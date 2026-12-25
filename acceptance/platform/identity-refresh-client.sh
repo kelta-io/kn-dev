@@ -223,10 +223,20 @@ jq -rj '.refresh_token | strings' "$WORK/tokens" >"$WORK/refresh"
 rm -f "$WORK/tokens"
 api=(-H @"$WORK/auth.h" -H 'Accept: application/vnd.api+json')
 
-# 2. The clients, and the copy of the template.
-setting="$api_base/api/admin/settings/identity.clients"
-status="$(http "$WORK/clients" GET "$setting" "${api[@]}")"
-[[ "$status" == 200 ]] || die "GET $setting answered $status ($(jq -c '.errors // empty' "$WORK/clients" 2>/dev/null)): is $PLATFORM_USERNAME a platform admin, and does core know kn-identity's settings?"
+# 2. Edit the stored platform value when it exists. The effective settings endpoint may
+# still serve the old resolved value on another replica after a previous fixture write.
+# Reading that value and PATCHing the stored row can discard previously registered clients.
+values="$api_base/api/admin/setting-values"
+status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=identity.clients&filter%5Bscope%5D=platform" "${api[@]}")"
+[[ "$status" == 200 ]] || die "GET $values answered $status ($(jq -c '.errors // empty' "$WORK/values" 2>/dev/null))"
+id="$(jq -r '[.data[]? | select(.attributes.key == "identity.clients" and .attributes.scope == "platform")][0].id // empty' "$WORK/values")"
+if [[ -n "$id" ]]; then
+  jq -c --arg id "$id" '{data: (.data[] | select(.id == $id))}' "$WORK/values" >"$WORK/clients"
+else
+  setting="$api_base/api/admin/settings/identity.clients"
+  status="$(http "$WORK/clients" GET "$setting" "${api[@]}")"
+  [[ "$status" == 200 ]] || die "GET $setting answered $status ($(jq -c '.errors // empty' "$WORK/clients" 2>/dev/null)): is $PLATFORM_USERNAME a platform admin, and does core know kn-identity's settings?"
+fi
 jq -e '.data.attributes.value | type == "array"' "$WORK/clients" >/dev/null || die "identity.clients is not a list"
 TEMPLATE="$TEMPLATE_CLIENT_ID" REFRESH="$REFRESH_CLIENT_ID" SIGN_IN="$SIGN_IN_CLIENT_ID" NO_REFRESH="$NO_REFRESH_CLIENT_ID" jq -c '
   .data.attributes.value as $clients
@@ -255,12 +265,7 @@ callback_origin="$(jq -r '.callbackOrigin // empty' "$WORK/plan")"
 refresh_redirect="$callback_origin/$suites_slug/auth/callback"
 
 # 3. The platform value. Unchanged when the client is already there as this script writes it.
-values="$api_base/api/admin/setting-values"
 write_clients() {
-  local id
-  status="$(http "$WORK/values" GET "$values?filter%5Bkey%5D=identity.clients&filter%5Bscope%5D=platform" "${api[@]}")"
-  [[ "$status" == 200 ]] || die "GET $values answered $status ($(jq -c '.errors // empty' "$WORK/values" 2>/dev/null))"
-  id="$(jq -r '[.data[]? | select(.attributes.key == "identity.clients" and .attributes.scope == "platform")][0].id // empty' "$WORK/values")"
   if [[ -n "$id" ]]; then
     status="$(jq -c --arg id "$id" '{data: {type: "setting-values", id: $id, attributes: {value: .next}}}' "$WORK/plan" \
       | http "$WORK/written" PATCH "$values/$id" "${api[@]}" -H 'Content-Type: application/vnd.api+json' --data-binary @-)"
