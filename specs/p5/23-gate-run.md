@@ -7,6 +7,15 @@
 > (D2's decision, #722) adds one security path, `compose/oidf/` (the TLS front's test-only CA and
 > leaf). Open: the gate itself (§10 PR 4's diagnostics, then PR 5, the pair and exit, C14):
 > `reports/p5-gate.json` is not committed yet.
+> **Exit recheck (2026-12-25):** the current green platform `fd39cc7c` was pinned by #1142
+> (`distribution.yaml`, phase 9). The [initial Phase 5 pair](https://github.com/kelta-io/kn-dev/actions/runs/51803457559)
+> stopped on all-in-one during fixture sign-in after the refresh-client helper removed the registered gate clients.
+> #1144 fixed that fixture and added a regression test. The [retried pair](https://github.com/kelta-io/kn-dev/actions/runs/51806211341),
+> tests commit `88a293bc5753d54197d2bf3ea59c81959e4f17ad`, passed preflight and the refresh-client setup on both topologies,
+> then failed in tenant-user fixture setup after the kn-mcp install. Split received 503 reading the Standard User profile
+> (core logged `authorization is converging`); all-in-one received 503 creating the connected-app delegate profile.
+> No acceptance suite ran in either topology of the retry, and no passing pair was produced. C14's exit remains open;
+> resolve the post-install authorization convergence failure and rerun the pair before closing this phase.
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and
