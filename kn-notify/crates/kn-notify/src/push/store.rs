@@ -90,7 +90,7 @@ pub async fn register(tx: &mut TenantTx<'_>, input: Registration<'_>) -> Result<
         .execute(tx.conn())
         .await?;
     let others: i64 = sqlx::query_scalar(
-        "SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND NOT (app_id=$3 AND token=$4)",
+        "SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND NOT (app_id=$3 AND token IS NOT DISTINCT FROM $4)",
     )
     .bind(tenant)
     .bind(input.user)
@@ -130,7 +130,7 @@ pub async fn devices(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Device>, E
     let rows = sqlx::query(concat!(
         "SELECT ",
         device_columns!(),
-        " FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id"
+        " FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY created_at,id"
     ))
     .bind(tenant)
     .bind(user)
@@ -143,7 +143,7 @@ pub async fn devices(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Device>, E
 pub async fn unregister(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<bool, Error> {
     let tenant = tx.tenant().as_uuid();
     Ok(
-        sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
+        sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND platform<>'web'")
             .bind(tenant)
             .bind(user)
             .bind(id)
@@ -158,7 +158,7 @@ pub async fn unregister(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<b
 pub async fn device_locale(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<String>, Error> {
     let tenant = tx.tenant().as_uuid();
     Ok(sqlx::query_scalar(
-        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY updated_at DESC,id DESC LIMIT 1",
+        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY updated_at DESC,id DESC LIMIT 1",
     )
     .bind(tenant)
     .bind(user)
@@ -184,7 +184,7 @@ pub struct Target {
 pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, Error> {
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
-        "SELECT id,token,environment,app_id,platform FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id",
+        "SELECT id,token,environment,app_id,platform FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY created_at,id",
     )
     .bind(tenant)
     .bind(user)
@@ -206,7 +206,7 @@ pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, E
 /// Deletes a device APNs called gone, if it still holds that token.
 pub async fn prune(tx: &mut TenantTx<'_>, id: Uuid, token: &Secret<String>) -> Result<(), Error> {
     let tenant = tx.tenant().as_uuid();
-    sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND id=$2 AND token=$3")
+    sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND id=$2 AND token=$3 AND platform<>'web'")
         .bind(tenant)
         .bind(id)
         .bind(token.expose())

@@ -25,7 +25,10 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::Outcome;
-use crate::vault::store::{self, SealedRow};
+use crate::vault::{
+    store::{self, SealedRow},
+    web_push_store,
+};
 
 /// A DEK id as `status` prints it (32 hex, or hyphenated).
 pub(crate) fn parse_dek(text: &str) -> Option<DekId> {
@@ -153,7 +156,15 @@ macro_rules! within {
 pub async fn status_lines(db: &Db, keys: &FieldKeys, slug: Option<&str>) -> Result<Vec<VaultStatusLine>, BoxError> {
     let mut lines = Vec::new();
     for owner in owners(db, slug).await? {
-        let counts = within!(db, &owner, |tx| store::kid_counts(tx).await?);
+        let counts = within!(db, &owner, |tx| {
+            let mut counts: std::collections::BTreeMap<_, _> = store::kid_counts(tx).await?.into_iter().collect();
+            if let Tx::Tenant(tenant_tx) = tx {
+                for (kid, rows) in web_push_store::kid_counts(tenant_tx).await? {
+                    *counts.entry(kid).or_insert(0) += rows;
+                }
+            }
+            counts
+        });
         for (key_id, rows) in counts {
             let known = match parse_dek(&key_id) {
                 Some(id) => keys.is_known(owner.key_owner(), id).await,
@@ -246,12 +257,57 @@ pub async fn rewrap(
             }
         }
         remaining += within!(db, &owner, |tx| store::count_off_current(tx, &current).await?);
+        if let Owner::Tenant(tenant) = &owner {
+            remaining += rewrap_web_push(db, keys, tenant, &current, limit, out).await?;
+        }
     }
     if slug.is_none() {
         remaining += super::module_keys::rewrap(db, keys, out).await?;
         remaining += super::certificate_keys::rewrap(db, keys, out).await?;
     }
     Ok(remaining)
+}
+
+/// Rotation of protected notification rows uses their exact persisted enrollment slot, preserving
+/// registrations and timestamps. An unreadable row remains counted until explicitly revoked.
+async fn rewrap_web_push(
+    db: &Db,
+    keys: &FieldKeys,
+    tenant: &Tenant,
+    current: &[u8],
+    limit: i64,
+    out: &mut impl Write,
+) -> Result<i64, BoxError> {
+    let scope = tenant.scope();
+    let mut after = Uuid::nil();
+    loop {
+        let mut tx = db
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:protection/web-push"))
+            .await?;
+        if !web_push_store::available(&mut tx).await? {
+            tx.commit().await?;
+            return Ok(0);
+        }
+        let rows = web_push_store::off_current(&mut tx, after, current, limit).await?;
+        let full = i64::try_from(rows.len()).is_ok_and(|n| n >= limit);
+        for row in rows {
+            after = row.id;
+            let sealed = match core_vault::web_push::Enrollment::restore(row.binding) {
+                Ok(enrollment) => enrollment.rewrap(keys, &row.envelope).await,
+                Err(error) => Err(error),
+            };
+            match sealed {
+                Ok(sealed) => web_push_store::reseal(&mut tx, row.id, row.revision, &sealed).await?,
+                Err(_) => writeln!(out, "unreadable: vault tenant {} web-push device {}", tenant.id, row.id)?,
+            }
+        }
+        if !full {
+            let remaining = web_push_store::count_off_current(&mut tx, current).await?;
+            tx.commit().await?;
+            return Ok(remaining);
+        }
+        tx.commit().await?;
+    }
 }
 
 /// The one vault secret `clear` removes.

@@ -1,6 +1,6 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; device registry, provider delivery, client integration and gate evidence pending.
+> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; protected internal enrollment registry staged; public enrollment, provider delivery, client integration and gate evidence pending.
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
@@ -73,8 +73,37 @@ The subscription validator requires a canonical HTTPS endpoint, an exact approve
 valid P-256 DH point and 16-byte auth secret. The tested enrollment envelope binds tenant, member,
 app, key version and public key, device id, registration revision and endpoint digest to the existing
 vault AEAD. A retiring key still opens its existing revision; a replacement key requires new
-consent. The registry must store revision-bound envelopes and integrate their DEK counts,
-rewrap and purge into protection before accepting registrations. Provider DNS/address pinning,
+consent. The registry stores revision-bound envelopes and includes their DEK counts and rewrap in protection before public registration is activated. Provider DNS/address pinning,
 RFC 8291 encryption and VAPID transport, guarded delivery retries and revocation, client worker,
-alerting channel/port upgrade and actual gate runs remain required. No Web Push subscription is
-persisted or sent by this foundation; the existing APNs/FCM paths are unchanged.
+alerting channel/port upgrade and actual gate runs remain required. The first foundation activates only public key discovery; no subscription is sent.
+
+
+## Protected registry increment
+
+Migration `kn-notify/0014_web_push_devices.sql` extends the existing RLS `notify.push_device`
+registry. Native rows still require native tokens and cannot hold browser material. Browser rows
+have no token and store a tenant/app-qualified endpoint digest, a fresh enrollment revision, the
+bound VAPID origin/version/public point and a protected `KV` envelope under the tenant vault DEK.
+A partial unique index on `(tenant_id, app_id, web_endpoint_digest)` prevents duplicate app
+endpoints. Core validates the live current key and registered app origin in the enrollment
+transaction, checks the active non-service member, and locks the shared member cap and endpoint
+before allocating or reusing the stable device id. A new registration, including owner movement,
+seals fresh ciphertext for the exact member and revision. The native registry and protected
+registry share the 20-device member cap. Exact member/app list and revocation return only safe
+metadata; provider removal is fenced by the original revision. Native delivery and API listing
+exclude browser rows until the public device contract and browser provider are enabled together.
+
+The vault protection status aggregates browser rows into the tenant's vault DEK counts, including
+unreadable rows. Rewrap restores the exact stored slot and reseals under the active key while
+holding the row lock, preserving the enrollment revision and timestamps. The key-destruction
+in-use check uses these same counts. Deleting an enrolled device removes its protected row;
+unreadable rows require explicit revocation or recovery. Protection tolerates a pre-0014 or absent
+notification schema, when browser rows cannot exist. No browser endpoint, DH point, auth secret,
+envelope or DER key is included in protection output or public device metadata.
+
+The internal registry has no public registration route yet. The public `platform=web` contract,
+verified signed-call integration, approved-provider DNS validation at enrollment and delivery,
+credential-use auditing for the enrollment route, guarded RFC 8291/VAPID transport, and client
+and alerting integration must land before exposing registration. This increment exercises storage,
+owner movement, revision fencing, native cap, tenant/app isolation and DEK rotation through the
+real PostgreSQL integration fixture. The provider and production gates remain required.
