@@ -204,6 +204,48 @@ debug = "line-tables-only"
 opt-level = 1
 debug = false
 
+# The library crates every kn-core test process runs at start: it parses, builds and checks the
+# embedded core package. Unoptimized, that was over half of a small test's CPU. `kn-core` stays at
+# 0: it is most of the compile, and CI compiles it on every change.
+[profile.dev.package.core-model]
+opt-level = 1
+
+[profile.dev.package.core-metadata]
+opt-level = 1
+
+[profile.dev.package.core-settings]
+opt-level = 1
+
+[profile.dev.package.core-catalogs]
+opt-level = 1
+
+[profile.dev.package.core-authz]
+opt-level = 1
+
+[profile.dev.package.kn-jsonapi]
+opt-level = 1
+
+[profile.dev.package.kn-rich-text]
+opt-level = 1
+
+[profile.dev.package.kn-service]
+opt-level = 1
+
+[profile.dev.package.kn-db]
+opt-level = 1
+
+[profile.dev.package.kn-audit]
+opt-level = 1
+
+[profile.dev.package.kn-outbox]
+opt-level = 1
+
+[profile.dev.package.kn-nats]
+opt-level = 1
+
+[profile.dev.package.kn-config]
+opt-level = 1
+
 [profile.dev.package.argon2]
 opt-level = 3
 

@@ -116,6 +116,46 @@ pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> 
     TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
 }
 
+/// [`migrated`], with `build` run once more on the template: every test that passes `name` gets a
+/// copy of what `build` left, so a fixture's tenants are provisioned once per Postgres server and
+/// not once per test (two tenants are over 20,000 statements).
+///
+/// `name` is part of the template's fingerprint, and `build`'s code is not: on a server that
+/// outlives a change to `build` or to provisioning (never CI's), start a new one
+/// (`scripts/test-db.sh up`). `build` runs before a test's own settings, so a test about
+/// provisioning itself provisions in the test.
+pub(crate) async fn migrated_with<B>(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    name: &str,
+    build: B,
+) -> TestDatabase
+where
+    B: AsyncFnOnce(&TestDatabase),
+{
+    let sets = [crate::schema::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, &template_extra(&format!("\n{name}")));
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        migrate(tdb).await;
+        build(tdb).await;
+    })
+    .await
+}
+
+/// The tenant `slug` of a [`migrated_with`] copy and its user `email`: their ids.
+pub(crate) async fn tenant_and_user(tdb: &TestDatabase, slug: &str, email: &str) -> (kn_db::TenantId, Uuid) {
+    let mut admin = tdb.admin().await;
+    let (tenant, user): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT t.id, u.id FROM tenant t JOIN platform_user u ON u.tenant_id = t.id WHERE t.slug = $1 AND u.email = $2",
+    )
+    .bind(slug)
+    .bind(email)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    (kn_db::TenantId::from_uuid(tenant).unwrap(), user)
+}
+
 /// The NATS server behind a test: a leased account of the per-host shared server, or a container
 /// of the test's own. Only a private one can be stopped, killed or restarted, and only a private
 /// one's monitor answers for this test alone.
@@ -1251,6 +1291,7 @@ impl Running {
                 field_keys,
                 outbound,
                 wasm: test_wasm_bootstrap(),
+                check_renderer: false,
                 warm_renderer: false,
                 key_directory: Some(key_directory),
                 module_lookup: module_lookup

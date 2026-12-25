@@ -37,7 +37,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::testing::{INTERNAL_TOKEN, Running, migrated, sqlstate};
+use crate::testing::{INTERNAL_TOKEN, Running, migrated_with, sqlstate, tenant_and_user};
 
 /// A client setting every scope may hold (default 20, minimum 1).
 const PAGE: &str = "query.page-size.default";
@@ -90,7 +90,7 @@ async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &
 }
 
 /// A new `PROFESSIONAL` tenant with core's package installed (as slice p1/06 will provision it).
-async fn add_tenant(_tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
+async fn add_tenant(db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
     let id = TenantId::generate();
     let schema = format!("t_{slug}");
     let mut tx = crate::testing::security_fixture_tx(db, &[id]).await;
@@ -100,26 +100,52 @@ async fn add_tenant(_tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectio
     let mut tx = db.begin_platform("package-install").await.unwrap();
     let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();
     emitter(db).await.outbox().commit_platform(tx, pending).await.unwrap();
-    TenantScope::new(id, SchemaName::parse(&schema).unwrap())
+    scope_of(id, slug)
 }
 
 /// An `ACTIVE` user of `tenant` with the package's System Administrator profile.
-async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) -> Uuid {
+async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) {
     let id = Uuid::now_v7();
     let tenant_id = tenant.id();
     let tenant_id = tenant_id.as_uuid();
     let db = tdb.db();
     let mut tx = crate::testing::security_fixture_tx(&db, &[tenant.id()]).await;
-    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'admin@example.test','INTERNAL','ACTIVE',now())").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,$3,'INTERNAL','ACTIVE',now())").bind(id).bind(tenant_id).bind(ADMIN_EMAIL).execute(tx.conn()).await.unwrap();
     // Kn-dev spec p9/02 C2: the profile is the root assignment's.
     sqlx::query("SELECT kn_test.root_profile($2, $1, (SELECT p.id FROM profile p WHERE p.tenant_id=$2 AND p.name='System Administrator'))").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
     tx.commit().await.unwrap();
-    id
+}
+
+/// The admins' email, in both tenants.
+const ADMIN_EMAIL: &str = "admin@example.test";
+
+/// The scope of the tenant `slug` [`add_tenant`] made.
+fn scope_of(id: TenantId, slug: &str) -> TenantScope {
+    TenantScope::new(id, SchemaName::parse(&format!("t_{slug}")).unwrap())
+}
+
+/// A migrated database with `alpha` and `beta` and their admins: a copy of one template.
+async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+    migrated_with(pool, connect, "settings::it two tenants", async |tdb| {
+        let db = tdb.db();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        for slug in ["alpha", "beta"] {
+            let tenant = add_tenant(&db, &registry, slug).await;
+            add_admin(tdb, &tenant).await;
+        }
+        // The installs' own versions and events are not what the tests count.
+        let mut admin = tdb.admin().await;
+        sqlx::raw_sql("DELETE FROM outbox; DELETE FROM platform_outbox; DELETE FROM record_version")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    })
+    .await
 }
 
 impl Fixture {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = provisioned(pool, connect).await;
         let db = tdb.db();
         let settings = over(&db);
         Self::with(tdb, db, settings).await
@@ -128,16 +154,9 @@ impl Fixture {
     /// The fixture on `db` and `settings` (not loaded yet).
     async fn with(tdb: TestDatabase, db: Db, settings: Settings) -> Self {
         let registry = Arc::new(crate::wiring::registry().unwrap());
-        let a = add_tenant(&tdb, &db, &registry, "alpha").await;
-        let b = add_tenant(&tdb, &db, &registry, "beta").await;
-        let admin_a = add_admin(&tdb, &a).await;
-        let admin_b = add_admin(&tdb, &b).await;
-        // The installs' own versions and events are not what the tests count.
-        let mut admin = tdb.admin().await;
-        sqlx::raw_sql("DELETE FROM outbox; DELETE FROM platform_outbox; DELETE FROM record_version")
-            .execute(&mut admin)
-            .await
-            .unwrap();
+        let (a, admin_a) = tenant_and_user(&tdb, "alpha", ADMIN_EMAIL).await;
+        let (b, admin_b) = tenant_and_user(&tdb, "beta", ADMIN_EMAIL).await;
+        let (a, b) = (scope_of(a, "alpha"), scope_of(b, "beta"));
         settings.load().await.unwrap();
         let service = SettingsService::new(
             db.clone(),
@@ -212,6 +231,16 @@ where
         }
         assert!(started.elapsed() < budget, "{what}: not within {budget:?}");
         tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = provisioned(pool, connect).await;
+    for slug in ["alpha", "beta"] {
+        tenant_and_user(&tdb, slug, ADMIN_EMAIL).await;
     }
 }
 
@@ -969,7 +998,7 @@ async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConn
 /// else the platform's.
 #[sqlx::test(migrations = false)]
 async fn statement_timeout_follows_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let tdb = migrated(pool, connect).await;
+    let tdb = provisioned(pool, connect).await;
     let (db, settings, _tenants) = super::connect(&tdb.database(), DbOptions::default()).unwrap();
     let f = Fixture::with(tdb, db, settings).await;
     async fn shown<'c>(conn: impl sqlx::PgExecutor<'c>) -> String {

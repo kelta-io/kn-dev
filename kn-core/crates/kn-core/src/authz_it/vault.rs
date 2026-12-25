@@ -185,6 +185,16 @@ fn hex(text: &str) -> String {
 
 /// Every table of every schema whose rows hold `canary`, as text or as the bytes of a `bytea`.
 pub(super) async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
+    tables_holding_any(h, &[canary]).await
+}
+
+/// [`tables_holding`] for any of `canaries`, in one pass over the tables.
+pub(super) async fn tables_holding_any(h: &Harness, canaries: &[&str]) -> Vec<String> {
+    assert!(!canaries.is_empty(), "nothing to look for");
+    let patterns: Vec<String> = canaries
+        .iter()
+        .flat_map(|canary| [format!("%{canary}%"), format!("%{}%", hex(canary))])
+        .collect();
     let mut admin = h.tdb.admin().await;
     let tables: Vec<(String, String)> = sqlx::query_as(
         "SELECT table_schema::text, table_name::text FROM information_schema.tables \
@@ -196,11 +206,9 @@ pub(super) async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
     let mut holding = Vec::new();
     for (schema, table) in tables {
         let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "SELECT count(*) FROM \"{schema}\".\"{table}\" t WHERE row_to_json(t)::text LIKE "
+            "SELECT count(*) FROM \"{schema}\".\"{table}\" t WHERE row_to_json(t)::text LIKE ANY("
         ));
-        query.push_bind(format!("%{canary}%"));
-        query.push(" OR row_to_json(t)::text LIKE ");
-        query.push_bind(format!("%{}%", hex(canary)));
+        query.push_bind(&patterns).push(")");
         let count: i64 = query.build_query_scalar().fetch_one(&mut admin).await.unwrap();
         if count > 0 {
             holding.push(format!("{schema}.{table}"));
@@ -211,6 +219,12 @@ pub(super) async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
 
 /// Every JetStream message (every stream) whose subject, headers or payload holds `canary`.
 pub(super) async fn messages_holding(h: &Harness, canary: &str) -> Vec<String> {
+    messages_holding_any(h, &[canary]).await
+}
+
+/// [`messages_holding`] for any of `canaries`, in one pass over the streams.
+pub(super) async fn messages_holding_any(h: &Harness, canaries: &[&str]) -> Vec<String> {
+    assert!(!canaries.is_empty(), "nothing to look for");
     let jetstream = h.nats.jetstream();
     let names: Vec<String> = jetstream.stream_names().try_collect().await.unwrap();
     let mut holding = Vec::new();
@@ -227,7 +241,7 @@ pub(super) async fn messages_holding(h: &Harness, canary: &str) -> Vec<String> {
                 message.headers,
                 String::from_utf8_lossy(&message.payload)
             );
-            if text.contains(canary) {
+            if canaries.iter().any(|canary| text.contains(canary)) {
                 holding.push(format!("{name}#{sequence}"));
             }
         }
@@ -313,12 +327,12 @@ async fn the_secret_reaches_no_stage_event_history_audit_or_log(pool: PgPoolOpti
     assert_eq!(audits.len(), 7, "{audits:?}");
     let audits = audited(&h, &h.b, &tested_id, 3).await;
     assert_eq!(audits.len(), 3, "{audits:?}");
+    assert_eq!(tables_holding_any(&h, &canaries).await, Vec::<String>::new());
+    assert_eq!(messages_holding_any(&h, &canaries).await, Vec::<String>::new());
     for canary in canaries {
         for answer in &answers {
             assert!(!answer.to_string().contains(canary), "{answer}");
         }
-        assert_eq!(tables_holding(&h, canary).await, Vec::<String>::new(), "{canary}");
-        assert_eq!(messages_holding(&h, canary).await, Vec::<String>::new(), "{canary}");
         let lines = lines.0.lock().unwrap();
         assert!(!lines.is_empty());
         assert!(lines.iter().all(|line| !line.contains(canary)), "{canary}");
@@ -1271,10 +1285,10 @@ async fn the_answer_body_is_never_stored(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(attributes(&answer)["code"], json!("OK"), "{answer}");
     let audits = audited(&h, &h.b, &id, 3).await;
     assert_eq!(audits.len(), 3, "{audits:?}");
+    assert_eq!(tables_holding_any(&h, &[canary, secret]).await, Vec::<String>::new());
+    assert_eq!(messages_holding_any(&h, &[canary, secret]).await, Vec::<String>::new());
     for value in [canary, secret] {
         assert!(!answer.to_string().contains(value), "{answer}");
-        assert_eq!(tables_holding(&h, value).await, Vec::<String>::new(), "{value}");
-        assert_eq!(messages_holding(&h, value).await, Vec::<String>::new(), "{value}");
         let lines = lines.0.lock().unwrap();
         assert!(lines.iter().all(|line| !line.contains(value)), "{value}");
     }
@@ -1460,7 +1474,7 @@ async fn platform_fetched(h: &Harness, id: &str) -> Value {
 
 /// Writes the platform value `key` through the platform settings route (an update when it has
 /// one).
-async fn platform_value(h: &Harness, key: &str, value: Value) -> (StatusCode, Value) {
+pub(super) async fn platform_value(h: &Harness, key: &str, value: Value) -> (StatusCode, Value) {
     let body =
         json!({"data": {"type": "setting-values", "attributes": {"scope": "platform", "key": key, "value": value}}});
     let values = platform_path(h, "setting-values");

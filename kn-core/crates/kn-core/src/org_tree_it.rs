@@ -22,13 +22,13 @@ use core_settings::TenantScopes as _;
 use core_tenancy::provision::PROVISION_TX;
 use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
 use kn_db::testing::TestDatabase;
-use kn_db::{Db, TenantId, TenantScope, TenantTx};
+use kn_db::{Db, TenantScope, TenantTx};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
 use crate::tenancy::CoreSegments;
-use crate::testing::migrated;
+use crate::testing::{migrated_with, tenant_and_user};
 
 mod assignments;
 mod hop;
@@ -112,21 +112,14 @@ impl Fixture {
 
     /// The fixture after `sql` ran as the platform, before the settings load.
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, sql: Option<&str>) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
         if let Some(sql) = sql {
             tdb.run_as_platform(sql).await;
         }
         let db = tdb.db();
-        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
-        settings.load().await.unwrap();
-        let registry = Arc::new(crate::wiring::registry().unwrap());
-        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
-        let emitter = crate::testing::emitter_on(&db).await;
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
-        let loader = Loader::new(registry.clone(), emitter.clone());
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
-        let a = provision(&db, &provisioner, &emitter, "tree-a", Mode::Rls).await;
-        let b = provision(&db, &provisioner, &emitter, "tree-b", Mode::PredicateOnly).await;
+        let (registry, pipeline, emitter, _) = parts(&db).await;
+        let a = provisioned(&tdb, &db, "tree-a", Mode::Rls).await;
+        let b = provisioned(&tdb, &db, "tree-b", Mode::PredicateOnly).await;
         Self {
             tdb,
             db,
@@ -311,7 +304,7 @@ impl Fixture {
     }
 }
 
-async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &str, mode: Mode) -> Tenant {
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &str) {
     let new = NewTenant {
         slug: slug.to_owned(),
         name: format!("Tenant {slug}"),
@@ -322,19 +315,57 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     };
     let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
     let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
-    let id = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
     emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+}
+
+/// Core's write path on `db`, as the fixture and its template use it.
+async fn parts(db: &Db) -> (Arc<SystemCollectionRegistry>, Pipeline, Emitter, Provisioner) {
+    let settings = crate::settings::over(db, &TenantRegistry::new(db.clone()));
+    settings.load().await.unwrap();
+    let registry = Arc::new(crate::wiring::registry().unwrap());
+    let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
+    let emitter = crate::testing::emitter_on(db).await;
+    let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+    let loader = Loader::new(registry.clone(), emitter.clone());
+    let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
+    (registry, pipeline, emitter, provisioner)
+}
+
+/// The name of the template [`provision_both`] builds.
+const TEMPLATE: &str = "org_tree_it two tenants";
+
+/// `tree-a` and `tree-b` provisioned on `tdb`.
+async fn provision_both(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let (_, _, emitter, provisioner) = parts(&db).await;
+    provision(&db, &provisioner, &emitter, "tree-a").await;
+    provision(&db, &provisioner, &emitter, "tree-b").await;
+}
+
+/// The tenant `slug` of a copy of [`provision_both`]'s template.
+async fn provisioned(tdb: &TestDatabase, db: &Db, slug: &str, mode: Mode) -> Tenant {
+    let (id, admin) = tenant_and_user(tdb, slug, &format!("admin@{slug}.example.com")).await;
     let scope = TenantRegistry::new(db.clone()).scope(id).await.unwrap().unwrap();
     Tenant {
         scope,
         root: id.as_uuid(),
         actor: Actor::User {
             tenant_id: id,
-            user_id: done.admin_user_id,
+            user_id: admin,
             via: None,
             credential: Default::default(),
         },
         mode,
+    }
+}
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
+    for slug in ["tree-a", "tree-b"] {
+        tenant_and_user(&tdb, slug, &format!("admin@{slug}.example.com")).await;
     }
 }
 

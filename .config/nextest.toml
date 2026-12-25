@@ -27,22 +27,28 @@ threads-required = "num-test-threads"
 filter = 'package(kn-core) & (test(schema::tests::) | test(startup::tests::) | test(wiring::tests::) | test(=metadata_docs_are_current))'
 priority = 90
 
-# Timing tests measure the code, not the runner: each runs with no other test beside it.
+# Timing tests measure the code, not the runner: each runs with no other test beside it. A shard
+# empties before such a test starts, so they run last, one after the other (`priority = -100`): it
+# empties once, not once per test.
 [[profile.default.overrides]]
 filter = 'package(core-events) & test(=config_propagation_p99_under_one_second)'
+priority = -100
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
 filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=settings::it::two_instances_see_write_within_budget))'
+priority = -100
 threads-required = "num-test-threads"
 
 # This test also checks an absolute one-second read budget during repeated rebuilds.
 [[profile.default.overrides]]
 filter = 'package(kn-core) & test(=authz_it::lifecycle_builds::a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall)'
+priority = -100
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
 filter = 'package(kn-core) & test(=authz_it::recovery::admin_reset_recreates_every_deleted_setup_row)'
+priority = -100
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]

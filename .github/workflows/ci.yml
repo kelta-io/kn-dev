@@ -523,10 +523,17 @@ jobs:
           CI: "true"
           FILTER: ${{ matrix.filter }}
           PARTITION: ${{ matrix.partition }}
+          WARM: ${{ matrix.warm_filter }}
         run: |
           set -euo pipefail
-          args=(--archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . --extract-to . --extract-overwrite
-                --profile ci --no-tests=pass --no-fail-fast -E "$FILTER")
+          common=(--archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . --extract-to . --extract-overwrite
+                  --profile ci --no-tests=pass --no-fail-fast)
+          # The template databases, side by side. The partitions run these tests again, so a failure
+          # here is reported there.
+          if [ -n "$WARM" ]; then
+            cargo nextest run "${common[@]}" -E "$WARM" || echo "::warning::a template database was not built ahead of the tests"
+          fi
+          args=("${common[@]}" -E "$FILTER")
           [ -z "$PARTITION" ] || args+=(--partition "$PARTITION")
           cargo nextest run "${args[@]}"
       - uses: ./.github/actions/test-services-stop

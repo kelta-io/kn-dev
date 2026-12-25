@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::Scopes;
 use crate::tenancy::CoreSegments;
-use crate::testing::migrated;
+use crate::testing::{migrated_with, tenant_and_user};
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
@@ -100,7 +100,29 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     (scope, done.admin_user_id)
 }
 
-/// One tenant, provisioned on a migrated database, with core's hooks wired.
+/// Core's write path on `db`, as the fixture and its template use it.
+async fn parts(db: &Db) -> (Arc<SystemCollectionRegistry>, Pipeline, Provisioner, Emitter) {
+    let settings = crate::settings::over(db, &TenantRegistry::new(db.clone()));
+    settings.load().await.unwrap();
+    let registry = Arc::new(crate::wiring::registry().unwrap());
+    let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
+    let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(db).await);
+    let loader = Loader::new(registry.clone(), emitter(db).await);
+    let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
+    (registry, pipeline, provisioner, emitter(db).await)
+}
+
+/// The name of the template [`provision_acme`] builds.
+const TEMPLATE: &str = "collections::it one tenant";
+
+/// `acme` provisioned on `tdb`.
+async fn provision_acme(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let (_, _, provisioner, emitter) = parts(&db).await;
+    provision(&db, &provisioner, &emitter, "acme").await;
+}
+
+/// One tenant, provisioned in the template, with core's hooks wired.
 pub(super) struct Fixture {
     pub(super) tdb: TestDatabase,
     pub(super) db: Db,
@@ -118,20 +140,14 @@ impl Fixture {
     }
 
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, sql: Option<&str>) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_acme).await;
         if let Some(sql) = sql {
             tdb.run_as_platform(sql).await;
         }
         let db = tdb.db();
-        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
-        settings.load().await.unwrap();
-        let registry = Arc::new(crate::wiring::registry().unwrap());
-        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter(&db).await);
-        let loader = Loader::new(registry.clone(), emitter(&db).await);
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
-        let emitter = emitter(&db).await;
-        let (scope, admin) = provision(&db, &provisioner, &emitter, "acme").await;
+        let (registry, pipeline, provisioner, emitter) = parts(&db).await;
+        let (id, admin) = tenant_and_user(&tdb, "acme", "admin@acme.example.com").await;
+        let scope = TenantRegistry::new(db.clone()).scope(id).await.unwrap().unwrap();
         Self {
             tdb,
             db,
@@ -480,6 +496,14 @@ fn items(lines: &[Value]) -> Vec<(String, String)> {
 }
 
 // --- Create, records, DDL in the write's transaction (R15, C1, C16, C19) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_acme).await;
+    tenant_and_user(&tdb, "acme", "admin@acme.example.com").await;
+}
 
 /// R15, C16: a new collection has its table and the four audit fields first; a new field is a
 /// column at once, writable and readable in the next transaction.

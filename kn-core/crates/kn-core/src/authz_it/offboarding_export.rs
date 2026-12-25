@@ -7,6 +7,7 @@ use std::io::Read as _;
 
 use super::apply_prereqs::pat;
 use super::node_admin::Tree;
+use super::vault::platform_value;
 use super::*;
 
 const OFFBOARDINGS: &str = "org-node-offboardings";
@@ -87,7 +88,7 @@ impl Harness {
 
     /// The offboarding's status once it leaves `EXPORTING`, and its error code.
     pub(super) async fn exported(&self, id: Uuid) -> (String, Option<String>) {
-        for _ in 0..600 {
+        for _ in 0..1_800 {
             let mut admin = self.tdb.admin().await;
             let row: (String, Option<String>) =
                 sqlx::query_as("SELECT status, error_code FROM org_node_offboarding WHERE tenant_id = $1 AND id = $2")
@@ -680,6 +681,10 @@ async fn quiesce_timeout_is_export_busy(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(h.parts_of(id).await, 0);
     sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
     drop(holder);
+    // Transaction ids are the server's, not the database's: another test's long transaction (a
+    // template's provisioning) also holds the retry's quiesce, so the retry waits the default.
+    let (status, body) = platform_value(&h, "org-tree.offboarding.quiesce-timeout-ms", json!(60_000)).await;
+    assert!(status.is_success(), "{status}: {body}");
     let retry = json!({"data": {"type": OFFBOARDINGS, "id": id, "attributes": {"status": "EXPORTING"}}});
     let (status, body) = h
         .call(

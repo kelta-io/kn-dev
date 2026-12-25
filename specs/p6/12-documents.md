@@ -846,7 +846,10 @@ changes; the rule's text above is changed in the PR that implements the note.
 - **C17's compile moved** as B1's note said: `core_documents::engine::startup_check` is the
   startup task `document renderer check` (digest, shape, no import, about 1 s); `Renderers::warm`
   is the background task `document renderer warm-up`. A test service does not warm (a `Wiring`
-  seam, `warm_renderer`), so kn-core's tests do not each spend a minute compiling.
+  seam, `warm_renderer`), so kn-core's tests do not each spend a minute compiling. Nor does it run
+  the shape check (`check_renderer`): validating the 38 MB component was half the CPU of every test
+  that starts a service. `the_vendored_renderer_passes_the_startup_check` runs the check on the same
+  bytes, and `kn`'s process tests run it as `serve` does. The digest is checked in both.
 - **C18's check** is `core_wasm::render::check`: the pool's per-component maxima and no import,
   with no static code caps (a first-party guest; the renderer's 30 MB of code is over the module
   caps). `the_renderer_compiles_at_startup` and `a_renderer_over_the_pool_maxima_refuses_to_start`

@@ -745,7 +745,7 @@ profile's `default-filter`; a test that needs a database or NATS never does.
 Run kn-core's tests from the kn-dev root with `-p`, never the whole workspace (disk):
 `cargo nextest run -p kn-core`, or `-p core-authz` etc. for one crate;
 `python3 scripts/affected.py --base origin/main` prints the set a change affects. In CI kn-core is
-the `core` group: three `Rust tests (core k/3)` partitions of `ci.yml`. The nightly
+the `core` group: six `Rust tests (core k/6)` partitions of `ci.yml`. The nightly
 (`nightly.yml`) runs the whole workspace, ignored tests included.
 
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
@@ -757,7 +757,14 @@ core's migrate job migrated once per Postgres server and distribution set (`prov
 named from `migrations_fingerprint` and `testing::template_extra`: the crate version, the test
 fixtures and the hash of the process's distribution set, so a test that loads kn-notify or a
 module fixture before `migrated()` gets its own template, whichever test builds one first; copies
-share the template's app role, so a test must not alter it). Always pass `migrations = false`: without it sqlx applies `migrations/`
+share the template's app role, so a test must not alter it). A fixture that needs provisioned
+tenants uses `testing::migrated_with(pool, connect, "<name>", build)`: `build` provisions them once,
+in a template of its own, and each test reads them back with `testing::tenant_and_user`. Provisioning
+two tenants per test is over 20,000 statements and took most of such a test's time, so provision in
+the test only when provisioning is what it tests (`tenancy::it`). `build`'s code is not in the
+fingerprint: after you change it, or provisioning, restart the test database. A new template also needs a
+`builds_the_template` test beside its fixture: each CI core shard runs all of them side by side
+before its own tests (`warm_filter` in `monorepo/affects.toml`), so no test waits for a template. Always pass `migrations = false`: without it sqlx applies `migrations/`
 itself, as the superuser.
 
 `testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS

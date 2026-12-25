@@ -48,7 +48,7 @@ use uuid::Uuid;
 
 use crate::collections::Scopes;
 use crate::tenancy::CoreSegments;
-use crate::testing::{NatsHost, Running, migrated, nats, private_nats};
+use crate::testing::{NatsHost, Running, migrated_with, nats, private_nats, tenant_and_user};
 
 const PLATFORM: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const JSON_API: &str = "application/vnd.api+json";
@@ -106,7 +106,7 @@ fn epoch_seconds() -> i64 {
     .unwrap()
 }
 
-async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> T {
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> (TenantId, Uuid) {
     let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
     let new = NewTenant {
         slug: slug.to_owned(),
@@ -119,11 +119,43 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     let done = provisioner.provision(&mut tx, &PLATFORM, None, new).await.unwrap();
     let id = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
     emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
-    T {
-        id,
-        slug,
-        admin: done.admin_user_id,
-    }
+    (id, done.admin_user_id)
+}
+
+/// Core's write path on `db`, as the harness and its template use it.
+async fn parts(db: &Db) -> (Arc<SystemCollectionRegistry>, Emitter, Pipeline, Provisioner) {
+    let settings = crate::settings::over(db, &TenantRegistry::new(db.clone()));
+    settings.load().await.unwrap();
+    let registry = Arc::new(crate::wiring::registry().unwrap());
+    let emitter = crate::testing::emitter_on(db).await;
+    let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
+    let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
+    let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+    let loader = Loader::new(registry.clone(), emitter.clone());
+    let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
+    (registry, emitter, pipeline, provisioner)
+}
+
+/// The name of the template [`provision_both`] builds.
+const TEMPLATE: &str = "realtime::it two tenants";
+
+/// `acme` and `globex` provisioned on `tdb`, `acme`'s admin granted platform admin.
+async fn provision_both(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let (_, emitter, _, provisioner) = parts(&db).await;
+    let (acme, admin) = provision(&db, &provisioner, &emitter, "acme").await;
+    provision(&db, &provisioner, &emitter, "globex").await;
+    let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
+    let granted = core_authz::grant::grant_platform_admin(&emitter, &mut tx, acme, admin)
+        .await
+        .unwrap();
+    emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+}
+
+/// The tenant `slug` of a copy of [`provision_both`]'s template.
+async fn provisioned(tdb: &TestDatabase, slug: &'static str) -> T {
+    let (id, admin) = tenant_and_user(tdb, slug, &format!("admin@{slug}.example.test")).await;
+    T { id, slug, admin }
 }
 
 async fn connect_nats(server: &NatsHost) -> Nats {
@@ -163,27 +195,14 @@ impl Harness {
     }
 
     async fn build(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)], private: bool) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
         for (key, value) in settings {
             tdb.run_as_platform(&platform_setting(key, value)).await;
         }
         let db = tdb.db();
-        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
-        settings.load().await.unwrap();
-        let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = crate::testing::emitter_on(&db).await;
-        let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
-        let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
-        let loader = Loader::new(registry.clone(), emitter.clone());
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
-        let a = provision(&db, &provisioner, &emitter, "acme").await;
-        let b = provision(&db, &provisioner, &emitter, "globex").await;
-        let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
-        let granted = core_authz::grant::grant_platform_admin(&emitter, &mut tx, a.id, a.admin)
-            .await
-            .unwrap();
-        emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+        let (registry, emitter, pipeline, _) = parts(&db).await;
+        let a = provisioned(&tdb, "acme").await;
+        let b = provisioned(&tdb, "globex").await;
         let (server, nats) = if private { private_nats().await } else { nats().await };
         let running = Running::start(db.clone(), nats).await;
         running.wait_ready().await;
@@ -598,6 +617,14 @@ async fn quiet(ws: &mut Ws) {
 }
 
 // --- Handshake (C1, C9, D10) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
+    assert_ne!(provisioned(&tdb, "acme").await.id, provisioned(&tdb, "globex").await.id);
+}
 
 /// C1: without `kn.realtime.v1` the handshake answers `400` with the envelope; without an upgrade
 /// `400`; an assertion without the credential claims (an `http` route's) `401`.

@@ -357,8 +357,10 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
 2. **Sharding by package group, then by partition.** The `Rust tests` matrix is built from the
    affected set:
    - one shard per affected group: `core`, `identity`, `edge`, `notify`, `sdk`, `kn`;
-   - `core` and `kn` further split with `cargo nextest run --partition hash:<k>/<n>`: `core` n=3,
-     `kn` n=2.
+   - `core` and `kn` further split with `cargo nextest run --partition hash:<k>/<n>`: `core` n=6,
+     `kn` n=2. `core` began at n=3; on 2026-12-23 its shards took 25–29 minutes, each at its
+     8-test cap throughout, past the target below, so it doubled. Each partition first runs the group's `warm_filter`: the
+     tests that build the fixtures' template databases, which its other tests would queue behind.
 
    **As built, the shards compile once.** The `Rust build` job builds one `cargo nextest archive`
    of every package a shard tests, and each shard runs its own `package(...)` filter and partition
@@ -397,7 +399,7 @@ replaced on 2026-11-16 by three shared size classes for every kelta-io job, Java
 `kelta-small`; `TypeScript`, `Browser`, `Wasm guests`, `Formula WASM`, `CLI binaries`, the stand-in,
 the clock and the image builds on `kelta-medium`; and every Rust compile or test job (`Rust lint`,
 `Rust build`, `Rust doc tests`, the `Rust tests` shards, `SDK semver`) on `kelta-large`. A
-`kn-core/crates/core-authz` change starts 7 shards (core×3, identity, notify, kn×2; `affected.py
+`kn-core/crates/core-authz` change starts 10 shards (core×6, identity, notify, kn×2; `affected.py
 --paths`), after lint, build and doc tests: the 10 `kelta-large` runners are shared with
 kelta-io/kelta's jobs and the gate.
 

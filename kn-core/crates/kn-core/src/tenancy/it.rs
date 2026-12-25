@@ -261,6 +261,18 @@ impl Fixture {
 }
 
 // --- Provisioning (C1, C6–C8, C17, C21, C26) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let tenants: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant")
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(tenants, 0);
+}
 
 /// C7: a slug too long for `t_<slug>` keeps 54 characters and ends with a hash, so the name fits
 /// Postgres' 63 and two long slugs sharing a prefix do not collide.

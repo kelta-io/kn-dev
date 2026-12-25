@@ -43,7 +43,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **Rust.** `Rust lint` (fmt, clippy `-D warnings` on the affected packages, `cargo deny` on a
   manifest or lock change); `Rust build` (one `cargo nextest archive` of every package a shard
   tests); `Rust doc tests`; `Rust tests (<shard>)`, one per affected group of `affects.toml`
-  (`sdk`, `core` in 3 partitions, `identity`, `edge`, `notify`, `ui-core`, `kn` in 2), each running its own
+  (`sdk`, `core` in 6 partitions, `identity`, `edge`, `notify`, `ui-core`, `kn` in 2), each running its own
   filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
   the `fast` nextest profile first. All on `kelta-large`, with `sccache` on the homelab's S3 store
   (`.github/actions/rust-setup`; release images never use it).

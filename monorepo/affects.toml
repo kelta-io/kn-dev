@@ -262,10 +262,13 @@ nats = false
 fetch_sources = true
 [groups.core]
 area = "kn-core"
-partitions = 3
+partitions = 6
 postgres = true
 nats = false
 fast_profile = "fast"
+# The tests that build the fixtures' template databases: each partition runs them all at once, before
+# its own tests, which would otherwise queue behind whichever of them needs a template first.
+warm_filter = "package(kn-core) & test(/::builds_the_template$/)"
 [groups.identity]
 area = "kn-identity"
 partitions = 1

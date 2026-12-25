@@ -235,6 +235,7 @@ pub fn service(
             outbound,
             module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
             wasm,
+            check_renderer: true,
             warm_renderer: true,
             key_directory: Some(key_directory),
         },
@@ -272,6 +273,11 @@ pub(crate) struct Wiring {
     pub(crate) module_lookup: core_modules::call::SharedLookup,
     /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
     pub(crate) wasm: core_wasm::Bootstrap,
+    /// Check the vendored document renderer's shape and imports before ready (kn-dev spec p6/12
+    /// C17, C18): `serve` does; a test service does not. The bytes are compiled in and pinned by
+    /// digest (checked either way), and validating 38 MB of wasm was half the CPU of a test that
+    /// starts a service. `core_documents::engine` tests the check, and `kn`'s process tests run it.
+    pub(crate) check_renderer: bool,
     /// Compile the document renderer in the background once ready (kn-dev spec p6/12, build
     /// notes B1): `serve` does; a test service, which never renders unless its test asks, does
     /// not, so the compile pool and the test's CPU are not spent on a 30 s compile.
@@ -326,6 +332,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         outbound,
         module_lookup,
         wasm,
+        check_renderer,
         warm_renderer,
         key_directory,
     } = wiring;
@@ -1457,7 +1464,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             }
         }))
         .startup_task(startup::search_database_settings(db.clone()))
-        .startup_task(startup::document_renderer())
+        .startup_task(startup::document_renderer(check_renderer))
         .background_task(BackgroundTask::restartable(startup::RENDERER_WARM_UP, move |cancel| {
             let renderers = Arc::clone(&renderers);
             async move {
