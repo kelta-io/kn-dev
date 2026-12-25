@@ -4,7 +4,7 @@ Phase 7 moves one tenant at a time after their required functionality and produc
 
 | Slice | Status | Contract |
 |---|---|---|
-| 01 — Converter and acceptance gate | Draft for review | [Tenant migration converter and acceptance gate](01-tenant-converter.md) |
+| 01 — Converter and acceptance gate | Design decisions 1–5 approved; implementation pending | [Tenant migration converter and acceptance gate](01-tenant-converter.md) |
 | Operational readiness | Pending proof | External identity/edge review, backup/restore rehearsal, runbooks, alerting and dashboards |
 | Tenant client port, rehearsal and cutover | Per-tenant pending evidence | P7.01 §7 |
 

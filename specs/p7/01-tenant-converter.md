@@ -1,6 +1,6 @@
 # P7.01 — Tenant migration converter and acceptance gate
 
-> **Status:** Draft for Craig's review. Converter and gate implementation, independent security review, rehearsal and cutover evidence pending.
+> **Status:** Design decisions 1–5 approved by Craig on 2026-12-25. Converter and gate implementation, decision 6, independent security review, rehearsal and cutover evidence pending.
 > **Repos:** kn-dev (kn-core, kn-identity, kn-sdk-rust, acceptance), tenant client/module repos and homelab-argo for their own integration and routing work.
 > **Reference examined:** kelta-io/kelta commit `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`; the checkout contains Flyway migration V227. Read-only deployment metadata identifies deployed source commit `8c7ea76e978892002741c76c426acbaf84186321` (through V227). Existing release tags v0.1.0 and v0.2.0 cannot name that source version (v0.2.0 ends at V206). The dedicated non-release migration-source ref `migration-source/v227-8c7ea76` now identifies the deployed candidate without triggering legacy release automation. A verified immutable source tag (or that dedicated tag) and complete installed migration checksum manifest are prerequisites. An isolated restored clone reported installed V227 and healthy cluster; its restoration is evidence for initial rehearsal only. Its 67 successful history rows comprise the legacy `BASELINE@92` marker and 66 SQL migrations (V162–V227). The 66 SQL checksums match the deployed source tag, with zero failed migrations. The tagged reference's migration README documents V1’s flattened baseline for fresh installs and `BASELINE@92` for existing production; these are two explicitly supported history paths, each with the same V162–V227 suffix and separately verified schema parity.
 
@@ -128,7 +128,9 @@ The private run manifest identifies source/target tenant and environment fingerp
 | Source sandbox/sample and coupled tenants | Recreate sandbox/sample; coupled data or clients require a separately approved coordinated move, with no cross-tenant query/export in the single-tenant tool. |
 | Unimplemented feature and unsupported mapping | Block affected tenant's gate. An approved retirement must record feature, scope, counts, rationale, archival/recovery and authorization; exclusions are not generated automatically. |
 
-## 5. Decisions for spec review
+## 5. Design decisions
+
+Craig approved decisions 1–5 as written on 2026-12-25. Decision 6 remains open for the per-tenant rehearsal and cutover.
 
 1. Approve the generic staged CLI and target journal/identity map contract. Reuse the built-in provisioning/loader, purpose-scoped converter actor, tenant DB/DDL and crypto libraries. No new public import endpoint. Use PostgreSQL transactional stage receipts plus digest-checked object staging.
 2. Approve an immutable release manifest generated from the deployed legacy source and both explicitly supported Flyway history paths; candidate deployment is identified by dedicated migration-source ref `migration-source/v227-8c7ea76`. Verify its immutable resolved commit against deployment/image identity, fresh clone history and full checksum manifest before adding it to the converter support allowlist.
