@@ -348,6 +348,7 @@ impl Api {
             node: binding.node,
 
             org_node,
+            app: assertion.app,
             values,
         })
     }
@@ -529,6 +530,8 @@ pub(crate) struct Caller {
 
     /// The node of the caller's binding (`nid`, kn-dev spec p9/08 R19); `None` at the root.
     pub(crate) org_node: Option<Uuid>,
+    /// Client id from the verified connected-app assertion, when one is present.
+    pub(crate) app: Option<String>,
     pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {
@@ -649,6 +652,7 @@ pub fn public(state: Arc<Api>) -> Routes {
         .post_api("/{slug}/api/notify/email-messages", &NONE, send)
         .get_api("/{slug}/api/notify/email-messages/{id}", &GET, get)
         // Push (kn-dev spec p8/02 R52; kn-protocol `openapi/notify/push.yaml`).
+        .get_api(push::api::WEB_PUSH_KEYS, &NONE, push::api::web_push_key)
         .get_api(push::api::DEVICES, &NONE, push::api::list_devices)
         .post_api(push::api::DEVICES, &NONE, push::api::register_device)
         .delete_api(push::api::DEVICE, &NONE, push::api::delete_device)

@@ -3360,6 +3360,19 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/web-push-keys/{appId}",
+      "operationId": "getWebPushKey",
+      "caller": "member",
+      "file": "openapi/notify/push.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The signed connected app's public VAPID key."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/oidc-provider-discoveries",
       "operationId": "createOidcProviderDiscovery",

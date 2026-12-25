@@ -646,6 +646,40 @@ impl Client {
         )
         .ok_or(VaultError::Refused(Refusal::Unavailable))
     }
+    /// Read a current VAPID key's public properties from the tenant/app guarded vault capability.
+    /// The internal answer must have no private material on a current key request.
+    pub async fn web_push_current(
+        &self,
+        tenant: Uuid,
+        app_id: &str,
+        timeout: Duration,
+    ) -> Result<core_vault::web_push::Properties, VaultError> {
+        use core_vault::web_push::{KeyState, Properties, TYPE};
+        let body = serde_json::json!({"tenantId":tenant,"appId":app_id}).to_string();
+        let bytes = self
+            .capability_read("notify.web-push", body, timeout)
+            .await?;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Answer {
+            #[serde(rename = "credential")]
+            _credential: String,
+            credential_type: String,
+            properties: Value,
+            #[serde(rename = "secret")]
+            _secret: EmptySecret,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct EmptySecret {}
+        let answer: Answer = serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        if answer.credential_type != TYPE {
+            return Err(VaultError::Refused(Refusal::Unavailable));
+        }
+        Properties::parse(&answer.properties)
+            .filter(|p| p.app_id == app_id && p.state == KeyState::Current)
+            .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
     /// One connector call through core's `POST /internal/notify/connector-calls` (kn-dev spec
     /// p10/13 R6, D3): the tenant is in the body, the caller is fixed as `kn-notify`, the
     /// delivery id is the idempotency key (R55) and the correlation lets the receipt find the

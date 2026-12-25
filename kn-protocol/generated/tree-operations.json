@@ -5072,6 +5072,18 @@
       }
     },
     {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/web-push-keys/{appId}",
+      "method": "GET",
+      "operationId": "getWebPushKey",
+      "file": "openapi/notify/push.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
       "owner": "module:kn-files",
       "base": "root",
       "tenant": true,

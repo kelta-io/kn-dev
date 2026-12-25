@@ -41,6 +41,19 @@ auto-merges.
 - Docker's target cache is `sharing=locked`; refresh copied source/manifests inside that same
   locked RUN before building/copying the binary. Source labels cannot prove a stale binary.
 
+## Browser Web Push foundation (P6.14)
+
+`GET /{slug}/api/notify/web-push-keys/{appId}` (app client id `kca_…`) has no private key
+response. It requires an active caller whose signed connected-app claim exactly names the
+requested app, and `notify.push.enabled`. The core capability returns only public metadata
+for current-key lookup. Native APNs/FCM registration, dispatch and settings remain as before.
+The new `web-push-vapid` tenant credential type is versioned; old active retiring versions
+remain eligible for exact-version internal delivery reads. This slice deliberately does not accept
+`platform: web` device registration or dispatch Web Push yet. The validated subscription and
+revision-bound vault envelope in `core_vault::web_push` are tested primitives awaiting the registry
+migration, DEK status/rewrap/purge integration, exact provider egress and encryption/receipt worker.
+No app should prompt for enrollment until those components and the provider stand-in gate pass.
+
 ## The task-assigned notice (kn-dev spec p8/25 R19)
 
 The module's package carries the category `record-task-assigned`, the template `record.task_assigned` (in-app and push, the route `core.app.record`) and the flow `core-record-entry-assigned` (`records/flows.json`: a record trigger on `record-entries` created or `assignee` changed; it calls `kn-notify.notify` for an assignee other than the actor). The tool takes a wire id for `recipient` and `record.id`; `notifications::route_params` fills the route's `{collection, id}` from the delivery's record. Tests: `notifications::tests::{the_record_route_takes_the_record, a_flows_wire_ids_name_the_recipient_and_the_record}`, kn-core `authz_it::notify_seed`.

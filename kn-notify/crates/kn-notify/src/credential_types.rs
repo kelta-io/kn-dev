@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(file["collection"], "credential-types");
         let records = file["records"].as_array().unwrap();
         // `smtp-login` and, kn-dev spec p8/02 R52, `apns`.
-        assert_eq!(records.len(), 3);
+        assert_eq!(records.len(), 4);
         records
             .iter()
             .find(|record| record["key"] == "smtp-login")

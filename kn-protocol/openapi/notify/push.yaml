@@ -37,6 +37,34 @@ servers:
 security:
   - bearer: []
 paths:
+  /api/notify/web-push-keys/{appId}:
+    get:
+      operationId: getWebPushKey
+      x-kn-app-surface: true
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "The signed connected app's public VAPID key."}
+      summary: Reads the current public VAPID key for the signed-in web app only.
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^kca_[0-9a-hjkmnp-tv-z]{26}$' }
+      responses:
+        '200':
+          description: The current public key, with no private key or credential name.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/web-push-key.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
   /api/notify/push-devices:
     get:
       operationId: listPushDevices
