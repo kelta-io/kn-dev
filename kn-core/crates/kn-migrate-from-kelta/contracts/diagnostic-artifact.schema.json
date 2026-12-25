@@ -9,9 +9,9 @@
         "type": {"const": "header"},
         "data": {
           "type": "object", "additionalProperties": false,
-          "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts"],
+          "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts", "physicalCollections"],
           "properties": {
-            "kind": {"const": "synthetic-partial-v2"},
+            "kind": {"const": "synthetic-partial-v3"},
             "runId": {"type": "string", "format": "uuid"},
             "sourceTag": {"const": "migration-source/v227-8c7ea76"},
             "sourceCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
@@ -23,7 +23,8 @@
             "targetDistributionSha256": {"$ref": "#/$defs/sha256"},
             "tenantSlug": {"type": "string", "minLength": 1},
             "tenantId": {"type": "string", "minLength": 1},
-            "expectedCounts": {"$ref": "#/$defs/counts"}
+            "expectedCounts": {"$ref": "#/$defs/counts"},
+            "physicalCollections": {"type": "object", "propertyNames": {"pattern": "^physical\\.collection-[1-9][0-9]*$"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 36}}
           }
         }
       }

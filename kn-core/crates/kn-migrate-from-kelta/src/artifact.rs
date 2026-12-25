@@ -18,7 +18,7 @@ use crate::report::{ArtifactEvidence, Blocker, SourceEvidence};
 use envelope::{Reader, Writer};
 
 const MAX_ROWS: u64 = 10_000;
-const KIND: &str = "synthetic-partial-v2";
+const KIND: &str = "synthetic-partial-v3";
 pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "tenant",
     "profile",
@@ -59,6 +59,7 @@ struct Header {
     tenant_slug: String,
     tenant_id: String,
     expected_counts: BTreeMap<String, u64>,
+    physical_collections: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -189,6 +190,12 @@ fn source_schema_digest() -> String {
     hash_hex(digest)
 }
 
+pub(crate) struct ArtifactDatasets {
+    pub(crate) counts: BTreeMap<String, u64>,
+    /// Authenticated dataset label -> source collection ID correspondence from the same snapshot.
+    pub(crate) physical_collections: BTreeMap<String, String>,
+}
+
 pub(crate) struct Export {
     header: Secret<Header>,
     writer: Writer,
@@ -203,8 +210,12 @@ impl Export {
         tenant_slug: &str,
         tenant_id: &str,
         snapshot: Snapshot,
-        expected_counts: BTreeMap<String, u64>,
+        datasets: ArtifactDatasets,
     ) -> Result<Self, Blocker> {
+        let ArtifactDatasets {
+            counts: expected_counts,
+            physical_collections,
+        } = datasets;
         let code = "ARTIFACT_EXPORT_FAILED";
         if expected_counts
             .values()
@@ -230,6 +241,7 @@ impl Export {
             tenant_slug: tenant_slug.to_owned(),
             tenant_id: tenant_id.to_owned(),
             expected_counts,
+            physical_collections,
         };
         let accounting = Accounting::new(&header.expected_counts);
         let mut writer = Writer::create(path, &key, run_id)?;
@@ -316,6 +328,8 @@ pub(crate) struct VerifiedArtifact {
     pub(crate) commitment: [u8; 32],
     #[cfg(feature = "synthetic-target")]
     pub(crate) source_commit: String,
+    #[cfg(feature = "synthetic-target")]
+    pub(crate) physical_collections: BTreeMap<String, String>,
 }
 
 pub(crate) fn verify_with(
@@ -375,10 +389,18 @@ pub(crate) fn verify_with(
         .len()
         .checked_sub(PUBLIC_DATASETS.len())
         .ok_or_else(|| Blocker::new(code))?;
-    if (1..=physical_count).any(|ordinal| {
-        !h.expected_counts
-            .contains_key(&format!("physical.collection-{ordinal}"))
-    }) {
+    let physical_ids: BTreeSet<_> = h.physical_collections.values().collect();
+    if h.physical_collections.len() != physical_count
+        || physical_ids.len() != physical_count
+        || physical_ids.iter().any(|id| id.is_empty())
+        || (1..=physical_count).any(|ordinal| {
+            !h.expected_counts
+                .contains_key(&format!("physical.collection-{ordinal}"))
+                || !h
+                    .physical_collections
+                    .contains_key(&format!("physical.collection-{ordinal}"))
+        })
+    {
         return Err(Blocker::new(code));
     }
     let mut accounting = Accounting::new(&h.expected_counts);
@@ -498,6 +520,7 @@ pub(crate) fn verify_with(
                     || independently_computed.dataset_counts != h.expected_counts
                     || independently_computed.payload_sha256 != recorded.payload_sha256
                     || independently_computed.dataset_sha256 != recorded.dataset_sha256
+                    || !h.physical_collections.values().all(|id| collections.contains(id))
                     || reader.frame()?.is_some()
                 {
                     return Err(Blocker::new(code));
@@ -517,6 +540,8 @@ pub(crate) fn verify_with(
                     },
                     #[cfg(feature = "synthetic-target")]
                     source_commit: h.source_commit.clone(),
+                    #[cfg(feature = "synthetic-target")]
+                    physical_collections: h.physical_collections.clone(),
                 });
             }
         }

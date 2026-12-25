@@ -24,6 +24,7 @@ try {
   await fixture.start();
   fixture.readerCannotWrite();
   fixture.populateTypedRecords();
+  fixture.populateMultiCollections();
   const before = fixture.fingerprints();
   const artifact = join(work, 'fixture.knm');
   const key = join(work, 'key');
@@ -79,20 +80,37 @@ try {
     }
     return [...digest.digest()];
   };
+  const sourceCollections = new Map(frames.filter((frame) => frame.type === 'record' && frame.data.dataset === 'public.collection')
+    .map(({data}) => [data.legacyId, { name: JSON.parse(data.rowJson).name, targetId: data.targetId }]));
+  assert.equal(sourceCollections.size,3);
   const expected = {
     runId: frames[0].data.runId,
     tenantId: targetId('public.tenant'),
-    collectionId: targetId('public.collection'),
-    fieldIds: Object.fromEntries(frames.filter((frame) => frame.type === 'record' && frame.data.dataset === 'public.field')
-      .map(({ data }) => [JSON.parse(data.rowJson).name, data.targetId])),
-    recordIds: Object.fromEntries(frames.filter((frame) => frame.type === 'record' && frame.data.dataset === 'physical.collection-1')
-      .map(({ data }) => [JSON.parse(data.rowJson).label, data.targetId])),
-    actorDigests: Object.fromEntries(frames.filter((frame) => frame.type === 'record' && frame.data.dataset === 'physical.collection-1')
-      .map(({ data }) => {
-        const row = JSON.parse(data.rowJson);
-        return [row.label, { createdBy: sourceActorDigest(row.created_by), updatedBy: sourceActorDigest(row.updated_by) }];
-      })),
+    collectionIds: {},
+    fieldIds: {},
+    recordIds: {},
+    actorDigests: {},
   };
+  for (const collection of sourceCollections.values()) {
+    expected.collectionIds[collection.name]=collection.targetId;
+    expected.fieldIds[collection.name]={};
+    expected.recordIds[collection.name]={};
+    expected.actorDigests[collection.name]={};
+  }
+  for (const {data} of frames.filter((frame)=>frame.type==='record' && frame.data.dataset==='public.field')) {
+    const row=JSON.parse(data.rowJson);
+    const collection=sourceCollections.get(row.collection_id).name;
+    assert.ok(!Object.hasOwn(expected.fieldIds[collection],row.name));
+    expected.fieldIds[collection][row.name]=data.targetId;
+  }
+  for (const {data} of frames.filter((frame)=>frame.type==='record' && frame.data.dataset.startsWith('physical.collection-'))) {
+    const row=JSON.parse(data.rowJson);
+    const collection=sourceCollections.get(frames[0].data.physicalCollections[data.dataset]).name;
+    assert.ok(!Object.hasOwn(expected.recordIds[collection],row.label));
+    expected.recordIds[collection][row.label]=data.targetId;
+    expected.actorDigests[collection][row.label]={createdBy:sourceActorDigest(row.created_by),updatedBy:sourceActorDigest(row.updated_by)};
+  }
+  assert.equal(expected.recordIds.fixture_empty && Object.keys(expected.recordIds.fixture_empty).length,0);
   assert.equal(frames[0].data.tenantSlug, SELECTED_TENANT);
   runTarget('phase7_migration_artifact_to_target', artifact, commitment, expected);
   assert.deepEqual(fixture.fingerprints(), before, 'source fixture databases must remain unchanged');
@@ -103,6 +121,12 @@ try {
     ['dangling-lookup',
       "UPDATE \"migration-alpha\".fixture_records SET parent_record='a9990000-0000-4000-8000-000000000001' WHERE label='alpha';",
       "UPDATE \"migration-alpha\".fixture_records SET parent_record='a1000000-0000-4000-8000-000000000007' WHERE label='alpha';"],
+    ['cross-tenant-dangling-reference',
+      "UPDATE \"migration-alpha\".fixture_records SET related_record='b0000000-0000-4000-8000-000000000999' WHERE label='alpha';",
+      "UPDATE \"migration-alpha\".fixture_records SET related_record='a1000000-0000-4000-8000-000000000006' WHERE label='alpha';"],
+    ['conflicting-reference-definition',
+      `UPDATE field SET reference_target='fixture_records' WHERE tenant_id='${SELECTED_ID}' AND name='related_record';`,
+      `UPDATE field SET reference_target='fixture_related' WHERE tenant_id='${SELECTED_ID}' AND name='related_record';`],
     ['missing-required-value',
       "UPDATE \"migration-alpha\".fixture_records SET label=NULL WHERE id='a1000000-0000-4000-8000-000000000006';",
       "UPDATE \"migration-alpha\".fixture_records SET label='alpha' WHERE id='a1000000-0000-4000-8000-000000000006';"],

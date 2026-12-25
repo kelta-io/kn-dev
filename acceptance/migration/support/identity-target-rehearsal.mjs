@@ -38,6 +38,7 @@ try {
   await fixture.start();
   fixture.readerCannotWrite();
   fixture.populateTypedRecords();
+  fixture.populateMultiCollections();
   fixture.source.execute(`
     INSERT INTO platform_user (id,tenant_id,email,username,profile_id,status) VALUES
       ('${manager}','${SELECTED_ID}','migration-manager@example.invalid','Manager','${profile}','INACTIVE');

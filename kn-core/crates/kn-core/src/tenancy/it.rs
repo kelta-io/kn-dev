@@ -1157,7 +1157,7 @@ async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::S
             database_oid,
             database_name,
         },
-        collection: CollectionPlan {
+        collections: vec![CollectionPlan {
             identity: id(2),
             name: "migrationrows".into(),
             prefix: "mgr".into(),
@@ -1167,12 +1167,14 @@ async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::S
                     name: "label".into(),
                     kind: FieldKind::String,
                     required: false,
+                    reference_collection: None,
                 },
                 FieldPlan {
                     identity: id(4),
                     name: "quantity".into(),
                     kind: FieldKind::Integer,
                     required: false,
+                    reference_collection: None,
                 },
             ],
             records: vec![RecordPlan {
@@ -1190,7 +1192,7 @@ async fn phase7_test_plan(f: &Fixture, slug: &str) -> core_tenancy::migration::S
                     updated_by: Some([6; 32]),
                 },
             }],
-        },
+        }],
     }
 }
 
@@ -1223,7 +1225,7 @@ async fn phase7_migration_provision_map_restart_and_verify(pool: PgPoolOptions, 
     assert!(matches!(importer().activate(), Err(MigrationError::ActivationBlocked)));
     assert!(matches!(importer().rollback(), Err(MigrationError::RollbackBlocked)));
     let mut changed = plan.clone();
-    changed.collection.records[0]
+    changed.collections[0].records[0]
         .values
         .insert("quantity".into(), json!(18));
     assert!(matches!(
@@ -1239,7 +1241,7 @@ async fn phase7_migration_provision_map_restart_and_verify(pool: PgPoolOptions, 
     sqlx::query("UPDATE legacy_migration_identity SET target_id=$2 WHERE tenant_id=$1 AND target_id=$3")
         .bind(plan.tenant.target)
         .bind(Uuid::now_v7())
-        .bind(plan.collection.records[0].identity.target)
+        .bind(plan.collections[0].records[0].identity.target)
         .execute(&mut conn)
         .await
         .unwrap();
@@ -1273,9 +1275,11 @@ async fn phase7_migration_refuses_conflicts_and_rolls_back_failed_stage(
     ));
 
     let mut invalid = phase7_test_plan(&f, "migration-rollback").await;
-    invalid.collection.fields[0].name = "invalid!".into();
-    let value = invalid.collection.records[0].values.remove("label").unwrap();
-    invalid.collection.records[0].values.insert("invalid!".into(), value);
+    invalid.collections[0].fields[0].name = "invalid!".into();
+    let value = invalid.collections[0].records[0].values.remove("label").unwrap();
+    invalid.collections[0].records[0]
+        .values
+        .insert("invalid!".into(), value);
     assert_eq!(importer.provision(&invalid).await.unwrap(), ImportStage::Provisioned);
     assert!(importer.map(&invalid).await.is_err());
     let mut conn = f.tdb.admin().await;
@@ -1324,37 +1328,75 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     .unwrap();
     assert_eq!(plan.run.to_string(), expected["runId"]);
     assert_eq!(plan.tenant.target.to_string(), expected["tenantId"]);
-    assert_eq!(plan.collection.identity.target.to_string(), expected["collectionId"]);
-    assert_eq!(plan.collection.fields.len(), 8);
-    assert_eq!(plan.collection.records.len(), 3);
-    for field in &plan.collection.fields {
-        assert_eq!(field.required, field.name == "label");
-        assert_eq!(field.identity.target.to_string(), expected["fieldIds"][&field.name]);
-    }
-    for record in &plan.collection.records {
+    assert_eq!(plan.collections.len(), 3);
+    for collection in &plan.collections {
         assert_eq!(
-            record.identity.target.to_string(),
-            expected["recordIds"][record.values["label"].as_str().unwrap()]
+            collection.identity.target.to_string(),
+            expected["collectionIds"][&collection.name]
         );
+        for field in &collection.fields {
+            assert_eq!(
+                field.identity.target.to_string(),
+                expected["fieldIds"][&collection.name][&field.name]
+            );
+        }
+        for record in &collection.records {
+            assert_eq!(
+                record.identity.target.to_string(),
+                expected["recordIds"][&collection.name][record.values["label"].as_str().unwrap()]
+            );
+        }
     }
-    let alpha = plan
-        .collection
+    let original = plan.collections.iter().find(|c| c.name == "fixture_records").unwrap();
+    let related = plan.collections.iter().find(|c| c.name == "fixture_related").unwrap();
+    let empty = plan.collections.iter().find(|c| c.name == "fixture_empty").unwrap();
+    assert_eq!((original.fields.len(), original.records.len()), (9, 3));
+    assert_eq!((related.fields.len(), related.records.len()), (2, 2));
+    assert_eq!((empty.fields.len(), empty.records.len()), (1, 0));
+    assert_ne!(original.prefix, related.prefix);
+    assert_ne!(related.prefix, empty.prefix);
+    for field in &original.fields {
+        assert_eq!(field.required, field.name == "label");
+    }
+    let alpha = original.records.iter().find(|r| r.values["label"] == "alpha").unwrap();
+    let beta = original.records.iter().find(|r| r.values["label"] == "beta").unwrap();
+    let nulls = original.records.iter().find(|r| r.values["label"] == "nulls").unwrap();
+    let related_alpha = related
         .records
         .iter()
-        .find(|record| record.values["label"] == "alpha")
+        .find(|r| r.values["label"] == "related-alpha")
         .unwrap();
-    let beta = plan
-        .collection
+    let related_beta = related
         .records
         .iter()
-        .find(|record| record.values["label"] == "beta")
+        .find(|r| r.values["label"] == "related-beta")
         .unwrap();
-    let nulls = plan
-        .collection
-        .records
-        .iter()
-        .find(|record| record.values["label"] == "nulls")
-        .unwrap();
+    // Same raw legacy ID occurs in these different physical tables, but the authenticated
+    // collection correspondence and scoped source identities must keep their targets distinct.
+    assert_ne!(alpha.identity.target, related_alpha.identity.target);
+    assert_ne!(alpha.identity.source_digest, related_alpha.identity.source_digest);
+    assert_eq!(alpha.values["related_record"], json!(related_alpha.identity.target));
+    assert_eq!(beta.values["related_record"], json!(related_beta.identity.target));
+    assert_eq!(related_alpha.values["back_record"], json!(alpha.identity.target));
+    assert_eq!(related_beta.values["back_record"], json!(beta.identity.target));
+    assert_eq!(
+        original
+            .fields
+            .iter()
+            .find(|f| f.name == "related_record")
+            .unwrap()
+            .reference_collection,
+        Some(related.identity.target)
+    );
+    assert_eq!(
+        related
+            .fields
+            .iter()
+            .find(|f| f.name == "back_record")
+            .unwrap()
+            .reference_collection,
+        Some(original.identity.target)
+    );
     assert_eq!(alpha.values["wide_number"], json!(9_007_199_254_740_993_i64));
     assert_eq!(beta.values["wide_number"], json!(i64::MIN));
     assert_eq!(alpha.values["ratio"], json!("-9999.9999"));
@@ -1368,18 +1410,18 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     assert_eq!(beta.values["score"], json!(-2.5));
     assert_eq!(alpha.values["flag"], json!(true));
     assert_eq!(beta.values["flag"], json!(false));
-    for field in plan.collection.fields.iter().filter(|field| field.name != "label") {
+    for field in original.fields.iter().filter(|field| field.name != "label") {
         assert_eq!(nulls.values[&field.name], Value::Null);
     }
     assert_eq!(alpha.provenance.created_at, "2026-01-01T00:00:00.123456Z");
     assert_eq!(alpha.provenance.updated_at, "2026-01-02T00:00:00.654321Z");
     assert_eq!(
         json!(alpha.provenance.created_by),
-        expected["actorDigests"]["alpha"]["createdBy"]
+        expected["actorDigests"]["fixture_records"]["alpha"]["createdBy"]
     );
     assert_eq!(
         json!(alpha.provenance.updated_by),
-        expected["actorDigests"]["alpha"]["updatedBy"]
+        expected["actorDigests"]["fixture_records"]["alpha"]["updatedBy"]
     );
     assert_eq!(alpha.provenance.created_by, alpha.provenance.updated_by);
     assert!(beta.provenance.created_by.is_none());
@@ -1416,7 +1458,41 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     let (status, admins, receipts): (String,i64,i64) = sqlx::query_as(
         "SELECT status,(SELECT count(*) FROM platform_user WHERE tenant_id=$1 AND user_type='INTERNAL'),(SELECT count(*) FROM legacy_migration_identity WHERE tenant_id=$1) FROM tenant WHERE id=$1")
         .bind(plan.tenant.target).fetch_one(&mut conn).await.unwrap();
-    assert_eq!((status.as_str(), admins, receipts), ("PROVISIONING", 0, 13));
+    assert_eq!((status.as_str(), admins, receipts), ("PROVISIONING", 0, 21));
+    // Use the actual target checked pipeline to change a valid cross-collection link and prove
+    // independent verification detects the incorrect value even though counts still match.
+    let scope = f.scope(TenantId::from_uuid(plan.tenant.target).unwrap()).await;
+    for (target_id, must_match) in [
+        (related_beta.identity.target, false),
+        (related_alpha.identity.target, true),
+    ] {
+        let mut tx =
+            f.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let definition = core_storage::definition::load_one(&mut tx, original.identity.target)
+            .await
+            .unwrap()
+            .unwrap();
+        let collection = definition.resolve(f.pipeline.registry()).unwrap();
+        let written = f
+            .pipeline
+            .update(
+                &mut Tx::Tenant(&mut tx),
+                &Request::testing(&PROVISIONING, None, None),
+                &collection,
+                alpha.identity.target,
+                record(json!({"related_record":target_id})),
+            )
+            .await
+            .unwrap();
+        f.emitter.outbox().commit(tx, written.pending).await.unwrap();
+        if must_match {
+            assert_eq!(importer().verify(&plan).await.unwrap(), ImportStage::Verified);
+        } else {
+            assert!(matches!(importer().verify(&plan).await, Err(MigrationError::Readback)));
+        }
+    }
     // Mutating target receipt provenance must invalidate independent verification.
     sqlx::query("UPDATE legacy_migration_identity SET source_provenance = jsonb_set(source_provenance,'{created_at}',to_jsonb('2020-01-01T00:00:00Z'::text)) WHERE tenant_id=$1 AND target_id=$2")
         .bind(plan.tenant.target).bind(alpha.identity.target).execute(&mut conn).await.unwrap();
@@ -1426,7 +1502,7 @@ async fn phase7_migration_artifact_to_target(pool: PgPoolOptions, connect: PgCon
     ));
 }
 
-/// Authenticated source artifacts with a dangling lookup or unsupported metadata are refused
+/// Authenticated source artifacts with dangling lookups or unsupported metadata are refused
 /// before the target importer receives a plan. The dedicated fixture runner invokes this test.
 #[test]
 #[ignore = "requires acceptance/migration synthetic artifact replay harness"]
