@@ -304,45 +304,28 @@ impl TenantAuthorization {
 
     /// Makes the tenant's bundle at least as new as `head`, the durable revision a request's own
     /// transaction just read (spec p2/14 → Read-your-writes across replicas). A bundle already at
-    /// or past it costs nothing. Otherwise the tenant is closed to that minimum, exactly as a
-    /// config event closes it, and the call waits up to `wait` for the matching publication.
+    /// or past it costs nothing. Otherwise the tenant is closed to that minimum without
+    /// cancelling a matching lifecycle build, and the call waits up to `wait` for publication.
     /// `true` when the bundle is usable at `head` or newer.
     pub async fn at_least(&self, tenant: TenantId, head: i64, wait: std::time::Duration) -> bool {
-        let Some(minimum) = Generation::new(head) else {
-            return true;
-        };
-        if self
-            .snapshots
-            .with_usable(tenant, |_, version| version.generation >= minimum)
-            .unwrap_or(false)
-        {
+        if self.require_committed_generation(tenant, head) {
             return true;
         }
-        // Closed to this revision already: a second invalidation would only cancel the rebuild
-        // that is publishing it, and every waiting request would do it again.
-        if !self.snapshots.watermark(tenant).is_some_and(|closed| closed >= minimum) {
-            self.invalidate(tenant, minimum);
+        if Generation::new(head).is_none() {
+            return false;
         }
         self.settled(tenant, wait).await
     }
 
-    /// [`Self::at_least`] for a revision somebody else asked for (the edge's `minGeneration`):
-    /// only a revision the database actually holds is waited for. One above the durable head
-    /// does not exist yet; closing the tenant to it could never be reopened, so it answers
-    /// `false` and changes nothing.
-    pub async fn at_least_requested(
-        &self,
-        scope: &kn_db::TenantScope,
-        minimum: i64,
-        wait: std::time::Duration,
-    ) -> bool {
-        let Ok((head, _)) = crate::loader::head(&self.db, scope).await else {
-            return false;
-        };
-        if i64::try_from(head.value()).map_or(true, |head| minimum > head) {
-            return false;
-        }
-        self.at_least(scope.id(), minimum, wait).await
+    /// A durable revision read by a request is a minimum publication fence. It must not cancel
+    /// a lifecycle build that already reads that head, nor reopen a closed follower.
+    pub(crate) fn require_committed_generation(&self, tenant: TenantId, head: i64) -> bool {
+        Generation::new(head).is_some_and(|minimum| self.snapshots.require_generation(tenant, minimum))
+    }
+
+    /// Whether the primary follower is ready to accept live generation notifications.
+    pub fn follower_ready(&self) -> bool {
+        self.snapshots.is_ready() && self.nats.is_connected()
     }
 
     /// Observed disconnect, gap, or failed resynchronization closes admission synchronously.
@@ -383,25 +366,33 @@ impl TenantAuthorization {
     /// invalidation hook before its `reloaded` arrives, so a ready follower's `reloaded` is the
     /// periodic backstop, and [`Self::load_all`] refreshes each bundle in place.
     pub fn observe(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        self.observe_with(delivery, || ()).map(|_| ())
+    }
+
+    /// Observe a live event and synchronously suspend dependent scopes before closing the bundle.
+    /// The suspension and invalidation are atomic with deduplication of the delivery's apply.
+    pub fn observe_with(
+        &self,
+        delivery: &core_events::ConfigDelivery,
+        before_close: impl FnOnce(),
+    ) -> Result<bool, Refused> {
         if delivery.is_reloaded() {
             if !self.snapshots.is_ready() {
                 self.follower_lost();
             }
-            return Ok(());
+            return Ok(false);
         }
         match target(delivery) {
-            Ok(Some((tenant, minimum))) => {
-                if !self.deliveries.has_applied_or_pending(delivery) {
-                    self.invalidate(tenant, minimum);
-                }
-            }
-            Ok(None) => {}
+            Ok(Some((tenant, minimum))) => Ok(self.deliveries.observe_unseen(delivery, || {
+                before_close();
+                self.invalidate(tenant, minimum);
+            })),
+            Ok(None) => Ok(false),
             Err(error) => {
                 self.follower_lost();
-                return Err(error);
+                Err(error)
             }
         }
-        Ok(())
     }
 
     /// Startup/full resynchronization reads the authoritative tenant list, including each
@@ -836,20 +827,7 @@ impl TenantAuthorization {
     /// transaction read. Above it the tenant closes to that minimum and the caller answers at
     /// once, with no wait: an anonymous flood must not hold connections (spec p2/25 → Revocation).
     pub fn guest_converged(&self, tenant: TenantId, head: i64) -> bool {
-        let Some(minimum) = Generation::new(head) else {
-            return true;
-        };
-        if self
-            .snapshots
-            .with_usable(tenant, |_, version| version.generation >= minimum)
-            .unwrap_or(false)
-        {
-            return true;
-        }
-        if !self.snapshots.watermark(tenant).is_some_and(|closed| closed >= minimum) {
-            self.invalidate(tenant, minimum);
-        }
-        false
+        self.require_committed_generation(tenant, head)
     }
 
     /// C24's view of a reference target under the bundle `stamp` names: `None` while that bundle
@@ -1603,8 +1581,13 @@ impl TenantAuthorization {
         if !status.is_routable() {
             return Ok(None);
         }
-        let wanted = minimum.max(head);
+        // An uncommitted requested generation is not a valid reason to close admission.
+        if minimum > head {
+            return Ok(None);
+        }
+        let wanted = head;
         let tenant = scope.id();
+        self.snapshots.require_generation(tenant, wanted);
         let serve = || {
             self.snapshots
                 .with_usable(tenant, |bundle, metadata| {

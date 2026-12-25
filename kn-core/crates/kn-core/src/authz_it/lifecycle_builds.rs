@@ -10,6 +10,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
 fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDispatcher {
+    dispatchers(h, authorization).0
+}
+
+fn dispatchers(h: &Harness, authorization: &Arc<TenantAuthorization>) -> (ConfigDispatcher, ConfigDispatcher) {
     let tenants = TenantRegistry::new(h.db.clone());
     let settings = crate::settings::over(&h.db, &tenants);
     let collections =
@@ -32,9 +36,12 @@ fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDi
         settings.clone(),
         tenants.clone(),
     );
-    crate::settings::follow_authorization(
-        crate::settings::authorization_dispatcher(&settings, &tenants, &collections, authorization, &realtime),
-        authorization,
+    (
+        crate::settings::follow_authorization(
+            crate::settings::authorization_dispatcher(&settings, &tenants, &collections, authorization, &realtime),
+            authorization,
+        ),
+        crate::settings::priority_authorization_dispatcher(authorization, &realtime),
     )
 }
 
@@ -739,6 +746,202 @@ async fn a_head_above_the_bundle_waits_for_the_publication(pool: PgPoolOptions, 
         "the rebuild at the new head reopens it"
     );
     assert!(rebuild.await.unwrap());
+}
+
+/// A request during the final ordinary event's build must not orphan its matching publication.
+#[sqlx::test(migrations = false)]
+async fn durable_head_observed_during_last_row_event_keeps_its_publication(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let tenant = h.b.id;
+    let mut update = h.db.begin_platform("test: committed head").await.unwrap();
+    let head: i64 =
+        sqlx::query_scalar("UPDATE authz_revision SET revision = revision + 1 WHERE tenant_id = $1 RETURNING revision")
+            .bind(tenant.as_uuid())
+            .fetch_one(update.conn())
+            .await
+            .unwrap();
+    update.commit().await.unwrap();
+    let mut held =
+        h.db.begin_platform("test: hold compiler after revision read")
+            .await
+            .unwrap();
+    sqlx::query("LOCK TABLE profile IN ACCESS EXCLUSIVE MODE")
+        .execute(held.conn())
+        .await
+        .unwrap();
+    let delivery = signal(&h, Uuid::now_v7()).await;
+    let building = replica.clone();
+    let task = tokio::spawn(async move {
+        building.observe(&delivery).unwrap();
+        building.apply(&delivery).await.unwrap();
+    });
+    let mut admin = h.tdb.admin().await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = $1")
+                .bind(core_authz::loader::PROFILES).fetch_one(&mut admin).await.unwrap();
+            // One production handler and the independent replica's direct delivery.
+            if blocked >= 2 { break; }
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert!(!replica.at_least(tenant, head, Duration::ZERO).await);
+    assert!(
+        replica
+            .edge_document(
+                &h.scope(&h.b).await,
+                core_authz::snapshot::Generation::new(head).unwrap(),
+                Duration::ZERO
+            )
+            .await
+            .unwrap()
+            .is_none(),
+        "a warm document cannot return the stale bundle"
+    );
+    held.rollback().await.unwrap();
+    task.await.unwrap();
+    assert_eq!(replica.snapshot(tenant).unwrap().version.generation, head as u64);
+    assert!(replica.at_least(tenant, head, Duration::ZERO).await);
+}
+
+/// A real durable generation event can cross a primary subscription's queued ordinary handlers.
+/// It still cannot reopen an observed-lost follower or let an old grant authorize.
+#[sqlx::test(migrations = false)]
+async fn priority_generation_converges_before_primary_backlog_drains(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::private(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let scope = h.scope(&h.b).await;
+    let profile = h.profile(&h.b, "System Administrator").await;
+    let mut reader =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let cached = core_authz::principal::read(&mut reader, h.b.admin, false)
+        .await
+        .unwrap()
+        .unwrap();
+    reader.rollback().await.unwrap();
+    let users = h.registry.get(USERS).unwrap();
+    let before = replica.snapshot(h.b.id).unwrap().version;
+    assert_eq!(replica.decision(&cached, before, users, Action::Read), Some(true));
+
+    let (primary, priority) = dispatchers(&h, &replica);
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = CancellationToken::new();
+    let _release_on_exit = release.clone().drop_guard();
+    let (blocked, unblocked) = (entered.clone(), release.clone());
+    let primary = primary.on("profile-system-permissions", move |_| {
+        let (blocked, unblocked) = (blocked.clone(), unblocked.clone());
+        async move {
+            blocked.notify_one();
+            unblocked.cancelled().await;
+            Ok(())
+        }
+    });
+    let (sent, mut received) = unbounded_channel();
+    let priority = priority.on(core_events::authz::AUTHZ_GENERATIONS, move |delivery| {
+        sent.send(delivery.event_id()).unwrap();
+        async { Ok(()) }
+    });
+    let stop = CancellationToken::new();
+    let _stop_on_exit = stop.clone().drop_guard();
+    let mut runners = Vec::new();
+    for (name, dispatcher) in [
+        ("test-authz-priority-primary", primary),
+        ("test-authz-priority-generation", priority),
+    ] {
+        let subscription = dispatcher
+            .subscribe(&h.nats, name, kn_nats::BroadcastSettings::default(), &stop)
+            .await
+            .unwrap();
+        let cancel = stop.clone();
+        runners.push(tokio::spawn(async move { subscription.run(cancel).await }));
+    }
+    signal(&h, Uuid::now_v7()).await;
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    writer.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("DELETE FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2 AND permission_name <> 'API_ACCESS'")
+        .bind(h.b.uuid()).bind(profile).execute(writer.conn()).await.unwrap();
+    let pending = core_events::authz::changed(
+        &h.emitter,
+        &mut writer,
+        &kn_nats::EventContext::default(),
+        "profile-system-permissions",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let receipts = h.emitter.outbox().commit(writer, vec![pending]).await.unwrap();
+    let revoked = core_events::local_echo(&receipts[0]).unwrap();
+    let generation = revoked.changed().unwrap().version.unwrap();
+    assert!(replica.at_least(h.b.id, generation, Duration::from_secs(10)).await);
+    completed(&mut received, revoked.event_id().unwrap()).await;
+    let current = replica.snapshot(h.b.id).unwrap().version;
+    assert_eq!(current.generation, generation as u64);
+    assert_eq!(replica.decision(&cached, before, users, Action::Read), None);
+    assert_eq!(replica.decision(&cached, current, users, Action::Read), Some(false));
+    assert!(!release.is_cancelled(), "the primary is still blocked");
+    let generation = core_authz::snapshot::Generation::new(generation).unwrap();
+    assert!(
+        replica
+            .edge_document(&scope, generation, Duration::ZERO)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let future = core_authz::snapshot::Generation::new(generation.value() as i64 + 1).unwrap();
+    assert!(
+        replica
+            .edge_document(&scope, future, Duration::ZERO)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        replica.snapshot(h.b.id).unwrap().version,
+        current,
+        "a future generation cannot close a usable document"
+    );
+
+    replica.follower_lost();
+    let mut writer =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let pending = core_events::authz::advance(&h.emitter, &mut writer, &kn_nats::EventContext::default())
+        .await
+        .unwrap()
+        .unwrap();
+    let receipts = h.emitter.outbox().commit(writer, vec![pending]).await.unwrap();
+    let after_loss = core_events::local_echo(&receipts[0]).unwrap();
+    completed(&mut received, after_loss.event_id().unwrap()).await;
+    assert!(replica.snapshot(h.b.id).is_none());
+    assert!(!replica.follower_ready());
+    stop.cancel();
+    release.cancel();
+    for runner in runners {
+        runner.await.unwrap();
+    }
 }
 
 /// Many requests waiting on one head must not cancel the rebuild that publishes it: closing the

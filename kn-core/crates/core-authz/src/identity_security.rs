@@ -235,6 +235,11 @@ async fn admit_once(
         .fetch_one(tx.conn())
         .await
         .map_err(|_| ApiError::busy(&"authorization head unavailable"))?;
+    // Close a known stale replica before retrying this read-only admission. A matching lifecycle
+    // publication can still complete, and the new read will take its own database evidence.
+    if !authorization.require_committed_generation(caller_tenant, head) {
+        return Err(ApiError::busy(&"authorization revision is not current"));
+    }
     let (stamp, manage_users, api_access) = authorization
         .identity_admission(caller_tenant, profile)
         .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;

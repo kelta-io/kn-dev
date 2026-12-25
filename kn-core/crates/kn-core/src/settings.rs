@@ -33,6 +33,9 @@ pub const SETTINGS_EVENTS: &str = "settings events";
 /// The consumer name of core's config subscription.
 pub const CONFIG_CONSUMER: &str = "core-config";
 
+/// A second, generation-only consumer avoids waiting behind unrelated metadata handlers.
+pub const AUTHZ_GENERATION_CONSUMER: &str = "core-authz-generations";
+
 /// The pool on `database`, reading its timeouts from settings, the tenant registry over it (not
 /// loaded yet) and the settings, whose tenant scopes come from that registry.
 pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings, TenantRegistry), kn_db::DbError> {
@@ -513,6 +516,36 @@ pub fn follow_authorization(
     dispatcher
 }
 
+/// Only live durable-generation notifications accelerate the primary follower. The primary
+/// remains the owner of startup, recovery and the full registry lifecycle. Delivery IDs and
+/// publication fences are shared, and a priority event cannot recover a lost follower.
+pub(crate) fn priority_authorization_dispatcher(
+    authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+    realtime: &crate::realtime::CoreRealtime,
+) -> ConfigDispatcher {
+    let authorization = authorization.clone();
+    let realtime = realtime.clone();
+    ConfigDispatcher::new().on(core_events::authz::AUTHZ_GENERATIONS, move |delivery| {
+        let authorization = authorization.clone();
+        let realtime = realtime.clone();
+        async move {
+            if delivery.is_reloaded() || !authorization.follower_ready() {
+                return Ok(());
+            }
+            let observed = authorization
+                .observe_with(&delivery, || realtime.suspend_config(&delivery))
+                .inspect_err(|_| realtime.suspend_all())?;
+            if observed {
+                authorization.apply(&delivery).await?;
+                // A late duplicate cannot leave realtime suspended: schedule the same guarded
+                // recomputation as the primary once the shared publication has been attempted.
+                realtime.on_config(delivery).await?;
+            }
+            Ok(())
+        }
+    })
+}
+
 /// Adds the quota catalog's handler (spec p2/06): it re-reads on `setting-definitions` and on
 /// `reloaded`, the only way it changes (rule 3).
 pub fn follow_quotas(dispatcher: ConfigDispatcher, quotas: &Quotas) -> ConfigDispatcher {
@@ -567,18 +600,21 @@ pub fn tasks_with_authorization(
     authorization: Option<AuthorizationStartup>,
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
+    let priority_slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
     let loaded = CancellationToken::new();
     let initial_dispatch = CancellationToken::new();
     let drained = CancellationToken::new();
     let load = {
         let initial_dispatch = initial_dispatch.clone();
+        let priority_slot = priority_slot.clone();
         let drained = drained.clone();
         let (loaded, authorization) = (loaded.clone(), authorization.clone());
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
             let (loaded, authorization) = (loaded.clone(), authorization.clone());
             let initial_dispatch = initial_dispatch.clone();
+            let priority_slot = priority_slot.clone();
             let drained = drained.clone();
             let (slot, subscribed, settings, tenants, collections, quotas, nats, dispatcher) = (
                 slot.clone(),
@@ -626,6 +662,15 @@ pub fn tasks_with_authorization(
                     };
                     *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(subscription);
                 }
+                let priority_missing = priority_slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
+                if let Some(startup) = &authorization
+                    && priority_missing
+                {
+                    let priority = priority_authorization_dispatcher(&startup.authorization, &startup.realtime)
+                        .subscribe(&nats, AUTHZ_GENERATION_CONSUMER, broadcast(&settings), &subscribed)
+                        .await?;
+                    *priority_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(priority);
+                }
                 tenants.load().await?;
                 settings.load().await?;
                 quotas.load().await?;
@@ -643,7 +688,9 @@ pub fn tasks_with_authorization(
         })
     };
     let run = BackgroundTask::critical(SETTINGS_EVENTS, move |cancel| {
-        let (slot, subscribed, loaded) = (slot.clone(), subscribed.clone(), loaded.clone());
+        let (slot, priority_slot, subscribed, loaded) =
+            (slot.clone(), priority_slot.clone(), subscribed.clone(), loaded.clone());
+        let authorization = authorization.clone();
         async move {
             let _stop = subscribed.drop_guard();
             tokio::select! {
@@ -653,7 +700,24 @@ pub fn tasks_with_authorization(
             let subscription = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
             match subscription {
                 Some(subscription) => {
-                    subscription.run(cancel).await;
+                    let priority = priority_slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    if let Some(priority) = priority {
+                        // Neither subscriber may conceal an unexpected exit of the other. A
+                        // critical-task failure closes admission before supervision shuts down.
+                        let ended = tokio::select! {
+                            () = subscription.run(cancel.clone()) => "primary",
+                            () = priority.run(cancel.clone()) => "priority",
+                        };
+                        if !cancel.is_cancelled() {
+                            if let Some(startup) = authorization {
+                                startup.authorization.follower_lost();
+                                startup.realtime.suspend_all();
+                            }
+                            return Err(BoxError::from(format!("{ended} config subscription exited")));
+                        }
+                    } else {
+                        subscription.run(cancel).await;
+                    }
                     Ok(())
                 }
                 None => Err(BoxError::from("the settings subscription was not made")),
