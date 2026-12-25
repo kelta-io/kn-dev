@@ -92,6 +92,26 @@ impl Harness {
         .await
     }
 
+    /// Waits until the tenant has no purge job left, so every one enqueued has run to its end: what
+    /// a purge that must not run leaves behind is then read at once, not after a timeout.
+    async fn purge_jobs_end(&self) {
+        for _ in 0..1_200 {
+            let mut admin = self.tdb.admin().await;
+            let left: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM job_queue WHERE tenant_id = $1 AND kind = 'core.org-node.purge'",
+            )
+            .bind(self.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+            if left == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("a purge job never ended");
+    }
+
     /// The offboarding's status once it is `status` or after 30 s: what it is then.
     async fn status_becomes(&self, id: Uuid, status: &str) -> String {
         let mut now = String::new();
@@ -449,8 +469,8 @@ async fn never_runs_without_a_confirmed_export(pool: PgPoolOptions, connect: PgC
     .unwrap();
     drop(admin);
     enqueue(id).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(h.status_becomes(id, "PURGING").await, "PURGE_SCHEDULED");
+    h.purge_jobs_end().await;
+    assert_eq!(h.status_becomes(id, "PURGE_SCHEDULED").await, "PURGE_SCHEDULED");
     let nodes = h
         .scalar_i64(
             "SELECT count(*) FROM org_node WHERE tenant_id = $1 AND id = $2",
@@ -474,8 +494,8 @@ async fn never_runs_without_a_confirmed_export(pool: PgPoolOptions, connect: PgC
     let (status, body) = h.offboarding_patch(id, h.b.admin, json!({"status": "CANCELLED"})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     enqueue(id).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(h.status_becomes(id, "PURGING").await, "CANCELLED");
+    h.purge_jobs_end().await;
+    assert_eq!(h.status_becomes(id, "CANCELLED").await, "CANCELLED");
     // R57: a confirm after the cancel is an invalid transition.
     let (status, body) = h
         .offboarding_patch(

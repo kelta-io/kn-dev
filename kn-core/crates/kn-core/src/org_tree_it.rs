@@ -112,7 +112,7 @@ impl Fixture {
 
     /// The fixture after `sql` ran as the platform, before the settings load.
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, sql: Option<&str>) -> Self {
-        let tdb = migrated_with(pool, connect, "org_tree_it two tenants", provision_both).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
         if let Some(sql) = sql {
             tdb.run_as_platform(sql).await;
         }
@@ -331,6 +331,9 @@ async fn parts(db: &Db) -> (Arc<SystemCollectionRegistry>, Pipeline, Emitter, Pr
     (registry, pipeline, emitter, provisioner)
 }
 
+/// The name of the template [`provision_both`] builds.
+const TEMPLATE: &str = "org_tree_it two tenants";
+
 /// `tree-a` and `tree-b` provisioned on `tdb`.
 async fn provision_both(tdb: &TestDatabase) {
     let db = tdb.db();
@@ -353,6 +356,16 @@ async fn provisioned(tdb: &TestDatabase, db: &Db, slug: &str, mode: Mode) -> Ten
             credential: Default::default(),
         },
         mode,
+    }
+}
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
+    for slug in ["tree-a", "tree-b"] {
+        tenant_and_user(&tdb, slug, &format!("admin@{slug}.example.com")).await;
     }
 }
 

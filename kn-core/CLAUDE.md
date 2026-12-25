@@ -762,7 +762,9 @@ tenants uses `testing::migrated_with(pool, connect, "<name>", build)`: `build` p
 in a template of its own, and each test reads them back with `testing::tenant_and_user`. Provisioning
 two tenants per test is over 20,000 statements and took most of such a test's time, so provision in
 the test only when provisioning is what it tests (`tenancy::it`). `build`'s code is not in the
-fingerprint: after you change it, or provisioning, restart the test database. Always pass `migrations = false`: without it sqlx applies `migrations/`
+fingerprint: after you change it, or provisioning, restart the test database. A new template also needs a
+`builds_the_template` test beside its fixture: each CI core shard runs all of them side by side
+before its own tests (`warm_filter` in `monorepo/affects.toml`), so no test waits for a template. Always pass `migrations = false`: without it sqlx applies `migrations/`
 itself, as the superuser.
 
 `testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS

@@ -136,6 +136,9 @@ async fn parts(db: &Db) -> (Arc<SystemCollectionRegistry>, Emitter, Pipeline, Pr
     (registry, emitter, pipeline, provisioner)
 }
 
+/// The name of the template [`provision_both`] builds.
+const TEMPLATE: &str = "realtime::it two tenants";
+
 /// `acme` and `globex` provisioned on `tdb`, `acme`'s admin granted platform admin.
 async fn provision_both(tdb: &TestDatabase) {
     let db = tdb.db();
@@ -192,7 +195,7 @@ impl Harness {
     }
 
     async fn build(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)], private: bool) -> Self {
-        let tdb = migrated_with(pool, connect, "realtime::it two tenants", provision_both).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
         for (key, value) in settings {
             tdb.run_as_platform(&platform_setting(key, value)).await;
         }
@@ -614,6 +617,14 @@ async fn quiet(ws: &mut Ws) {
 }
 
 // --- Handshake (C1, C9, D10) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
+    assert_ne!(provisioned(&tdb, "acme").await.id, provisioned(&tdb, "globex").await.id);
+}
 
 /// C1: without `kn.realtime.v1` the handshake answers `400` with the envelope; without an upgrade
 /// `400`; an assertion without the credential claims (an `http` route's) `401`.

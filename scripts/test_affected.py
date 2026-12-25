@@ -343,6 +343,9 @@ version = "9.0.0"
         self.assertIn("core 6/6", names)
         self.assertIn("kn 2/2", names)
         self.assertEqual(sum(1 for s in affected.shards(res) if s["fast_profile"]), 1)
+        # Every core partition builds the template databases; no other group has any.
+        self.assertEqual({s["group"] for s in affected.shards(res) if s["warm_filter"]}, {"core"})
+        self.assertTrue(all(s["warm_filter"] for s in affected.shards(res) if s["group"] == "core"))
 
 
 class MarkerTest(unittest.TestCase):

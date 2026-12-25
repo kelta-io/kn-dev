@@ -359,7 +359,8 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
    - one shard per affected group: `core`, `identity`, `edge`, `notify`, `sdk`, `kn`;
    - `core` and `kn` further split with `cargo nextest run --partition hash:<k>/<n>`: `core` n=6,
      `kn` n=2. `core` began at n=3; on 2026-12-23 its shards took 25–29 minutes, each at its
-     8-test cap throughout, past the target below, so it doubled.
+     8-test cap throughout, past the target below, so it doubled. Each partition first runs the group's `warm_filter`: the
+     tests that build the fixtures' template databases, which its other tests would queue behind.
 
    **As built, the shards compile once.** The `Rust build` job builds one `cargo nextest archive`
    of every package a shard tests, and each shard runs its own `package(...)` filter and partition

@@ -367,6 +367,8 @@ def shards(res: Result) -> list[dict]:
                 "postgres": bool(g.get("postgres")),
                 "nats": bool(g.get("nats")),
                 "fast_profile": g.get("fast_profile", "") if k == 1 else "",
+                # Run whole in every partition before its tests (each has a database server of its own).
+                "warm_filter": g.get("warm_filter", ""),
                 # The group has trybuild compile-fail tests, which build offline (cargo fetch first).
                 "fetch_sources": bool(g.get("fetch_sources")),
             })

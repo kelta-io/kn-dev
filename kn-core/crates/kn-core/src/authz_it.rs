@@ -603,6 +603,17 @@ fn forbidden_detail(error: &WriteError) -> &str {
 }
 
 // --- Caller identity (C22, C24) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = provisioned(pool, connect, &[]).await;
+    assert_ne!(
+        provisioned_tenant(&tdb, "tenant-a").await.id,
+        provisioned_tenant(&tdb, "tenant-b").await.id
+    );
+}
 
 /// C22: no assertion is `401`, whatever identity headers a caller sends; a `tid` other than the
 /// URL's tenant is `401`; a `tid`-only assertion has no user; health needs no assertion.

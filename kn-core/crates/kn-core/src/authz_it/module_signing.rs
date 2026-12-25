@@ -2,7 +2,7 @@
 //! wires it.
 
 use super::apply_prereqs::{PAT, SERVICE, with_amr};
-use super::vault::{Lines, messages_holding, tables_holding};
+use super::vault::{Lines, messages_holding_any, tables_holding_any};
 use super::*;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -741,10 +741,11 @@ async fn no_answer_log_or_span_carries_a_private_key(pool: PgPoolOptions, connec
     answers.push(set.to_string());
     platform_audit(&h, "module-signing-key.rotated", 3).await;
 
+    let looked_for: Vec<&str> = canaries.iter().map(String::as_str).collect();
+    assert_eq!(tables_holding_any(&h, &looked_for).await, Vec::<String>::new());
+    assert_eq!(messages_holding_any(&h, &looked_for).await, Vec::<String>::new());
     for canary in &canaries {
         assert!(answers.iter().all(|answer| !answer.contains(canary.as_str())));
-        assert_eq!(tables_holding(&h, canary).await, Vec::<String>::new());
-        assert_eq!(messages_holding(&h, canary).await, Vec::<String>::new());
         let lines = lines.0.lock().unwrap();
         assert!(lines.iter().all(|line| !line.contains(canary.as_str())));
     }

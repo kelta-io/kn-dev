@@ -233,6 +233,16 @@ where
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = provisioned(pool, connect).await;
+    for slug in ["alpha", "beta"] {
+        tenant_and_user(&tdb, slug, ADMIN_EMAIL).await;
+    }
+}
 
 /// R4: a tenant's snapshot holds only its own values, read in its own transaction.
 #[sqlx::test(migrations = false)]

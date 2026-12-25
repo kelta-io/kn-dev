@@ -116,6 +116,9 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
 }
 
+/// The name of the template [`provision_both`] builds.
+const TEMPLATE: &str = "audit::it two tenants";
+
 /// `tenant-a` and `tenant-b` provisioned on `tdb`, with none of the audit events that leaves.
 async fn provision_both(tdb: &TestDatabase) {
     let db = tdb.db();
@@ -145,7 +148,7 @@ impl Fixture {
     }
 
     async fn on(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
-        let tdb = migrated_with(pool, connect, "audit::it two tenants", provision_both).await;
+        let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
         let setup = tdb.db();
         let a = tenant_and_user(&tdb, "tenant-a", "admin@tenant-a.example.com").await;
         let b = tenant_and_user(&tdb, "tenant-b", "admin@tenant-b.example.com").await;
@@ -391,6 +394,16 @@ fn attributes(name: &str) -> serde_json::Map<String, Value> {
 #[test]
 fn details_schemas_match_catalog() {
     assert_eq!(kn_audit::details::problems_for("kn-core"), Vec::<String>::new());
+}
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated_with(pool, connect, TEMPLATE, provision_both).await;
+    for slug in ["tenant-a", "tenant-b"] {
+        tenant_and_user(&tdb, slug, &format!("admin@{slug}.example.com")).await;
+    }
 }
 
 /// C4: a rolled-back action leaves no event, no pending record and no queue row.

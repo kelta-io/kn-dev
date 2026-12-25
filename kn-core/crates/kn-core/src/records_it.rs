@@ -865,6 +865,14 @@ fn gadget_fields() -> Value {
 }
 
 // --- CRUD (R1, R5, R6, R8, R19, R21, R22, R29) ---
+/// Builds this fixture's template database. CI's core shards run every `builds_the_template` side
+/// by side before the suite (`warm_filter` in `monorepo/affects.toml`), so no other test waits for
+/// one.
+#[sqlx::test(migrations = false)]
+async fn builds_the_template(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = provisioned(pool, connect).await;
+    provisioned_tenant(&tdb).await;
+}
 
 /// R1: create, read (by id and by display field), list, update and delete one record; each
 /// answer carries the request id and, for one record, its ETag.
