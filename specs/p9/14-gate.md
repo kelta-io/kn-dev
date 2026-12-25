@@ -1,6 +1,6 @@
 # P9.14 — The gate: `acceptance/gate/p9.yaml`, the fixture tree, the isolation report
 
-> **Status:** 🔵 Built 2026-12-14, pending the gate run. §5 Q1–Q5 were decided as recommended
+> **Status:** 🔵 Built 2026-12-14. The [Phase 9 gate pair](https://github.com/kelta-io/kn-dev/actions/runs/49474144777) passed on 2026-12-15 on both topologies, twice each. Exit remains open: the [matching Phase 5 gate](https://github.com/kelta-io/kn-dev/actions/runs/49484206213) failed, so R4 and C13 have not been satisfied. §5 Q1–Q5 were decided as recommended
 > (Craig's standing approval, 2026-12-13, "approve all recommendations and PR's"), and every
 > reviewer bot finding is answered (§9). The list, the fixture, the Phase 9 overlays, the gate's
 > four case files, the claims catalog with its generator, and the parity and release rules are

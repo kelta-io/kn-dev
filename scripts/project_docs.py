@@ -20,6 +20,18 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(ROOT), *args]).decode('utf-8')
 
 
+def phase_closure(number, gates, decision=None):
+    """Return the recorded phase exit, with gate and maintainer decision distinguished."""
+    primary = f'reports/p{number}-gate.json'
+    if any(gate['path'] == primary and gate['passed'] for gate in gates):
+        return {'kind': 'gate', 'evidence': primary, 'summary': 'Committed passing phase gate.'}
+    if decision is not None:
+        if decision.get('kind') != 'decision' or not all(decision.get(key) for key in ('date', 'evidence', 'summary')):
+            raise ValueError(f'Invalid phase {number} closeout decision')
+        return decision
+    return None
+
+
 def build(ref):
     commit = git('rev-parse', '--verify', f'{ref}^{{commit}}').strip()
     entries = dict((line.split('\t', 1)[1], line.split(' ', 1)[0])
@@ -68,8 +80,10 @@ def build(ref):
             if re.fullmatch(rf'reports/p{number}(?:-[a-z0-9-]+)?-gate(?:-[a-f0-9]{{12}})?\.json', path):
                 data = json.loads(read(path))
                 gates.append({'path': path, 'passed': data.get('passed') is True})
+        closeout_path = prefix + 'closeout.json'
+        decision = json.loads(read(closeout_path)) if closeout_path in tracked else None
         phases.append({'number': number, 'title': heading(index) if index in tracked else 'Phase 7 — Tenant migration',
-                       'slices': slices, 'gates': gates})
+                       'slices': slices, 'gates': gates, 'closure': phase_closure(number, gates, decision)})
 
     catalog_root = 'kn-core/metadata/system/'
     catalogs = []
@@ -144,6 +158,9 @@ def markdown(data):
              'Slice statuses are declarations from the specs. Gate evidence is tracked separately. A built slice is not a release or a passing phase gate.', '', '## Phases', '']
     for phase in data['phases']:
         lines += [f'### {phase["title"]}', '']
+        if phase['closure']:
+            closure = phase['closure']
+            lines += [f'- Closed ({closure["kind"]}): {closure["summary"]} {link(closure["evidence"], "Evidence")}']
         lines += [f'- {link(gate["path"])} — {"passed" if gate["passed"] else "not passed"}' for gate in phase['gates']]
         if not phase['gates']:
             lines.append('- No committed gate result in this revision.')
