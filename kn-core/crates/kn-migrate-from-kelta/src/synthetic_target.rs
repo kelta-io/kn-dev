@@ -444,3 +444,36 @@ mod tests {
         );
     }
 }
+
+/// Load the identity plan independently from the authenticated artifact. The base target plan
+/// already binds the exact run, core schema, slug, tenant and target database; the identity
+/// stage adds its separately approved identity module schema commitment.
+pub fn load_identity_plan(
+    path: &Path,
+    key_path: &Path,
+    source_tag: &str,
+    base: &SyntheticPlan,
+    identity_schema_digest: [u8; 32],
+) -> Result<core_tenancy::migration::identity::Plan, PlanError> {
+    let release = Release::supported(source_tag).map_err(|_| PlanError)?;
+    let mut projection = crate::identity_mapper::Projection::default();
+    let verified = artifact::verify_with(path, key_path, &release, source_tag, &base.slug, |record| {
+        projection.accept(record)
+    })
+    .map_err(|_| PlanError)?;
+    if verified.commitment != base.source_manifest_digest
+        || verified.evidence.run_id != base.run
+        || verified.source_commit != base.source_commit
+    {
+        return Err(PlanError);
+    }
+    let plan = projection
+        .finish(&verified.snapshot_time)
+        .map_err(|_| PlanError)?
+        .target_plan(verified.evidence.run_id, verified.commitment, identity_schema_digest)
+        .map_err(|_| PlanError)?;
+    if plan.tenant != base.tenant.target {
+        return Err(PlanError);
+    }
+    Ok(plan)
+}

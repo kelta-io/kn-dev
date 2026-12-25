@@ -469,6 +469,10 @@
 /pnpm-workspace.yaml @cklinker
 # spec p6/03: sandbox provisioning: the SandboxRequest and SandboxTarget capabilities and the owner evidence; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant
 /kn-core/crates/core-tenancy/src/sandboxes.rs @cklinker
+# spec p7/01: private synthetic target identity mapping, root grants, credential and PAT insertion and scoped readback
+/kn-core/crates/core-tenancy/src/migration/identity.rs @cklinker
+# spec p7/01: tenant migration identity stage commitment and private credential mapping receipts
+/kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql @cklinker
 # spec p7/01: private synthetic importer, target commitments and tenant-bound mapping readback
 /kn-core/crates/core-tenancy/src/migration.rs @cklinker
 # spec p7/01: source record audit provenance in private tenant-scoped migration receipts

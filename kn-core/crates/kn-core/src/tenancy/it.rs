@@ -1462,3 +1462,7 @@ fn phase7_migration_rejects_physical_artifact() {
         .is_err()
     );
 }
+
+// The identity test is a separate synthetic target stage, independent of typed records.
+#[path = "it/identity_migration.rs"]
+mod identity_migration;

@@ -182,6 +182,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         Reads::LegacySource,
         "P7.01 maps authenticated legacy source users and their profile foreign keys; it does not read a target authorization projection or claim",
     ),
+    (
+        "core-tenancy/src/migration/identity.rs",
+        Reads::Root,
+        "P7.01 synthetic target readback reconciles the imported user's root profile projection and its independently written root assignment; no live admission",
+    ),
 ];
 
 /// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
@@ -284,6 +289,10 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     (
         "core-tenancy:legacy-migration",
         "P7.01: synthetic importer scoped to the frozen PROVISIONING tenant",
+    ),
+    (
+        "core-tenancy:legacy-migration-identity",
+        "P7.01: isolated synthetic identity stage scoped to the frozen PROVISIONING tenant",
     ),
     ("core-api:formula_checks", ROUTE),
     ("core-api:records", GATE),

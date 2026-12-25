@@ -124,6 +124,7 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-metadata/src/actor.rs",
                 "core-tenancy/src/provision.rs",
                 "core-tenancy/src/migration.rs",
+                "core-tenancy/src/migration/identity.rs",
             ],
         ),
         (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
@@ -866,6 +867,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-tenancy/src/provision.rs",
             // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
             "core-tenancy/src/migration.rs",
+            // P7.01: isolated target identity rehearsal reads its own root grants, users,
+            // credentials, history and PAT receipts; no credential or record field is served.
+            "core-tenancy/src/migration/identity.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
             // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the

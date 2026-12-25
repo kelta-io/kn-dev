@@ -1,13 +1,14 @@
 // Replays the exact legacy source, exports an authenticated artifact, independently computes
 // the approval digest and runs the target importer in an isolated official KN test database.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { SourceFixture, SELECTED_TENANT, SELECTED_ID } from './source-fixture.mjs';
 import { independentFrames } from './artifact.mjs';
+import { assertOfficialTargetFixture } from './target-fixture.mjs';
 
 const converter = process.env.KN_MIGRATION_CONVERTER;
 const reference = process.env.KN_MIGRATION_REFERENCE_REPO;
@@ -15,17 +16,7 @@ const targetTest = process.env.KN_MIGRATION_TARGET_TEST_BINARY;
 assert.ok(converter && existsSync(converter));
 assert.ok(reference && existsSync(reference));
 assert.ok(targetTest && existsSync(targetTest));
-const targetDatabase = new URL(process.env.DATABASE_URL);
-// Confirm this endpoint belongs to the exact official, disposable test-db.sh cluster.
-const fixtureKey = process.env.KN_TEST_DB_KEY;
-assert.ok(fixtureKey, 'explicit isolated KN_TEST_DB_KEY required');
-const stateName = 'kn-test-db.' + createHash('sha256').update(fixtureKey).digest('hex').slice(0, 16) + '.id';
-const cluster = readFileSync(join(process.env.XDG_RUNTIME_DIR || '/tmp', stateName), 'utf8').trim();
-assert.match(cluster, /^kn-ci-[0-9a-f]{12}$/);
-const ports = execFileSync('docker', ['port', cluster + '-pg', '5432/tcp'], { encoding: 'utf8' }).trim().split('\n');
-assert.ok(ports.includes(targetDatabase.host), 'target endpoint must match the isolated test fixture container');
-assert.equal(targetDatabase.pathname, '/kn_test');
-assert.equal(targetDatabase.username, 'postgres');
+assertOfficialTargetFixture();
 
 const work = mkdtempSync(join(tmpdir(), 'kn-phase7-target-rehearsal-'));
 const fixture = new SourceFixture(reference, process.env.KN_MIGRATION_FIXTURE_POSTGRES_IMAGE);

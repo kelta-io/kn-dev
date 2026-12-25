@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use kn_config::Secret;
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -26,6 +27,9 @@ type ProtectedDigest = Secret<Zeroizing<[u8; 32]>>;
 pub(crate) struct Projection {
     tenant: Option<Uuid>,
     profiles: BTreeMap<String, RawRow>,
+    grants: Vec<RawRow>,
+    unsupported_authorization: bool,
+    receipts: BTreeMap<Uuid, [u8; 32]>,
     users: BTreeMap<String, RawRow>,
     credentials: Vec<RawRow>,
     histories: Vec<RawRow>,
@@ -56,6 +60,15 @@ struct Profile {
     artifact_id: Uuid,
     name: String,
     seed: bool,
+    description: Option<String>,
+}
+
+#[allow(dead_code)]
+struct Grant {
+    id: Uuid,
+    profile: Uuid,
+    name: String,
+    held: bool,
 }
 
 #[allow(dead_code)]
@@ -117,6 +130,8 @@ struct Pat {
 pub(crate) struct IdentityPlan {
     tenant: Uuid,
     profiles: Vec<Profile>,
+    grants: Vec<Grant>,
+    receipts: BTreeMap<Uuid, [u8; 32]>,
     users: Vec<User>,
     credentials: Vec<Password>,
     histories: Vec<History>,
@@ -131,6 +146,8 @@ pub(crate) struct IdentityPlan {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Evidence {
     profiles: usize,
+    system_grants: usize,
+    skipped_system_grants: usize,
     users: usize,
     password_credentials: usize,
     password_histories: usize,
@@ -142,6 +159,8 @@ impl IdentityPlan {
     pub(crate) fn evidence(&self) -> Evidence {
         Evidence {
             profiles: self.profiles.len(),
+            system_grants: self.grants.iter().filter(|grant| grant.held).count(),
+            skipped_system_grants: self.grants.iter().filter(|grant| !grant.held).count(),
             users: self.users.len(),
             password_credentials: self.credentials.len(),
             password_histories: self.histories.len(),
@@ -306,15 +325,41 @@ impl Projection {
             }
             return Ok(());
         }
+        if matches!(
+            record.dataset.as_str(),
+            "public.profile_object_permission"
+                | "public.profile_field_permission"
+                | "public.profile_custom_rules"
+                | "public.group_membership"
+                | "public.user_group"
+                | "public.record_share"
+                | "public.delegated_admin_scope"
+        ) {
+            self.unsupported_authorization = true;
+            return Ok(());
+        }
         if !matches!(
             record.dataset.as_str(),
             "public.profile"
+                | "public.profile_system_permission"
                 | "public.platform_user"
                 | "public.user_credential"
                 | "public.password_history"
                 | "public.user_api_token"
         ) {
             return Ok(());
+        }
+        let mut digest = Sha256::new();
+        for part in [record.dataset.as_bytes(), record.legacy_id.as_bytes()] {
+            digest.update((part.len() as u64).to_be_bytes());
+            digest.update(part);
+        }
+        if self
+            .receipts
+            .insert(record.target_id, digest.finalize().into())
+            .is_some()
+        {
+            return Err(Blocker::new(SHAPE));
         }
         let row = RawRow {
             id: record.target_id,
@@ -328,6 +373,7 @@ impl Projection {
                     return Err(Blocker::new(SHAPE));
                 }
             }
+            "public.profile_system_permission" => self.grants.push(row),
             "public.platform_user" => {
                 if self.users.insert(record.legacy_id.clone(), row).is_some() {
                     return Err(Blocker::new(SHAPE));
@@ -342,6 +388,9 @@ impl Projection {
     }
 
     pub(crate) fn finish(self, snapshot_time: &str) -> Result<IdentityPlan, Blocker> {
+        if self.unsupported_authorization {
+            return Err(Blocker::new("IDENTITY_AUTHORIZATION_UNSUPPORTED"));
+        }
         let tenant = self.tenant.ok_or_else(|| Blocker::new(SHAPE))?;
         let snapshot = timestamp(snapshot_time)?;
         let mut profiles = Vec::new();
@@ -360,9 +409,32 @@ impl Projection {
                 artifact_id: row.id,
                 name,
                 seed,
+                description: data.get("description").and_then(Value::as_str).map(str::to_owned),
             });
         }
 
+        let mut grants = Vec::new();
+        let mut grant_keys = BTreeSet::new();
+        for row in self.grants {
+            let data = &row.data.expose().0;
+            let profile = reference(&self.profiles, string(data, "profile_id")?)?;
+            let name = string(data, "permission_name")?.to_owned();
+            if !grant_keys.insert((profile, name.clone())) {
+                return Err(Blocker::new("IDENTITY_GRANT_COLLISION"));
+            }
+            let held = boolean(data, "granted", false)? && name != "MANAGE_TENANTS";
+            // API_ACCESS is the narrow supported system permission; it grants no record
+            // actions. Any other held permission needs the full authz mapper and decision matrix.
+            if held && name != "API_ACCESS" {
+                return Err(Blocker::new("IDENTITY_GRANT_UNSUPPORTED"));
+            }
+            grants.push(Grant {
+                id: row.id,
+                profile,
+                name,
+                held,
+            });
+        }
         let mut logins = BTreeMap::new();
         let mut users = Vec::new();
         for row in self.users.values() {
@@ -512,11 +584,153 @@ impl Projection {
         Ok(IdentityPlan {
             tenant,
             profiles,
+            grants,
+            receipts: self.receipts,
             users,
             credentials,
             histories,
             pats,
             skipped_invalid_pats,
+        })
+    }
+}
+
+#[cfg(feature = "synthetic-target")]
+impl IdentityPlan {
+    pub(crate) fn target_plan(
+        self,
+        run: Uuid,
+        manifest_digest: [u8; 32],
+        identity_schema_digest: [u8; 32],
+    ) -> Result<core_tenancy::migration::identity::Plan, Blocker> {
+        use core_tenancy::migration::{MappedId, identity as target};
+
+        // Built-in profile grants must be compared to package provenance and mapped to
+        // their actual seed IDs before attaching a user. Do not infer grants from a name.
+        if self.profiles.iter().any(|profile| profile.seed) {
+            return Err(Blocker::new("IDENTITY_SEED_RECONCILIATION_REQUIRED"));
+        }
+        let mapped = |id| {
+            self.receipts
+                .get(&id)
+                .copied()
+                .map(|source_digest| MappedId {
+                    source_digest,
+                    target: id,
+                })
+                .ok_or_else(|| Blocker::new(REFERENCE))
+        };
+        let profiles = self
+            .profiles
+            .into_iter()
+            .map(|p| {
+                Ok(target::ProfilePlan {
+                    identity: mapped(p.artifact_id)?,
+                    name: p.name,
+                    description: p.description,
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let grants = self
+            .grants
+            .into_iter()
+            .map(|g| {
+                Ok(target::GrantPlan {
+                    identity: mapped(g.id)?,
+                    profile: g.profile,
+                    name: g.name,
+                    held: g.held,
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let users = self
+            .users
+            .into_iter()
+            .map(|u| {
+                Ok(target::UserPlan {
+                    identity: mapped(u.id)?,
+                    email: u.email,
+                    username: u.username,
+                    user_type: u.user_type,
+                    status: u.status,
+                    profile: u.profile,
+                    manager: u.manager,
+                    first_name: u.first_name,
+                    last_name: u.last_name,
+                    locale: u.locale,
+                    timezone: u.timezone,
+                    last_login_at: u.last_login_at.map(|t| t.to_string()),
+                    login_count: u.login_count,
+                    created_at: u.created_at.to_string(),
+                    updated_at: u.updated_at.to_string(),
+                    created_by: u.created_by,
+                    updated_by: u.updated_by,
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let passwords = self
+            .credentials
+            .into_iter()
+            .map(|p| {
+                Ok(target::PasswordPlan {
+                    identity: mapped(p.id)?,
+                    user: p.user,
+                    hash: p.hash,
+                    password_set_at: p.password_set_at.to_string(),
+                    force_change: p.force_change,
+                    failed_attempts: p.failed_attempts,
+                    locked_until: p.locked_until.map(|t| t.to_string()),
+                    created_at: p.created_at.to_string(),
+                    updated_at: p.updated_at.to_string(),
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let histories = self
+            .histories
+            .into_iter()
+            .map(|h| {
+                Ok(target::HistoryPlan {
+                    identity: mapped(h.id)?,
+                    user: h.user,
+                    hash: h.hash,
+                    replaced_at: h.replaced_at.to_string(),
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let pats = self
+            .pats
+            .into_iter()
+            .map(|p| {
+                Ok(target::PatPlan {
+                    identity: mapped(p.id)?,
+                    user: p.user,
+                    name: p.name,
+                    prefix: p.prefix,
+                    digest: p.digest,
+                    created_at: p.created_at.to_string(),
+                    expires_at: p.expires_at.to_string(),
+                    last_used_at: p.last_used_at.map(|t| t.to_string()),
+                    revoked_at: p.revoked_at.map(|t| t.to_string()),
+                })
+            })
+            .collect::<Result<Vec<_>, Blocker>>()?;
+        let skipped_pats = self
+            .skipped_invalid_pats
+            .into_iter()
+            .map(mapped)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(target::Plan {
+            run,
+            tenant: self.tenant,
+            manifest_digest,
+            identity_schema_digest,
+            profiles,
+            grants,
+            users,
+            passwords,
+            histories,
+            pats,
+            skipped_pats,
         })
     }
 }
@@ -777,5 +991,40 @@ mod tests {
         let stored = prefixed.expose().strip_prefix("{bcrypt}").unwrap();
         assert!(bcrypt::verify(password, stored).unwrap());
         assert!(!bcrypt::verify("incorrect-fixture-password", stored).unwrap());
+    }
+    #[test]
+    fn only_explicit_safe_system_grants_are_held_and_other_authz_blocks() {
+        let mut projection = base();
+        for (id, name, granted) in [
+            ("grant-a", "API_ACCESS", true),
+            ("grant-b", "MANAGE_TENANTS", true),
+            ("grant-c", "VIEW_ALL_DATA", false),
+        ] {
+            projection
+                .accept(&row(
+                    "profile_system_permission",
+                    id,
+                    json!({"profile_id":"profile-a","permission_name":name,"granted":granted}),
+                ))
+                .unwrap();
+        }
+        let plan = projection.finish(SNAPSHOT).unwrap();
+        assert_eq!(plan.evidence().system_grants, 1);
+        assert_eq!(plan.evidence().skipped_system_grants, 2);
+        assert_eq!(plan.grants.iter().find(|g| g.held).unwrap().name, "API_ACCESS");
+        let mut projection = base();
+        projection
+            .accept(&row(
+                "profile_system_permission",
+                "grant",
+                json!({"profile_id":"profile-a","permission_name":"MODIFY_ALL_DATA","granted":true}),
+            ))
+            .unwrap();
+        assert_eq!(code(projection.finish(SNAPSHOT)), "IDENTITY_GRANT_UNSUPPORTED");
+        let mut projection = base();
+        projection
+            .accept(&row("profile_custom_rules", "rule", json!({})))
+            .unwrap();
+        assert_eq!(code(projection.finish(SNAPSHOT)), "IDENTITY_AUTHORIZATION_UNSUPPORTED");
     }
 }

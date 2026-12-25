@@ -346,7 +346,7 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     const frames = independentFrames(bytes, key);
     assert.equal(frames[0].type, 'header');
     assert.equal(frames[0].data.tenantId, SELECTED_ID);
-    assert.equal(frames[0].data.kind, 'synthetic-partial-v1');
+    assert.equal(frames[0].data.kind, 'synthetic-partial-v2');
     assert.equal(frames.at(-1).type, 'end');
     assert.ok(frames[0].data.snapshot);
     assert.ok(frames[0].data.snapshotTime);
@@ -390,7 +390,7 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     assert.equal(verified.report.diagnosticArtifact.runId, exported.report.diagnosticArtifact.runId);
     assert.equal(verified.report.diagnosticArtifact.rowCount, rows.length);
     assert.deepEqual(verified.report.identityProjection, {
-      profiles: 1, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
+      profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
     });
     assert.ok(!JSON.stringify(verified.report).includes('migration-alpha@example.invalid'));
 
@@ -440,7 +440,7 @@ test('authenticated identity projection accounts for a PAT and rejects an unsupp
         const verified = invoke('verify', { artifact, artifactKeyFile });
         assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
         assert.deepEqual(verified.report.identityProjection, {
-          profiles: 1, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
+          profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
         });
         const report = JSON.stringify(verified.report);
         assert.ok(!report.includes(digest) && !report.includes(digest.toLowerCase()));
