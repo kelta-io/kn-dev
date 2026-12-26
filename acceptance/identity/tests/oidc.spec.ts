@@ -13,6 +13,7 @@
  * for the users API (06, 08); the cases that send a token to /api/me, for 06.
  */
 import { expect, test } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
 import { wire } from '../../support/wire';
 import {
   API_SLICES,
@@ -326,7 +327,7 @@ test.describe('authorization endpoint', () => {
         { username: env.username, password: env.password },
       );
       expect(selected.sawForm).toBe(false);
-      expect(selected.callback).toBeNull();
+      expectNoCode(selected.callback, 'the assignment picker still needs a choice');
       expect(/<form\b[^>]*\bid=["']assignment-picker["']/i.test(selected.last.text)).toBe(true);
       const picker = formWith(selected.last, 'org_assignment');
       if (picker === null) throw new Error('assignment picker missing');
