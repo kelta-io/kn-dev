@@ -214,10 +214,6 @@ async fn wire_ids_keep_hidden_definition_writes_forbidden(pool: PgPoolOptions, c
     let collection = w.h.collection_id(&w.h.b, COLLECTION).await;
     let collection_wire = prefixes.wire("collections", &collection.to_string());
     let patch = |kind: &str, id: &str, attributes: Value| json!({"data":{"type":kind,"id":id,"attributes":attributes}});
-    w.system("CUSTOMIZE_APPLICATION").await;
-    w.system("VIEW_SETUP").await;
-    w.grant("hidden", "HIDDEN").await;
-
     // Access denial precedes path decoding; a profile without object access learns no id shape.
     let (status, denied) = w
         .raw(
@@ -232,6 +228,9 @@ async fn wire_ids_keep_hidden_definition_writes_forbidden(pool: PgPoolOptions, c
         (StatusCode::FORBIDDEN, "FORBIDDEN"),
         "{denied}"
     );
+    w.system("CUSTOMIZE_APPLICATION").await;
+    w.system("VIEW_SETUP").await;
+    w.grant("hidden", "HIDDEN").await;
     for (name, access) in [
         (
             "fields",
