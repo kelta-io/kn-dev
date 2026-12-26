@@ -1,11 +1,21 @@
 {
   "active": true,
   "captureGeo": false,
+  "composer": [],
+  "deprecated": false,
   "displayName": "Projects",
+  "erasureDeleteAllowed": true,
   "flowAccess": "write",
+  "idPrefix": "aau",
+  "inNewMenu": false,
+  "keyFields": [],
   "name": "projects",
   "ownerScope": "NONE",
   "ownerScopeReads": true,
+  "rangeKeys": [],
+  "relatedLists": [],
   "trackHistory": false,
+  "treeReads": "down",
+  "treeScope": "node",
   "uniqueConstraints": []
 }
