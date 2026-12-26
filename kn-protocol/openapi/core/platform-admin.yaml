@@ -324,14 +324,14 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
   /api/admin/platform-admins/{id}:
     parameters:
-    - $ref: '#/components/parameters/id'
+    - $ref: '#/components/parameters/grantId'
     get:
       operationId: getPlatformAdmin
       x-kn-agent: {expose: never, reason: platform}
       x-kn-caller: platform
       x-kn-tree: {scope: root-only}
       summary: One grant that is not revoked (its `links.self`, the create's `Location`).
-      description: A grant already revoked, or unknown, answers `404`.
+      description: A grant already revoked, unknown or presented with an invalid wire id answers `404`.
       responses:
         '200':
           description: The grant.
@@ -611,6 +611,15 @@ components:
       schema:
         type: string
         format: uuid
+    grantId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^pad_[0-9A-Za-z]{22}$'
+        x-kn-id-prefix: pad
+      description: The wire id of a platform-admin grant.
   schemas:
     Tenant:
       type: object
@@ -695,8 +704,10 @@ components:
             properties:
               adminUserId:
                 type: string
-                format: uuid
-                description: The first admin user's id.
+                pattern: '^usr_[0-9A-Za-z]{22}$'
+                x-kn-id-prefix: usr
+                description: The first admin user's wire id, used to mint its claim link.
+                example: usr_035L7PtncU9vFwA6LGN36n
               adminIdentityWork:
                 $ref: ../../schemas/identity/work-reference.v1.schema.json
     TenantList:
@@ -794,8 +805,8 @@ components:
           const: platform-admins
         id:
           type: string
-          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
-          x-kn-id-prefix: from-type
+          pattern: '^pad_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: pad
         attributes:
           type: object
           required:
@@ -805,10 +816,12 @@ components:
           properties:
             granteeTenantId:
               type: string
-              format: uuid
+              pattern: '^tnt_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: tnt
             granteeUserId:
               type: string
-              format: uuid
+              pattern: '^usr_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: usr
             email:
               type: string
               description: The grantee's email (list only).
@@ -855,7 +868,9 @@ components:
               properties:
                 granteeTenantId:
                   type: string
-                  format: uuid
+                  pattern: '^tnt_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: tnt
                 granteeUserId:
                   type: string
-                  format: uuid
+                  pattern: '^usr_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: usr

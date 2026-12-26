@@ -11,6 +11,7 @@
  * tenant delete (spec 02 Q11): each created tenant is decommissioned at the end.
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { storedId, wire } from '../../support/wire';
 import {
   gateOnTenancySlices,
   ALLOW_MUTATION,
@@ -49,7 +50,6 @@ import {
   type Client,
   type CreatedTenant,
 } from '../support/tenancy';
-import { wire } from '../../support/wire';
 
 gateOnTenancySlices();
 
@@ -329,6 +329,7 @@ test.describe('the platform tenant API', () => {
     needIssuerBase();
     const client = platformForMutation();
     const tenant = await newTenant(request);
+    expect(tenant.adminUserId).toMatch(/^usr_[0-9A-Za-z]{22}$/);
     // a platform admin mints the first admin's link in the new tenant (09a "Claim links")
     const claimed = await claimUser(playwright, request, client, tenant.adminUserId, tenant.id);
     expect(claimed.status, 'the claim post').toBe(200);
@@ -349,6 +350,7 @@ test.describe('platform-admin grants', () => {
       expectError(await grantPlatformAdmin(request, client, tenantId, self.userId), 403, 'FORBIDDEN');
       expectError(await revokePlatformAdmin(request, client, NO_SUCH_ID), 403, 'FORBIDDEN');
       expectError(await call(request, client, 'GET', '/api/admin/platform-admins'), 403, 'FORBIDDEN');
+      expectError(await call(request, client, 'GET', `/api/admin/platform-admins/${wire('pad', crypto.randomUUID())}`), 403, 'FORBIDDEN');
     }
     const permissions = await call(request, admin, 'GET', '/api/me/permissions');
     expect((resourceOf(permissions).attributes.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(false);
@@ -362,7 +364,22 @@ test.describe('platform-admin grants', () => {
     const granted = await grantPlatformAdmin(request, client, tenantId, adminIdentity.userId);
     expect(granted.status, JSON.stringify(granted.body)).toBe(201);
     const grantId = resourceOf(granted).id;
+    expect(grantId).toMatch(/^pad_[0-9A-Za-z]{22}$/);
+
     try {
+      const listed = resourcesOf(await call(request, client, 'GET', '/api/admin/platform-admins'));
+      const row = listed.find((item) => item.id === grantId);
+      expect(row).toBeDefined();
+      const read = await call(request, client, 'GET', `/api/admin/platform-admins/${grantId}`);
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      expect(resourceOf(read)).toEqual(row);
+      const raw = storedId('pad', grantId);
+      for (const [invalid, reason] of [[raw, 'bareUuid'], [wire('usr', raw), 'wrongIdPrefix'], ['not-a-grant', 'malformed']]) {
+        const refused = await call(request, client, 'GET', `/api/admin/platform-admins/${invalid}`);
+        expectError(refused, 404, 'NOT_FOUND');
+        expect(errorsOf(refused)[0]?.meta).toMatchObject({ reason, expectedPrefix: 'pad' });
+      }
+
       const permissions = await call(request, admin, 'GET', '/api/me/permissions');
       expect((resourceOf(permissions).attributes.systemPermissions as Record<string, unknown>).MANAGE_TENANTS).toBe(true);
       expectError(await grantPlatformAdmin(request, client, tenantId, adminIdentity.userId), 409, 'DUPLICATE');

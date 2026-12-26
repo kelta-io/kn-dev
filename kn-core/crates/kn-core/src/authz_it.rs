@@ -369,6 +369,19 @@ impl Harness {
     ) -> reqwest::Response {
         let path = &crate::testing::wire_path(self.registry.prefixes(), path);
         let body = body.map(|b| crate::testing::wire_body(self.registry.prefixes(), &b));
+        self.send_exact(method, path, tenant, user, body).await
+    }
+
+    /// Sends a deliberately exact public wire request without rewriting ids. Used for the
+    /// negative contract checks of malformed, bare and wrong-prefix IDs.
+    async fn send_exact(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: &T,
+        user: Option<Uuid>,
+        body: Option<Value>,
+    ) -> reqwest::Response {
         let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
         let mut request = self
             .http
@@ -550,6 +563,13 @@ async fn raw(h: &Harness, path: &str, tenant: &T, user: Uuid) -> (StatusCode, Va
         .send()
         .await
         .unwrap();
+    let status = response.status();
+    let bytes = response.bytes().await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// Read the literal public JSON:API wire document, without the legacy harness's UUID normalization.
+async fn read_exact(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
@@ -992,19 +1012,38 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     let create = json!({"data": {"type": "tenants", "attributes": {
         "slug": " Tenant-C ", "name": "Tenant C", "adminEmail": "Admin@Tenant-C.example.com",
         "status": "SUSPENDED", "parentTenantId": h.a.uuid()}}});
-    let (status, body) = call(Method::POST, "tenants".into(), Some(create.clone())).await;
+    let (status, body) = read_exact(
+        h.send(
+            Method::POST,
+            &admin_path(&h.a, "tenants"),
+            &h.a,
+            Some(h.a.admin),
+            Some(create.clone()),
+        )
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let attributes = &body["data"]["attributes"];
     assert_eq!(attributes["slug"], json!("tenant-c"));
     assert_eq!(attributes["status"], json!("ACTIVE"), "status is not on the allow-list");
     assert_eq!(attributes["parentTenantId"], Value::Null);
+    let first_admin_id = body["meta"]["adminUserId"].as_str().unwrap();
+    assert!(first_admin_id.starts_with("usr_"), "{body}");
+    let first_admin = h.registry.prefixes().stored("users", first_admin_id).unwrap();
     let c = T {
         id: TenantId::from_uuid(crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
         slug: "tenant-c",
-        admin: crate::testing::parse_any(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
+        admin: first_admin,
     };
     // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
     let work = &body["meta"]["adminIdentityWork"];
+    assert!(Uuid::parse_str(work["id"].as_str().unwrap()).is_ok());
+    assert_eq!(work["subjectGeneration"].as_str().unwrap().len(), 130);
+    let path = format!("/{}/api/users/{first_admin_id}", c.slug);
+    let (status, row) = read_exact(h.send_exact(Method::GET, &path, &c, Some(c.admin), None).await).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["data"]["id"], first_admin_id);
     let request_id = Uuid::now_v7();
     let (receipt_status, receipt) = h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":request_id,"tenantId":c.uuid(),"userId":c.admin,"operationId":work["id"]}))).await;
     assert_eq!(receipt_status, StatusCode::OK, "{receipt}");
@@ -1096,9 +1135,49 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
         let h = &h;
         async move { h.call(method, &path, &h.a, Some(h.a.admin), body).await }
     };
-    let (status, body) = call(Method::GET, "platform-admins".into(), None).await;
+    let (status, body) = read_exact(
+        h.send(
+            Method::GET,
+            &admin_path(&h.a, "platform-admins"),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let first = body["data"][0]["id"].as_str().unwrap().to_owned();
+    assert!(first.starts_with("pad_"));
+    let (status, one) = read_exact(
+        h.send_exact(
+            Method::GET,
+            &admin_path(&h.a, &format!("platform-admins/{first}")),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["data"], body["data"][0]);
+    let stored = crate::testing::parse_any(&first).unwrap();
+    for (invalid, reason) in [
+        (stored.to_string(), "bareUuid"),
+        (
+            h.registry.prefixes().wire("users", &stored.to_string()),
+            "wrongIdPrefix",
+        ),
+        ("bad-id".into(), "malformed"),
+    ] {
+        let path = admin_path(&h.a, &format!("platform-admins/{invalid}"));
+        let (status, bad) = read(h.send_exact(Method::GET, &path, &h.a, Some(h.a.admin), None).await).await;
+        assert_eq!((status, code(&bad)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+        assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+        assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "pad");
+    }
+
     assert_eq!(
         body["data"][0]["attributes"]["email"],
         json!("admin@tenant-a.example.com")
