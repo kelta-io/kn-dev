@@ -5,13 +5,13 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets.ts';
-import { withCollectionPrefix } from './wire.ts';
 
 let stage = 'import';
 const pass = 'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n';
 const fail = () => { throw new Error('installed Node probe failed'); };
 async function exercise() {
   if (Number(process.versions.node.split('.')[0]) < 24 || !process.env.KN_GATE_SECRETS) fail();
+  const { withCollectionPrefix } = await import('./wire.ts');
   const provenance = JSON.parse(await readFile('node_modules/@kn/sdk/PROVENANCE.json', 'utf8'));
   assert.equal(provenance.repository, 'kelta-io/kn-sdk-web');
   assert.equal(provenance.commit, process.env.KN_SDK_NODE_COMMIT);

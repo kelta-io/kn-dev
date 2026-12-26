@@ -7,12 +7,13 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 const root = fileURLToPath(new URL('../../', import.meta.url));
-for (const stage of ['missing fixtures', 'SDK exception', 'browser dependency']) {
+for (const stage of ['missing fixtures', 'missing wire helper', 'SDK exception', 'browser dependency']) {
   test(`installed Node probe fails closed with redacted output: ${stage}`, () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'kn-node-redaction-'));
     try {
       copyFileSync(path.join(root, 'sdk-node/probe.mjs'), path.join(directory, 'probe.mjs'));
       copyFileSync(path.join(root, 'support/run-secrets.mjs'), path.join(directory, 'run-secrets.ts'));
+      if (stage !== 'missing wire helper') copyFileSync(path.join(root, 'support/wire.ts'), path.join(directory, 'wire.ts'));
       writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
       const sdk = path.join(directory, 'node_modules/@kn/sdk');
       mkdirSync(sdk, { recursive: true });
