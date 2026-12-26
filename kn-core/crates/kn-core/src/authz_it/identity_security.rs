@@ -1096,7 +1096,7 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                 .send()
                 .await
                 .unwrap();
-            let (status, body) = read(response).await;
+            let (status, body) = read_exact(response).await;
             assert_eq!(status, StatusCode::CREATED, "{amr} firstAdmin={first_admin}: {body}");
             let (target, user, work) = if first_admin {
                 (

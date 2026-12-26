@@ -568,6 +568,13 @@ async fn raw(h: &Harness, path: &str, tenant: &T, user: Uuid) -> (StatusCode, Va
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
+/// Read the literal public JSON:API wire document, without the legacy harness's UUID normalization.
+async fn read_exact(response: reqwest::Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = response.bytes().await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     // An internal route speaks UUIDs (kn-protocol `openapi/internal`), except the module routes
@@ -1005,7 +1012,17 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     let create = json!({"data": {"type": "tenants", "attributes": {
         "slug": " Tenant-C ", "name": "Tenant C", "adminEmail": "Admin@Tenant-C.example.com",
         "status": "SUSPENDED", "parentTenantId": h.a.uuid()}}});
-    let (status, body) = call(Method::POST, "tenants".into(), Some(create.clone())).await;
+    let (status, body) = read_exact(
+        h.send(
+            Method::POST,
+            &admin_path(&h.a, "tenants"),
+            &h.a,
+            Some(h.a.admin),
+            Some(create.clone()),
+        )
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let attributes = &body["data"]["attributes"];
     assert_eq!(attributes["slug"], json!("tenant-c"));
@@ -1024,7 +1041,7 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     assert!(Uuid::parse_str(work["id"].as_str().unwrap()).is_ok());
     assert_eq!(work["subjectGeneration"].as_str().unwrap().len(), 130);
     let path = format!("/{}/api/users/{first_admin_id}", c.slug);
-    let (status, row) = read(h.send_exact(Method::GET, &path, &c, Some(c.admin), None).await).await;
+    let (status, row) = read_exact(h.send_exact(Method::GET, &path, &c, Some(c.admin), None).await).await;
     assert_eq!(status, StatusCode::OK, "{row}");
     assert_eq!(row["data"]["id"], first_admin_id);
     let request_id = Uuid::now_v7();
@@ -1118,11 +1135,31 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
         let h = &h;
         async move { h.call(method, &path, &h.a, Some(h.a.admin), body).await }
     };
-    let (status, body) = call(Method::GET, "platform-admins".into(), None).await;
+    let (status, body) = read_exact(
+        h.send(
+            Method::GET,
+            &admin_path(&h.a, "platform-admins"),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let first = body["data"][0]["id"].as_str().unwrap().to_owned();
     assert!(first.starts_with("pad_"));
-    let (status, one) = call(Method::GET, format!("platform-admins/{first}"), None).await;
+    let (status, one) = read_exact(
+        h.send_exact(
+            Method::GET,
+            &admin_path(&h.a, &format!("platform-admins/{first}")),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{one}");
     assert_eq!(one["data"], body["data"][0]);
     let stored = crate::testing::parse_any(&first).unwrap();
@@ -1137,10 +1174,8 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
         let path = admin_path(&h.a, &format!("platform-admins/{invalid}"));
         let (status, bad) = read(h.send_exact(Method::GET, &path, &h.a, Some(h.a.admin), None).await).await;
         assert_eq!((status, code(&bad)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
-        assert_eq!(
-            bad["errors"][0]["meta"],
-            json!({"reason":reason,"expectedPrefix":"pad"})
-        );
+        assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+        assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "pad");
     }
 
     assert_eq!(

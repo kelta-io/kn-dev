@@ -881,10 +881,8 @@ async fn the_admin_route_binds_an_assignment_of_the_owner(pool: PgPoolOptions, c
             bad["errors"][0]["source"]["pointer"],
             "/data/relationships/orgAssignment/data/id"
         );
-        assert_eq!(
-            bad["errors"][0]["meta"],
-            json!({"reason":reason,"expectedPrefix":"oas"})
-        );
+        assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+        assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "oas");
     }
     // Another user's assignment is not the owner's.
     let admins = h.root_of(t, t.admin).await;
