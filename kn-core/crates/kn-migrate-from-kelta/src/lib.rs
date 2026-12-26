@@ -4,6 +4,7 @@
 mod artifact;
 mod connection;
 mod identity_mapper;
+mod password_policy_mapper;
 mod report;
 mod source;
 

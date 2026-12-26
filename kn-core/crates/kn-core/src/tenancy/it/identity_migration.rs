@@ -29,7 +29,13 @@ async fn phase7_identity_artifact_to_target(pool: PgPoolOptions, connect: PgConn
     let expected: Value =
         serde_json::from_str(&std::env::var("KN_MIGRATION_SYNTHETIC_IDENTITY_EXPECTED").unwrap()).unwrap();
 
-    let f = Fixture::new(pool, connect).await;
+    let explicit = expected["policyId"].is_string();
+    let f = if explicit {
+        // The target-only guard must follow the actual inherited platform value, not an invented source default.
+        Fixture::with(pool, connect, Some("INSERT INTO setting_platform_value (id,scope,key,value,updated_at) VALUES (gen_random_uuid(),'platform','identity.password.history-refusal-limit','7',now())")).await
+    } else {
+        Fixture::new(pool, connect).await
+    };
     let migration = sqlx::migrate!("../../../kn-identity/crates/kn-identity/migrations");
     let mut schema = Sha256::new();
     for m in migration.iter().filter(|m| !m.migration_type.is_down_migration()) {
@@ -113,6 +119,33 @@ async fn phase7_identity_artifact_to_target(pool: PgPoolOptions, connect: PgConn
     assert!(core_identity_data::pats::is_token_shape(RAW_PAT));
     let collision = Uuid::now_v7();
     let mut admin = f.tdb.admin().await;
+    // Reject a changed installed guard even if the cached definition is still valid.
+    sqlx::query("UPDATE setting_definition SET guard=false WHERE key='identity.password.min-length'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert!(matches!(
+        importer().map_identity(&base, &plan).await,
+        Err(MigrationError::Commitment)
+    ));
+    sqlx::query("UPDATE setting_definition SET guard=true WHERE key='identity.password.min-length'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    // An existing target scope value cannot be adopted even when the value happens to agree.
+    let preexisting = Uuid::now_v7();
+    sqlx::query("INSERT INTO setting_value (id,tenant_id,scope,key,value,updated_at) VALUES ($1,$2,'tenant','identity.password.min-length','12',now())").bind(preexisting).bind(plan.tenant).execute(&mut admin).await.unwrap();
+    assert!(matches!(
+        importer().map_identity(&base, &plan).await,
+        Err(MigrationError::Conflict)
+    ));
+    sqlx::query("DELETE FROM setting_value WHERE id=$1")
+        .bind(preexisting)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let peer_setting = Uuid::now_v7();
+    sqlx::query("INSERT INTO setting_value (id,tenant_id,scope,key,value,updated_at) VALUES ($1,$2,'tenant','identity.password.min-length','40',now())").bind(peer_setting).bind(other.as_uuid()).execute(&mut admin).await.unwrap();
     sqlx::query("INSERT INTO personal_access_token (id,tenant_id,user_id,name,token_prefix,token_hash,expires_at) VALUES ($1,$2,$3,'collision','klt_test',$4,now()+interval '1 day')")
         .bind(collision).bind(other.as_uuid()).bind(other_user).bind(digest.expose().as_slice()).execute(&mut admin).await.unwrap();
     assert!(importer().map_identity(&base, &plan).await.is_err());
@@ -120,6 +153,13 @@ async fn phase7_identity_artifact_to_target(pool: PgPoolOptions, connect: PgConn
         "SELECT (SELECT count(*) FROM platform_user WHERE tenant_id=$1 AND user_type<>'SERVICE'),(SELECT count(*) FROM identity.password_credential WHERE tenant_id=$1),(SELECT count(*) FROM profile_system_permission WHERE tenant_id=$1 AND profile_id=$2),(SELECT identity_stage FROM legacy_migration_run WHERE tenant_id=$1)"
     ).bind(plan.tenant).bind(user.profile.unwrap()).fetch_one(&mut admin).await.unwrap();
     assert_eq!(remaining, (0, 0, 0, None));
+    let settings_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM setting_value WHERE tenant_id=$1 AND key LIKE 'identity.password.%'")
+            .bind(plan.tenant)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(settings_count, 0, "failed identity stage must roll back settings");
     sqlx::query("DELETE FROM personal_access_token WHERE id=$1")
         .bind(collision)
         .execute(&mut admin)
@@ -147,6 +187,70 @@ async fn phase7_identity_artifact_to_target(pool: PgPoolOptions, connect: PgConn
         Stage::Verified
     );
     assert!(matches!(importer().activate(), Err(MigrationError::ActivationBlocked)));
+    let projected = json!({
+        "identity.password.min-length":12,"identity.password.max-length":if explicit {100}else{128},
+        "identity.password.required-character-classes":if explicit {json!(["uppercase","digit","symbol"])}else{json!([])},
+        "identity.password.history-depth":if explicit {4}else{3},"identity.password.dictionary-check":true,
+        "identity.password.personal-data-check":true,"identity.password.lockout-threshold":if explicit {6}else{5},
+        "identity.password.lockout-duration-seconds":if explicit {900}else{1800},"identity.password.max-age-days":if explicit {90}else{0}
+    });
+    let settings:Vec<(Uuid,String,Value)>=sqlx::query_as("SELECT id,key,value FROM setting_value WHERE tenant_id=$1 AND scope='tenant' AND key LIKE 'identity.password.%' ORDER BY key").bind(plan.tenant).fetch_all(&mut admin).await.unwrap();
+    assert_eq!(settings.len(), 9);
+    for (id, key, value) in &settings {
+        assert_eq!(id.get_version_num(), 7);
+        assert_eq!(*value, projected[key]);
+    }
+    let receipts: Value = sqlx::query_scalar("SELECT identity_receipts FROM legacy_migration_run WHERE tenant_id=$1")
+        .bind(plan.tenant)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let policy = receipts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["resource"] == "password-policy-projection")
+        .unwrap();
+    assert_eq!(policy["effective"], projected);
+    assert_eq!(policy["targetOnlyHistoryRefusalLimit"], if explicit { 7 } else { 5 });
+    assert_eq!(
+        policy["targetOnlyHistoryRefusalSource"]["scope"],
+        if explicit { "platform" } else { "default" }
+    );
+    assert_eq!(policy["minimumStrengthened"], true);
+    if explicit {
+        assert_eq!(policy["source"]["identity"]["target"], expected["policyId"]);
+        assert_eq!(policy["source"]["created_at"], "2026-06-01T00:00:00Z");
+        assert_eq!(policy["source"]["updated_at"], "2026-07-08T00:00:00Z");
+    } else {
+        assert!(policy["source"].is_null());
+    }
+    let forged_clocks:i64=sqlx::query_scalar("SELECT count(*) FROM setting_value WHERE tenant_id=$1 AND key LIKE 'identity.password.%' AND (created_at='2026-06-01T00:00:00Z'::timestamptz OR updated_at='2026-07-08T00:00:00Z'::timestamptz)").bind(plan.tenant).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(forged_clocks, 0);
+    let peer_value: Value = sqlx::query_scalar("SELECT value FROM setting_value WHERE id=$1")
+        .bind(peer_setting)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(peer_value, 40);
+    sqlx::query("UPDATE setting_value SET value='13' WHERE tenant_id=$1 AND key='identity.password.min-length'")
+        .bind(plan.tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert!(matches!(
+        importer().verify_identity(&base, &restarted).await,
+        Err(MigrationError::Readback)
+    ));
+    sqlx::query("UPDATE setting_value SET value='12' WHERE tenant_id=$1 AND key='identity.password.min-length'")
+        .bind(plan.tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        importer().verify_identity(&base, &restarted).await.unwrap(),
+        Stage::Verified
+    );
 
     // Prove the existing normalized sign-in read and PAT hash lookup on imported target rows.
     // Actual edge/OIDC requests remain refused while the tenant is PROVISIONING.
