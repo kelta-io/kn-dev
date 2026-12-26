@@ -339,7 +339,13 @@ test.describe('authorization endpoint', () => {
       const choice = choices[0] === undefined ? null : attr(choices[0], 'value');
       expect(typeof choice).toBe('string');
       expect(String(choice)).toMatch(UUID_PATTERN);
-      const posted = await browser.postForm(picker.action, { ...picker.hidden, org_assignment: String(choice) });
+      const form = { ...picker.hidden, org_assignment: String(choice) };
+      // The picker inherits P5/09 C8's same-origin form check (P9/02 R12).
+      // A request without browser origin evidence is refused without spending the ticket.
+      const refused = await browser.postForm(picker.action, form);
+      expect(refused.status).toBe(400);
+      expect(refused.location).toBeNull();
+      const posted = await browser.postForm(picker.action, form, { 'Sec-Fetch-Site': 'same-origin' });
       const assigned = await afterPost(browser, posted, selecting.redirectUri);
       expect(assigned.callback?.searchParams.has('code')).toBe(true);
       expect((await codeFlow(browser, { extra: [['prompt', 'consent']] })).sawForm).toBe(false);
