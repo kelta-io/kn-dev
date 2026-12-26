@@ -21,54 +21,6 @@ def groups(res: affected.Result) -> set[str]:
 
 
 class AffectedTest(unittest.TestCase):
-    def test_checked_pr_merge_uses_its_actual_base(self):
-        resolver = Path(__file__).resolve().with_name("ci-base.sh")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def git(*args: str) -> str:
-                return subprocess.check_output(
-                    ["git", "-C", directory, "-c", "user.name=CI fixture", "-c",
-                     "user.email=fixture@example.test", *args],
-                    text=True, stderr=subprocess.DEVNULL,
-                ).strip()
-
-            git("init", "-b", "main")
-            (root / "README.md").write_text("base\n")
-            git("add", ".")
-            git("commit", "-m", "base")
-            event_base = git("rev-parse", "HEAD")
-            git("checkout", "-b", "doc-pr")
-            (root / "specs").mkdir()
-            (root / "specs" / "approved.md").write_text("approved design\n")
-            git("add", ".")
-            git("commit", "-m", "documentation")
-            pr_head = git("rev-parse", "HEAD")
-            git("checkout", "main")
-            (root / ".github").mkdir()
-            (root / ".github" / "workflow.txt").write_text("new root build input\n")
-            git("add", ".")
-            git("commit", "-m", "main advances")
-            actual_base = git("rev-parse", "HEAD")
-            git("merge", "--no-ff", "doc-pr", "-m", "synthetic PR merge")
-
-            def resolve(base: str, head: str) -> str:
-                return subprocess.check_output(
-                    ["bash", str(resolver), base, head], cwd=root, text=True,
-                ).strip()
-
-            self.assertEqual(resolve(event_base, pr_head), actual_base)
-            self.assertEqual(resolve(actual_base, pr_head), actual_base)
-            changed = git("diff", "--name-only", resolve(event_base, pr_head), "HEAD").splitlines()
-            self.assertEqual(changed, ["specs/approved.md"])
-            self.assertFalse(affected.compute(changed).everything)
-            # A normal push or mismatched checkout preserves the conservative event base.
-            self.assertEqual(resolve(event_base, ""), event_base)
-            self.assertEqual(resolve(event_base, actual_base), event_base)
-            self.assertEqual(resolve("", pr_head), "")
-            git("checkout", "doc-pr")
-            self.assertEqual(resolve(event_base, pr_head), event_base)
-
     def test_docs_affect_nothing(self):
         res = affected.compute(["specs/ops/monorepo.md", "kn-core/docs/runbooks/jobs.md", "kn-core/CLAUDE.md"])
         self.assertFalse(res.everything)
@@ -514,6 +466,55 @@ class MarkerTest(unittest.TestCase):
         if not names:
             self.assertEqual(again["rust_tests"], "false")
 
+
+class CheckedPrBaseTest(unittest.TestCase):
+    def test_checked_pr_merge_uses_its_actual_base(self):
+        resolver = Path(__file__).resolve().with_name("ci-base.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", "-C", directory, "-c", "user.name=CI fixture", "-c",
+                     "user.email=fixture@example.test", *args],
+                    text=True, stderr=subprocess.DEVNULL,
+                ).strip()
+
+            git("init", "-b", "main")
+            (root / "README.md").write_text("base\n")
+            git("add", ".")
+            git("commit", "-m", "base")
+            event_base = git("rev-parse", "HEAD")
+            git("checkout", "-b", "doc-pr")
+            (root / "specs").mkdir()
+            (root / "specs" / "approved.md").write_text("approved design\n")
+            git("add", ".")
+            git("commit", "-m", "documentation")
+            pr_head = git("rev-parse", "HEAD")
+            git("checkout", "main")
+            (root / ".github").mkdir()
+            (root / ".github" / "workflow.txt").write_text("new root build input\n")
+            git("add", ".")
+            git("commit", "-m", "main advances")
+            actual_base = git("rev-parse", "HEAD")
+            git("merge", "--no-ff", "doc-pr", "-m", "synthetic PR merge")
+
+            def resolve(base: str, head: str) -> str:
+                return subprocess.check_output(
+                    ["bash", str(resolver), base, head], cwd=root, text=True,
+                ).strip()
+
+            self.assertEqual(resolve(event_base, pr_head), actual_base)
+            self.assertEqual(resolve(actual_base, pr_head), actual_base)
+            changed = git("diff", "--name-only", resolve(event_base, pr_head), "HEAD").splitlines()
+            self.assertEqual(changed, ["specs/approved.md"])
+            self.assertFalse(affected.compute(changed).everything)
+            # A normal push or mismatched checkout preserves the conservative event base.
+            self.assertEqual(resolve(event_base, ""), event_base)
+            self.assertEqual(resolve(event_base, actual_base), event_base)
+            self.assertEqual(resolve("", pr_head), "")
+            git("checkout", "doc-pr")
+            self.assertEqual(resolve(event_base, pr_head), event_base)
 
 if __name__ == "__main__":
     unittest.main()
