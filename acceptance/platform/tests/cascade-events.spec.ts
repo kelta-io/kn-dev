@@ -33,6 +33,7 @@ import {
   resourceOf,
   runsWhen,
   seqAfter,
+  storedEventId,
   slicesBuilt,
   tenantA,
   uniqueName,
@@ -157,7 +158,7 @@ test('a parent delete publishes one event per cascaded child', async ({ request 
   const grandchildEvents = await eventsOf(grandchildren, start, 1);
 
   expect(parentEvents.map(changeTypeOf)).toEqual(['DELETED']);
-  expect(payloadOf(parentEvents[0]).recordId).toBe(doomed);
+  expect(payloadOf(parentEvents[0]).recordId).toBe(storedEventId(doomed));
 
   // One record.deleted per cascaded record, each once; c3 (another parent's) has none.
   expect(childEvents.map(changeTypeOf)).toEqual(['DELETED', 'DELETED']);
@@ -172,7 +173,7 @@ test('a parent delete publishes one event per cascaded child', async ({ request 
   expect(eventsFor(childEvents, c3)).toHaveLength(0);
 
   expect(grandchildEvents.map(changeTypeOf)).toEqual(['DELETED']);
-  expect(payloadOf(grandchildEvents[0]).recordId).toBe(g1);
+  expect(payloadOf(grandchildEvents[0]).recordId).toBe(storedEventId(g1));
 
   // The rows are gone with their events; the other parent's child stays.
   expect((await call(request, tenantA, 'GET', `/api/${children.name}/${c1}`)).status).toBe(404);
@@ -211,7 +212,7 @@ test('a cleared lookup publishes record.updated', async ({ request }) => {
     expect(events, `events of ${id}`).toHaveLength(1);
     expect(events[0].body.eventType).toBe('record.updated');
     expect(dataOf(events[0], 'data').target ?? null).toBeNull();
-    expect(dataOf(events[0], 'previousData').target).toBe(doomed);
+    expect(dataOf(events[0], 'previousData').target).toBe(storedEventId(doomed));
     const changed = payloadOf(events[0]).changedFields;
     if (Array.isArray(changed)) {
       expect(changed).toContain('target');
@@ -256,7 +257,7 @@ test('a lookup to a cascaded child is cleared with an event', async ({ request }
 
   const childEvents = await eventsOf(children, start, 1);
   expect(childEvents.map(changeTypeOf)).toEqual(['DELETED']);
-  expect(payloadOf(childEvents[0]).recordId).toBe(c1);
+  expect(payloadOf(childEvents[0]).recordId).toBe(storedEventId(c1));
 
   // r1 pointed at the cascaded child: cleared, with one record.updated. r2 points at a kept
   // child: no event.
@@ -266,7 +267,7 @@ test('a lookup to a cascaded child is cleared with an event', async ({ request }
   expect(events, 'events of r1').toHaveLength(1);
   expect(events[0].body.eventType).toBe('record.updated');
   expect(dataOf(events[0], 'data').target ?? null).toBeNull();
-  expect(dataOf(events[0], 'previousData').target).toBe(c1);
+  expect(dataOf(events[0], 'previousData').target).toBe(storedEventId(c1));
   expect(eventsFor(refEvents, r2)).toHaveLength(0);
 
   const after = await call(request, tenantA, 'GET', `/api/${refs.name}/${r1}`);

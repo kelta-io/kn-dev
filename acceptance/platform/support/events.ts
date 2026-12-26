@@ -49,7 +49,7 @@
  *   LARGE_EVENT_BYTES   optional. The oversized body's length (default: just over the slim limit).
  *   SEARCH_CHECK        optional. "1" runs the search-index part of the lost-event check.
  */
-import { withCollectionPrefix } from '../../support/wire';
+import { storedId, withCollectionPrefix } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from './slices';
 import { exec } from 'node:child_process';
@@ -263,13 +263,13 @@ export function searchToken(): string {
   return `acc${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 }
 
-/** Tenant id of a tenant admin: the one row its tenant list is narrowed to. */
+/** Stored tenant UUID for internal event subjects and envelopes (p10/09 R35). */
 export async function ownTenantId(request: APIRequestContext, client: Client): Promise<string> {
   const result = await call(request, client, 'GET', '/api/tenants');
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   const rows = resourcesOf(result);
   expect(rows.length, `${client.label} sees exactly its own tenant`).toBe(1);
-  return rows[0].id;
+  return storedId('tnt', rows[0].id);
 }
 
 /** Runs `fn` over `items` with at most `limit` calls in flight; keeps the input order. */
@@ -654,9 +654,15 @@ export function dataOf(message: Captured, key: 'data' | 'previousData'): Record<
   return value;
 }
 
-/** The events of one record, in stream order. */
+/** Convert an HTTP resource's wire id to the UUID its internal JetStream event carries (p10/09 R35). */
+export function storedEventId(wireId: string): string {
+  return storedId(wireId.slice(0, 3), wireId);
+}
+
+/** The internal events of one API record, in stream order. */
 export function eventsFor(messages: readonly Captured[], recordId: string): Captured[] {
-  return messages.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === recordId);
+  const expected = storedEventId(recordId);
+  return messages.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === expected);
 }
 
 /**
@@ -696,7 +702,7 @@ export const ENVELOPE_KEYS = [
   'payload',
 ];
 
-/** Record-change payload keys, in order, without `payloadOmitted` (spec R4). */
+/** Record-change payload keys, in order, without `payloadOmitted` (p1/05 R4, p9/06 R11). */
 export const PAYLOAD_KEYS = [
   'collectionName',
   'recordId',
@@ -706,6 +712,8 @@ export const PAYLOAD_KEYS = [
   'changedFields',
   'containsMaskedFields',
   'ownerScoped',
+  'actorOrgAssignment',
+  'actorBoundAt',
 ];
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -753,6 +761,9 @@ export function expectRecordEvent(message: Captured, tenantId: string, collectio
     expect(payload.payloadOmitted, 'payloadOmitted appears only when true').toBe(true);
   }
   expect(payload.collectionName).toBe(collection);
+  // These cases write as an authenticated user: the binding stays a UUID on the internal bus.
+  expect(String(payload.actorOrgAssignment), 'the writer’s bound assignment (p9/06 R11)').toMatch(UUID);
+  expect(String(payload.actorBoundAt), 'the write transaction’s binding check time (p9/06 R11)').toMatch(TIMESTAMP);
   expect(['CREATED', 'UPDATED', 'DELETED']).toContain(payload.changeType);
 }
 
