@@ -37,6 +37,10 @@ export function CollectionReview(_props: ViewComponentProps): ReactNode {
         <dd data-testid="wizard-review-name" className="font-mono">
           {basics.name}
         </dd>
+        <dt className="text-muted-fg">{t('core.wizard.idPrefix')}</dt>
+        <dd data-testid="wizard-review-id-prefix" className="font-mono">
+          {basics.idPrefix}
+        </dd>
         <dt className="text-muted-fg">{t('core.wizard.description')}</dt>
         <dd data-testid="wizard-review-description">{basics.description}</dd>
         <dt className="text-muted-fg">{t('core.wizard.status')}</dt>

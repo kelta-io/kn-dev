@@ -46,7 +46,7 @@ describe('formula field metadata', () => {
 
   it('sends prospective wizard formulas together with their sources without requiring computed values', () => {
     const body = defineBody(
-      { ...EMPTY_BASICS, name: 'orders', displayName: 'Orders' },
+      { ...EMPTY_BASICS, name: 'orders', displayName: 'Orders', idPrefix: 'ord' },
       [
         { ...DRAFT, required: true },
         { ...EMPTY_FIELD, name: 'Amount', displayName: 'Amount', type: 'amount', formula: FORMULA },

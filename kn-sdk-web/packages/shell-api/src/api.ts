@@ -66,6 +66,8 @@ export interface Navigation {
 export interface CollectionSummary {
   readonly id: string;
   readonly name: string;
+  /** The immutable wire-id prefix (p10/09 R7), when served by the collection API. */
+  readonly idPrefix?: string;
   readonly displayName: string;
   readonly description: string | null;
   readonly active: boolean;

@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect } from 'react';
 import type { FieldDraft } from '../../../core/fields.ts';
 import type { Flags } from '../../../core/profiles/grants.ts';
-import { type Basics, type DefineErrors, EMPTY_BASICS, NO_DEFINE_ERRORS } from './steps.ts';
+import { type Basics, type DefineErrors, EMPTY_BASICS, NO_DEFINE_ERRORS, suggestPrefix } from './steps.ts';
 
 /** A profile given access in the draft: its name as the server returned it, and the flags. */
 export interface DraftGrant {
@@ -43,7 +43,25 @@ export function draftOf(value: unknown): CollectionDraft {
     return EMPTY_DRAFT;
   }
   const draft = value as Partial<CollectionDraft>;
-  return typeof draft.basics === 'object' && Array.isArray(draft.fields) ? { ...EMPTY_DRAFT, ...draft } : EMPTY_DRAFT;
+  if (
+    typeof draft.basics !== 'object' ||
+    draft.basics === null ||
+    typeof draft.basics.name !== 'string' ||
+    !Array.isArray(draft.fields)
+  ) {
+    return EMPTY_DRAFT;
+  }
+  const basics = { ...EMPTY_BASICS, ...draft.basics };
+  const hasPrefix = typeof draft.basics.idPrefix === 'string';
+  return {
+    ...EMPTY_DRAFT,
+    ...draft,
+    basics: {
+      ...basics,
+      idPrefix: hasPrefix ? basics.idPrefix : suggestPrefix(basics.name),
+      prefixEdited: hasPrefix && (draft.basics.prefixEdited ?? true),
+    },
+  };
 }
 
 export interface WizardValue {
