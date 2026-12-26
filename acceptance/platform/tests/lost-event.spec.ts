@@ -53,6 +53,7 @@ import {
   searchToken,
   sleep,
   slicesBuilt,
+  storedEventId,
   tenantA,
   updateRecord,
   waitForNats,
@@ -109,7 +110,7 @@ function audit(messages: readonly Captured[], existing: ReadonlySet<string>, del
       createdCounts.set(id, (createdCounts.get(id) ?? 0) + 1);
     }
   }
-  const shouldHave = new Set<string>([...existing, ...deletedOnPurpose]);
+  const shouldHave = new Set([...existing, ...deletedOnPurpose].map(storedEventId));
   const missing = [...shouldHave].filter((id) => !createdCounts.has(id));
   const duplicated = [...createdCounts].filter(([, count]) => count > 1).map(([id]) => id);
   const phantom = [...createdCounts.keys()].filter((id) => !shouldHave.has(id));

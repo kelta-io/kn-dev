@@ -22,6 +22,7 @@ import {
   call,
   collect,
   expectTenantEnvelope,
+  eventsFor,
   isRecord,
   nextSeq,
   ownTenantId,
@@ -31,6 +32,7 @@ import {
   seqAfter,
   slicesBuilt,
   sorted,
+  storedEventId,
   tenantA,
   uniqueName,
 } from '../support/events';
@@ -71,11 +73,6 @@ function expectConfigEvent(message: Captured, collection: string): Record<string
   return payload;
 }
 
-/** The events whose payload names `recordId`. */
-function eventsOf(messages: readonly Captured[], recordId: string): Captured[] {
-  return messages.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === recordId);
-}
-
 async function createCollection(request: Parameters<typeof call>[0], name: string): Promise<string> {
   const created = await withCollectionPrefix(name, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, active: true } },
@@ -91,7 +88,7 @@ test('creating a collection publishes one kn.config event with ids only', async 
   const name = uniqueName('acc_p105_cfg');
   const id = await createCollection(request, name);
 
-  const messages = eventsOf(await collect(CONFIG_STREAM, configSubject('collections'), start, { expected: 1 }), id);
+  const messages = eventsFor(await collect(CONFIG_STREAM, configSubject('collections'), start, { expected: 1 }), id);
   expect(messages, 'exactly one event for the new collection').toHaveLength(1);
   const payload = expectConfigEvent(messages[0], 'collections');
   expect(payload.change).toBe('created');
@@ -115,11 +112,11 @@ test('adding a field publishes one kn.config event naming its collection', async
   expect(added.status, JSON.stringify(added.body)).toBe(201);
   const fieldId = resourceOf(added).id;
 
-  const messages = eventsOf(await collect(CONFIG_STREAM, configSubject('fields'), start, { expected: 1 }), fieldId);
+  const messages = eventsFor(await collect(CONFIG_STREAM, configSubject('fields'), start, { expected: 1 }), fieldId);
   expect(messages).toHaveLength(1);
   const payload = expectConfigEvent(messages[0], 'fields');
   expect(payload.change).toBe('created');
-  expect((payload.parents as Record<string, unknown>).collectionId, 'parents names the field collection').toBe(collectionId);
+  expect((payload.parents as Record<string, unknown>).collectionId, 'parents names the field collection').toBe(storedEventId(collectionId));
   expect(JSON.stringify(messages[0].body), 'ids only: the field name is not in the event').not.toContain(fieldName);
 });
 
@@ -130,7 +127,7 @@ test('a refused config write publishes nothing', async ({ request }) => {
   // The outbox may publish the setup create's event after the HTTP response; start after it.
   const start = await seqAfter(CONFIG_STREAM, configSubject('collections'), before, id);
   // Events of collections the earlier cases created may still arrive; they are not this case's.
-  const earlier = new Set(cleanup.filter((other) => other !== id));
+  const earlier = new Set(cleanup.filter((other) => other !== id).map(storedEventId));
 
   const duplicate = await withCollectionPrefix(`${name}_duplicate`, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: 'Duplicate', idPrefix, active: true } },
@@ -151,10 +148,10 @@ test('a refused config write publishes nothing', async ({ request }) => {
   // Not filtered by id: the refused create has none, so tenant A must have no other writer during
   // the run (README.md). Read until the sentinel's event, then SETTLE_MS more.
   const read = await collect(CONFIG_STREAM, configSubject('collections'), start, {
-    stopWhen: (out) => eventsOf(out, id).length > 0,
+    stopWhen: (out) => eventsFor(out, id).length > 0,
   });
   const messages = read.filter((message) => !earlier.has(String(payloadOf(message).recordId)));
   const payloads = messages.map(payloadOf);
-  expect(payloads.map((payload) => [payload.recordId, payload.change])).toEqual([[id, 'updated']]);
+  expect(payloads.map((payload) => [payload.recordId, payload.change])).toEqual([[storedEventId(id), 'updated']]);
   expect(payloads[0].changedFields as unknown[]).toContain('displayName');
 });

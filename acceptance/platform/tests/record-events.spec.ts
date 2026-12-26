@@ -11,6 +11,7 @@
  * 08 lands. Environment: see support/events.ts.
  */
 import { expect, test } from '@playwright/test';
+import { storedId, wire } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from '../support/slices';
 import {
@@ -46,6 +47,7 @@ import {
   secondUser,
   seqAfter,
   slicesBuilt,
+  storedEventId,
   tenantA,
   tenantB,
   updateRecord,
@@ -107,7 +109,7 @@ test.describe('record-change events (kept behavior)', () => {
     expectRecordEvent(event, tenantId, fx().name);
     expect(event.body.eventType).toBe('record.created');
     const payload = payloadOf(event);
-    expect(payload.recordId).toBe(record.id);
+    expect(payload.recordId).toBe(storedEventId(record.id));
     expect(payload.changeType).toBe('CREATED');
     expect(payload.previousData).toBeNull();
     expect(payload.changedFields).toEqual([]);
@@ -130,7 +132,7 @@ test.describe('record-change events (kept behavior)', () => {
     expectRecordEvent(event, tenantId, fx().name);
     expect(event.body.eventType).toBe('record.updated');
     const payload = payloadOf(event);
-    expect(payload.recordId).toBe(record.id);
+    expect(payload.recordId).toBe(storedEventId(record.id));
     expect(payload.changeType).toBe('UPDATED');
     const after = dataOf(event, 'data');
     const before = dataOf(event, 'previousData');
@@ -155,7 +157,7 @@ test.describe('record-change events (kept behavior)', () => {
     expectRecordEvent(event, tenantId, fx().name);
     expect(event.body.eventType).toBe('record.deleted');
     const payload = payloadOf(event);
-    expect(payload.recordId).toBe(record.id);
+    expect(payload.recordId).toBe(storedEventId(record.id));
     expect(payload.changeType).toBe('DELETED');
     expect(payload.previousData).toBeNull();
     expect(payload.changedFields).toEqual([]);
@@ -164,7 +166,7 @@ test.describe('record-change events (kept behavior)', () => {
 
   test('refused writes publish nothing', async ({ request }) => {
     const { record, start } = await setupRecord(request, { name: 'delta', note: 'n0', code: 'c-delta' });
-    const unknownId = crypto.randomUUID();
+    const unknownId = wire(record.id.slice(0, 3), crypto.randomUUID());
 
     const missingRequired = await createRecord(request, tenantA, fx(), { name: 'no code' });
     expect(missingRequired.status, JSON.stringify(missingRequired.body)).toBe(400);
@@ -179,7 +181,7 @@ test.describe('record-change events (kept behavior)', () => {
     // the absence of the others means something.
     const sentinel = resourceOf(await createRecord(request, tenantA, fx(), { name: 'sentinel', note: 'n0', code: 'c-sentinel' }));
     const messages = await eventsSince(start, 1);
-    expect(messages.map((message) => payloadOf(message).recordId)).toEqual([sentinel.id]);
+    expect(messages.map((message) => payloadOf(message).recordId)).toEqual([storedEventId(sentinel.id)]);
   });
 
   test('sequential updates arrive in order', async ({ request }) => {
@@ -222,7 +224,7 @@ test.describe('record-change events (kept behavior)', () => {
     expect(payload.payloadOmitted).toBe(true);
     expect('data' in payload).toBe(false);
     expect('previousData' in payload).toBe(false);
-    expect(payload.recordId).toBe(record.id);
+    expect(payload.recordId).toBe(storedEventId(record.id));
     expect(event.bytes).toBeLessThan(maxPayload);
 
     // A consumer re-reads the record by id.
@@ -241,7 +243,7 @@ test.describe('record-change events (kept behavior)', () => {
     const own = await eventsSince(start, 1);
     expect(own.map((message) => message.subject)).toEqual([`${RECORD_SUBJECT_PREFIX}.${tenantId}.${fx().name}`]);
     const other = await collect(RECORDS_STREAM, `${RECORD_SUBJECT_PREFIX}.${otherTenantId}.>`, start, {});
-    const leaked = other.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === record.id);
+    const leaked = other.filter((message) => isRecord(message.body.payload) && message.body.payload.recordId === storedEventId(record.id));
     expect(leaked).toEqual([]);
     expect(other.every((message) => message.body.tenantId === otherTenantId)).toBe(true);
   });
@@ -280,9 +282,9 @@ test.describe('record-change events (deliberate changes)', () => {
 
     const messages = eventsFor(await eventsSince(start, 3), created.id);
     expect(messages.map(changeTypeOf)).toEqual(['CREATED', 'UPDATED', 'DELETED']);
-    expect(messages[0].body.userId, 'create event names the creator (spec C7)').toBe(creator);
-    expect(messages[1].body.userId, 'update event names the editor, not the creator (spec C7)').toBe(editor);
-    expect(messages[2].body.userId, 'delete event names the deleting user (spec C7)').toBe(editor);
+    expect(messages[0].body.userId, 'create event names the creator (spec C7)').toBe(storedId('usr', String(creator)));
+    expect(messages[1].body.userId, 'update event names the editor, not the creator (spec C7)').toBe(storedId('usr', String(editor)));
+    expect(messages[2].body.userId, 'delete event names the deleting user (spec C7)').toBe(storedId('usr', String(editor)));
     } finally {
       if (grant !== undefined) await releaseOwnedRecordAccess(operator, fixtureSettle, grant);
     }
