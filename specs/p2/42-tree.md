@@ -1,5 +1,7 @@
 # 2.42 — Trees: hierarchies as config, lazy server-side levels, `kn.tree` and `kn.tree-select`
 
+> **Current contract:** For the current wire contract, [P10/09 R23](../p10/09-wire-ids.md) requires the collection’s typed wire ID as the start of `ancestorsOf` and `descendantOf`. A malformed, bare or wrong-prefix ID is `400 INVALID_QUERY`; a valid missing record yields an empty walk. R11’s root-first ordering remains required.
+
 > **Status:** 🟡 In progress (2026-11-27). §5 answered by Craig (2026-11-27). Part 1, the server and
 > the contracts (R11–R16, C1–C4, C7, C8), is built. Part 2, `kn.tree`, `kn.tree-select` and the
 > shell (R1–R10, R17–R25, C5, C6, C9, C10), is built; its `acceptance/ui/tests/tree/` cases wait

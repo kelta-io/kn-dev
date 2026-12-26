@@ -1,5 +1,7 @@
 # P2.40 — JSON:API 1.1 conformance
 
+> **Current contract:** Current resource linkage and caller IDs follow [P10/09 R14–R23 and R33](../p10/09-wire-ids.md). In particular, the aggregate `collection` relationship must serve its target `col_` wire ID and `/api/me` must serve the caller’s `usr_` ID. The current principal adds the profile fields of [P8/27](../p8/27-workspace-home-notifications.md) and organization relationships of [P9/02 R27](../p9/02-assignments-and-tokens.md).
+
 > **Status:** 🟡 Built (releases cut), not yet pinned in `distribution.yaml` (2026-11-02; → §9 As built) (security: kn-core authz paths (`/api/me`, the platform tenant API), kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`)
 > **Repos:** kn-sdk-rust (new crate `kn-jsonapi`); kn-core; kn-identity; kn-edge; kn-protocol
 > (OpenAPI, the JSON:API document schema, the lint); kn-sdk-web and kn-shell (the callers of
