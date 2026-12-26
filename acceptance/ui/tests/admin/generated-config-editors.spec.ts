@@ -65,7 +65,7 @@ test.describe('P2.19 generated config editors', forSlice('p2/19'), () => {
       await expect(input).toHaveAttribute('aria-invalid', 'true');
       await input.fill(name);
       await form.getByRole('button', { name: /^save$/i }).click();
-      await expect(page).toHaveURL(/\/config\/profiles\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(/\/config\/profiles\/prf_[0-9A-Za-z]{22}$/);
       id = page.url().split('/').pop();
       await expect(page.getByTestId('config-history').getByTestId('config-version')).toHaveCount(1);
       const stored = await api(request, 'GET', `/api/profiles/${id}`);
