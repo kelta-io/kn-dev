@@ -1111,6 +1111,8 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                     &body["data"]["meta"]["identityWork"],
                 )
             };
+            let user = h.registry.prefixes().stored("users", user.as_str().unwrap()).unwrap();
+            let target = crate::testing::parse_any(target.as_str().unwrap()).unwrap();
             let(status,receipt)=h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"tenantId":target,"userId":user,"operationId":work["id"]}))).await;
             assert_eq!(status, StatusCode::OK, "{receipt}");
             assert_eq!(receipt["initiator"]["credentialKind"], json!(amr.to_ascii_uppercase()));
@@ -1125,9 +1127,8 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                 })
             );
             assert_eq!(receipt["subjectGeneration"], work["subjectGeneration"]);
-            let target_tenant =
-                TenantId::from_uuid(crate::testing::parse_any(target.as_str().unwrap()).unwrap()).unwrap();
-            let target_user = crate::testing::parse_any(user.as_str().unwrap()).unwrap();
+            let target_tenant = TenantId::from_uuid(target).unwrap();
+            let target_user = user;
             let mut observation =
                 h.db.begin_platform_read("test: final source generation after profile effects")
                     .await

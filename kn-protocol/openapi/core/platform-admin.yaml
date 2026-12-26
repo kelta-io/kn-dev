@@ -704,8 +704,10 @@ components:
             properties:
               adminUserId:
                 type: string
-                format: uuid
-                description: The first admin user's id.
+                pattern: '^usr_[0-9A-Za-z]{22}$'
+                x-kn-id-prefix: usr
+                description: The first admin user's wire id, used to mint its claim link.
+                example: usr_035L7PtncU9vFwA6LGN36n
               adminIdentityWork:
                 $ref: ../../schemas/identity/work-reference.v1.schema.json
     TenantList:

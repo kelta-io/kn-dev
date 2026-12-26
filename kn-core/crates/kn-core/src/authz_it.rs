@@ -1011,13 +1011,22 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     assert_eq!(attributes["slug"], json!("tenant-c"));
     assert_eq!(attributes["status"], json!("ACTIVE"), "status is not on the allow-list");
     assert_eq!(attributes["parentTenantId"], Value::Null);
+    let first_admin_id = body["meta"]["adminUserId"].as_str().unwrap();
+    assert!(first_admin_id.starts_with("usr_"), "{body}");
+    let first_admin = h.registry.prefixes().stored("users", first_admin_id).unwrap();
     let c = T {
         id: TenantId::from_uuid(crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
         slug: "tenant-c",
-        admin: crate::testing::parse_any(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
+        admin: first_admin,
     };
     // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
     let work = &body["meta"]["adminIdentityWork"];
+    assert!(Uuid::parse_str(work["id"].as_str().unwrap()).is_ok());
+    assert_eq!(work["subjectGeneration"].as_str().unwrap().len(), 130);
+    let path = format!("/{}/api/users/{first_admin_id}", c.slug);
+    let (status, row) = read(h.send_exact(Method::GET, &path, &c, Some(c.admin), None).await).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["data"]["id"], first_admin_id);
     let request_id = Uuid::now_v7();
     let (receipt_status, receipt) = h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":request_id,"tenantId":c.uuid(),"userId":c.admin,"operationId":work["id"]}))).await;
     assert_eq!(receipt_status, StatusCode::OK, "{receipt}");

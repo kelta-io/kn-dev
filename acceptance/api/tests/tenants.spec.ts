@@ -329,6 +329,7 @@ test.describe('the platform tenant API', () => {
     needIssuerBase();
     const client = platformForMutation();
     const tenant = await newTenant(request);
+    expect(tenant.adminUserId).toMatch(/^usr_[0-9A-Za-z]{22}$/);
     // a platform admin mints the first admin's link in the new tenant (09a "Claim links")
     const claimed = await claimUser(playwright, request, client, tenant.adminUserId, tenant.id);
     expect(claimed.status, 'the claim post').toBe(200);

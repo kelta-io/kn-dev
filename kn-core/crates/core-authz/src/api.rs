@@ -1960,7 +1960,7 @@ async fn create_tenant(
         .await?
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
     Ok(created(
-        json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id, "adminIdentityWork":work } }),
+        json!({ "data": resource, "meta": { "adminUserId": state.pipeline.wire_id("users", done.admin_user_id), "adminIdentityWork":work } }),
     ))
 }
 
