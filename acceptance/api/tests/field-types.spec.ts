@@ -12,6 +12,8 @@ import {
   createUserCollection,
   deleteCollection,
   errorAt,
+  errorAtPointer,
+  errorWithCode,
   errorsOf,
   patch,
   postField,
@@ -36,7 +38,8 @@ import { forSlice } from '../support/slices';
 
 /** The entries this slice adds (spec → Catalog entry contract). */
 const ENTRIES: ReadonlyArray<{ key: string; storageType: string; renderer: string; alias: string | null }> = [
-  { key: 'CURRENCY', storageType: 'decimal', renderer: 'currency', alias: 'currency' },
+  { key: 'MONEY', storageType: 'money', renderer: 'money', alias: null },
+  { key: 'RATE', storageType: 'decimal', renderer: 'number', alias: 'rate' },
   { key: 'PERCENT', storageType: 'decimal', renderer: 'percent', alias: 'percent' },
   { key: 'PHONE', storageType: 'string', renderer: 'phone', alias: 'phone' },
   { key: 'EMAIL', storageType: 'string', renderer: 'email', alias: 'email' },
@@ -92,11 +95,13 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
       expect(row?.attributes.renderer, entry.key).toBe(entry.renderer);
       expect(row?.attributes.active, entry.key).toBe(true);
     }
-    const currency = await fieldTypeRow(request, tenantA, 'CURRENCY');
-    expect(currency?.attributes.storageConfig).toEqual({ precision: 18, scale: 2 });
-    expect(currency?.attributes.companions).toEqual([
-      { suffix: 'currency_code', displayName: 'Currency Code', storageType: 'string', validation: { pattern: '^([A-Z]{3})?$' } },
-    ]);
+    const money = await fieldTypeRow(request, tenantA, 'MONEY');
+    expect(money?.attributes.companions ?? []).toEqual([]);
+    expect(money?.attributes.search).toBe('none');
+    expect(await fieldTypeRow(request, tenantA, 'CURRENCY')).toBeNull();
+    const rate = await fieldTypeRow(request, tenantA, 'RATE');
+    expect(rate?.attributes.storageConfig).toEqual({ precision: 28, scale: 12 });
+    expect(rate?.attributes.search).toBe('none');
     expect((await fieldTypeRow(request, tenantA, 'EXTERNAL_ID'))?.attributes.unique).toBe(true);
     expect((await fieldTypeRow(request, tenantA, 'EMAIL'))?.attributes.validation).toEqual({
       maxLength: 320,
@@ -120,6 +125,14 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
       expect(added.status, `${entry.alias}: ${show(added)}`).toBe(201);
       expect(resourceOf(added).attributes.fieldType, entry.alias).toBe(entry.key);
     }
+    const money = await postField(request, tenantA, owner.id, { name: 'money', type: 'MONEY' });
+    expect(money.status, show(money)).toBe(201);
+    expect(resourceOf(money).attributes.fieldType).toBe('MONEY');
+    for (const retired of ['CURRENCY', 'currency']) {
+      const refused = await postField(request, tenantA, owner.id, { name: 'retired_currency', type: retired });
+      expect(refused.status, show(refused)).toBe(400);
+      expect(errorWithCode(refused, 'VALIDATION_FAILED')).toBeDefined();
+    }
     const array = await postField(request, tenantA, owner.id, { name: 'list', type: 'array' });
     expect(resourceOf(array).attributes.fieldType, 'lowercase array stays JSON (spec 03 R24)').toBe('JSON');
   });
@@ -139,7 +152,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
 
   test("values that do not fit answer 400 type, never the database's error", async ({ request }) => {
     const owner = await collection(request, [
-      { name: 'amount', type: 'CURRENCY' },
+      { name: 'amount', type: 'MONEY' },
       { name: 'share', type: 'PERCENT' },
       { name: 'phone', type: 'PHONE' },
       { name: 'mail', type: 'EMAIL' },
@@ -147,8 +160,6 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
       { name: 'ext', type: 'EXTERNAL_ID' },
     ], {canRead: true, canCreate: true});
     const cases: ReadonlyArray<readonly [string, unknown, string]> = [
-      ['amount', 1e17, 'CURRENCY'],
-      ['amount', '12345678901234567', 'CURRENCY'],
       ['share', 12345, 'PERCENT'],
       ['phone', '1'.repeat(41), 'PHONE'],
       ['mail', `${'a'.repeat(310)}@example.test`, 'EMAIL'],
@@ -158,72 +169,105 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     for (const [field, value, key] of cases) {
       expectTypeError(await postRecord(request, tenantA, owner.name, { [field]: value }), `/data/attributes/${field}`, key);
     }
-    // The largest values that fit; a string carries all 18 digits (spec D9).
-    const edge = await record(request, owner, { amount: '9999999999999999.99', share: 9999.9999, ext: 'x'.repeat(255) });
+    // P10/03: require a string amount and reject overflow of signed 64-bit minor units.
+    const nonString = await postRecord(request, tenantA, owner.name, { amount: { amount: 12.5, currency: 'USD' } });
+    expect(nonString.status, show(nonString)).toBe(400);
+    errorAtPointer(nonString, '/data/attributes/amount', 'type');
+    const overflow = await postRecord(request, tenantA, owner.name, { amount: { amount: '92233720368547758.08', currency: 'USD' } });
+    expect(overflow.status, show(overflow)).toBe(400);
+    errorAtPointer(overflow, '/data/attributes/amount/amount', 'moneyRange');
+    const largest = { amount: '92233720368547758.07', currency: 'USD' };
+    const edge = await record(request, owner, { amount: largest, share: 9999.9999, ext: 'x'.repeat(255) });
     const read = await readAttributes(request, tenantA, owner.name, edge);
+    expect(read.amount).toEqual(largest);
     expect(read.share).toBe(9999.9999);
     expect(read.ext).toBe('x'.repeat(255));
   });
 
-  test('the currency code is written when sent alone, on create and on PATCH', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }], {canRead: true, canCreate: true, canEdit: true});
-    const codeOnly = await record(request, owner, { amount_currency_code: 'GBP' });
-    expect(await readAttributes(request, tenantA, owner.name, codeOnly)).toMatchObject({
-      amount: null,
-      amount_currency_code: 'GBP',
-    });
+  test('a MONEY value requires both members on create and PATCH', async ({ request }) => {
+    const owner = await collection(request, [{ name: 'amount', type: 'MONEY' }], {canRead: true, canCreate: true, canEdit: true});
+    const codeOnly = await postRecord(request, tenantA, owner.name, { amount: { currency: 'GBP' } });
+    expect(codeOnly.status, show(codeOnly)).toBe(400);
+    errorAtPointer(codeOnly, '/data/attributes/amount', 'type');
+    const noCurrency = await postRecord(request, tenantA, owner.name, { amount: { amount: '7.00' } });
+    expect(noCurrency.status, show(noCurrency)).toBe(400);
+    errorAtPointer(noCurrency, '/data/attributes/amount/currency', 'moneyCurrency');
 
-    const id = await record(request, owner, { amount: 7, amount_currency_code: 'USD' });
-    const changed = await patch(request, tenantA, owner.name, id, { amount_currency_code: 'EUR' });
+    const initial = { amount: '7.00', currency: 'USD' };
+    const id = await record(request, owner, { amount: initial });
+    const partial = await patch(request, tenantA, owner.name, id, { amount: { currency: 'EUR' } });
+    expect(partial.status, show(partial)).toBe(400);
+    errorAtPointer(partial, '/data/attributes/amount', 'type');
+    expect((await readAttributes(request, tenantA, owner.name, id)).amount).toEqual(initial);
+
+    const replacement = { amount: '7.00', currency: 'EUR' };
+    const changed = await patch(request, tenantA, owner.name, id, { amount: replacement });
     expect(changed.status, show(changed)).toBe(200);
-    expect(await readAttributes(request, tenantA, owner.name, id)).toMatchObject({ amount: 7, amount_currency_code: 'EUR' });
+    expect((await readAttributes(request, tenantA, owner.name, id)).amount).toEqual(replacement);
 
     const cleared = await patch(request, tenantA, owner.name, id, { amount: null });
     expect(cleared.status, show(cleared)).toBe(200);
-    expect(await readAttributes(request, tenantA, owner.name, id), 'clearing the amount keeps the code').toMatchObject({
-      amount: null,
-      amount_currency_code: 'EUR',
-    });
+    const read = await readAttributes(request, tenantA, owner.name, id);
+    expect(read.amount).toBeNull();
+    expect(read.amount_currency_code).toBeUndefined();
   });
 
-  test('the currency code is three capital letters or empty', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }], {canRead: true, canCreate: true});
-    for (const code of ['eur', 'EURO', 12, true]) {
-      expectTypeError(
-        await postRecord(request, tenantA, owner.name, { amount: 1, amount_currency_code: code }),
-        '/data/attributes/amount_currency_code',
-        'CURRENCY.currency_code',
-      );
+  test('MONEY requires a known ISO 4217 currency code with exact minor-unit precision', async ({ request }) => {
+    const owner = await collection(request, [{ name: 'amount', type: 'MONEY' }], {canRead: true, canCreate: true});
+    for (const currency of ['eur', 'EURO', 12, true, '']) {
+      const refused = await postRecord(request, tenantA, owner.name, { amount: { amount: '1', currency } });
+      expect(refused.status, show(refused)).toBe(400);
+      errorAtPointer(refused, '/data/attributes/amount', 'type');
     }
-    const empty = await record(request, owner, { amount: 1, amount_currency_code: '' });
-    expect((await readAttributes(request, tenantA, owner.name, empty)).amount_currency_code).toBe('');
+    const unknown = await postRecord(request, tenantA, owner.name, { amount: { amount: '1', currency: 'ZZZ' } });
+    expect(unknown.status, show(unknown)).toBe(400);
+    errorAtPointer(unknown, '/data/attributes/amount/currency', 'moneyCurrency');
+    for (const money of [
+      { amount: '1.00', currency: 'USD' },
+      { amount: '1.00', currency: 'EUR' },
+      { amount: '1', currency: 'JPY' },
+      { amount: '1.234', currency: 'KWD' },
+    ]) {
+      const id = await record(request, owner, { amount: money });
+      expect((await readAttributes(request, tenantA, owner.name, id)).amount).toEqual(money);
+    }
   });
 
-  test('the currency code filters, sorts and travels with its field in sparse fieldsets', async ({ request }) => {
+  test('MONEY filters by currency, sorts deterministically and travels whole in sparse fieldsets', async ({ request }) => {
     const owner = await collection(request, [
-      { name: 'amount', type: 'CURRENCY' },
+      { name: 'amount', type: 'MONEY' },
       { name: 'label', type: 'STRING' },
     ], {canRead: true, canCreate: true});
-    await record(request, owner, { amount: 1, amount_currency_code: 'USD', label: 'a' });
-    await record(request, owner, { amount: 2, amount_currency_code: 'EUR', label: 'b' });
+    const usd = { amount: '1.00', currency: 'USD' };
+    const eur = { amount: '2.00', currency: 'EUR' };
+    await record(request, owner, { amount: usd, label: 'a' });
+    await record(request, owner, { amount: eur, label: 'b' });
 
-    const filtered = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[amount_currency_code][eq]=EUR`);
+    const filtered = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[amount.currency][eq]=EUR`);
     expect(filtered.status, show(filtered)).toBe(200);
     expect(resourcesOf(filtered).map((r) => r.attributes.label)).toEqual(['b']);
 
-    const sorted = await call(request, tenantA, 'GET', `/api/${owner.name}?sort=amount_currency_code`);
+    const sorted = await call(request, tenantA, 'GET', `/api/${owner.name}?sort=amount`);
     expect(sorted.status, show(sorted)).toBe(200);
-    expect(resourcesOf(sorted).map((r) => r.attributes.amount_currency_code)).toEqual(['EUR', 'USD']);
+    expect(resourcesOf(sorted).map((r) => r.attributes.amount)).toEqual([eur, usd]);
 
     const withField = await call(request, tenantA, 'GET', `/api/${owner.name}?fields[${owner.name}]=amount&sort=amount`);
     expect(withField.status, show(withField)).toBe(200);
     const first = resourcesOf(withField)[0].attributes;
-    expect(first.amount_currency_code, 'the code travels with its field').toBe('USD');
+    expect(first.amount).toEqual(eur);
     expect(first.label, 'other attributes are left out').toBeUndefined();
+    expect(first.amount_currency_code).toBeUndefined();
 
-    const alone = await call(request, tenantA, 'GET', `/api/${owner.name}?fields[${owner.name}]=amount_currency_code`);
-    expect(alone.status, show(alone)).toBe(200);
-    expect(resourcesOf(alone)[0].attributes.amount, 'the code alone leaves the amount out').toBeUndefined();
+    const retired = await call(request, tenantA, 'GET', `/api/${owner.name}?fields[${owner.name}]=amount_currency_code`);
+    expect(retired.status, show(retired)).toBe(400);
+    expect(errorWithCode(retired, 'INVALID_QUERY')).toBeDefined();
+
+    const open = await call(request, tenantA, 'GET', `/api/${owner.name}?sort=amount.amount`);
+    expect(open.status, show(open)).toBe(400);
+    expect(errorWithCode(open, 'INVALID_QUERY')?.meta?.code).toBe('moneyCurrencyOpen');
+    const pinned = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[amount.currency][eq]=USD&sort=amount.amount`);
+    expect(pinned.status, show(pinned)).toBe(200);
+    expect(resourcesOf(pinned).map((r) => r.attributes.amount)).toEqual([usd]);
   });
 
   test('GEOLOCATION checks its range and members', async ({ request }) => {
@@ -384,17 +428,17 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     expect(invalid?.detail).toBe("operator 'gt' does not apply to field 'tags' of type ARRAY");
   });
 
-  test('a column that clashes with a companion column is refused', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }, { name: 'price_currency_code', type: 'STRING' }]);
-    const after = await postField(request, tenantA, owner.id, { name: 'amountCurrencyCode', type: 'STRING' });
+  test('a column that clashes with a MONEY physical currency column is refused', async ({ request }) => {
+    const owner = await collection(request, [{ name: 'amount', type: 'MONEY' }, { name: 'price_currency', type: 'STRING' }]);
+    const after = await postField(request, tenantA, owner.id, { name: 'amountCurrency', type: 'STRING' });
     expect(after.status, show(after)).toBe(400);
     expect(errorAt(after, 'name', 'COLUMN_NAME_CONFLICT').detail).toBe(
-      "Field 'amountCurrencyCode' would use column 'amount_currency_code', which field 'amount' already uses; choose another name",
+      "Field 'amountCurrency' would use column 'amount_currency', which field 'amount' already uses; choose another name",
     );
-    const before = await postField(request, tenantA, owner.id, { name: 'price', type: 'CURRENCY' });
+    const before = await postField(request, tenantA, owner.id, { name: 'price', type: 'MONEY' });
     expect(before.status, show(before)).toBe(400);
     expect(errorAt(before, 'name', 'COLUMN_NAME_CONFLICT').detail).toBe(
-      "Field 'price' would use column 'price_currency_code', which field 'price_currency_code' already uses; choose another name",
+      "Field 'price' would use column 'price_currency', which field 'price_currency' already uses; choose another name",
     );
   });
 
