@@ -639,7 +639,7 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 15
     },
     "treeReads": {
-      "description": "On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection.",
+      "description": "On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on any non-node collection.",
       "enum": [
         "down",
         "down-and-up"
@@ -653,11 +653,12 @@ expression: to_canonical_pretty(schema)
     },
     "treeScope": {
       "default": "node",
-      "description": "Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).",
+      "description": "Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes), root (system collections: only a root binding reaches them), or root-write (system collections: every binding reads under its grants; shared record writes require a root binding, and personal routes may write the caller's own rows).",
       "enum": [
         "node",
         "tenant",
-        "root"
+        "root",
+        "root-write"
       ],
       "maxLength": 10,
       "title": "treeScope",

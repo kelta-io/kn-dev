@@ -141,6 +141,27 @@ test('the tenant relay is five tenant settings and a platform port list (kn-dev 
   assert.deepEqual(types.find(row => row.key === 'smtp-login').scopes, ['tenant', 'platform'])
 })
 
+test('notification flow parameter maps use the bounded shared definition subset', () => {
+  const tools = read(`${root}/records/flow-tools.json`).records
+  const inputSchema = tools.find(tool => tool.key === 'kn-notify.notify').inputSchema
+  const schema = inputSchema.properties.params
+  const definition = ajv.compile(read('schemas/settings/definition-schema.v1.schema.json'))
+  assert.equal(definition(inputSchema), true, JSON.stringify(definition.errors))
+  assert.equal(definition({ maxProperties: -1 }), false)
+  assert.equal(definition({ propertyNames: { pattern: 'x', maxLength: 1 } }), false)
+  assert.equal(definition({ propertyNames: true }), false)
+  const params = ajv.compile(schema)
+  assert.equal(params({}), true)
+  const twenty = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`param_${n}`, 'a'.repeat(200)]))
+  assert.equal(params(twenty), true)
+  assert.equal(params({ ...twenty, oneMore: 'x' }), false)
+  assert.equal(params({ ['a'.repeat(64)]: 'x' }), true)
+  assert.equal(params({ ['a'.repeat(65)]: 'x' }), false)
+  assert.equal(params({ '1bad': 'x' }), false)
+  assert.equal(params({ good: 'a'.repeat(201) }), false)
+  assert.equal(params({ good: 1 }), false)
+})
+
 test('notification work carries only the message ID and rejects mail content', () => {
   const queued = ajv.compile(read('schemas/events/notify-email-queued.v1.schema.json'))
   const message = { messageId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003' }
