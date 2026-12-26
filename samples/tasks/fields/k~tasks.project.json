@@ -1,6 +1,7 @@
 {
   "active": true,
   "collectionId": "tasks",
+  "deprecated": false,
   "displayName": "Project",
   "encrypted": false,
   "fieldOrder": 7,
