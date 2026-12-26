@@ -12,6 +12,7 @@
  * labels hold LIKE wildcards.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { wire } from '../../support/wire';
 import {
   call,
   createNamedCollection,
@@ -342,14 +343,33 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     expect(await labels(request, 'filter[opened][eq]=2026-03-01T00:00:00Z')).toEqual(['gamma']);
   });
 
-  test('a non-UUID id or reference value matches nothing', async ({ request }) => {
-    // R17 (review 2026-11-01, finding 5): no 400; `in` drops such values.
-    expect(await labels(request, 'filter[id][eq]=not-a-uuid')).toEqual([]);
-    expect(await labels(request, 'filter[region][eq]=not-a-uuid')).toEqual([]);
-    expect(await labels(request, `filter[id][in]=not-a-uuid,${seed.acme.id}`)).toEqual(['acme']);
-    expect(await labels(request, 'filter[region][in]=not-a-uuid')).toEqual([]);
+  test('invalid wire ids are refused and absent typed ids preserve filter semantics', async ({ request }) => {
+    // P10/09 R23 requires the field's wire id prefix, including every member of an `in` filter.
+    const idPrefix = seed.acme.id.slice(0, 3);
+    const refPrefix = seed['reg-1'].id.slice(0, 3);
+    for (const [field, operator, value, reason, expectedPrefix] of [
+      ['id', 'eq', 'not-a-uuid', 'malformed', idPrefix],
+      ['region', 'eq', 'not-a-uuid', 'malformed', refPrefix],
+      ['id', 'in', `not-a-uuid,${seed.acme.id}`, 'malformed', idPrefix],
+      ['region', 'in', 'not-a-uuid', 'malformed', refPrefix],
+      ['region', 'neq', 'not-a-uuid', 'malformed', refPrefix],
+      ['id', 'eq', crypto.randomUUID(), 'bareUuid', idPrefix],
+      ['region', 'eq', seed.acme.id, 'wrongIdPrefix', refPrefix],
+    ]) {
+      const parameter = `filter[${field}][${operator}]`;
+      const reply = await call(request, tenantA, 'GET', `/api/${accounts()}?${parameter}=${value}`);
+      const error = expectError(reply, 400, 'INVALID_QUERY');
+      expect(error.source?.parameter).toBe(parameter);
+      expect(error.meta).toMatchObject({ field, reason, expectedPrefix });
+    }
+    const absentId = wire(idPrefix, crypto.randomUUID());
+    const absentRef = wire(refPrefix, crypto.randomUUID());
+    expect(await labels(request, `filter[id][eq]=${absentId}`)).toEqual([]);
+    expect(await labels(request, `filter[region][eq]=${absentRef}`)).toEqual([]);
+    expect(await labels(request, `filter[id][in]=${absentId},${seed.acme.id}`)).toEqual(['acme']);
+    expect(await labels(request, `filter[region][in]=${absentRef}`)).toEqual([]);
     // neq matches every row that has a value.
-    expect(await labels(request, 'filter[region][neq]=not-a-uuid')).toEqual(['acme', 'gamma']);
+    expect(await labels(request, `filter[region][neq]=${absentRef}`)).toEqual(['acme', 'gamma']);
   });
 
   test('sparse fieldsets', async ({ request }) => {

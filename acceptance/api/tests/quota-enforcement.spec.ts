@@ -13,6 +13,7 @@
  * made. They need PLATFORM_TOKEN and ALLOW_MUTATION=1.
  */
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 import {
   createUserCollection,
   deleteCollection,
@@ -146,6 +147,11 @@ function expectQuotaExceeded(result: ApiResult, key: string, limit: number): Api
   return error as ApiError;
 }
 
+function postQuotaCollection(request: APIRequestContext): Promise<ApiResult> {
+  const name = uniqueName('acc_p206');
+  return withCollectionPrefix(name, (idPrefix) => postCollection(request, tenantA, { name, displayName: 'Quota', idPrefix }));
+}
+
 function postUser(request: APIRequestContext, attributes: Record<string, unknown>): Promise<ApiResult> {
   return call(request, admin, 'POST', '/api/users', { data: { type: 'users', attributes } });
 }
@@ -162,11 +168,11 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
     try {
       const inUse = await used(request, 'quota.max-collections');
       await withLimit(request, fx, 'quota.max-collections', inUse, async () => {
-        const refused = await postCollection(request, tenantA, { name: uniqueName('acc_p206'), displayName: 'Quota' });
+        const refused = await postQuotaCollection(request);
         expectQuotaExceeded(refused, 'quota.max-collections', inUse);
         expect(await used(request, 'quota.max-collections'), 'a refused create adds nothing').toBe(inUse);
       });
-      const allowed = await postCollection(request, tenantA, { name: uniqueName('acc_p206'), displayName: 'Quota' });
+      const allowed = await postQuotaCollection(request);
       expect(allowed.status, show(allowed)).toBe(201);
       made.push(resourceOf(allowed).id);
     } finally {
@@ -255,7 +261,7 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
           data: { type: 'collections', id: existing.id, attributes: { displayName: 'Still here' } },
         });
         expect(renamed.status, `an update adds nothing: ${show(renamed)}`).toBe(200);
-        const refused = await postCollection(request, tenantA, { name: uniqueName('acc_p206'), displayName: 'Quota' });
+        const refused = await postQuotaCollection(request);
         expectQuotaExceeded(refused, 'quota.max-collections', 0);
       });
     } finally {
@@ -269,7 +275,7 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
     const made: string[] = [];
     try {
       await withLimit(request, fx, 'quota.max-collections', null, async () => {
-        const created = await postCollection(request, tenantA, { name: uniqueName('acc_p206'), displayName: 'Quota' });
+        const created = await postQuotaCollection(request);
         expect(created.status, show(created)).toBe(201);
         made.push(resourceOf(created).id);
       });

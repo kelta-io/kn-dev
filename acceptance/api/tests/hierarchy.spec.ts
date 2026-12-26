@@ -20,6 +20,7 @@
  *   lone
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { wire } from '../../support/wire';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -75,8 +76,11 @@ test.describe('P2.42 tree operators', forSlice('p2/42'), () => {
         expect(added.status, `field ${name}: ${show(added)}`).toBe(201);
         if (hierarchical) expect(resourceOf(added).attributes?.hierarchical).toBe(true);
       }
+      const collection = await call(context, tenantA, 'GET', `/api/collections/${made.id}`);
+      expect(collection.status, show(collection)).toBe(200);
+      const absent = wire(String(resourceOf(collection).attributes.idPrefix), crypto.randomUUID());
       await eventually(`${made.name} serves the tree operators`, async () =>
-        (await call(context, tenantA, 'GET', `/api/${made.name}?filter[parent][descendantOf]=${crypto.randomUUID()}`)).status === 200);
+        (await call(context, tenantA, 'GET', `/api/${made.name}?filter[parent][descendantOf]=${absent}`)).status === 200);
       const parent = (label: string) => ({ parent: { data: { type: made.name, id: seed[label].id } } });
       const rows: ReadonlyArray<readonly [string, string | null]> = [
         ['root', null], ['a', 'root'], ['b', 'root'], ['a1', 'a'], ['a2', 'a'], ['a1x', 'a1'], ['lone', null],
@@ -133,9 +137,22 @@ test.describe('P2.42 tree operators', forSlice('p2/42'), () => {
     expect(labels(below)).toEqual(['a1', 'a1x', 'a2']);
     expect(labels(await list(request, `filter[parent][descendantOf]=${seed.root.id}&sort=name`))).toEqual(['a', 'a1', 'a1x', 'a2', 'b']);
     expect(idsOf(await list(request, `filter[parent][descendantOf]=${seed.lone.id}`))).toEqual([]);
-    // An id no record has matches nothing; a value that is no id matches nothing either.
-    expect(idsOf(await list(request, `filter[parent][descendantOf]=${crypto.randomUUID()}`))).toEqual([]);
-    expect(idsOf(await list(request, 'filter[parent][descendantOf]=not-an-id'))).toEqual([]);
+    // P10/09 R23: a valid but absent id matches nothing; invalid wire ids are refused.
+    const prefix = seed.root.id.slice(0, 3);
+    const absent = wire(prefix, crypto.randomUUID());
+    expect(idsOf(await list(request, `filter[parent][descendantOf]=${absent}`))).toEqual([]);
+    const wrongPrefix = prefix === 'usr' ? 'tnt' : 'usr';
+    const parameter = 'filter[parent][descendantOf]';
+    for (const [value, reason] of [
+      ['not-an-id', 'malformed'],
+      [crypto.randomUUID(), 'bareUuid'],
+      [wire(wrongPrefix, crypto.randomUUID()), 'wrongIdPrefix'],
+    ]) {
+      const reply = await call(request, tenantA, 'GET', `/api/${name()}?${parameter}=${value}`);
+      const error = expectError(reply, 400, 'INVALID_QUERY');
+      expect(error.source?.parameter).toBe(parameter);
+      expect(error.meta).toMatchObject({ field: 'parent', reason, expectedPrefix: prefix });
+    }
   });
 
   test('operator refused on a non-self lookup', async ({ request }) => {
