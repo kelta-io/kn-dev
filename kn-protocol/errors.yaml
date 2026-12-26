@@ -2613,6 +2613,12 @@ constraints:
   - code: maxItems
     since: p1/04
     description: An array has more items than `maxItems`.
+  - code: maxProperties
+    since: p8/27
+    description: An object has more members than `maxProperties`; the pointer is at the object.
+  - code: propertyNames
+    since: p8/27
+    description: A member name fails the `propertyNames.pattern` constraint or the bounded pattern check; the pointer is at that member.
   - code: uniqueItems
     since: p1/04
     description: An array repeats an item while `uniqueItems` is true.

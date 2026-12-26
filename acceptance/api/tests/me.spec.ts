@@ -18,7 +18,6 @@ import { forSlice } from '../support/slices';
 import {
   gateOnTenancySlices,
   KN_PHASE,
-  UUID_PATTERN,
   WAITS,
   admin,
   anonymous,
@@ -55,7 +54,7 @@ test.describe('/api/me identity and permissions', () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     const me = resourceOf(result);
     expect(me.type).toBe('principals');
-    expect(me.id).toMatch(UUID_PATTERN);
+    expect(me.id).toMatch(/^usr_[0-9A-Za-z]{22}$/);
     const user = await call(request, admin, 'GET', `/api/users/${me.id}`);
     expect(user.status, JSON.stringify(user.body)).toBe(200);
     expect(resourceOf(user).attributes.email).toBe(me.attributes.email);
@@ -70,7 +69,7 @@ test.describe('/api/me identity and permissions', () => {
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     const me = resourceOf(result);
     const own = await identityOf(request, admin);
-    expect(me.id).toMatch(UUID_PATTERN);
+    expect(me.id).toMatch(/^usr_[0-9A-Za-z]{22}$/);
     expect(me.id).not.toBe(own.userId);
     expect(me.attributes.email).not.toBe(own.email);
     const user = await call(request, admin, 'GET', `/api/users/${me.id}`);
@@ -200,7 +199,8 @@ test.describe('/api/me on Kelta Next', () => {
 test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
   test('/api/me is the caller and includes its permissions', async ({ request }) => {
     // spec p2/40 C12: the principals resource, its relationships, and include=permissions;
-    // spec p5/03 adds `emailVerifiedAt`, spec p2/43 Q1 `timeZone`
+    // P5/03 adds email verification, P2/43 and P8/14 add formatting defaults,
+    // P8/27 adds own profile fields, and P9/02 adds the principal's organization binding.
     const plain = await call(request, admin, 'GET', '/api/me');
     expect(plain.status, JSON.stringify(plain.body)).toBe(200);
     expect(plain.body.jsonapi, JSON.stringify(plain.body)).toEqual({ version: '1.1' });
@@ -208,12 +208,15 @@ test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
     const me = resourceOf(plain);
     expect(me.type).toBe('principals');
     expect(Object.keys(me.attributes).sort(), JSON.stringify(me.attributes)).toEqual(
-      ['displayName', 'email', 'emailVerifiedAt', 'locale', 'platformAdmin', 'status', 'timeZone', 'userType'],
+      ['displayName', 'email', 'emailVerifiedAt', 'firstName', 'lastName', 'locale', 'ownLocale', 'platformAdmin', 'status', 'timeZone', 'timezone', 'userType'],
     );
     expect(me.attributes.platformAdmin, 'a tenant admin is not a platform admin').toBe(false);
-    for (const name of ['user', 'profile', 'tenant', 'permissions']) {
+    for (const name of ['user', 'profile', 'tenant', 'permissions', 'orgAssignment', 'orgNode']) {
       expect(me.relationships[name], `relationship ${name}`).toBeDefined();
     }
+    expect(me.relationships.orgAssignment).toMatchObject({ data: { type: 'org-assignments', id: expect.stringMatching(/^oas_[0-9A-Za-z]{22}$/) } });
+    expect(me.relationships.orgNode).toMatchObject({ data: { type: 'org-nodes', id: expect.stringMatching(/^org_[0-9A-Za-z]{22}$/) } });
+    expect(plain.body.meta).toMatchObject({ editable: [] });
     const permissionsLink = (me.relationships.permissions as { links?: { related?: unknown } }).links?.related;
     expect(String(permissionsLink)).toMatch(/^\/[^/]+\/api\/me\/permissions$/);
 

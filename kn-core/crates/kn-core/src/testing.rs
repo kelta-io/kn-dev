@@ -1609,6 +1609,9 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     for segment in head.split('/') {
         let wired = match Uuid::parse_str(segment) {
+            Ok(id) if previous == "tokens" && head.contains("/api/") => {
+                wire_one(prefixes, "personal-access-tokens", id)
+            }
             Ok(id) => wire_one(prefixes, previous, id),
             // A segment that holds ids between escapes (`<type>%2F<id>%2F<version>`).
             Err(_) if segment.contains('%') => rewire(segment),

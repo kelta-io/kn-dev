@@ -1,4 +1,5 @@
 /** P10.17 analytics extraction (specs/p10/17-analytics-extraction.md, R1-R11, R15, R19, R26-R32). */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import { createUserCollection, uniqueName } from '../support/collections';
 import { call, errorsOf, member, platform, resourceOf, resourcesOf, type ApiResult, type Client } from '../support/tenancy';
@@ -35,9 +36,9 @@ test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
 
   test('R6 a secret, encrypted or server-only field can never be named', async ({ request }) => {
     const collection = uniqueName('an').replace(/_/g, '-').toLowerCase();
-    const made = await call(request, tenantA, 'POST', '/api/collections', {
-      data: { type: 'collections', attributes: { name: collection, displayName: collection } },
-    });
+    const made = await withCollectionPrefix(collection, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
+      data: { type: 'collections', attributes: { name: collection, displayName: collection, idPrefix } },
+    }));
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const reply = await post(
       request,

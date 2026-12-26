@@ -1036,7 +1036,7 @@
         "toolset": "admin"
       },
       "summary": "The index status of every active user collection.",
-      "description": "One `search-indexes` resource per active user collection (`id` the collection's id),\nordered by collection name, with the last finished coverage check's counts and the\ncollection's active reindex job, if any. `meta.totalIndexed` is the sum of\n`indexedRecords`. Not paged.",
+      "description": "One `search-indexes` resource per active user collection (`id` is the registered `six_`\nwire ID derived from the collection's stored UUID),\nordered by collection name, with the last finished coverage check's counts and the\ncollection's active reindex job, if any. `meta.totalIndexed` is the sum of\n`indexedRecords`. Not paged.",
       "parameters": [],
       "body": null,
       "success": 200,
@@ -1092,10 +1092,11 @@
           "name": "id",
           "in": "path",
           "required": true,
-          "description": "The job's id (anything else is `404`).",
+          "description": "The job's `sri_` wire ID (anything else is `404`).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^sri_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "sri"
           }
         }
       ],

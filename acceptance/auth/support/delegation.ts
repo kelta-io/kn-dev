@@ -13,6 +13,9 @@
  * Tokens are never printed: every token a case sends or keeps is a run secret, and a check on a
  * header compares booleans.
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -375,14 +378,23 @@ export interface Scratch {
   readonly name: string;
   /** The id of its `label` field. */
   readonly fieldId: string;
+  readonly recordAccessGrant?: string;
+}
+
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  if (!await until(check, (ok) => ok, 60_000)) throw new Error(`timed out: ${description}`);
 }
 
 /** A user collection with one `STRING` field `label`, once its record route answers. */
-export async function scratchCollection(request: APIRequestContext, client: Client, prefix: string, trackHistory = false): Promise<Scratch> {
+export async function scratchCollection(request: APIRequestContext, client: Client, prefix: string, trackHistory = false, access: RecordAccess = { canRead: true }): Promise<Scratch> {
   const name = `${prefix}_${randomBytes(4).toString('hex')}`;
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+  const created = await withCollectionPrefix(name, (idPrefix) => create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }));
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, client, method, path, body), settleFixture,
+    sliceBuilt('p2/14'), { id, name }, access,
+  );
   const field = await create(
     request,
     client,
@@ -400,12 +412,19 @@ export async function scratchCollection(request: APIRequestContext, client: Clie
   }
   const ready = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name, fieldId: resourceOf(field).id };
+  return { id, name, fieldId: resourceOf(field).id, recordAccessGrant };
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */
 export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
-  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+      (method, path, body) => call(request, client, method, path, body), settleFixture, scratch.recordAccessGrant,
+    );
+  } finally {
+    await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }
 
 /** The status of a realtime socket handshake (spec p2/02) with `token`: `101` if it opens. */

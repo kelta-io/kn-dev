@@ -38,6 +38,7 @@ pub mod platform;
 pub mod relay;
 pub(crate) mod store;
 pub mod web_push;
+pub mod web_push_store;
 pub mod webhook;
 
 use std::sync::Arc;

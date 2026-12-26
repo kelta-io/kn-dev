@@ -49,6 +49,7 @@
  *   LARGE_EVENT_BYTES   optional. The oversized body's length (default: just over the slim limit).
  *   SEARCH_CHECK        optional. "1" runs the search-index part of the lost-event check.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from './slices';
 import { exec } from 'node:child_process';
@@ -333,9 +334,9 @@ async function whileUnavailable<T extends { readonly status: number }>(send: () 
 
 /** `name` defaults to a new unique name; two tenants may each create a fixture of one name. */
 export async function createFixture(request: APIRequestContext, client: Client, name = uniqueName('acc_p105'), recordAccess?: RecordAccess): Promise<Fixture> {
-  const created = await whileUnavailable(() => call(request, client, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true } },
-  }));
+  const created = await withCollectionPrefix(name, (idPrefix) => whileUnavailable(() => call(request, client, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, active: true } },
+  })));
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const id = resourceOf(created).id;
   const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body),

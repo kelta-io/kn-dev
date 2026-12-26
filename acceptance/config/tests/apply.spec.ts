@@ -1,7 +1,7 @@
 /** Draft P2/31 apply contracts. Real Next HTTP against a stack; nothing here runs until the slice lands. */
 import { expect, test } from '@playwright/test';
 import { attributesOf, call, errorWithCode, isRecord, patClient, show, uniqueName } from '../support/api';
-import { createCollection, createField, createRecord, describeCollection, dropCollection, fieldItem, fieldKey, type Built } from '../support/fixtures';
+import { collectionItem, createCollection, createField, createRecord, describeCollection, dropCollection, fieldItem, fieldKey, type Built } from '../support/fixtures';
 import { added, applying, applyRaw, applyTree, authored, exportTree, fileOf, plan, withItem, without } from '../support/tree';
 import { forSlice } from '../support/slices';
 
@@ -65,7 +65,7 @@ test.describe('apply', forSlice('p2/31'), () => {
     const created = uniqueName();
     const key = fieldKey(created, 'title');
     let files = authored(await exportTree(request));
-    files = added(files, 'collections', created, { name: created, displayName: created, displayFieldId: key });
+    files = added(files, 'collections', created, await collectionItem(request, created, { displayFieldId: key }));
     files = added(files, 'fields', key, fieldItem(created, 'title'));
     const result = await applyTree(request, files);
     expect(result.status, show(result)).toBe(201);
@@ -78,7 +78,7 @@ test.describe('apply', forSlice('p2/31'), () => {
     const created = uniqueName();
     const key = fieldKey(created, 'title');
     const before = authored(await exportTree(request));
-    let files = added(before, 'collections', created, { name: created, displayName: created, displayFieldId: key });
+    let files = added(before, 'collections', created, await collectionItem(request, created, { displayFieldId: key }));
     files = added(files, 'fields', key, fieldItem(created, 'title'));
     expect((await applyTree(request, files)).status).toBe(201);
     const removed = await applyTree(request, before, { allowDestructive: true });
@@ -174,7 +174,7 @@ test.describe('apply', forSlice('p2/31'), () => {
     const before = await exportTree(request);
     const collection = uniqueName();
     let files = authored(before);
-    files = added(files, 'collections', collection, { name: collection, displayName: collection });
+    files = added(files, 'collections', collection, await collectionItem(request, collection));
     files = added(files, 'fields', fieldKey(collection, RESERVED), fieldItem(collection, RESERVED));
     const planned = await plan(request, files);
     const result = await applyRaw(request, files, applying(planned));
@@ -185,7 +185,7 @@ test.describe('apply', forSlice('p2/31'), () => {
   test('a failure rolls back the DDL too', async ({ request }) => {
     const collection = uniqueName();
     let files = authored(await exportTree(request));
-    files = added(files, 'collections', collection, { name: collection, displayName: collection });
+    files = added(files, 'collections', collection, await collectionItem(request, collection));
     files = added(files, 'fields', fieldKey(collection, RESERVED), fieldItem(collection, RESERVED));
     const planned = await plan(request, files);
     await applyRaw(request, files, applying(planned));

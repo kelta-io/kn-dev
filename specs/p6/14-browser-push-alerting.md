@@ -1,10 +1,12 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; device registry, provider delivery, client integration and gate evidence pending.
+> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; protected enrollment registry, guarded transport and signed device API admission/ownership staged; protected enrollment writes, worker delivery, client integration and gate evidence pending.
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
 ## 1. Scope
+
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment. Public browser enrollment and provider enablement remain pending.
 
 `notify.push`, `alerting.availability-matcher`. Browser subscriptions are real tenant data and
 must either continue with their original VAPID key or explicitly re-enroll; the converter may not
@@ -73,8 +75,118 @@ The subscription validator requires a canonical HTTPS endpoint, an exact approve
 valid P-256 DH point and 16-byte auth secret. The tested enrollment envelope binds tenant, member,
 app, key version and public key, device id, registration revision and endpoint digest to the existing
 vault AEAD. A retiring key still opens its existing revision; a replacement key requires new
-consent. The registry must store revision-bound envelopes and integrate their DEK counts,
-rewrap and purge into protection before accepting registrations. Provider DNS/address pinning,
-RFC 8291 encryption and VAPID transport, guarded delivery retries and revocation, client worker,
-alerting channel/port upgrade and actual gate runs remain required. No Web Push subscription is
-persisted or sent by this foundation; the existing APNs/FCM paths are unchanged.
+consent. The subsequent registry increment stores revision-bound envelopes and includes their DEK
+counts and rewrap in protection. The subsequent transport boundary stages DNS/address pinning,
+RFC 8291 encryption and VAPID signing. Guarded worker delivery retries and revocation, client
+worker, alerting channel/port upgrade and actual gate runs remain required. Public key discovery
+is the only activated browser API.
+
+
+## Protected registry increment
+
+Migration `kn-notify/0014_web_push_devices.sql` extends the existing RLS `notify.push_device`
+registry. Native rows still require native tokens and cannot hold browser material. Browser rows
+have no token and store a tenant/app-qualified endpoint digest, a fresh enrollment revision, the
+bound VAPID origin/version/public point and a protected `KV` envelope under the tenant vault DEK.
+A partial unique index on `(tenant_id, app_id, web_endpoint_digest)` prevents duplicate app
+endpoints. Core validates the live current key and registered app origin in the enrollment
+transaction, checks the active non-service member, and locks the shared member cap and endpoint
+before allocating or reusing the stable device id. A new registration, including owner movement,
+seals fresh ciphertext for the exact member and revision. The native registry and protected
+registry share the 20-device member cap. Exact member/app list and revocation return only safe
+metadata; provider removal is fenced by the original revision. Native delivery and API listing
+exclude browser rows until the public device contract and browser provider are enabled together.
+
+The vault protection status aggregates browser rows into the tenant's vault DEK counts, including
+unreadable rows. Rewrap restores the exact stored slot and reseals under the active key while
+holding the row lock, preserving the enrollment revision and timestamps. The key-destruction
+in-use check uses these same counts. Deleting an enrolled device removes its protected row;
+unreadable rows require explicit revocation or recovery. Protection tolerates a pre-0014 or absent
+notification schema, when browser rows cannot exist. No browser endpoint, DH point, auth secret,
+envelope or DER key is included in protection output or public device metadata.
+
+The internal registry has no public registration route yet. The public `platform=web` contract,
+verified signed-call integration, approval of concrete provider origins, credential-use auditing
+for enrollment, wiring of the guarded transport below into the worker and enrollment API, and
+client and alerting integration must land before exposing registration. This increment exercises storage,
+owner movement, revision fencing, native cap, tenant/app isolation and DEK rotation through the
+real PostgreSQL integration fixture. The provider and production gates remain required.
+
+
+## Guarded provider transport increment
+
+The independent `kn_notify::push::web_push` boundary uses `kn-egress` for DNS/address preflight
+and a fresh pinned, verified HTTPS delivery connection. Enrollment preflight performs no HTTP call.
+The actual send performs its own lookup, refuses a mixed public/private result, and uses a new
+client with no proxy, redirects or pooled connections. The provider policy permits HTTPS port
+443, adds platform denied ranges to its mandatory reserved/private ranges, and never passes
+`net.egress.allowed-hosts` exemptions to the guard. Endpoint paths are capability URLs and are
+redacted from outbound request Debug. The production origin set is deliberately empty. Proposed
+exact candidate origins for separate approval and provider evidence are `https://fcm.googleapis.com`,
+`https://updates.push.services.mozilla.com` and `https://web.push.apple.com`; their subdomains,
+other ports and arbitrary tenant origins have no implicit approval. The [Google Web Push server
+codelab](https://web.dev/articles/push-notifications-server-codelab) demonstrates the returned
+Google and Mozilla hosts, and the [FCM network requirements](https://firebase.google.com/docs/cloud-messaging/network-configuration)
+confirm the FCM sending host. Mozilla's [VAPID guidance](https://blog.mozilla.org/services/2016/04/04/using-vapid-with-webpush/)
+uses an exact audience; [Mozilla's endpoint discussion](https://bugzilla.mozilla.org/show_bug.cgi?id=1219850)
+records that returned origins may change. Apple's [Web Push documentation](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)
+describes `*.push.apple.com`; that vendor guidance alone does not establish the proposed exact
+Safari origin. Obtain observed synthetic endpoints and independent approval before configuring
+any candidate; wildcard entries remain prohibited. Synthetic provider origins are constructed
+only by tests within the private module boundary.
+
+The closed encrypted browser document has four fields: `messageId` (the stable logical UUID),
+`title`, `body`, and `route` (a root-relative tenant-app path such as `/dashboard` or
+`/facility/42`). The path grammar excludes schemes/authorities, dot segments, query, fragment,
+backslash and encoded separators; browser clients must independently validate same-origin
+navigation. The transport uses RFC 8291 single final record `aes128gcm` with fresh P-256 ECDH
+and random salt per attempt, HKDF-SHA256 and AES-128-GCM from the existing AWS-LC provider.
+The RFC 8292 VAPID ES256 JWT has the exact provider origin audience, registered contact subject,
+and expiry one hour after signing. The body has a 4096-byte total cap with no raw notification
+metadata or credentials. The TTL is capped at one day and the RFC 8030 Topic is derived from the
+stable logical UUID (22 base64url characters). 200–202 represent provider acceptance, 404/410
+require revision-fenced removal, 429/5xx return a retry delay bounded to one hour, and network
+unreachability/timeouts can be retried. Redirect and other permanent refusals are terminal.
+The headers-only guarded send returns status and Retry-After without polling an opaque response
+body, including an oversized announced body on a 201 or 429. No response body, authorization
+token, endpoint, DH point or auth secret is surfaced as a result.
+
+Test coverage includes the [RFC 8291 Appendix A](https://www.rfc-editor.org/rfc/rfc8291) public
+interoperability vector, independent HMAC receiver derivation and ciphertext decryption checks,
+ES256 signature/audience/expiry verification, exact origin and address-denial tests including
+mixed-rebinding DNS answers, immutable topic and redacted request, and local TLS egress tests
+for preflight/fresh lookup/no redirect. No live provider calls are required. The actual Web Push
+worker, core audited device opening/enrollment call, public `platform=web` contracts, signed
+member/app and preferences/entitlement integration, and real HTTPS Web Push stand-in end-to-end
+acceptance remain pending. No provider is enabled and public enrollment remains refused.
+
+
+## Signed device API admission increment
+
+The `push-device.v1` request and response contract now has a closed `web` discriminant. A web
+registration requires the connected app id, key version, locale, and subscription endpoint, P-256
+point and auth secret; native token and environment are refused on this discriminant. The parser
+checks the subscription shape without granting any destination authority. The HTTP admission path
+uses the existing request-bound edge assertion, fresh Core principal and tenant lookup, the signed
+app claim and an active human member check in the tenant transaction. It uses the platform provider
+policy and denied ranges; with the production provider origin set empty all structurally valid
+registrations by the matching app return `409 PUSH_DISABLED`. Even approving an origin does not
+enable enrollment writes in this increment. The staged route can validate guarded DNS and current
+key version when review later enables origins, but cannot call the protected enrollment registry.
+
+The list and consent-withdrawal routes now include only the exact signed member and connected app's
+browser metadata. The response has device id, platform, app id, key version, locale and timestamps.
+Neither an OIDC caller without a signed app claim nor a different app or tenant can see or revoke
+the protected browser row. Revocation remains possible while provider delivery is disabled. Native
+listing, enrollment and dispatch retain their existing behavior. The protected enrollment call,
+independent Core validation of the signed request across service boundaries, and key-use audit must
+land after the narrow trust design is reviewed; this increment does not authorize a new internal
+write endpoint. Runtime activation and the provider/browser gate are pending.
+
+Local regression coverage exercises the strict request and metadata schemas, malformed subscription
+fields, provider-default denial, native registration and delivery, and the existing synthetic
+provider crypto, address and retry cases. The signed HTTP test uses a real isolated PostgreSQL
+fixture with an intentionally unreadable browser envelope: the exact member/app receives only safe
+metadata and can revoke that row without opening it. Wrong app, tenant, guest, request method,
+inactive member, service and same-tenant peer cases are refused, and a staged POST leaves the
+registry unchanged. This is local evidence; the required production gate has not run.

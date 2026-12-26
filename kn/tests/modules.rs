@@ -1005,10 +1005,14 @@ async fn observability_routes_answer_through_the_loopback_listener(pool: PgPoolO
         ("/modules/kn-observability/requests", "traces"),
         ("/modules/kn-observability/logs", "logs"),
     ] {
-        // The setting reaches the module through its ConfigChanged follower: `503` until then.
+        // The setting reaches the module through its ConfigChanged follower. Core may report
+        // readiness as 503 directly, or wrap the module's 503 in its 502 MODULE_ERROR envelope.
         let mut answer = api.call("GET", path, None).await;
         for _ in 0..60 {
-            if answer.0 != 503 {
+            let module_not_ready = answer.0 == 502
+                && answer.1["errors"][0]["code"] == "MODULE_ERROR"
+                && answer.1["errors"][0]["meta"]["status"] == 503;
+            if answer.0 != 503 && !module_not_ready {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(250)).await;

@@ -7,6 +7,10 @@
  *   OIDC_ISSUER  optional. Tenant A's issuer, `{issuer base}/{tenant A slug}`. The checks against
  *                the public token endpoint, discovery and userinfo skip without it.
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { fixtureCall, settle } from './no-ui';
+import { sliceBuilt } from './slices';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { randomBytes } from 'node:crypto';
@@ -125,14 +129,16 @@ export async function rotate(
 export interface Scratch {
   readonly id: string;
   readonly name: string;
+  readonly recordAccessGrant?: string;
 }
 
 /** A user collection with one `STRING` field `label`, once its record route answers. */
-export async function scratchCollection(request: APIRequestContext, client: Client): Promise<Scratch> {
-  const name = uniqueName('acc_p402');
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+export async function scratchCollection(request: APIRequestContext, client: Client, access: RecordAccess = { canRead: true }, name = uniqueName('acc_p402')): Promise<Scratch> {
+  const created = await withCollectionPrefix(name, (idPrefix) => create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }));
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(fixtureCall(request, client), settle,
+    sliceBuilt('p2/14'), { id, name }, access);
   const field = await create(
     request,
     client,
@@ -144,12 +150,17 @@ export async function scratchCollection(request: APIRequestContext, client: Clie
   expect(field.status, show(field)).toBe(201);
   const ready = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */
 export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
-  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(fixtureCall(request, client), settle, scratch.recordAccessGrant);
+  } finally {
+    await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }
 
 /**

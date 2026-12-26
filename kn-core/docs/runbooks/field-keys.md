@@ -46,6 +46,12 @@ failure, or `unknown-type` when no embedded credential type has the row's type. 
 resolved like a lost field value (below): a credential manager sets a new secret through the API,
 or the operator runs `clear --credential`.
 
+The tenant's vault counts also include protected browser devices (`notify.push_device`, migration
+0014, P6.14). Rewrap preserves the enrollment revision and metadata. An unreadable browser device
+stays counted and blocks destruction of its DEK; output names only the tenant and device id.
+Recovery requires restoring its exact envelope or an authorized device revocation followed by
+fresh browser enrollment, when that public path is available.
+
 The module signing keys print `vault platform purpose module-signing key <kid> known <bool> rows
 <n>` (JSON: `"purpose":"module-signing"`, `tenantId` null). `rewrap` re-seals them under each ring's
 lock; neither half of a signing key changes, so no replica reloads. A key it cannot open is printed

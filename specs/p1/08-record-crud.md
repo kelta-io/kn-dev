@@ -1,5 +1,7 @@
 # P1.08 — JSON:API record CRUD, list query, optimistic locking, error envelope
 
+> **Current contract:** For current ID-bearing filters, [P10/09 R23](../p10/09-wire-ids.md) supersedes the original non-UUID no-match behavior in R17 and C12: a malformed, bare or wrong-prefix wire ID is `400 INVALID_QUERY` with field, parameter and reason metadata. A correctly typed missing ID still participates in the original filter semantics; plain UUID fields take bare UUIDs.
+
 > **Status:** ✅ Built (2026-11-01). Merged: kelta-io/kn-sdk-rust#13 `v0.10.0` (X10),
 > kelta-io/kn-protocol#12 and #14, kelta-io/kn-core#17 (`v0.13.0`, tagged on #18), #19 and #21
 > (security path, reviewed by Craig: the record gate, the permission stage, `users`' permissions

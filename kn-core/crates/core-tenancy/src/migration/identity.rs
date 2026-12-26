@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const REVISION: &str = "synthetic-identity-v1";
+const REVISION: &str = "synthetic-identity-v2";
 
 /// Custom profile, never an implicit adoption of a privileged package seed.
 #[derive(Serialize)]
@@ -166,6 +166,8 @@ pub struct Plan {
     pub pats: Vec<PatPlan>,
     /// Explicitly skipped expired or revoked malformed source token identities.
     pub skipped_pats: Vec<MappedId>,
+    /// Authenticated password-policy projection.
+    pub password_policy: super::password_policy::Plan,
 }
 
 /// The private stage progress, independent from the record mapper's journal status.
@@ -228,6 +230,7 @@ impl Plan {
         for row in &self.skipped_pats {
             add("pat", row, "skipped");
         }
+        rows.extend(self.password_policy.receipts());
         rows
     }
 
@@ -239,6 +242,7 @@ impl Plan {
         {
             return Err(invalid());
         }
+        self.password_policy.validate(self.run, self.tenant)?;
         let receipts = self.logical_receipts();
         if receipts.len() > 10_000 {
             return Err(invalid());
@@ -363,7 +367,7 @@ impl Plan {
         let encoded = serde_json::to_vec(&json!({"revision":REVISION,"run":self.run,"tenant":self.tenant,
             "manifest":self.manifest_digest,"schema":self.identity_schema_digest,"receipts":receipts,
             "profiles":self.profiles,"grants":self.grants,"users":self.users,
-            "credentials":credentials,"histories":histories,"pats":pats}))
+            "credentials":credentials,"histories":histories,"pats":pats,"passwordPolicy":self.password_policy}))
         .map_err(|_| invalid())?;
         Ok(Sha256::digest(encoded).into())
     }
@@ -422,6 +426,8 @@ impl SyntheticImporter {
         if installed_identity_schema_digest(&mut platform).await? != plan.identity_schema_digest {
             return Err(invalid());
         }
+        let settings = self.provisioner.migration_settings();
+        plan.password_policy.check_definitions(&mut platform, settings).await?;
         platform.rollback().await.map_err(|_| invalid())?;
         let scope = self.scope(base).await?;
         let mut tx = self
@@ -436,7 +442,7 @@ impl SyntheticImporter {
         ).bind(plan.tenant).bind(plan.run).fetch_one(tx.conn()).await.map_err(|_|stage_error())?;
         match existing {
             (Some(stage), Some(stored), Some(receipts)) if stored == digest => {
-                let actual = identity_readback(&mut tx, plan).await?;
+                let actual = identity_readback(&mut tx, plan, settings).await?;
                 if receipts != actual {
                     return Err(readback_error());
                 }
@@ -468,6 +474,9 @@ impl SyntheticImporter {
         let grant_kind = registry.get("profile-system-permissions").ok_or_else(stage_error)?;
         let user_kind = registry.get("users").ok_or_else(stage_error)?;
         let mut pending = Vec::new();
+        plan.password_policy
+            .map(&mut tx, plan.tenant, &self.pipeline, &request, &mut pending)
+            .await?;
         for row in &plan.profiles {
             let saved = self
                 .pipeline
@@ -551,7 +560,7 @@ impl SyntheticImporter {
                 .bind(&p.expires_at).bind(&p.last_used_at).bind(&p.created_at).bind(&p.revoked_at).bind(assignment)
                 .execute(tx.conn()).await.map_err(|_|stage_error())?;
         }
-        let receipts = identity_readback(&mut tx, plan).await?;
+        let receipts = identity_readback(&mut tx, plan, settings).await?;
         let changed = sqlx::query("UPDATE legacy_migration_run SET identity_plan_digest=$3,identity_stage='MAPPED',identity_receipts=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND identity_stage IS NULL")
             .bind(plan.tenant).bind(plan.run).bind(digest.as_slice()).bind(receipts).execute(tx.conn()).await.map_err(|_|stage_error())?.rows_affected();
         if changed != 1 {
@@ -598,7 +607,11 @@ async fn root_assignments(tx: &mut TenantTx<'_>, plan: &Plan) -> Result<BTreeMap
     Ok(assignments)
 }
 
-async fn identity_readback(tx: &mut TenantTx<'_>, plan: &Plan) -> Result<Value, MigrationError> {
+async fn identity_readback(
+    tx: &mut TenantTx<'_>,
+    plan: &Plan,
+    settings: &kn_settings::Settings,
+) -> Result<Value, MigrationError> {
     let profile_ids: Vec<Uuid> = plan.profiles.iter().map(|p| p.identity.target).collect();
     type ProfileRow = (Uuid, String, Option<String>, Option<bool>, bool, bool);
     let profiles: Vec<ProfileRow> = sqlx::query_as(
@@ -722,5 +735,6 @@ async fn identity_readback(tx: &mut TenantTx<'_>, plan: &Plan) -> Result<Value, 
             .into_iter()
             .map(|(user, id)| json!({"resource":"root-assignment","user":user,"target":id})),
     );
+    receipts.push(plan.password_policy.readback(tx, plan.tenant, settings).await?);
     Ok(Value::Array(receipts))
 }

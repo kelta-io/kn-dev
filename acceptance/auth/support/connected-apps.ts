@@ -6,6 +6,9 @@
  * (`I/connected-app-secrets`, `I/connected-app-grants`). Every secret and token is registered with
  * the run's inventory (support/issuer.ts `secret`).
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import { expect, type APIRequestContext } from '@playwright/test';
 import {
   api,
@@ -172,14 +175,22 @@ export async function refusedSoon(request: APIRequestContext, token: string, ms 
   return last.status;
 }
 
-/** A scratch collection with one STRING field `label`, for grant cases. */
-export async function scratchCollection(request: APIRequestContext): Promise<{ id: string; name: string }> {
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  if (!await until(check, (ok) => ok, 60_000)) throw new Error(`timed out: ${description}`);
+}
+
+/** The admin's own scratch collection, with only the explicit positive fixture access. */
+export async function scratchCollection(request: APIRequestContext, access: RecordAccess = { canRead: true }): Promise<{ id: string; name: string; recordAccessGrant?: string }> {
   const name = uniqueName('acc_p508').replace(/-/g, '_');
-  const created = await api(request, env.adminToken, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
-  });
+  const created = await withCollectionPrefix(name, (idPrefix) => api(request, env.adminToken, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } },
+  }));
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => api(request, env.adminToken, method, path, body), settleFixture,
+    sliceBuilt('p2/14'), { id, name }, access,
+  );
   const field = await api(request, env.adminToken, 'POST', '/api/fields', {
     data: {
       type: 'fields',
@@ -190,11 +201,18 @@ export async function scratchCollection(request: APIRequestContext): Promise<{ i
   expect(field.status, show(field)).toBe(201);
   const ready = await until(() => api(request, env.adminToken, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
-export async function dropScratch(request: APIRequestContext, scratch: { id: string } | null): Promise<void> {
-  if (scratch !== null) await api(request, env.adminToken, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+export async function dropScratch(request: APIRequestContext, scratch: { id: string; recordAccessGrant?: string } | null): Promise<void> {
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+      (method, path, body) => api(request, env.adminToken, method, path, body), settleFixture, scratch.recordAccessGrant,
+    );
+  } finally {
+    await api(request, env.adminToken, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }
 
 /** A tenant audit entry of `eventType` about `targetId`, waited for. */

@@ -346,7 +346,8 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     const frames = independentFrames(bytes, key);
     assert.equal(frames[0].type, 'header');
     assert.equal(frames[0].data.tenantId, SELECTED_ID);
-    assert.equal(frames[0].data.kind, 'synthetic-partial-v3');
+    assert.equal(frames[0].data.expectedCounts['public.password_policy'], 0);
+    assert.equal(frames[0].data.kind, 'synthetic-partial-v4');
     assert.deepEqual(frames[0].data.physicalCollections, { 'physical.collection-1': 'a1000000-0000-4000-8000-000000000004' });
     assert.equal(frames.at(-1).type, 'end');
     assert.ok(frames[0].data.snapshot);
@@ -391,7 +392,7 @@ test('synthetic partial export creates an authenticated scoped artifact and stab
     assert.equal(verified.report.diagnosticArtifact.runId, exported.report.diagnosticArtifact.runId);
     assert.equal(verified.report.diagnosticArtifact.rowCount, rows.length);
     assert.deepEqual(verified.report.identityProjection, {
-      profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
+      profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, passwordPolicyRows: 0, passwordPolicySettings: 9, passwordPolicyMinLengthStrengthened: true, personalAccessTokens: 0, skippedInvalidPersonalAccessTokens: 0,
     });
     assert.ok(!JSON.stringify(verified.report).includes('migration-alpha@example.invalid'));
 
@@ -441,7 +442,7 @@ test('authenticated identity projection accounts for a PAT and rejects an unsupp
         const verified = invoke('verify', { artifact, artifactKeyFile });
         assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
         assert.deepEqual(verified.report.identityProjection, {
-          profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
+          profiles: 1, systemGrants: 0, skippedSystemGrants: 0, users: 1, passwordCredentials: 1, passwordHistories: 1, passwordPolicyRows: 0, passwordPolicySettings: 9, passwordPolicyMinLengthStrengthened: true, personalAccessTokens: 1, skippedInvalidPersonalAccessTokens: 0,
         });
         const report = JSON.stringify(verified.report);
         assert.ok(!report.includes(digest) && !report.includes(digest.toLowerCase()));
@@ -482,4 +483,51 @@ test('planning rejects a password verifier without an original password clock', 
     "UPDATE user_credential SET password_changed_at='2026-07-07T03:00:00Z' WHERE user_id=(SELECT id FROM public.platform_user WHERE username='migration-alpha');",
     () => assertBlocked(invoke('plan'), 'PASSWORD_CLOCK_UNRESOLVED'),
   );
+});
+
+
+test('authenticated explicit password policy preserves scope and refuses unsupported semantics', () => {
+  const work = mkdtempSync(join(tmpdir(), 'kn-migration-policy-'));
+  const artifactKeyFile = join(work, 'key');
+  const key = randomBytes(32);
+  writeFileSync(artifactKeyFile, key, { mode: 0o600, flag: 'wx' });
+  const id = 'a1000000-0000-4000-8000-000000000091';
+  const peer = 'b1000000-0000-4000-8000-000000000091';
+  try {
+    withSqlMutation(`INSERT INTO password_policy (id,tenant_id,min_length,max_length,require_uppercase,require_lowercase,require_digit,require_special,history_count,dictionary_check,personal_data_check,lockout_threshold,lockout_duration_minutes,max_age_days,mfa_required,created_at,updated_at) VALUES
+      ('${id}','${SELECTED_ID}',10,100,true,false,true,true,4,true,true,6,15,90,false,'2026-06-01T00:00:00Z','2026-07-08T00:00:00Z'),
+      ('${peer}','${OTHER_ID}',14,128,false,false,false,false,3,true,true,5,30,NULL,false,'2026-06-01T00:00:00Z','2026-07-08T00:00:00Z');`,
+      `DELETE FROM password_policy WHERE id IN ('${id}','${peer}');`, () => {
+        const artifact = join(work, 'policy.knm');
+        assertBlocked(invoke('export', { artifact, artifactKeyFile }), 'PARTIAL_SYNTHETIC_EXPORT');
+        const rows = independentFrames(readFileSync(artifact), key).filter(f=>f.type==='record' && f.data.dataset==='public.password_policy');
+        assert.equal(rows.length,1);
+        assert.equal(rows[0].data.legacyId,id);
+        const verified = invoke('verify', { artifact, artifactKeyFile });
+        assertBlocked(verified, 'TARGET_VERIFICATION_NOT_IMPLEMENTED');
+        assert.equal(verified.report.identityProjection.passwordPolicyRows,1);
+        assert.equal(verified.report.identityProjection.passwordPolicySettings,9);
+        assert.equal(verified.report.identityProjection.passwordPolicyMinLengthStrengthened,true);
+        assert.ok(!JSON.stringify(verified.report).includes(id));
+        for (const [field, bad, original, code] of [
+          ['mfa_required','true','false','PASSWORD_POLICY_MFA_UNSUPPORTED'],
+          ['max_age_days','0','90','PASSWORD_POLICY_VALUE_UNSUPPORTED'],
+          ['min_length','7','10','PASSWORD_POLICY_VALUE_UNSUPPORTED'],
+          ['lockout_duration_minutes','1','15','PASSWORD_POLICY_VALUE_UNSUPPORTED'],
+        ]) {
+          withSqlMutation(`UPDATE password_policy SET ${field}=${bad} WHERE id='${id}';`,
+            `UPDATE password_policy SET ${field}=${original} WHERE id='${id}';`, () => {
+              assertBlocked(invoke('plan'),code);
+              const artifact = join(work,field+'.knm');
+              assertBlocked(invoke('export',{artifact,artifactKeyFile}),'PARTIAL_SYNTHETIC_EXPORT');
+              const refused = invoke('verify',{artifact,artifactKeyFile});
+              assertBlocked(refused,code);
+              assert.equal(refused.report.identityProjection,undefined);
+            });
+        }
+      });
+  } finally {
+    key.fill(0);
+    rmSync(work,{recursive:true,force:true});
+  }
 });

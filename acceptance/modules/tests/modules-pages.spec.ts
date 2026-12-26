@@ -39,6 +39,7 @@ import { routesFile } from '../support/routes';
 import { browserConfigured, platformBrowserConfigured, platformUiPath, signIn, signInPlatform, test, uiPath } from '../support/browser';
 import { forSlice } from '../support/slices';
 import { expect } from '../support/test';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 // ---------------------------------------------------------------------------------------------
 // The seeded rows (Annex A, B)
@@ -108,10 +109,10 @@ function semverAtLeast(version: unknown, floor: readonly [number, number, number
 // ---------------------------------------------------------------------------------------------
 
 /** `records/collections.json` of user collections the package creates or adopts (spec p4/03 C6). */
-function collectionsFile(names: readonly string[]): TreeFile {
+function collectionsFile(prefixes: ReadonlyMap<string, string>): TreeFile {
   return recordsFile(
     'collections',
-    names.map((name) => ({ name, displayName: `Acc ${name}` })),
+    [...prefixes].map(([name, idPrefix]) => ({ name, displayName: `Acc ${name}`, idPrefix })),
   );
 }
 
@@ -255,7 +256,7 @@ test.describe('P4.09 modules pages: rows and server', forSlice('p4/09'), () => {
   test("a version's package document is served by id on request and refused in a list", async ({ request, moduleFixture }) => {
     // spec C14
     const id = moduleId('pages');
-    const published = publishServed(moduleFixture, moduleFixture.space('pages'), { id, files: [collectionsFile([uniqueName('acc_p409')])] });
+    const published = publishServed(moduleFixture, moduleFixture.space('pages'), { id, files: [collectionsFile(await packagePrefixes(request, admin, call, [uniqueName('acc_p409')]))] });
     const versionId = await storeVersion(request, admin, published);
     try {
       const plain = await call(request, admin, 'GET', `${VERSIONS}/${versionId}`);
@@ -293,14 +294,15 @@ test.describe('P4.09 modules pages: rows and server', forSlice('p4/09'), () => {
     // spec C15
     const made = uniqueName('acc_p409');
     const adopted = uniqueName('acc_p409');
-    const existing = await create(request, admin, '/api/collections', 'collections', { name: adopted, displayName: `Acc ${adopted}` });
+    const adoptedPrefixes = await packagePrefixes(request, admin, call, [adopted]);
+    const existing = await create(request, admin, '/api/collections', 'collections', { name: adopted, displayName: `Acc ${adopted}`, idPrefix: packagePrefix(adoptedPrefixes, adopted) });
     expect(existing.status, show(existing)).toBe(201);
     let install: FixtureInstall | null = null;
     try {
       install = await installFixtureModule(request, admin, moduleFixture, {
         space: moduleFixture.space('pages'),
         grants: [],
-        packageFiles: [collectionsFile([made, adopted])],
+        packageFiles: [collectionsFile(await packagePrefixes(request, admin, call, [made, adopted], new Map([[adopted, String(resourceOf(existing).attributes.idPrefix)]])))],
       });
       const provenance = encodeURIComponent(`module:${install.moduleId}`);
       const items = await call(request, admin, 'GET', `/api/admin/config/types/collections/items?filter[provenance]=${provenance}`);
@@ -388,7 +390,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const collection = uniqueName('acc_p409');
     const published = publishServed(moduleFixture, moduleFixture.space('pages'), {
       id,
-      files: [collectionsFile([collection])],
+      files: [collectionsFile(await packagePrefixes(request, admin, call, [collection]))],
       manifest: {
         permissions: permissionsOf([{ collection, actions: ['read', 'create'] }]),
         egress: { hosts: ['api.example.com:443'] },
@@ -459,14 +461,15 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     needBrowser();
     const id = moduleId('pages');
     const collection = uniqueName('acc_p409');
-    const published = publishServed(moduleFixture, moduleFixture.space('pages'), { id, files: [collectionsFile([collection])] });
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
+    const published = publishServed(moduleFixture, moduleFixture.space('pages'), { id, files: [collectionsFile(prefixes)] });
     const versionId = await storeVersion(request, admin, published);
     try {
       await signIn(page);
       await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       await expect(page.getByTestId('module-plan-package')).toContainText(collection);
       // The tenant gains a collection of that name: the step becomes an adopt, and the digest moves.
-      const made = await create(request, admin, '/api/collections', 'collections', { name: collection, displayName: `Acc ${collection}` });
+      const made = await create(request, admin, '/api/collections', 'collections', { name: collection, displayName: `Acc ${collection}`, idPrefix: packagePrefix(prefixes, collection) });
       expect(made.status, show(made)).toBe(201);
       await consent(page);
       await expect(page.getByTestId('module-plan-changed')).toBeVisible({ timeout: 30_000 });
@@ -575,7 +578,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const install = await installFixtureModule(request, admin, moduleFixture, {
       space: moduleFixture.space('pages'),
       grants: [],
-      packageFiles: [collectionsFile([collection])],
+      packageFiles: [collectionsFile(await packagePrefixes(request, admin, call, [collection]))],
     });
     try {
       await signIn(page);
@@ -652,14 +655,15 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     needBrowser();
     const made = uniqueName('acc_p409');
     const adopted = uniqueName('acc_p409');
-    const existing = await create(request, admin, '/api/collections', 'collections', { name: adopted, displayName: `Acc ${adopted}` });
+    const adoptedPrefixes = await packagePrefixes(request, admin, call, [adopted]);
+    const existing = await create(request, admin, '/api/collections', 'collections', { name: adopted, displayName: `Acc ${adopted}`, idPrefix: packagePrefix(adoptedPrefixes, adopted) });
     expect(existing.status, show(existing)).toBe(201);
     let install: FixtureInstall | null = null;
     try {
       install = await installFixtureModule(request, admin, moduleFixture, {
         space: moduleFixture.space('pages'),
         grants: [],
-        packageFiles: [collectionsFile([made, adopted])],
+        packageFiles: [collectionsFile(await packagePrefixes(request, admin, call, [made, adopted], new Map([[adopted, String(resourceOf(existing).attributes.idPrefix)]])))],
       });
       await signIn(page);
       await page.goto(uiPath(`/setup/modules/${install.installId}`));
@@ -679,7 +683,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     let scratch: Scratch | null = null;
     let install: FixtureInstall | null = null;
     try {
-      scratch = await scratchCollection(request, admin);
+      scratch = await scratchCollection(request, admin, { canRead: true, canCreate: true });
       const space = moduleFixture.space('pages');
       install = await installEvents(request, admin, moduleFixture, {
         space,

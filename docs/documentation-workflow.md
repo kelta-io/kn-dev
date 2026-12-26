@@ -22,6 +22,8 @@ Root guides and phase READMEs retain stable navigation, architecture, dependenci
 4. Preview the project catalog into a worktree-local file or temporary directory. Never add generated project-wide indexes or site snapshots to a feature PR.
 5. Merge the individual code and doc changes. Generate the consolidated project catalog from the resulting main commit. This avoids every feature worktree rewriting the same status tables or public site JSON.
 
+CI compares a checked synthetic PR merge commit to its actual first parent when the second parent matches the event PR head. This keeps unrelated main changes out of a documentation PR's affected set, even when the event base lags main. An unverified checkout retains the conservative event comparison.
+
 Existing phase README status summaries are historical planning records. Preserve recorded design choices and dependencies. Current status comes from the individual specs and evidence in the generated catalog.
 
 ## Website handoff

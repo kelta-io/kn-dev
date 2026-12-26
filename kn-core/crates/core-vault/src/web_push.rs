@@ -197,6 +197,23 @@ mod tests {
         let auth = URL_SAFE_NO_PAD.encode([5; 16]);
         let allowed = vec!["https://push.example.test".into()];
         let endpoint = "https://push.example.test/subscription/private-token";
+        assert!(Subscription::valid_format(endpoint, point, &auth));
+        // Structural parsing never proves authorization: an unapproved but well-shaped origin
+        // still cannot produce a Subscription usable by the registry or transport.
+        assert!(Subscription::valid_format(
+            "https://unapproved.example.test/t",
+            point,
+            &auth
+        ));
+        assert!(
+            Subscription::checked(
+                "https://unapproved.example.test/t".into(),
+                point.into(),
+                auth.clone(),
+                &allowed
+            )
+            .is_none()
+        );
         let valid = Subscription::checked(endpoint.into(), point.into(), auth.clone(), &allowed).unwrap();
         assert_eq!(valid.endpoint().expose(), endpoint);
         let normalized = Subscription::checked(
@@ -323,34 +340,11 @@ impl Subscription {
         let endpoint = kn_config::Secret::new(endpoint);
         let p256dh = kn_config::Secret::new(p256dh);
         let auth = kn_config::Secret::new(auth);
-        let text = endpoint.expose();
-        if text.len() > 2048 || text.chars().any(char::is_control) || text.contains('\\') {
-            return None;
-        }
-        let (_, remainder) = text.split_once("://")?;
-        let authority = remainder.split(['/', '?', '#']).next()?;
-        if authority.is_empty() || authority.contains('@') {
-            return None;
-        }
-        let url = Url::parse(text).ok()?;
-        if url.scheme() != "https"
-            || !matches!(url.host(), Some(Host::Domain(_)))
-            || url.port().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
-            || !approved_origins
-                .iter()
-                .any(|approved| origin(approved) && *approved == url.origin().ascii_serialization())
+        let url = Self::validated_url(endpoint.expose(), p256dh.expose(), auth.expose())?;
+        if !approved_origins
+            .iter()
+            .any(|approved| origin(approved) && *approved == url.origin().ascii_serialization())
         {
-            return None;
-        }
-        public_key(p256dh.expose())?;
-        if auth.expose().len() != 22 {
-            return None;
-        }
-        let bytes = URL_SAFE_NO_PAD.decode(auth.expose()).ok().map(Zeroizing::new)?;
-        if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&*bytes) != *auth.expose() {
             return None;
         }
         Some(Self {
@@ -359,6 +353,42 @@ impl Subscription {
             auth,
         })
     }
+    /// Checks only the closed subscription format for API validation. This grants no provider
+    /// approval or egress authorization and does not construct a usable subscription.
+    pub fn valid_format(endpoint: &str, p256dh: &str, auth: &str) -> bool {
+        Self::validated_url(endpoint, p256dh, auth).is_some()
+    }
+
+    fn validated_url(endpoint: &str, p256dh: &str, auth: &str) -> Option<Url> {
+        if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) || endpoint.contains('\\') {
+            return None;
+        }
+        let (_, remainder) = endpoint.split_once("://")?;
+        let authority = remainder.split(['/', '?', '#']).next()?;
+        if authority.is_empty() || authority.contains('@') {
+            return None;
+        }
+        let url = Url::parse(endpoint).ok()?;
+        if url.scheme() != "https"
+            || !matches!(url.host(), Some(Host::Domain(_)))
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        public_key(p256dh)?;
+        if auth.len() != 22 {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(auth).ok().map(Zeroizing::new)?;
+        if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&*bytes) != auth {
+            return None;
+        }
+        Some(url)
+    }
+
     /// The endpoint; only a validated, pinned egress transport may consume it.
     pub fn endpoint(&self) -> &kn_config::Secret<String> {
         &self.endpoint
@@ -387,6 +417,29 @@ pub struct Enrollment {
     origin: String,
     public_key: String,
     endpoint_digest: String,
+}
+
+/// Non-secret, immutable row metadata needed to reconstruct the enrollment's vault slot.
+/// Each field comes from a tenant-scoped persisted device, never an enrollment request.
+pub struct StoredBinding {
+    /// The transaction's tenant.
+    pub tenant: uuid::Uuid,
+    /// The enrolled member.
+    pub member: uuid::Uuid,
+    /// The device id.
+    pub device: uuid::Uuid,
+    /// The registration revision.
+    pub revision: uuid::Uuid,
+    /// The enrolled connected app.
+    pub app_id: String,
+    /// The VAPID key version.
+    pub key_version: String,
+    /// The registered application origin.
+    pub origin: String,
+    /// The enrolled VAPID public point.
+    pub public_key: String,
+    /// Tenant/app scoped canonical endpoint digest.
+    pub endpoint_digest: String,
 }
 
 /// A registration failure contains no URL, point or secret.
@@ -432,7 +485,36 @@ impl Enrollment {
             endpoint_digest,
         })
     }
-    fn digest(tenant: uuid::Uuid, app_id: &str, subscription: &Subscription) -> String {
+    /// Restore exactly the slot bound to a persisted device revision.
+    pub fn restore(binding: StoredBinding) -> Result<Self, EnrollmentError> {
+        if [binding.tenant, binding.member, binding.device, binding.revision]
+            .iter()
+            .any(uuid::Uuid::is_nil)
+            || !app_id(&binding.app_id)
+            || !version(&binding.key_version)
+            || !origin(&binding.origin)
+            || public_key(&binding.public_key).is_none()
+            || !URL_SAFE_NO_PAD
+                .decode(&binding.endpoint_digest)
+                .ok()
+                .is_some_and(|bytes| bytes.len() == 32 && URL_SAFE_NO_PAD.encode(&bytes) == binding.endpoint_digest)
+        {
+            return Err(EnrollmentError::Open);
+        }
+        Ok(Self {
+            tenant: binding.tenant,
+            member: binding.member,
+            device: binding.device,
+            revision: binding.revision,
+            app_id: binding.app_id,
+            key_version: binding.key_version,
+            origin: binding.origin,
+            public_key: binding.public_key,
+            endpoint_digest: binding.endpoint_digest,
+        })
+    }
+    /// The tenant/app-qualified natural endpoint key before a device id is allocated.
+    pub fn digest(tenant: uuid::Uuid, app_id: &str, subscription: &Subscription) -> String {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new();
         digest.update(b"KN-WEB-PUSH-ENDPOINT\0");
@@ -478,6 +560,21 @@ impl Enrollment {
             serde_json::json!({"endpoint":subscription.endpoint.expose(),"p256dh":subscription.p256dh.expose(),"auth":subscription.auth.expose()}),
         );
         crate::seal(keys, &self.slot(), &plaintext, 4096)
+            .await
+            .map_err(|_| EnrollmentError::Seal)
+    }
+    /// Open under the exact persisted slot, then reseal under the current vault DEK. Rotation
+    /// preserves the exact plaintext and binding even when a VAPID key has been retired or the
+    /// provider origin is no longer allowed. It cannot authorize delivery.
+    pub async fn rewrap(
+        &self,
+        keys: &core_protection::FieldKeys,
+        envelope: &[u8],
+    ) -> Result<crate::Sealed, EnrollmentError> {
+        let secret = crate::open(keys, &self.slot(), envelope)
+            .await
+            .map_err(|_| EnrollmentError::Open)?;
+        crate::seal(keys, &self.slot(), &secret, 4096)
             .await
             .map_err(|_| EnrollmentError::Seal)
     }

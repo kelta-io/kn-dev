@@ -157,18 +157,17 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
   test('record list and detail display exact computed decimals and typed-null diagnostics without edit or query controls', async ({ page, request, data }) => {
     const collection = await data.defineCollection({ displayField: 'name', fields: [
       { name: 'name', displayName: 'Name', type: 'STRING' },
-      { name: 'amount', displayName: 'Amount', type: 'CURRENCY' },
+      { name: 'amount', displayName: 'Amount', type: 'MONEY' },
       { name: 'denominator', displayName: 'Denominator', type: 'INTEGER' },
-      { name: 'total', displayName: 'Total', type: 'FORMULA', formula: { expression: 'amount * 3', returnType: 'NUMBER' } },
+      { name: 'total', displayName: 'Total', type: 'FORMULA', formula: { expression: 'AMOUNT(amount) * 3', returnType: 'NUMBER' } },
       { name: 'ratio', displayName: 'Ratio', type: 'FORMULA', formula: { expression: '1 / denominator', returnType: 'NUMBER' } },
     ] }, { recordAccess: {canRead: true, canCreate: true, canEdit: true} });
-    const id = await data.createRecord(collection, { name: 'Formula acceptance', amount: '1234567890123456.12', amount_currency_code: 'USD', denominator: 0 });
+    const id = await data.createRecord(collection, { name: 'Formula acceptance', amount: { amount: '1234567890123456.12', currency: 'USD' }, denominator: 0 });
     const read = await api(request, 'GET', `/api/${collection.name}/${id}`);
     expect(read.status).toBe(200);
-    // Approved05 >15-significant-digit CURRENCY transport is decimal text. The fixture
+    // P10/03 MONEY transports the exact decimal text in one amount/currency object. The fixture
     // sends a quoted string through api()'s JSON.stringify, never a JS numeric literal.
-    expect(typeof attributes(read.body).amount, 'authoritative source remains decimal text').toBe('string');
-    expect(attributes(read.body).amount).toBe('1234567890123456.12');
+    expect(attributes(read.body).amount).toEqual({ amount: '1234567890123456.12', currency: 'USD' });
     expect(/"amount"\s*:\s*"1234567890123456\.12"/.test(read.text), 'raw HTTP source token retains every digit').toBe(true);
     expect(attributes(read.body).total).toBe('3703703670370368.36');
     expect(attributes(read.body).ratio).toBeNull();
@@ -197,18 +196,17 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     await expect(page.getByTestId('field-ratio')).toHaveCount(0);
     await expect(page.getByTestId('field-name')).toBeVisible();
     await expect(page.getByTestId('field-amount')).toHaveValue('1234567890123456.12');
-    const currency = page.getByTestId('field-amount-currency_code');
+    const currency = page.getByTestId('field-amount-currency');
     await expect(currency).toHaveValue('USD');
     const changed = page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith(`/api/${collection.name}/${id}`));
-    // Actual common compound control: edit only its catalog companion, not amount.
-    await currency.fill('EUR');
+    // Actual common money control: change the currency without altering the exact amount.
+    await currency.selectOption('EUR');
     await form.saveButton.click();
-    expect((await changed).status(), 'companion-only real UI PATCH succeeds').toBe(200);
+    expect((await changed).status(), 'currency-only edit through the real UI succeeds').toBe(200);
     const preserved = await api(request, 'GET', `/api/${collection.name}/${id}`);
     expect(preserved.status).toBe(200);
-    expect(attributes(preserved.body).amount, 'common form never resends rounded source pennies').toBe('1234567890123456.12');
-    expect(/"amount"\s*:\s*"1234567890123456\.12"/.test(preserved.text), 'actual source wire remains exact after companion-only edit').toBe(true);
-    expect(attributes(preserved.body).amount_currency_code).toBe('EUR');
+    expect(attributes(preserved.body).amount, 'common form preserves every source penny').toEqual({ amount: '1234567890123456.12', currency: 'EUR' });
+    expect(/"amount"\s*:\s*"1234567890123456\.12"/.test(preserved.text), 'actual source wire remains exact after currency-only edit').toBe(true);
     expect(attributes(preserved.body).total).toBe('3703703670370368.36');
     await detail.goto(collection.name, id);
     await expect(detailValue(page, 'Total')).toHaveText('3703703670370368.36');

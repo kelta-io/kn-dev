@@ -415,6 +415,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),
+    ("kn-core:protection/web-push", OPERATOR),
     ("kn-core:record_tools", FLOW),
     ("kn-core:settings", BACKGROUND),
     ("kn-core:tenancy", BACKGROUND),
@@ -726,7 +727,6 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
         2,
         "the id shapes R25 distinguishes: bare UUID (refused by R26) and wire id",
     ),
-    ("core-query/src/scope.rs", 1, "a stored owner value"),
     ("core-query/src/running.rs", 1, "a stored id"),
     (
         "core-query/src/include.rs",

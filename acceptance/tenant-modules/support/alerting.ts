@@ -334,14 +334,14 @@ export interface Caller {
 }
 
 /** A user of `userType` on `profile`, called through an admin-minted PAT. */
-export async function userOn(request: APIRequestContext, profile: string, userType: 'PORTAL' | 'INTERNAL', label: string): Promise<Caller> {
+export async function userOn(request: APIRequestContext, profile: string, userType: 'PORTAL' | 'INTERNAL', label: string, firstName?: string): Promise<Caller> {
   const email = `acc-p601-${randomBytes(5).toString('hex')}@example.com`;
   const created = await call(
     request,
     admin,
     'POST',
     '/api/users',
-    doc('users', { email, userType, status: 'ACTIVE' }, { profileId: to('profiles', profile) }),
+    doc('users', { email, userType, status: 'ACTIVE', ...(firstName === undefined ? {} : { firstName }) }, { profileId: to('profiles', profile) }),
   );
   expect(created.status, show(created)).toBe(201);
   const userId = resourceOf(created).id;

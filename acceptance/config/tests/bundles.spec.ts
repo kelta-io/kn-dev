@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { admin, call, emptyTenant, errorWithCode, member, show, uniqueName } from '../support/api';
-import { bundleOf, install, manifest, planBundle, rows, sealedTree, seed, type SeedRecord } from '../support/bundle';
+import { bundleOf, collectionPrefix, install, manifest, planBundle, rows, sealedTree, seed, type SeedRecord } from '../support/bundle';
 import { kn } from '../support/cli';
 import { describeCollection, fieldKey } from '../support/fixtures';
 import { exportTree, MANIFEST, plan, planOf, type TreeFile } from '../support/tree';
@@ -54,7 +54,8 @@ test.describe('bundles', forSlice('p2/36'), () => {
   test('an existing row is adopted and listed', async ({ request }) => {
     const name = uniqueName();
     const files = await sealedTree(request, name);
-    const made = await call(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name } } });
+    const idPrefix = collectionPrefix(files, name);
+    const made = await call(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name, idPrefix } } });
     expect(made.status, show(made)).toBe(201);
     const planned = planOf(await planBundle(request, files, bundleOf(manifest(name.replaceAll('_', '-'), '1.0.0'))));
     expect(planned.steps.find((entry) => entry.type === 'collections' && entry.key === name)?.action).toBe('adopt');
@@ -76,7 +77,7 @@ test.describe('bundles', forSlice('p2/36'), () => {
     const name = uniqueName();
     const bundleName = name.replaceAll('_', '-');
     const first = await sealedTree(request, name, ['title', 'dropped']);
-    const second = await sealedTree(request, name, ['title']);
+    const second = await sealedTree(request, name, ['title'], undefined, collectionPrefix(first, name));
     expect((await install(request, first, bundleOf(manifest(bundleName, '1.0.0')))).status).toBe(201);
     const planned = planOf(await planBundle(request, second, bundleOf(manifest(bundleName, '2.0.0'))));
     const removal = planned.steps.find((entry) => entry.key === fieldKey(name, 'dropped'));

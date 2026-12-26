@@ -6,7 +6,7 @@ import {
 } from '../support/authz';
 import { cleanUp, ownedCollection, profileWith, setOwnerScope } from '../support/owner';
 import { forSlice } from '../support/slices';
-import { wire } from '../../support/wire';
+import { wire, withCollectionPrefix } from '../../support/wire';
 
 const path = (collection: UserCollection) => `/api/${collection.name}`;
 
@@ -221,7 +221,7 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
 
   test('a collection can be created owner-scoped in one request', async ({ request }) => {
     const name = uniqueName('acc_p225');
-    const created = await post(request, admin, 'collections', { name, displayName: name, ownerField: 'createdBy', ownerScope: 'ALL' });
+    const created = await withCollectionPrefix(name, (idPrefix) => post(request, admin, 'collections', { name, displayName: name, idPrefix, ownerField: 'createdBy', ownerScope: 'ALL' }));
     expect(created.status, show(created)).toBe(201);
     await remove(request, admin, 'collections', resourceOf(created).id);
   });
@@ -250,7 +250,7 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
       const send = (id: string) => call(request, hanger.client, 'POST', path(child), {
         data: { type: child.name, attributes: { title: 'x' }, relationships: { parent: { data: { type: f.collection.name, id } } } },
       });
-      const absent = wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
+      const absent = wire(f.collection.idPrefix, '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
       const [foreign, missing] = [await send(f.rowOfA), await send(absent)];
       expect(foreign.status, show(foreign)).toBe(400);
       expect(JSON.stringify(foreign.body).replaceAll(f.rowOfA, 'ID').replace(/"requestId":"[^"]*"/, ''))

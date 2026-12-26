@@ -199,7 +199,7 @@ struct Scoped<'s>(&'s ReadScope);
 
 impl RecordAccess for Scoped<'_> {
     fn can_read(&self, _collection: &Collection, id: Uuid) -> bool {
-        !self.0.excludes(&id.to_string())
+        !self.0.excludes(id)
     }
 
     fn shows(&self, field_ids: Option<&serde_json::Map<String, Value>>, name: &str) -> bool {
@@ -275,7 +275,7 @@ fn history_error(collection: &Collection, raw: &str, version: Option<i64>, error
 }
 
 /// A record id from the path: a malformed id names no record (R5).
-fn record_id(collection: &Collection, raw: &str) -> Result<Uuid, EngineError> {
+pub fn record_id(collection: &Collection, raw: &str) -> Result<Uuid, EngineError> {
     // Kn-dev spec p10/09 R21, R26, R30: the codec runs before any lookup.
     collection
         .prefixes

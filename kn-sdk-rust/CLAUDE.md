@@ -981,3 +981,19 @@ call's `Idempotency-Key` as the request's, so a retried call replays the stored 
 `AtomicRefusal::of(&error)` maps them to their operation index, in-operation pointer and `lid`. The
 `kn-jsonapi` negotiation needs no change (`Policy::ext` is per route already). Test:
 `kn_module::client::tests::transaction_helper_sets_the_key_from_the_call_id`.
+
+### Web Push egress preflight (kn-dev P6.14)
+
+`kn-egress::Egress::validate_destination` checks the same URL and DNS/address policy as each send
+without connecting, bounded by the supplied timeout. A later send always resolves again and pins
+only its own checked addresses. `Request::private_path` redacts capability URL paths in Debug
+(the query was already omitted). The TLS/no-redirect guard is unchanged. `Egress::send_head` uses that same guard and deadlines,
+drops the provider body without polling it, and returns status/headers with a redacted Debug.
+The local TLS fixture
+`preflight_does_not_connect_and_send_pins_a_fresh_guarded_lookup` exercises this boundary.
+
+The earlier buffered, streamed and upgraded rebinding fixtures accept `Unreachable` or
+`Timeout` when the second lookup returns an unused loopback address. On macOS that address can
+time out instead of refusing the connection immediately; all three parent-build tests reproduced
+the distinction. Each test still asserts exactly two lookups across two calls and exactly one
+accepted fixture connection. Runtime error classification is unchanged.

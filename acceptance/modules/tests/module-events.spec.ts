@@ -246,7 +246,7 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
   let scratch: Scratch | null = null;
 
   test.beforeAll(async ({ request }) => {
-    scratch = await scratchCollection(request, admin);
+    scratch = await scratchCollection(request, admin, { canRead: true, canCreate: true, canEdit: true, canDelete: true });
   });
 
   test.afterAll(async ({ request }) => {
@@ -325,7 +325,7 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
 
   test('a change type or a collection the subscription does not name is not delivered', async ({ request, moduleFixture }) => {
     const collection = scratch as Scratch;
-    const other = await scratchCollection(request, admin);
+    const other = await scratchCollection(request, admin, { canRead: true, canCreate: true });
     const { install, space } = await subscribed(request, moduleFixture, collection, { types: ['record.created'] });
     try {
       space.serve('events/changes', ACCEPT);
@@ -446,7 +446,7 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
     const other = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const collection = scratch as Scratch;
     const { install, space } = await subscribed(request, moduleFixture, collection, { types: ['record.created'] });
-    let twin: { id: string; name: string } | null = null;
+    let twin: Scratch | null = null;
     try {
       space.serve('events/changes', ACCEPT);
       // the same collection name in tenant B: only the tenant tells the two events apart
@@ -469,7 +469,7 @@ test.describe('P4.05 dead letters', forSlice('p4/05'), () => {
   let scratch: Scratch | null = null;
 
   test.beforeAll(async ({ request }) => {
-    scratch = await scratchCollection(request, admin);
+    scratch = await scratchCollection(request, admin, { canRead: true, canCreate: true });
   });
 
   test.afterAll(async ({ request }) => {

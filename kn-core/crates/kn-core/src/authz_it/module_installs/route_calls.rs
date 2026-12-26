@@ -2444,7 +2444,7 @@ impl Proxy {
             .call(Method::POST, &path, &self.f.h.b, Some(user), Some(body))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        body["data"]["id"].as_str().unwrap().parse().unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// Revokes `user`'s PAT `id` through the API.

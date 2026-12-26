@@ -870,6 +870,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // P7.01: isolated target identity rehearsal reads its own root grants, users,
             // credentials, history and PAT receipts; no credential or record field is served.
             "core-tenancy/src/migration/identity.rs",
+            // P7.01: the synthetic root transaction reconciles its own guarded setting rows.
+            "core-tenancy/src/migration/password_policy.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
             // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the
@@ -1062,6 +1064,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // returns current public key metadata to its own app or opens the exact delivery
             // key version internally. No connected-app secret or record field is served.
             "kn-core/src/vault/web_push.rs",
+            // Kn-dev spec p6/14 R2/R3/R7: the existing notification device registry, exact
+            // tenant/member/app and enrollment revision, protected opaque envelope and DEK
+            // count. No browser subscription material leaves this storage owner.
+            "kn-core/src/vault/web_push_store.rs",
             "kn-core/src/vault/store.rs",
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and
             // trigger into memory to route deliveries; it answers no field to anyone.
