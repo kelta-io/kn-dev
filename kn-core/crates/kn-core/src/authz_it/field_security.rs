@@ -113,6 +113,29 @@ impl World {
         self.h.get(&path, &self.h.b, self.user).await
     }
 
+    /// Send the exact public path and JSON body without the harness's legacy UUID rewriting.
+    async fn raw(&self, user: Uuid, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let path = api_path(&self.h.b, rest);
+        let assertion = self
+            .h
+            .running
+            .assertion(self.h.b.uuid(), Some(user), method.as_str(), &path);
+        let mut request = self
+            .h
+            .http
+            .request(method, self.h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion);
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/vnd.api+json")
+                .body(body.to_string());
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let bytes = response.bytes().await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
     /// History rows and outbox rows of the tenant, what a refused write must not move.
     async fn trail(&self) -> (i64, i64) {
         (
@@ -164,6 +187,191 @@ async fn a_hidden_field_leaves_reads_and_refuses_queries(pool: PgPoolOptions, co
     let (status, body) = w.read(&format!("?fields[{COLLECTION}]=title,hidden")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!body.to_string().contains("private-control"), "{body}");
+}
+
+/// A16, D3 and P10/09 R21: canonical wire IDs must identify the same rows in the
+/// field-definition write guard as in the engine. Hidden definition rows remain 404 on reads,
+/// 403 on writes, and visible definitions can be edited without granting access to hidden keys.
+#[sqlx::test(migrations = false)]
+async fn wire_ids_keep_hidden_definition_writes_forbidden(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::with_fields(
+        pool,
+        connect,
+        all(),
+        &[
+            json!({"name":"choice", "type":"PICKLIST", "picklist":{"values":[{"value":"x"}]}}),
+            json!({"name":"starts", "type":"DATE"}),
+            json!({"name":"ends", "type":"DATE"}),
+        ],
+    )
+    .await;
+    let admin = w.h.b.admin;
+    let prefixes = w.h.registry.prefixes();
+    let field_id = |name: &str| prefixes.wire("fields", &w.fields[name].to_string());
+    let hidden = field_id("hidden");
+    let visible = field_id("title");
+    let choice = field_id("choice");
+    let collection = w.h.collection_id(&w.h.b, COLLECTION).await;
+    let collection_wire = prefixes.wire("collections", &collection.to_string());
+    let patch = |kind: &str, id: &str, attributes: Value| json!({"data":{"type":kind,"id":id,"attributes":attributes}});
+    // Access denial precedes path decoding; a profile without object access learns no id shape.
+    let (status, denied) = w
+        .raw(
+            w.user,
+            Method::PATCH,
+            "fields/invalid",
+            Some(patch("fields", "invalid", json!({"description":"x"}))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&denied)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "{denied}"
+    );
+    w.system("CUSTOMIZE_APPLICATION").await;
+    w.system("VIEW_SETUP").await;
+    w.grant("hidden", "HIDDEN").await;
+    for (name, access) in [
+        (
+            "fields",
+            json!({"canRead":true,"canCreate":true,"canEdit":true,"canDelete":true}),
+        ),
+        ("collections", json!({"canRead":true,"canEdit":true})),
+        ("field-types", json!({"canRead":true})),
+    ] {
+        let target = w.h.collection_id(&w.h.b, name).await;
+        let mut access = access;
+        access["profileId"] = json!(w.profile);
+        access["collectionId"] = json!(target);
+        let (status, body) = w.h.post(&w.h.b, admin, "profile-object-permissions", access).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (status, before) = w.raw(admin, Method::GET, &format!("fields/{hidden}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    for path in [format!("fields/{hidden}"), format!("fields/{hidden}/_history")] {
+        let (status, body) = w.raw(w.user, Method::GET, &path, None).await;
+        assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+    }
+    let (status, body) = w
+        .raw(
+            w.user,
+            Method::PATCH,
+            &format!("fields/{hidden}"),
+            Some(patch("fields", &hidden, json!({"uniqueConstraint":true}))),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    let (status, body) = w
+        .raw(
+            w.user,
+            Method::DELETE,
+            &format!("fields/{hidden}?confirmDestructive=true"),
+            None,
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+
+    // The resolved owner identity is needed for both fld_ updates and col_ key declarations.
+    for key in ["private-control", "no-such-option"] {
+        let attrs =
+            json!({"picklist":{"values":[{"value":"x"}],"dependency":{"field":"hidden","mapping":{(key):["x"]}}}});
+        let (status, body) = w
+            .raw(
+                w.user,
+                Method::PATCH,
+                &format!("fields/{choice}"),
+                Some(patch("fields", &choice, attrs)),
+            )
+            .await;
+        assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    }
+    let (status, body) = w
+        .raw(
+            w.user,
+            Method::PATCH,
+            &format!("fields/{visible}"),
+            Some(patch(
+                "fields",
+                &visible,
+                json!({"applicableWhen":"hidden == 'private-control'"}),
+            )),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    for attrs in [
+        json!({"uniqueConstraints":[{"fields":["title","hidden"]}]}),
+        json!({"rangeKeys":[{"key":["hidden"],"from":"starts","to":"ends"}]}),
+    ] {
+        let (status, body) = w
+            .raw(
+                w.user,
+                Method::PATCH,
+                &format!("collections/{collection_wire}"),
+                Some(patch("collections", &collection_wire, attrs)),
+            )
+            .await;
+        assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    }
+    let mut display = patch("collections", &collection_wire, json!({}));
+    display["data"]["relationships"] = json!({"displayFieldId":{"data":{"type":"fields","id":hidden}}});
+    let (status, body) = w
+        .raw(
+            w.user,
+            Method::PATCH,
+            &format!("collections/{collection_wire}"),
+            Some(display),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+
+    // Malformed, wrong-prefix, bare and valid unknown field paths keep the engine's ordinary
+    // not-found response and exact ID diagnostics. None can probe the hidden row.
+    for (raw, reason) in [
+        ("invalid".to_owned(), Some("malformed")),
+        (
+            prefixes.wire("collections", &w.fields["hidden"].to_string()),
+            Some("wrongIdPrefix"),
+        ),
+        (w.fields["hidden"].to_string(), Some("bareUuid")),
+        (prefixes.wire("fields", &Uuid::now_v7().to_string()), None),
+    ] {
+        let (status, body) = w
+            .raw(
+                w.user,
+                Method::PATCH,
+                &format!("fields/{raw}"),
+                Some(patch("fields", &raw, json!({"description":"x"}))),
+            )
+            .await;
+        assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"), "{body}");
+        if let Some(reason) = reason {
+            assert_eq!(body["errors"][0]["meta"]["reason"], reason);
+            assert_eq!(body["errors"][0]["meta"]["expectedPrefix"], "fld");
+        } else {
+            assert!(body["errors"][0]["meta"].get("reason").is_none(), "{body}");
+        }
+    }
+    let (status, after) = w.raw(admin, Method::GET, &format!("fields/{hidden}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(
+        after["data"], before["data"],
+        "all refused writes leave the hidden definition unchanged"
+    );
+    let (status, body) = w
+        .raw(
+            w.user,
+            Method::PATCH,
+            &format!("fields/{visible}"),
+            Some(patch(
+                "fields",
+                &visible,
+                json!({"description":"a customizer may edit this"}),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"], visible);
+    assert_eq!(body["data"]["attributes"]["description"], "a customizer may edit this");
 }
 
 /// Q1: a write naming a restricted field is refused whole, with one pointer per restricted name.

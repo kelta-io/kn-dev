@@ -727,7 +727,6 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
         2,
         "the id shapes R25 distinguishes: bare UUID (refused by R26) and wire id",
     ),
-    ("core-query/src/scope.rs", 1, "a stored owner value"),
     ("core-query/src/running.rs", 1, "a stored id"),
     (
         "core-query/src/include.rs",
