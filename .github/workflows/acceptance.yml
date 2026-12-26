@@ -38,10 +38,12 @@ jobs:
         timeout-minutes: 2
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           # acceptance/ plus the gate runner image's inputs outside it (monorepo/affects.toml).
           PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$|kn-identity/conformance/|scripts/(requirements-distribution\.txt|distribution\.py|oci_verify\.py|node_sdk_probe\.py|node_sdk_bundle\.py)$|schemas/distribution\.schema\.json$|kn-protocol/ids\.yaml$)'
         run: |
           set -euo pipefail
+          BASE=$(bash scripts/ci-base.sh "${BASE:-}" "${PR_HEAD:-}")
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo "No usable base commit; running every job."
             echo "acceptance=true" >> "$GITHUB_OUTPUT"
