@@ -8970,7 +8970,7 @@ export type PersonalAccessTokenCreate = {
     };
     /** (kn-dev spec p9/02 R24) Only the admin route reads it; the self-service mint takes the caller's own binding and ignores it. */
     relationships?: {
-      /** The live org assignment of the owner the token acts as; default the owner's root assignment. Anything else answers `400` `reference` at `/data/relationships/orgAssignment`. */
+      /** The live org assignment of the owner the token acts as; default the owner’s root assignment. An invalid wire id answers `400 INVALID_ID` at `/data/relationships/orgAssignment/data/id`; an assignment not held by the owner answers `400 reference` at `/data/relationships/orgAssignment`. */
       orgAssignment?: {
         data: {
           type: "org-assignments";

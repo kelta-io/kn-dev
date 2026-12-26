@@ -215,14 +215,14 @@ components:
       name: id
       in: path
       required: true
-      schema: { type: string }
-      description: The token's id (a UUID; anything else is `404`).
+      schema: { type: string, pattern: '^pat_[0-9A-Za-z]{22}$', x-kn-id-prefix: pat }
+      description: The token's wire id (`pat_…`; malformed, bare or wrong-prefix ids answer `404 NOT_FOUND`).
     userId:
       name: userId
       in: path
       required: true
-      schema: { type: string }
-      description: A user id of the URL's tenant (a UUID; anything else is `404`).
+      schema: { type: string, pattern: '^usr_[0-9A-Za-z]{22}$', x-kn-id-prefix: usr }
+      description: A user wire id of the URL's tenant (`usr_…`; malformed, bare or wrong-prefix ids answer `404 NOT_FOUND`).
   responses:
     Minted:
       description: The new token, with `attributes.token`. `Cache-Control` is `no-store`.

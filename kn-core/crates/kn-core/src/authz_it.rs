@@ -369,6 +369,19 @@ impl Harness {
     ) -> reqwest::Response {
         let path = &crate::testing::wire_path(self.registry.prefixes(), path);
         let body = body.map(|b| crate::testing::wire_body(self.registry.prefixes(), &b));
+        self.send_exact(method, path, tenant, user, body).await
+    }
+
+    /// Sends a deliberately exact public wire request without rewriting ids. Used for the
+    /// negative contract checks of malformed, bare and wrong-prefix IDs.
+    async fn send_exact(
+        &self,
+        method: Method,
+        path: &str,
+        tenant: &T,
+        user: Option<Uuid>,
+        body: Option<Value>,
+    ) -> reqwest::Response {
         let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
         let mut request = self
             .http
@@ -1099,6 +1112,28 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
     let (status, body) = call(Method::GET, "platform-admins".into(), None).await;
     assert_eq!(status, StatusCode::OK);
     let first = body["data"][0]["id"].as_str().unwrap().to_owned();
+    assert!(first.starts_with("pad_"));
+    let (status, one) = call(Method::GET, format!("platform-admins/{first}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["data"], body["data"][0]);
+    let stored = crate::testing::parse_any(&first).unwrap();
+    for (invalid, reason) in [
+        (stored.to_string(), "bareUuid"),
+        (
+            h.registry.prefixes().wire("users", &stored.to_string()),
+            "wrongIdPrefix",
+        ),
+        ("bad-id".into(), "malformed"),
+    ] {
+        let path = admin_path(&h.a, &format!("platform-admins/{invalid}"));
+        let (status, bad) = read(h.send_exact(Method::GET, &path, &h.a, Some(h.a.admin), None).await).await;
+        assert_eq!((status, code(&bad)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+        assert_eq!(
+            bad["errors"][0]["meta"],
+            json!({"reason":reason,"expectedPrefix":"pad"})
+        );
+    }
+
     assert_eq!(
         body["data"][0]["attributes"]["email"],
         json!("admin@tenant-a.example.com")
