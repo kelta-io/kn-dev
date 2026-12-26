@@ -11,6 +11,7 @@ import { credentialRequest } from '../../support/credential-results';
  * Environment: ../support/sessions.ts.
  */
 import { expect, test } from '@playwright/test';
+import { wire } from '../../support/wire';
 import {
   API_SLICES,
   KN_PHASE,
@@ -119,7 +120,7 @@ test('a refresh answer is a full token response of the same user', async ({ play
     expect(newAccess.email).toBe(oldAccess.email);
     // ...and the tenant API takes it as that user
     if (env.apiBase !== null && slicesBuilt(...API_SLICES.me)) {
-      expect((await identityOf(request, next.accessToken)).id).toBe(newAccess.sub);
+      expect((await identityOf(request, next.accessToken)).id).toBe(wire('usr', String(newAccess.sub)));
     }
   } finally {
     await browser.dispose();

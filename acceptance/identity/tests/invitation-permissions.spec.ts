@@ -31,7 +31,7 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       if (!own.tenantId) throw new Error('tenant manager fixture must name its tenant');
       const first = wire('tnt', '00000000-0000-7000-8000-000000000001');
       const otherTenant = own.tenantId === first ? wire('tnt', '00000000-0000-7000-8000-000000000002') : first;
-      const answer = await invoke(request, api, command, { userId: randomUUID(), tenantId: otherTenant });
+      const answer = await invoke(request, api, command, { userId: wire('usr', randomUUID()), tenantId: otherTenant });
       expect(answer.status(), 'cross-tenant permission is checked before target tenant/user existence').toBe(403);
     });
   }
@@ -91,7 +91,7 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       const system = isRecord(attributes.systemPermissions) ? attributes.systemPermissions : {};
       expect(system.MANAGE_USERS, 'PAT owner really holds management authority').toBe(true);
       for (const command of commands) {
-        expect((await invoke(request, pat, command, { userId: randomUUID() })).status(),
+        expect((await invoke(request, pat, command, { userId: wire('usr', randomUUID()) })).status(),
           'PAT credential-issuance prohibition applies before target lookup').toBe(403);
       }
     } finally {

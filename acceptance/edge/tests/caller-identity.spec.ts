@@ -9,6 +9,7 @@
  * (gateOnEdgeSlices). Environment: see ../support/edge.ts.
  */
 import { test, expect } from '@playwright/test';
+import { storedId } from '../../support/wire';
 import { WAITS, admin, anonymous, decodeJwt, gateOnEdgeSlices, meId, need, noApiAccess, send, show } from '../support/edge';
 
 gateOnEdgeSlices();
@@ -37,12 +38,13 @@ test.describe('caller identity through the edge', () => {
   test("a token's user is the caller core sees", async ({ request }) => {
     const reply = await send(request, admin, 'GET', '/api/me');
     expect(reply.status, show(reply)).toBe(200);
-    expect(meId(reply)).toBe(decodeJwt(admin.token ?? '').claims.sub);
+    // P10/09 R40 preserves raw UUIDs in standard OIDC claims and typed IDs in JSON:API.
+    expect(storedId('usr', meId(reply))).toBe(decodeJwt(admin.token ?? '').claims.sub);
   });
 
   test('forged identity headers do not change the caller', async ({ request }) => {
     const adminId = meId(await send(request, admin, 'GET', '/api/me'));
-    const forged = forgedHeaders(adminId);
+    const forged = forgedHeaders(storedId('usr', adminId));
 
     // Anonymous plus every forged header is still anonymous.
     const anon = await send(request, anonymous, 'GET', '/api/me', { headers: forged });

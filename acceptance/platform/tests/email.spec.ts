@@ -13,6 +13,7 @@ import { registerGeneratedSecret } from '../../support/credential-results';
  * it to the package's version before it ends.
  */
 import { randomUUID } from 'node:crypto';
+import { storedId, wire } from '../../support/wire';
 import { checkAnswer, describe as describeViolations, JSON_API, type Answer } from '../../api/support/jsonapi';
 import { expect, test } from '@playwright/test';
 
@@ -234,7 +235,7 @@ test.describe('Email', forSlice('p2/07'), () => {
   test("the log lists a record's mail, newest first", async ({ request }) => {
     const key = freshKey();
     created.push(await createTemplate(request, admin, greeting(key)));
-    const record = { type: 'users', id: randomUUID() };
+    const record = { type: 'users', id: wire('usr', randomUUID()) };
     const ids: string[] = [];
     for (const code of ['first', 'second']) {
       const sent = await send(request, admin, {
@@ -251,9 +252,15 @@ test.describe('Email', forSlice('p2/07'), () => {
     expect(list.status, JSON.stringify(list.body)).toBe(200);
     expect(resourcesOf(list).map((message) => message.id)).toEqual([ids[1], ids[0]]);
     const first = (list.body.data as Record<string, unknown>[])[0];
-    expect(first.relationships).toMatchObject({ record: { data: record } });
+    // P10/09 requires typed input; the email-log projection still serves the stored UUID
+    // and P8/23 R22 supports both filter representations.
+    const storedRecord = { type: record.type, id: storedId('usr', record.id) };
+    expect(first.relationships).toMatchObject({ record: { data: storedRecord } });
+    const byStored = await call(request, admin, 'GET', `${MESSAGES}?filter[record]=${storedRecord.id}`);
+    expect(byStored.status, JSON.stringify(byStored.body)).toBe(200);
+    expect(resourcesOf(byStored).map((message) => message.id)).toEqual([ids[1], ids[0]]);
 
-    const other = await call(request, admin, 'GET', `${MESSAGES}?filter[record]=${randomUUID()}`);
+    const other = await call(request, admin, 'GET', `${MESSAGES}?filter[record]=${wire('usr', randomUUID())}`);
     expect(other.status).toBe(200);
     expect(resourcesOf(other)).toEqual([]);
   });
