@@ -1,6 +1,6 @@
 # P7.02 independent synthetic acceptance plan — typed definitions and string records
 
-Status: proposed extractor test plan, no execution or passing evidence. Contract: [P7.02](../../specs/p7/02-collection-field-record-types.md), an amendment to the existing [P7.01](../../specs/p7/01-tenant-converter.md) synthetic mapper. The acceptance cases are independently derived from the V227 physical DDL/reference semantics and KN seeded field types; the mapper implementation is not a test oracle.
+Status: product design approved 2026-12-26; independent extractor test plan, no execution or passing evidence. Contract: [P7.02](../../specs/p7/02-collection-field-record-types.md), an amendment to the existing [P7.01](../../specs/p7/01-tenant-converter.md) synthetic mapper. The acceptance cases are independently derived from the V227 physical DDL/reference semantics and KN seeded field types; the mapper implementation is not a test oracle.
 
 ## Harness and fixture contract
 
