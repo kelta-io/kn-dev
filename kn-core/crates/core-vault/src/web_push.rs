@@ -389,6 +389,29 @@ pub struct Enrollment {
     endpoint_digest: String,
 }
 
+/// Non-secret, immutable row metadata needed to reconstruct the enrollment's vault slot.
+/// Each field comes from a tenant-scoped persisted device, never an enrollment request.
+pub struct StoredBinding {
+    /// The transaction's tenant.
+    pub tenant: uuid::Uuid,
+    /// The enrolled member.
+    pub member: uuid::Uuid,
+    /// The device id.
+    pub device: uuid::Uuid,
+    /// The registration revision.
+    pub revision: uuid::Uuid,
+    /// The enrolled connected app.
+    pub app_id: String,
+    /// The VAPID key version.
+    pub key_version: String,
+    /// The registered application origin.
+    pub origin: String,
+    /// The enrolled VAPID public point.
+    pub public_key: String,
+    /// Tenant/app scoped canonical endpoint digest.
+    pub endpoint_digest: String,
+}
+
 /// A registration failure contains no URL, point or secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EnrollmentError {
@@ -432,7 +455,36 @@ impl Enrollment {
             endpoint_digest,
         })
     }
-    fn digest(tenant: uuid::Uuid, app_id: &str, subscription: &Subscription) -> String {
+    /// Restore exactly the slot bound to a persisted device revision.
+    pub fn restore(binding: StoredBinding) -> Result<Self, EnrollmentError> {
+        if [binding.tenant, binding.member, binding.device, binding.revision]
+            .iter()
+            .any(uuid::Uuid::is_nil)
+            || !app_id(&binding.app_id)
+            || !version(&binding.key_version)
+            || !origin(&binding.origin)
+            || public_key(&binding.public_key).is_none()
+            || !URL_SAFE_NO_PAD
+                .decode(&binding.endpoint_digest)
+                .ok()
+                .is_some_and(|bytes| bytes.len() == 32 && URL_SAFE_NO_PAD.encode(&bytes) == binding.endpoint_digest)
+        {
+            return Err(EnrollmentError::Open);
+        }
+        Ok(Self {
+            tenant: binding.tenant,
+            member: binding.member,
+            device: binding.device,
+            revision: binding.revision,
+            app_id: binding.app_id,
+            key_version: binding.key_version,
+            origin: binding.origin,
+            public_key: binding.public_key,
+            endpoint_digest: binding.endpoint_digest,
+        })
+    }
+    /// The tenant/app-qualified natural endpoint key before a device id is allocated.
+    pub fn digest(tenant: uuid::Uuid, app_id: &str, subscription: &Subscription) -> String {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new();
         digest.update(b"KN-WEB-PUSH-ENDPOINT\0");
@@ -478,6 +530,21 @@ impl Enrollment {
             serde_json::json!({"endpoint":subscription.endpoint.expose(),"p256dh":subscription.p256dh.expose(),"auth":subscription.auth.expose()}),
         );
         crate::seal(keys, &self.slot(), &plaintext, 4096)
+            .await
+            .map_err(|_| EnrollmentError::Seal)
+    }
+    /// Open under the exact persisted slot, then reseal under the current vault DEK. Rotation
+    /// preserves the exact plaintext and binding even when a VAPID key has been retired or the
+    /// provider origin is no longer allowed. It cannot authorize delivery.
+    pub async fn rewrap(
+        &self,
+        keys: &core_protection::FieldKeys,
+        envelope: &[u8],
+    ) -> Result<crate::Sealed, EnrollmentError> {
+        let secret = crate::open(keys, &self.slot(), envelope)
+            .await
+            .map_err(|_| EnrollmentError::Open)?;
+        crate::seal(keys, &self.slot(), &secret, 4096)
             .await
             .map_err(|_| EnrollmentError::Seal)
     }
