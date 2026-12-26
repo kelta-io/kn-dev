@@ -157,3 +157,7 @@ for preflight/fresh lookup/no redirect. No live provider calls are required. The
 worker, core audited device opening/enrollment call, public `platform=web` contracts, signed
 member/app and preferences/entitlement integration, and real HTTPS Web Push stand-in end-to-end
 acceptance remain pending. No provider is enabled and public enrollment remains refused.
+
+## Proposed signed enrollment security amendment
+
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the proposed exact route, proof, current-credential admission, replay and audit contract. This amendment requires security-spec and owner review. Public browser enrollment and provider enablement remain pending.
