@@ -155,9 +155,13 @@ definition. The field list below is the definition's shape in packages and in kn
 Allowed JSON Schema keywords: `type` (a single type or a type array, where `null` may appear),
 `enum`, `const`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
 `minLength`, `maxLength`, `pattern`, `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, and the
-kn format `cidr`), `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`,
+kn format `cidr`), `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `maxProperties`, `propertyNames`, `required`,
 `additionalProperties`, `title`, `description`, `examples`, and `x-kn-` annotations for the
-editor. (build 2026-11-01) One annotation is a check: `x-kn-check` names a value check beyond
+editor. (approved 2026-12-26, p8/27 R29) `maxProperties` is a non-negative integer;
+`propertyNames` is an object containing exactly one string `pattern`. The shared bounded regex
+evaluator refuses invalid patterns and exhausted match budgets. The count violation points to
+the object (`maxProperties`), and each name violation to its escaped member pointer
+(`propertyNames`). (build 2026-11-01) One annotation is a check: `x-kn-check` names a value check beyond
 JSON Schema that the server runs after the schema passes, so a rule like "names a tier" is data
 in the definition, not code per key. The checks are `tier-code` (a `tier` code, any case;
 constraint `enum`), `time-zone` (an IANA name; `format`), `log-filter` (a `tracing` filter;
@@ -793,8 +797,9 @@ decisions of the cross-check of specs 03–05. The body above already follows th
 - **Q10. Duration format.** *Recommendation:* integers with the unit in the key (C15), not
   ISO 8601 strings: JSON Schema bounds integers, and one key never mixes units.
 - **Q11. JSON Schema subset.** *Recommendation:* the keyword list in the definition contract. It
-  covers every setting in Appendix A and keeps the generic editor simple. Revisit when a module
-  needs `oneOf`.
+  covers every setting in Appendix A and keeps the generic editor simple. Craig approved the
+  narrow `maxProperties` and pattern-only `propertyNames` amendment on 2026-12-26 for p8/27 R29.
+  Revisit when a module needs `oneOf`.
 - **Q12. Tenant-defined settings** (custom settings, as some platforms offer)? *Recommendation:*
   not before Phase 8; `owner` stays `core` or `module:<id>`.
 - **Q13. Startup backoff default.** Today the gateway starts at 2000 ms; slice 01 Q4 proposes

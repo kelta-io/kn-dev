@@ -3,7 +3,7 @@
 // alone and the record API must refuse it at that property's pointer. Kelta Next only.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { call, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
-import { builders, type Prepared } from '../support/builders';
+import { builders, deactivateCurrency, type Prepared } from '../support/builders';
 import { configTypes, items, typeSchema, writableProperties, type JsonObject } from '../support/config';
 import { forSlice } from '../support/slices';
 
@@ -19,11 +19,14 @@ const READ_ONLY_VALUE: Record<string, unknown> = { string: 'p208', integer: 7, n
 const PATTERN_PROBES = ['', ' ', '!', 'A B', '-', '0', 'ÿ', 'a'.repeat(300)];
 
 /** One violation per constraint of each plain property (no reference, $ref or schema-from). */
-function violations(schema: JsonObject): Violation[] {
+function violations(configType: string, schema: JsonObject): Violation[] {
   const out: Violation[] = [];
   const required = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : []);
   for (const [name, p] of writableProperties(schema)) {
-    if (required.has(name)) out.push({ property: name, what: 'missing required', apply: (b) => void delete b[name] });
+    // p10/12 R4 allocates a prompt version on create; the item schema still requires it.
+    if (required.has(name) && !(configType === 'llm-prompts' && name === 'version')) {
+      out.push({ property: name, what: 'missing required', apply: (b) => void delete b[name] });
+    }
     if (p['x-kn-ref'] !== undefined || p.$ref !== undefined || p['x-kn-schema-from'] !== undefined) continue;
     const type = typeof p.type === 'string' ? p.type : null;
     if (type === null) continue;
@@ -95,7 +98,20 @@ async function post(request: APIRequestContext, type: string, body: Record<strin
 /** Deletes what a create made (a refused create made nothing). */
 async function undo(request: APIRequestContext, type: string, result: ApiResult): Promise<void> {
   if (result.status !== 201) return;
-  await call(request, 'DELETE', `/api/${type}/${resourceOf(result).id}?confirmDestructive=true`);
+  const id = resourceOf(result).id;
+  if (type === 'currencies') {
+    await deactivateCurrency(request, id);
+    return;
+  }
+  if (type === 'analytics-schemas') {
+    // The fixture establishes that analytics is off; a blocked declaration publishes nothing.
+    await expect.poll(async () => {
+      const read = await call(request, 'GET', `/api/${type}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      return resourceOf(read).attributes.status;
+    }).toBe('blocked');
+  }
+  await call(request, 'DELETE', `/api/${type}/${id}?confirmDestructive=true`);
 }
 
 test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
@@ -107,7 +123,7 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
       if (prepared === null) continue;
       try {
         const schema = await schemaOf(request, t.name);
-        for (const v of violations(schema)) {
+        for (const v of violations(t.name, schema)) {
           const body = prepared.body();
           v.apply(body);
           const result = await post(request, t.name, body);
@@ -132,6 +148,16 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
         expect(result.status, `${t.name}: ${show(result)}`).toBe(201);
         expect((await items(request, t.name, { provenance: 'tenant' })).length, `${t.name}: one more tenant item`).toBe(before + 1);
         await undo(request, t.name, result);
+        if (t.name === 'llm-prompts') {
+          const body = prepared.body();
+          delete body.version;
+          const allocated = await post(request, t.name, body);
+          expect(allocated.status, show(allocated)).toBe(201);
+          const stored = await call(request, 'GET', `/api/llm-prompts/${resourceOf(allocated).id}`);
+          expect(stored.status, show(stored)).toBe(200);
+          expect(resourceOf(stored).attributes.version).toBe(1);
+          await undo(request, t.name, allocated);
+        }
       } finally {
         await prepared.cleanup();
       }

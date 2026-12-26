@@ -26,6 +26,7 @@ type ProtectedDigest = Secret<Zeroizing<[u8; 32]>>;
 #[derive(Default)]
 pub(crate) struct Projection {
     tenant: Option<Uuid>,
+    policy: crate::password_policy_mapper::Projection,
     profiles: BTreeMap<String, RawRow>,
     grants: Vec<RawRow>,
     unsupported_authorization: bool,
@@ -129,6 +130,7 @@ struct Pat {
 #[allow(dead_code)]
 pub(crate) struct IdentityPlan {
     tenant: Uuid,
+    policy: crate::password_policy_mapper::Policy,
     profiles: Vec<Profile>,
     grants: Vec<Grant>,
     receipts: BTreeMap<Uuid, [u8; 32]>,
@@ -151,6 +153,9 @@ pub(crate) struct Evidence {
     users: usize,
     password_credentials: usize,
     password_histories: usize,
+    password_policy_rows: usize,
+    password_policy_settings: usize,
+    password_policy_min_length_strengthened: bool,
     personal_access_tokens: usize,
     skipped_invalid_personal_access_tokens: usize,
 }
@@ -164,6 +169,9 @@ impl IdentityPlan {
             users: self.users.len(),
             password_credentials: self.credentials.len(),
             password_histories: self.histories.len(),
+            password_policy_rows: self.policy.rows(),
+            password_policy_settings: 9,
+            password_policy_min_length_strengthened: self.policy.strengthened(),
             personal_access_tokens: self.pats.len(),
             skipped_invalid_personal_access_tokens: self.skipped_invalid_pats.len(),
         }
@@ -319,6 +327,7 @@ const SEED_PROFILES: &[&str] = &[
 
 impl Projection {
     pub(crate) fn accept(&mut self, record: &Record) -> Result<(), Blocker> {
+        self.policy.accept(record)?;
         if record.dataset == "public.tenant" {
             if self.tenant.replace(record.target_id).is_some() {
                 return Err(Blocker::new(SHAPE));
@@ -583,6 +592,7 @@ impl Projection {
         }
         Ok(IdentityPlan {
             tenant,
+            policy: self.policy.finish()?,
             profiles,
             grants,
             receipts: self.receipts,
@@ -724,6 +734,7 @@ impl IdentityPlan {
             tenant: self.tenant,
             manifest_digest,
             identity_schema_digest,
+            password_policy: self.policy.target_plan(run, self.tenant)?,
             profiles,
             grants,
             users,

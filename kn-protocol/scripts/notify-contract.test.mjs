@@ -141,6 +141,27 @@ test('the tenant relay is five tenant settings and a platform port list (kn-dev 
   assert.deepEqual(types.find(row => row.key === 'smtp-login').scopes, ['tenant', 'platform'])
 })
 
+test('notification flow parameter maps use the bounded shared definition subset', () => {
+  const tools = read(`${root}/records/flow-tools.json`).records
+  const inputSchema = tools.find(tool => tool.key === 'kn-notify.notify').inputSchema
+  const schema = inputSchema.properties.params
+  const definition = ajv.compile(read('schemas/settings/definition-schema.v1.schema.json'))
+  assert.equal(definition(inputSchema), true, JSON.stringify(definition.errors))
+  assert.equal(definition({ maxProperties: -1 }), false)
+  assert.equal(definition({ propertyNames: { pattern: 'x', maxLength: 1 } }), false)
+  assert.equal(definition({ propertyNames: true }), false)
+  const params = ajv.compile(schema)
+  assert.equal(params({}), true)
+  const twenty = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`param_${n}`, 'a'.repeat(200)]))
+  assert.equal(params(twenty), true)
+  assert.equal(params({ ...twenty, oneMore: 'x' }), false)
+  assert.equal(params({ ['a'.repeat(64)]: 'x' }), true)
+  assert.equal(params({ ['a'.repeat(65)]: 'x' }), false)
+  assert.equal(params({ '1bad': 'x' }), false)
+  assert.equal(params({ good: 'a'.repeat(201) }), false)
+  assert.equal(params({ good: 1 }), false)
+})
+
 test('notification work carries only the message ID and rejects mail content', () => {
   const queued = ajv.compile(read('schemas/events/notify-email-queued.v1.schema.json'))
   const message = { messageId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003' }
@@ -298,6 +319,15 @@ test('push: a device registration and the APNs payload match their schemas (kn-d
   assert.equal(create(body), true, JSON.stringify(create.errors))
   assert.equal(create({ data: { ...body.data, attributes: { ...body.data.attributes, platform: 'android' } } }), false)
   assert.equal(create({ data: { ...body.data, attributes: { ...body.data.attributes, token: 'XYZ' } } }), false)
+  const browser = { platform: 'web', appId: 'kca_00000000000000000000000001', keyVersion: 'v1', locale: 'en-US', subscription: { endpoint: 'https://push.example.test/capability', p256dh: 'BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU', auth: 'AAAAAAAAAAAAAAAAAAAAAA' } }
+  const wrap = attributes => ({ data: { type: 'push-devices', attributes } })
+  assert.equal(create(wrap(browser)), true, JSON.stringify(create.errors))
+  for (const attributes of [{ ...browser, token: 'a'.repeat(64) }, { ...browser, environment: 'production' }, { ...browser, appId: 'bad' }, { ...browser, keyVersion: '' }, { ...browser, subscription: { ...browser.subscription, extra: true } }, { ...browser, subscription: { ...browser.subscription, auth: 'bad' } }]) assert.equal(create(wrap(attributes)), false)
+  const served = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json')
+  const { subscription, ...metadata } = browser
+  const device = { type: 'push-devices', id: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01', attributes: { ...metadata, createdAt: '2026-11-29T09:00:00Z', updatedAt: '2026-11-29T09:00:00Z' }, links: { self: '/acme/api/notify/push-devices/019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0e01' } }
+  assert.equal(served(device), true, JSON.stringify(served.errors))
+  assert.equal(served({ ...device, attributes: { ...device.attributes, subscription } }), false)
   const payload = push.getSchema('https://schemas.kelta.io/kn-protocol/schemas/notify/push-message.v1.schema.json#/$defs/apnsPayload')
   const sent = { aps: { alert: { title: 'Case assigned', body: 'C-1001 is yours' }, 'thread-id': 'case.assigned', 'mutable-content': 1, sound: 'default' }, kn: { workspace: 'https://app.example.com/acme', notificationId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f01', route: 'app.case', params: { id: 'x' } } }
   assert.equal(payload(sent), true, JSON.stringify(payload.errors))

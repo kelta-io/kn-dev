@@ -667,6 +667,13 @@ only when its package version ships it.
   tried left out (a value set or changed since is never unset on both sides). Without this,
   adding a field to a package collection made every installed row read as tenant-modified, and
   no upgrade reached it (kn-core `provenance::tests::db::a_hash_from_before_a_field_reads_as_unedited`).
+  The general subset search is bounded at ten unset members. For older `field-types` rows
+  already above that bound, the two exact historical read-back shapes omit nullable `behavior`
+  (before migration 0330), or both nullable `codec` and `behavior` (before migration 0113).
+  These fixed candidates omit members only when null, preserve all other content, and must
+  match the original recorded SHA-256 under one of the existing hash rules. Unverified or
+  genuinely changed rows remain modified. The ordinary loader re-records matched provenance
+  and applies its normal ownership and upgrade rules.
 - **Apply rule** for each package record, by natural key, in one tenant:
 
   | Row in DB | Provenance row | Current hash vs recorded | Action |

@@ -7,7 +7,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use serde_json::{Map, Value};
 
 /// The keywords a definition's schema may use, besides `x-kn-` annotations (Q11).
-pub const ALLOWED_KEYWORDS: [&str; 22] = [
+pub const ALLOWED_KEYWORDS: [&str; 24] = [
     "type",
     "enum",
     "const",
@@ -25,6 +25,8 @@ pub const ALLOWED_KEYWORDS: [&str; 22] = [
     "maxItems",
     "uniqueItems",
     "properties",
+    "maxProperties",
+    "propertyNames",
     "required",
     "additionalProperties",
     "title",
@@ -47,7 +49,7 @@ pub struct Violation {
     pub path: String,
     /// The constraint: `type`, `nullable`, `enum`, `minValue`, `maxValue`, `minLength`,
     /// `maxLength`, `pattern`, `format`, `multipleOf`, `required`, `additionalProperties`,
-    /// `minItems`, `maxItems`, `uniqueItems`, `maxBytes`.
+    /// `minItems`, `maxItems`, `maxProperties`, `propertyNames`, `uniqueItems`, `maxBytes`.
     pub code: &'static str,
     /// What failed, for `detail`.
     pub message: String,
@@ -97,7 +99,7 @@ fn check_node(node: &Value, at: &str, backtrack_limit: usize, problems: &mut Vec
                 (!value.is_number()).then(|| "must be a number".to_owned())
             }
             "multipleOf" => (!value.as_f64().is_some_and(|m| m > 0.0)).then(|| "must be a number above 0".to_owned()),
-            "minLength" | "maxLength" | "minItems" | "maxItems" => {
+            "minLength" | "maxLength" | "minItems" | "maxItems" | "maxProperties" => {
                 (value.as_u64().is_none()).then(|| "must be a non-negative integer".to_owned())
             }
             "pattern" => match value.as_str() {
@@ -119,6 +121,15 @@ fn check_node(node: &Value, at: &str, backtrack_limit: usize, problems: &mut Vec
                     None
                 }
                 None => Some("must be an object of schemas".to_owned()),
+            },
+            "propertyNames" => match value.as_object() {
+                Some(names) if names.len() == 1 && names.contains_key("pattern") => {
+                    match names.get("pattern").and_then(Value::as_str) {
+                        Some(source) => compile(source, backtrack_limit).err(),
+                        None => Some("pattern must be a string".to_owned()),
+                    }
+                }
+                _ => Some("must be an object containing only a pattern".to_owned()),
             },
             "required" => check_names(value),
             "additionalProperties" => {
@@ -398,6 +409,22 @@ fn object(
     backtrack_limit: usize,
     out: &mut Vec<Violation>,
 ) {
+    if let Some(max) = schema.get("maxProperties").and_then(Value::as_u64)
+        && members.len() as u64 > max
+    {
+        out.push(Violation::new(
+            path,
+            "maxProperties",
+            format!("must have at most {max} properties"),
+        ));
+    }
+    // Compile once for the object. A malformed pattern or exhausted match budget fails closed.
+    let name_pattern = schema.get("propertyNames").map(|names| {
+        names
+            .get("pattern")
+            .and_then(Value::as_str)
+            .and_then(|source| compile(source, backtrack_limit).ok())
+    });
     if let Some(required) = schema.get("required").and_then(Value::as_array) {
         for name in required.iter().filter_map(Value::as_str) {
             if !members.contains_key(name) {
@@ -412,6 +439,17 @@ fn object(
     let properties = schema.get("properties").and_then(Value::as_object);
     for (name, member) in members {
         let at = format!("{path}/{}", escape(name));
+        if let Some(pattern) = &name_pattern
+            && !pattern
+                .as_ref()
+                .is_some_and(|pattern| pattern.is_match(name).unwrap_or(false))
+        {
+            out.push(Violation::new(
+                &at,
+                "propertyNames",
+                "property name does not match the required pattern",
+            ));
+        }
         match properties.and_then(|p| p.get(name)) {
             Some(member_schema) => validate_at(member_schema, member, &at, backtrack_limit, out),
             None => match schema.get("additionalProperties") {
@@ -605,6 +643,64 @@ mod tests {
         assert_eq!(validate(&schema, &value, 1_000)[0].code, "pattern");
     }
 
+    /// p8/27 R29: bounded notification params, including precise escaped member pointers.
+    #[test]
+    fn bounded_property_names_and_counts() {
+        let params = json!({
+            "type": "object",
+            "maxProperties": 20,
+            "propertyNames": {"pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"},
+            "additionalProperties": {"type": "string", "maxLength": 200}
+        });
+        assert!(check_schema(&params, LIMIT).is_empty());
+        let schema = json!({"type": "object", "properties": {"params": params}});
+        let mut members = Map::new();
+        assert!(codes(schema.clone(), json!({"params": members})).is_empty());
+        for i in 0..20 {
+            members.insert(format!("param_{i}"), json!("v"));
+        }
+        members.insert("param_0".to_owned(), json!("v".repeat(200)));
+        assert!(codes(schema.clone(), json!({"params": members})).is_empty());
+        members.insert("a/b~".to_owned(), json!(true));
+        let mut violations = codes(schema.clone(), json!({"params": members}));
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                ("/params".to_owned(), "maxProperties"),
+                ("/params/a~1b~0".to_owned(), "propertyNames"),
+                ("/params/a~1b~0".to_owned(), "type"),
+            ]
+        );
+        let boundary = "a".repeat(64);
+        let too_long = "a".repeat(65);
+        assert!(codes(schema.clone(), json!({"params": {(boundary): "ok", "A": "ok"}})).is_empty());
+        let mut violations = codes(
+            schema,
+            json!({"params": {(too_long.clone()): "ok", "1bad": "ok", "valid": "x".repeat(201)}}),
+        );
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                ("/params/1bad".to_owned(), "propertyNames"),
+                (format!("/params/{too_long}"), "propertyNames"),
+                ("/params/valid".to_owned(), "maxLength"),
+            ]
+        );
+    }
+
+    #[test]
+    fn property_name_matching_fails_closed_at_regex_limit() {
+        let schema = json!({"propertyNames": {"pattern": r"^(a|a)*\1b$"}});
+        assert!(check_schema(&schema, 1_000).is_empty());
+        let key = "a".repeat(40);
+        let violations = validate(&schema, &json!({(key.clone()): "value"}), 1_000);
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].code, "propertyNames");
+        assert_eq!(violations[0].path, format!("/{key}"));
+    }
+
     #[test]
     fn schema_subset_is_enforced() {
         assert!(
@@ -620,6 +716,15 @@ mod tests {
             (json!({"type": "int"}), "is not a JSON Schema type"),
             (json!({"minimum": "1"}), "must be a number"),
             (json!({"pattern": "("}), "pattern does not compile"),
+            (json!({"maxProperties": -1}), "schema/maxProperties"),
+            (json!({"maxProperties": 1.5}), "schema/maxProperties"),
+            (json!({"propertyNames": true}), "schema/propertyNames"),
+            (
+                json!({"propertyNames": {"pattern": "x", "maxLength": 1}}),
+                "schema/propertyNames",
+            ),
+            (json!({"propertyNames": {"pattern": 1}}), "schema/propertyNames"),
+            (json!({"propertyNames": {"pattern": "("}}), "pattern does not compile"),
             (json!({"format": "date"}), "must be one of"),
             (json!({"items": {"anyOf": []}}), "schema/items/anyOf"),
             (json!({"minimum": 5, "maximum": 1}), "minimum is above maximum"),

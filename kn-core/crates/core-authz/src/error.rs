@@ -80,6 +80,16 @@ impl ApiError {
         self
     }
 
+    /// The reason and expected prefix of a refused wire id (kn-dev spec p10/09 R21, R22).
+    pub(crate) fn with_id_problem(self, problem: &core_model::IdProblem) -> Self {
+        let mut meta = Map::new();
+        meta.insert("reason".into(), Value::from(problem.reason()));
+        if let Some(expected) = problem.expected() {
+            meta.insert("expectedPrefix".into(), Value::from(expected.to_string()));
+        }
+        self.with_meta(meta)
+    }
+
     /// Many errors under one status (kn-dev spec p8/17 R12: a refused plan's problems).
     pub(crate) fn many(status: StatusCode, errors: Vec<Value>) -> Self {
         Self {

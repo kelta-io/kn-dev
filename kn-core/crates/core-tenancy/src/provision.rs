@@ -178,6 +178,11 @@ impl Provisioner {
         }
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn migration_settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// Every slug no new tenant may take: the edge's segments, then `tenancy.reserved-slugs`,
     /// which only adds (C6).
     pub fn reserved_slugs(&self) -> BTreeSet<String> {

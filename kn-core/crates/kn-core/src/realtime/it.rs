@@ -2330,13 +2330,46 @@ async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgC
     let t = tree(&h, tenant).await;
     let member = h.reader_user(tenant, "member@acme.example.test").await;
     let assignment = assign(&h, tenant, member, t.north).await;
-    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
-    subscribed(&mut node, "gadgets").await;
-    let mut root = h.socket(&h.running, tenant, member).await;
-    subscribed(&mut root, "gadgets").await;
-    settle(&h, tenant, &mut node, t.north).await;
+    // Creating this profile and its API_ACCESS grant is setup, not the profile change
+    // we're measuring. Settle both subscriptions only after these config writes.
     let (_, bare) = h.bare_profile(tenant).await;
     let bare = crate::testing::parse_any(&bare).unwrap();
+    let mut node = node_socket(&h, tenant, member, t.north, assignment).await;
+    subscribed(&mut node, "gadgets").await;
+    // Settle North before the root subscribes: each warm-up write at North would otherwise
+    // also enter the root's queue. A setup resync followed by those earlier records must not
+    // be mistaken for the profile change's resync and fresh marker below.
+    settle(&h, tenant, &mut node, t.north).await;
+    let mut root = h.socket(&h.running, tenant, member).await;
+    subscribed(&mut root, "gadgets").await;
+    let mut root_warm = Vec::new();
+    hear(&mut root, async || {
+        let id = create_at(&h, tenant, tenant.uuid(), json!({"name": "root warm-up"})).await;
+        root_warm.push(id.clone());
+        id
+    })
+    .await;
+    while next_within(&mut root, Duration::from_millis(300)).await.is_some() {}
+    // North must never hear any root-only warm-up, including a late delivery. Setup's
+    // resync/control frames may still be in flight before the actual profile change.
+    let assert_no_root_warm = |message: &Value| {
+        assert!(
+            !root_warm
+                .iter()
+                .any(|id| message["recordId"].as_str() == Some(id.as_str())),
+            "root warm-up reached the North socket: {message}"
+        );
+    };
+    while let Some(message) = next_within(&mut node, Duration::from_millis(300)).await {
+        assert_no_root_warm(&message);
+        assert!(
+            matches!(
+                message["type"].as_str(),
+                Some("record.changed" | "resync" | "manifest.changed")
+            ),
+            "{message}"
+        );
+    }
     h.write(
         tenant,
         &PLATFORM,
@@ -2348,6 +2381,7 @@ async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgC
     loop {
         let message = next(&mut node).await;
         if message["type"] == "record.changed" || message["type"] == "resync" {
+            assert_no_root_warm(&message);
             continue;
         }
         assert_eq!(message["type"], "error", "{message}");

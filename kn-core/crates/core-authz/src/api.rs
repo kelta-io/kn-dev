@@ -1960,7 +1960,7 @@ async fn create_tenant(
         .await?
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
     Ok(created(
-        json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id, "adminIdentityWork":work } }),
+        json!({ "data": resource, "meta": { "adminUserId": state.pipeline.wire_id("users", done.admin_user_id), "adminIdentityWork":work } }),
     ))
 }
 
@@ -2227,13 +2227,21 @@ async fn get_grant(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     state.platform_admin(&head).await?;
+    let not_found = || ApiError::not_found(format!("Platform admin grant '{id}' not found"));
+    let stored_id = state
+        .pipeline
+        .registry()
+        .prefixes()
+        .stored(core_tenancy::PLATFORM_ADMINS, &id)
+        .map_err(|problem| not_found().with_id_problem(&problem))?
+        .to_string();
     let found = state
         .grants
         .list()
         .await?
         .into_iter()
-        .find(|g| g.get("id").and_then(Value::as_str) == Some(id.as_str()))
-        .ok_or_else(|| ApiError::not_found(format!("Platform admin grant '{id}' not found")))?;
+        .find(|g| g.get("id").and_then(Value::as_str) == Some(stored_id.as_str()))
+        .ok_or_else(not_found)?;
     Ok(document(
         StatusCode::OK,
         json!({ "data": grant_resource(found, &LinkBuilder::new(&slug), &state.pipeline) }),
@@ -2288,8 +2296,10 @@ async fn revoke_grant(
     let not_found = || ApiError::not_found(format!("Platform admin grant '{id}' not found"));
     let uuid = state
         .pipeline
-        .stored_id(core_tenancy::PLATFORM_ADMINS, &id)
-        .ok_or_else(not_found)?;
+        .registry()
+        .prefixes()
+        .stored(core_tenancy::PLATFORM_ADMINS, &id)
+        .map_err(|problem| not_found().with_id_problem(&problem))?;
     state
         .grants
         .revoke(&actor(&caller), caller.client.as_ref(), uuid)

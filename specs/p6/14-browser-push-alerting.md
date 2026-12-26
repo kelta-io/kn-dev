@@ -1,10 +1,12 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; protected internal enrollment registry and guarded transport boundary staged; public enrollment, worker delivery, client integration and gate evidence pending.
+> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; protected enrollment registry, guarded transport and signed device API admission/ownership staged; protected enrollment writes, worker delivery, client integration and gate evidence pending.
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
 ## 1. Scope
+
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment. Public browser enrollment and provider enablement remain pending.
 
 `notify.push`, `alerting.availability-matcher`. Browser subscriptions are real tenant data and
 must either continue with their original VAPID key or explicitly re-enroll; the converter may not
@@ -157,3 +159,34 @@ for preflight/fresh lookup/no redirect. No live provider calls are required. The
 worker, core audited device opening/enrollment call, public `platform=web` contracts, signed
 member/app and preferences/entitlement integration, and real HTTPS Web Push stand-in end-to-end
 acceptance remain pending. No provider is enabled and public enrollment remains refused.
+
+
+## Signed device API admission increment
+
+The `push-device.v1` request and response contract now has a closed `web` discriminant. A web
+registration requires the connected app id, key version, locale, and subscription endpoint, P-256
+point and auth secret; native token and environment are refused on this discriminant. The parser
+checks the subscription shape without granting any destination authority. The HTTP admission path
+uses the existing request-bound edge assertion, fresh Core principal and tenant lookup, the signed
+app claim and an active human member check in the tenant transaction. It uses the platform provider
+policy and denied ranges; with the production provider origin set empty all structurally valid
+registrations by the matching app return `409 PUSH_DISABLED`. Even approving an origin does not
+enable enrollment writes in this increment. The staged route can validate guarded DNS and current
+key version when review later enables origins, but cannot call the protected enrollment registry.
+
+The list and consent-withdrawal routes now include only the exact signed member and connected app's
+browser metadata. The response has device id, platform, app id, key version, locale and timestamps.
+Neither an OIDC caller without a signed app claim nor a different app or tenant can see or revoke
+the protected browser row. Revocation remains possible while provider delivery is disabled. Native
+listing, enrollment and dispatch retain their existing behavior. The protected enrollment call,
+independent Core validation of the signed request across service boundaries, and key-use audit must
+land after the narrow trust design is reviewed; this increment does not authorize a new internal
+write endpoint. Runtime activation and the provider/browser gate are pending.
+
+Local regression coverage exercises the strict request and metadata schemas, malformed subscription
+fields, provider-default denial, native registration and delivery, and the existing synthetic
+provider crypto, address and retry cases. The signed HTTP test uses a real isolated PostgreSQL
+fixture with an intentionally unreadable browser envelope: the exact member/app receives only safe
+metadata and can revoke that row without opening it. Wrong app, tenant, guest, request method,
+inactive member, service and same-tenant peer cases are refused, and a staged POST leaves the
+registry unchanged. This is local evidence; the required production gate has not run.

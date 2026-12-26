@@ -89,7 +89,7 @@ test.describe('P2.09 component catalog page', forSlice('p2/09'), () => {
     await expect(page.getByTestId('delete-button-0')).toHaveCount(0);
 
     await page.getByTestId('row-0').click();
-    await expect(page).toHaveURL(/\/components\/[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(/\/components\/com_[0-9A-Za-z]{22}$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Record list');
   });
 

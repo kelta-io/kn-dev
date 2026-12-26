@@ -61,7 +61,7 @@
       "method": "GET",
       "path": "/api/notify/push-devices",
       "operationId": "listPushDevices",
-      "summary": "The caller's own devices, newest first.",
+      "summary": "The caller's own devices, oldest first.",
       "contract": "openapi/notify/push.yaml#listPushDevices"
     },
     {

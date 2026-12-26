@@ -515,6 +515,12 @@ impl Values {
             .unwrap_or(587);
         (port, tls)
     }
+    /// Browser pushes use the platform's denied CIDRs in addition to mandatory reserved ranges.
+    /// A missing or invalid policy fails closed rather than silently dropping denied ranges.
+    pub(crate) fn web_push_denied_cidrs(&self) -> Option<Vec<String>> {
+        self.view.get("net.egress.denied-cidrs").ok()
+    }
+
     /// The guard of a tenant relay's destination: `notify.relay.allowed-ports` and the
     /// `net.egress.*` policy (kn-dev spec p5/12 C5). Values that do not parse refuse every
     /// destination.

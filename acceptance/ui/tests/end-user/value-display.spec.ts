@@ -19,10 +19,10 @@ const FIELDS = [
   {
     name: 'amount',
     displayName: 'Amount',
-    type: 'CURRENCY',
+    type: 'MONEY',
     display: {
-      format: { kind: 'currency', currency: 'EUR', accounting: true },
-      rules: [{ when: 'amount < 0', icon: 'arrow-down', tone: 'danger' }],
+      format: { kind: 'currency', accounting: true },
+      rules: [{ when: 'AMOUNT(amount) < 0', icon: 'arrow-down', tone: 'danger' }],
     },
   },
   { name: 'country', displayName: 'Country', type: 'PICKLIST', picklist: { values: COUNTRIES } },
@@ -64,9 +64,9 @@ test.describe('P8.14 icons', forSlice('p8/14'), () => {
 
 test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
   test('a money field shows its format', async ({ page, data }) => {
-    // R20: no record code, so the field's EUR; accounting puts a negative in parentheses.
+    // R20 and P10/03 R34: use the record currency and render a negative in parentheses.
     const collection = await data.defineCollection({ displayField: 'title', fields: FIELDS }, ACCESS);
-    const id = await data.createRecord(collection, { title: 'Refund', amount: -1234.5 });
+    const id = await data.createRecord(collection, { title: 'Refund', amount: { amount: '-1234.50', currency: 'EUR' } });
     await new RecordDetailPage(page).goto(collection.name, id);
     await expect(valueOf(page, 'Amount')).toContainText('(€1,234.50)');
   });
@@ -74,8 +74,8 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
   test('a rule gives a negative amount its icon and tone', async ({ page, data }) => {
     // R22, R23: the first true rule's icon and tone, drawn as a tone badge with the text.
     const collection = await data.defineCollection({ displayField: 'title', fields: FIELDS }, ACCESS);
-    const negative = await data.createRecord(collection, { title: 'Refund', amount: -10 });
-    const positive = await data.createRecord(collection, { title: 'Sale', amount: 10 });
+    const negative = await data.createRecord(collection, { title: 'Refund', amount: { amount: '-10.00', currency: 'EUR' } });
+    const positive = await data.createRecord(collection, { title: 'Sale', amount: { amount: '10.00', currency: 'EUR' } });
     const detail = new RecordDetailPage(page);
 
     await detail.goto(collection.name, negative);
@@ -100,7 +100,7 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
   test('a list column\'s display overrides the field\'s', async ({ page, request, data }) => {
     // R24: the default list view's column display replaces the field's format, member by member.
     const collection = await data.defineCollection({ displayField: 'title', fields: FIELDS }, ACCESS);
-    await data.createRecord(collection, { title: 'Big deal', amount: 1234567 });
+    await data.createRecord(collection, { title: 'Big deal', amount: { amount: '1234567.00', currency: 'EUR' } });
     const view = await api(request, 'POST', '/api/list-views', {
       data: {
         type: 'list-views',
@@ -109,7 +109,7 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
           displayName: 'Compact',
           isDefault: true,
           columns: ['title', 'amount'],
-          columnDisplay: { amount: { format: { kind: 'currency', currency: 'EUR', notation: 'compact' } } },
+          columnDisplay: { amount: { format: { kind: 'currency', notation: 'compact' } } },
         },
         relationships: { collectionId: { data: { type: 'collections', id: collection.id } } },
       },

@@ -4,6 +4,8 @@
 
 /// Isolated synthetic identity-stage mapper and independent reconciliation.
 pub mod identity;
+/// Isolated password-policy mapper and reconciliation.
+pub mod password_policy;
 
 use std::collections::{BTreeMap, BTreeSet};
 

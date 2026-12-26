@@ -11,7 +11,7 @@
           "type": "object", "additionalProperties": false,
           "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts", "physicalCollections"],
           "properties": {
-            "kind": {"const": "synthetic-partial-v3"},
+            "kind": {"const": "synthetic-partial-v4"},
             "runId": {"type": "string", "format": "uuid"},
             "sourceTag": {"const": "migration-source/v227-8c7ea76"},
             "sourceCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
@@ -64,6 +64,31 @@
   ],
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 10000}}
+    "count": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public.tenant", "public.profile", "public.profile_system_permission", "public.profile_object_permission", "public.profile_field_permission", "public.profile_custom_rules", "public.group_membership", "public.user_group", "public.record_share", "public.delegated_admin_scope", "public.platform_user", "public.collection", "public.field", "public.user_credential", "public.password_history", "public.user_api_token", "public.password_policy"],
+      "properties": {
+        "public.tenant": {"const": 1},
+        "public.profile": {"$ref": "#/$defs/count"},
+        "public.profile_system_permission": {"$ref": "#/$defs/count"},
+        "public.profile_object_permission": {"$ref": "#/$defs/count"},
+        "public.profile_field_permission": {"$ref": "#/$defs/count"},
+        "public.profile_custom_rules": {"$ref": "#/$defs/count"},
+        "public.group_membership": {"$ref": "#/$defs/count"},
+        "public.user_group": {"$ref": "#/$defs/count"},
+        "public.record_share": {"$ref": "#/$defs/count"},
+        "public.delegated_admin_scope": {"$ref": "#/$defs/count"},
+        "public.platform_user": {"$ref": "#/$defs/count"},
+        "public.collection": {"$ref": "#/$defs/count"},
+        "public.field": {"$ref": "#/$defs/count"},
+        "public.user_credential": {"$ref": "#/$defs/count"},
+        "public.password_history": {"$ref": "#/$defs/count"},
+        "public.user_api_token": {"$ref": "#/$defs/count"},
+        "public.password_policy": {"enum": [0, 1]}
+      },
+      "patternProperties": {"^physical\\.collection-[1-9][0-9]*$": {"$ref": "#/$defs/count"}}
+    }
   }
 }

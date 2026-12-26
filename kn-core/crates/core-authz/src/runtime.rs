@@ -1374,7 +1374,7 @@ impl TenantAuthorization {
         &self,
         principal: &Principal,
         collection: &str,
-        id: Option<&str>,
+        id: Option<Uuid>,
         sent: Option<&core_metadata::store::Record>,
     ) -> Option<bool> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
@@ -1386,10 +1386,9 @@ impl TenantAuthorization {
                 return false;
             }
             let served = |id: Uuid| bundle.served.values().find(|(row, _)| *row == id).map(|(_, c)| c);
-            let row = id.and_then(|id| Uuid::try_parse(id).ok());
             match collection {
                 core_model::kernel::FIELDS => {
-                    let owner = row
+                    let owner = id
                         .and_then(|row| bundle.input.field_rows.iter().find(|field| field.id == row))
                         .map(|field| field.collection)
                         .or_else(|| {
@@ -1403,7 +1402,7 @@ impl TenantAuthorization {
                             || field_access::condition_refused(fields, owner, sent)
                     })
                 }
-                core_model::kernel::COLLECTIONS => row
+                core_model::kernel::COLLECTIONS => id
                     .and_then(served)
                     .is_some_and(|target| field_access::keys_refused(fields, target, sent)),
                 "global-picklists" => {
