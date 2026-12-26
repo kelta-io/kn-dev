@@ -16,10 +16,12 @@
 import { expect, test } from '@playwright/test';
 import {
   byPointer,
+  call,
   createNamedCollection,
   createRecord,
   deleteCollection,
   expectEntry,
+  expectError,
   expectErrors,
   expectOneError,
   gateOnRecordSlices,
@@ -34,7 +36,7 @@ import {
 } from '../support/records';
 import { wire } from '../../support/wire';
 
-const ZERO_ID = wire('rec', '00000000-0000-0000-0000-000000000000');
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000'; // internal
 
 const VALIDATION = { title: 'Validation Error' } as const;
 
@@ -176,14 +178,23 @@ test.describe('P1.03 record validation', () => {
   test('reference: a LOOKUP to a record that does not exist answers 400 reference with its meta', async ({ request }) => {
     // R10: meta.field, meta.targetCollection and meta.value
     const { subject: name, target: targetName } = names();
-    // spec p2/40 D6: a reference is set as a relationship of the target's type.
-    expectOneError(await postRecord(request, tenantA, name, { req: 'x' }, { ref: { data: { type: targetName, id: ZERO_ID } } }), 400, {
+    if (target === null) throw new Error('target fixture not created');
+    const targetRow = await call(request, tenantA, 'GET', `/api/collections/${target.id}`);
+    expect(targetRow.status, show(targetRow)).toBe(200);
+    const prefix = String(resourceOf(targetRow).attributes.idPrefix);
+    const missing = wire(prefix, ZERO_UUID);
+    const reference = (id: string) => ({ ref: { data: { type: targetName, id } } });
+    // P2/40 D6 and P10/09 R22: a well-formed missing target reaches reference validation.
+    expectOneError(await postRecord(request, tenantA, name, { req: 'x' }, reference(missing)), 400, {
       ...VALIDATION,
       code: 'reference',
-      detail: `Referenced record '${ZERO_ID}' does not exist in collection '${targetName}' (field ref)`,
+      detail: `Referenced record '${missing}' does not exist in collection '${targetName}' (field ref)`,
       pointer: '/data/relationships/ref',
-      meta: { field: 'ref', targetCollection: targetName, value: ZERO_ID },
+      meta: { field: 'ref', targetCollection: targetName, value: missing },
     });
+    const invalid = expectError(await postRecord(request, tenantA, name, { req: 'x' }, reference(wire('usr', ZERO_UUID))), 400, 'INVALID_ID');
+    expect(invalid.source?.pointer).toBe('/data/relationships/ref/data/id');
+    expect(invalid.meta).toMatchObject({ reason: 'wrongIdPrefix', expectedPrefix: prefix });
   });
 
   test('several problems in one create produce one entry per field, sharing one requestId', async ({ request }) => {

@@ -10,6 +10,8 @@
  * removed at the end. Environment: support/api.ts and support/cli.ts; the platform case also reads
  * PLATFORM_BASE_URL and PLATFORM_TOKEN (support/observability.ts documents them).
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,7 +21,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { admin, call, member, optional, resourceOf, resourcesOf, show, tenantB, uniqueName, until } from '../support/api';
 import { configDir, env, eventually, firstError, login, mintPat, modeOf, run, type Run } from '../support/cli';
 import { registerSecret } from '../support/run-secrets';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 /** KN_BASE_URL + KN_API_TOKEN for tenant A's admin: a connection with no profile on disk. */
 function asAdmin(): Record<string, string> {
@@ -59,14 +61,23 @@ function one(doc: Doc): { id: string; type: string; attributes: Record<string, u
 interface Collection {
   id: string;
   name: string;
+  recordAccessGrant?: string;
+}
+
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  if (!await until(check, (ok) => ok, 30_000)) throw new Error(`timed out: ${description}`);
 }
 
 /** A user collection with `title` (STRING), `amount` (INTEGER) and `done` (BOOLEAN). */
-async function createCollection(request: APIRequestContext): Promise<Collection> {
+async function createCollection(request: APIRequestContext, access: RecordAccess): Promise<Collection> {
   const name = uniqueName('acc_cli');
-  const made = await call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `CLI ${name}` } } });
+  const made = await withCollectionPrefix(name, (idPrefix) => call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `CLI ${name}`, idPrefix } } }));
   expect(made.status, show(made)).toBe(201);
   const id = resourceOf(made).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, admin, method, path, body), settleFixture,
+    sliceBuilt('p2/14'), { id, name }, access,
+  );
   for (const [field, fieldType] of [['title', 'STRING'], ['amount', 'INTEGER'], ['done', 'BOOLEAN']] as const) {
     const added = await call(request, admin, 'POST', '/api/fields', {
       // A reference is a relationship (spec p2/40 rule 4).
@@ -78,11 +89,17 @@ async function createCollection(request: APIRequestContext): Promise<Collection>
   }
   const served = await until(() => call(request, admin, 'GET', `/api/${name}?page[size]=1`), (result) => result.status === 200, 30_000);
   expect(served.status, show(served)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
 async function deleteCollection(request: APIRequestContext, collection: Collection): Promise<void> {
-  await call(request, admin, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+  try {
+    if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+      (method, path, body) => call(request, admin, method, path, body), settleFixture, collection.recordAccessGrant,
+    );
+  } finally {
+    await call(request, admin, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+  }
 }
 
 /** A manual flow with `definition`, active; returns its name and id. */
@@ -121,7 +138,7 @@ const LONG_WAIT = { startAt: 'Wait', states: { Wait: { type: 'wait', seconds: 36
 
 test.describe('P5.21 kn-cli: records', forSlice('p5/21'), () => {
   test('records round trip: create with typed --set values, get, list with a filter, update and delete', async ({ request }) => {
-    const collection = await createCollection(request);
+    const collection = await createCollection(request, { canRead: true, canCreate: true, canEdit: true, canDelete: true });
     try {
       const created = one(json<Doc>(await cli(['records', 'create', collection.name, '--set', 'title=Acme', '--set', 'amount=42', '--set', 'done=false', '--output', 'json'])));
       // C9: the values are typed by the definition, not sent as strings
@@ -153,7 +170,7 @@ test.describe('P5.21 kn-cli: records', forSlice('p5/21'), () => {
   });
 
   test('an unknown field is refused with exit 2 and nothing is written', async ({ request }) => {
-    const collection = await createCollection(request);
+    const collection = await createCollection(request, { canRead: true, canCreate: true });
     try {
       const result = await cli(['records', 'create', collection.name, '--set', 'titel=Acme', '--output', 'json']);
       expect(result.status).toBe(2);
@@ -175,7 +192,7 @@ test.describe('P5.21 kn-cli: records', forSlice('p5/21'), () => {
   });
 
   test('--all follows links.next across pages and --max stops with a warning', async ({ request }) => {
-    const collection = await createCollection(request);
+    const collection = await createCollection(request, { canRead: true, canCreate: true });
     try {
       for (let i = 0; i < 5; i += 1) {
         const made = await call(request, admin, 'POST', `/api/${collection.name}`, { data: { type: collection.name, attributes: { title: `row ${i}`, amount: i } } });
@@ -200,7 +217,7 @@ test.describe('P5.21 kn-cli: records', forSlice('p5/21'), () => {
   });
 
   test('records delete without --yes and no terminal exits 2 and the record stays', async ({ request }) => {
-    const collection = await createCollection(request);
+    const collection = await createCollection(request, { canRead: true, canCreate: true, canDelete: true });
     try {
       const made = await call(request, admin, 'POST', `/api/${collection.name}`, { data: { type: collection.name, attributes: { title: 'keep' } } });
       expect(made.status, show(made)).toBe(201);
@@ -215,7 +232,7 @@ test.describe('P5.21 kn-cli: records', forSlice('p5/21'), () => {
   });
 
   test('records search finds a record by its display value', async ({ request }) => {
-    const collection = await createCollection(request);
+    const collection = await createCollection(request, { canRead: true, canCreate: true });
     try {
       const word = `zq${Date.now().toString(36)}`;
       const made = await call(request, admin, 'POST', `/api/${collection.name}`, { data: { type: collection.name, attributes: { title: `${word} search` } } });

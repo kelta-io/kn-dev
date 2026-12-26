@@ -67,8 +67,8 @@ test.describe("P8.17 record lists and drafts in a host", forSlice("p8/17"), () =
   test.beforeAll(async ({ request }) => {
     // kn-mcp 1.12.0 (p8/17) is the newest version: the install is upgraded to it.
     await ensureLatest(request, admin);
-    parent = await scratchCollection(request, admin, uniqueName("acc_authoring_ui"), ["title"]);
-    child = await scratchCollection(request, admin, uniqueName("acc_authoring_ui_line"), ["title"]);
+    parent = await scratchCollection(request, admin, uniqueName("acc_authoring_ui"), ["title"], false, { canRead: true, canCreate: true });
+    child = await scratchCollection(request, admin, uniqueName("acc_authoring_ui_line"), ["title"], false, { canRead: true, canCreate: true });
     const lookup = await call(request, admin, "POST", "/api/fields", {
       data: {
         type: "fields",

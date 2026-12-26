@@ -6,7 +6,7 @@ import {
 } from '../support/authz';
 import { cleanUp, ownedCollection, profileWith, setOwnerScope } from '../support/owner';
 import { forSlice } from '../support/slices';
-import { wire } from '../../support/wire';
+import { wire, withCollectionPrefix } from '../../support/wire';
 
 const path = (collection: UserCollection) => `/api/${collection.name}`;
 
@@ -221,7 +221,7 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
 
   test('a collection can be created owner-scoped in one request', async ({ request }) => {
     const name = uniqueName('acc_p225');
-    const created = await post(request, admin, 'collections', { name, displayName: name, ownerField: 'createdBy', ownerScope: 'ALL' });
+    const created = await withCollectionPrefix(name, (idPrefix) => post(request, admin, 'collections', { name, displayName: name, idPrefix, ownerField: 'createdBy', ownerScope: 'ALL' }));
     expect(created.status, show(created)).toBe(201);
     await remove(request, admin, 'collections', resourceOf(created).id);
   });

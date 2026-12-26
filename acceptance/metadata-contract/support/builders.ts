@@ -8,6 +8,7 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  * Bodies are flat: a by-id reference holds the target's UUID, and the validator cases send it as
  * a relationship (spec p2/40 D6), as the type's schema says (`x-kn-ref` with `by: "id"`).
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { call, resourceOf, resourcesOf, show, uniqueName } from './api';
 
@@ -38,9 +39,9 @@ const ownedCollections = new WeakMap<APIRequestContext, Map<string, { id: string
 
 /** POST /api/collections with a new user collection; returns its id. */
 export async function createCollection(request: APIRequestContext, name = uniqueName()): Promise<string> {
-  const created = await call(request, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
-  });
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } },
+  }));
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
   const owned = { id, name, fields: {} };

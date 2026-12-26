@@ -10,18 +10,29 @@
  * every tenant by the core package. Every case archives its sandbox. A lost or expired invitation
  * is replaced by "Forgot password?" on the sandbox's sign-in page (spec p5/03), not by a route.
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { appOrigin, Browser, formWith, newPassword, type Form, type Page } from '../support/auth';
 import { hasId, mailIds, needsMailpit, nextLinkMail, requestReset, setPassword } from '../support/recovery';
 import { admin, api, attrs, codes, env, isRecord, passwordMethod, patchRow, rows, show, type Client, type Json } from '../support/sign-in';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 test.describe.configure({ mode: 'serial' });
 
 const SANDBOXES = '/api/admin/sandboxes';
 const SETTLE_MS = 180_000;
+
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`timed out: ${description}`);
+}
 
 interface Sandbox {
   readonly id: string;
@@ -183,10 +194,13 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
 
     test('no record of the parent is in the sandbox', async ({ playwright, request }) => {
       const name = `acc_sbx_${Date.now().toString(36)}`;
-      const collection = await api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name } } });
+      const collection = await withCollectionPrefix(name, (idPrefix) => api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name, idPrefix } } }));
       expect(collection.status, show(collection)).toBe(201);
       const collectionId = String(isRecord(collection.body.data) ? collection.body.data.id : '');
+      let recordAccessGrant: string | undefined;
       try {
+        recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => api(request, method, path, body),
+          settleFixture, sliceBuilt('p2/14'), { id: collectionId, name }, { canRead: true, canCreate: true });
         const record = await api(request, 'POST', `/api/${name}`, { data: { type: name, attributes: {} } });
         expect(record.status, show(record)).toBe(201);
         const { client } = await signedIn(playwright, request, true);
@@ -194,7 +208,13 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
         expect(copied.status, show(copied)).toBe(200);
         expect(rows(copied)).toEqual([]);
       } finally {
-        await api(request, 'DELETE', `/api/collections/${collectionId}?confirmDestructive=true`);
+        try {
+          if (recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+            (method, path, body) => api(request, method, path, body), settleFixture, recordAccessGrant,
+          );
+        } finally {
+          await api(request, 'DELETE', `/api/collections/${collectionId}?confirmDestructive=true`);
+        }
       }
     });
 
@@ -273,7 +293,7 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
       expect(plan.status, show(plan)).toBe(200);
       const planned = isRecord(plan.body.data) ? attrs(plan.body.data) : {};
       const name = `acc_sbx_${Date.now().toString(36)}`;
-      const local = await api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name } } }, client);
+      const local = await withCollectionPrefix(name, (idPrefix) => api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name, idPrefix } } }, client));
       expect(local.status, show(local)).toBe(201);
       const stale = await api(request, 'POST', `${SANDBOXES}/${box.id}/refreshes`, {
         data: {
@@ -322,7 +342,7 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
         expect(local.status, show(local)).toBe(200);
         expect(rows(local).filter((r) => attrs(r).scope === 'tenant'), 'the sandbox has no tenant value of the mode').toEqual([]);
         const name = `acc_sbx_${Date.now().toString(36)}`;
-        const direct = await api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name } } }, client);
+        const direct = await withCollectionPrefix(name, (idPrefix) => api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name, idPrefix } } }, client));
         expect(direct.status, show(direct)).toBe(201);
       } finally {
         await api(request, 'DELETE', `${values}/${valueId}`);

@@ -10,6 +10,8 @@
  * profile is named after the slug, spec p5/19 C7); the others connect with KN_BASE_URL and
  * KN_API_TOKEN. Environment: support/api.ts and support/cli.ts.
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -20,7 +22,7 @@ import { admin, call, resourceOf, show, tenantB, uniqueName, until } from '../su
 import { configDir, env, firstError, login, run, storedSecrets, type Run } from '../support/cli';
 import { dropScratch, ensureInstalled, mintPat, scratchCollection, type Scratch } from '../support/mcp';
 import { registerSecret } from '../support/run-secrets';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 const PROTOCOL = '2025-11-25';
 
@@ -93,16 +95,24 @@ function serve(stdin: string, options: { dir?: string; env?: Record<string, stri
   return run(['mcp', 'serve', ...(options.args ?? [])], { dir: options.dir ?? configDir(), env: options.env ?? connection(admin.token ?? ''), stdin, timeoutMs: 180_000 });
 }
 
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  if (!await until(check, (ok) => ok, 30_000)) throw new Error(`timed out: ${description}`);
+}
+
 /** A user collection with one STRING field, served; returns its id and name. */
-async function createCollection(request: APIRequestContext): Promise<{ id: string; name: string }> {
+async function createCollection(request: APIRequestContext): Promise<{ id: string; name: string; recordAccessGrant?: string }> {
   const name = uniqueName('acc_types');
-  const made = await call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `Types ${name}` } } });
+  const made = await withCollectionPrefix(name, (idPrefix) => call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `Types ${name}`, idPrefix } } }));
   expect(made.status, show(made)).toBe(201);
   const id = resourceOf(made).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, admin, method, path, body), settleFixture,
+    sliceBuilt('p2/14'), { id, name }, { canRead: true },
+  );
   await addField(request, id, 'title');
   const served = await until(() => call(request, admin, 'GET', `/api/${name}?page[size]=1`), (result) => result.status === 200, 30_000);
   expect(served.status, show(served)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
 async function addField(request: APIRequestContext, collectionId: string, field: string): Promise<void> {
@@ -463,7 +473,13 @@ test.describe('P5.22 kn-cli: sdk types', forSlice('p5/22'), () => {
       expect(firstError(stale).code).toBe('TYPES_STALE');
       expect(readFileSync(out, 'utf-8')).toBe(text);
     } finally {
-      await call(request, admin, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+      try {
+        if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+          (method, path, body) => call(request, admin, method, path, body), settleFixture, collection.recordAccessGrant,
+        );
+      } finally {
+        await call(request, admin, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+      }
     }
   });
 

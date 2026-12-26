@@ -6,6 +6,7 @@
  * Environment: support/api.ts. The in-process proof with the real run engine is kn-core
  * `authz_it::record_tools::ledger_tools_post_and_reverse_in_a_step`.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, resourcesOf, show, type Resource } from '../support/api';
@@ -34,18 +35,19 @@ test.describe('P10.04 ledger flow tools', forSlice('p10/04'), () => {
 
   test.beforeEach(async ({ request }) => {
     ledger = `led_${Date.now().toString(36)}`;
-    const created = await call(request, admin, 'POST', '/api/collection-definitions', {
+    const created = await withCollectionPrefix(ledger, (idPrefix) => call(request, admin, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
           name: ledger,
+          idPrefix,
           displayName: ledger,
           fields: FIELDS,
           flowAccess: 'write',
           ledger: { account: 'account', amount: 'amount', effectiveDate: 'effectiveOn', dimensions: [] },
         },
       },
-    });
+    }));
     expect(created.status, show(created)).toBe(201);
   });
 
