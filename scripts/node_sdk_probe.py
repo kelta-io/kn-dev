@@ -89,6 +89,7 @@ def run(data, prepared, root=ROOT, environment=None, execute=command):
                 raise Problem('installed Node consumer unexpectedly contains browser peers')
         shutil.copyfile(root / 'acceptance/sdk-node/probe.mjs', directory / 'probe.mjs')
         shutil.copyfile(root / 'acceptance/support/run-secrets.mjs', directory / 'run-secrets.ts')
+        shutil.copyfile(root / 'acceptance/support/wire.ts', directory / 'wire.ts')
         output = execute(['node', 'probe.mjs', str(compiler), str(type_roots)],
                          cwd=directory, env=env, timeout=180)
         expected = b'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n'

@@ -28,7 +28,7 @@ class InstalledNodeProbeTest(unittest.TestCase):
                     'GITHUB_TOKEN': 'private-actions-canary', 'NODE_OPTIONS': '--import=untrusted',
                     'NPM_TOKEN': 'private-npm-canary', 'NODE_PATH': '/untrusted/workspace'}
         for name in ['acceptance/metadata-contract/node_modules/typescript/bin/tsc',
-                     'acceptance/sdk-node/probe.mjs', 'acceptance/support/run-secrets.mjs']:
+                     'acceptance/sdk-node/probe.mjs', 'acceptance/support/run-secrets.mjs', 'acceptance/support/wire.ts']:
             file = self.root / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text('// controlled unit seam; no package code is executed')
@@ -50,6 +50,8 @@ class InstalledNodeProbeTest(unittest.TestCase):
             self.assertTrue(Path(user).is_file() and Path(shared).is_file())
         if args[0] == 'node':
             self.assertEqual(options['env']['KN_SDK_NODE_COMMIT'], HEAD)
+            self.assertEqual((options['cwd'] / 'wire.ts').read_bytes(),
+                             (self.root / 'acceptance/support/wire.ts').read_bytes())
             return b'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n'
         return b''
 
