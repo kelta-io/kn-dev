@@ -13,6 +13,7 @@ interface RouteRow {
   readonly title: string;
   readonly enabled: boolean;
   readonly kind: string;
+  readonly permissions: readonly string[];
 }
 
 /** Every `ui-routes` row, all pages. */
@@ -33,6 +34,7 @@ async function routeRows(request: APIRequestContext): Promise<RouteRow[]> {
           title: String(a.title),
           enabled: a.enabled !== false,
           kind: String(target.kind ?? ''),
+          permissions: Array.isArray(a.permissions) ? a.permissions.filter((permission): permission is string => typeof permission === 'string') : [],
         });
       }
     }
@@ -42,11 +44,27 @@ async function routeRows(request: APIRequestContext): Promise<RouteRow[]> {
   return rows;
 }
 
+/** The caller's actual effective permission map is the route oracle (P1/11, P2/33 R1). */
+async function heldPermissions(request: APIRequestContext): Promise<Record<string, unknown>> {
+  const reply = await api(request, 'GET', '/api/me/permissions');
+  expect(reply.status).toBe(200);
+  const data = isRecord(reply.body.data) ? reply.body.data : {};
+  const attributes = isRecord(data.attributes) ? data.attributes : {};
+  const held = isRecord(attributes.systemPermissions) ? attributes.systemPermissions : {};
+  expect(Object.keys(held).length, 'effective permissions').toBeGreaterThan(0);
+  return held;
+}
+
+function mayOpen(row: RouteRow, held: Record<string, unknown>): boolean {
+  return row.permissions.length === 0 || row.permissions.some(permission => held[permission] === true);
+}
+
 test.describe('Routes from data', () => {
   requireSlices('07');
 
   test('every seeded route renders under the workspace slug', async ({ page }) => {
     const rows = (await routeRows(page.request)).filter((row) => row.enabled && !row.path.includes(':'));
+    const held = await heldPermissions(page.request);
     // Each route renders in about 1.6 s; Phase 3's seeds (45 static routes, 29 in Phase 2) took the
     // walk past the suite's 60 s test budget (gate 42976224571). The budget grows with the rows.
     test.setTimeout(30_000 + rows.length * 3_000);
@@ -54,6 +72,10 @@ test.describe('Routes from data', () => {
     for (const row of rows) {
       await page.goto(tenantPath(row.path === '/' ? '' : row.path));
       await expect(page, row.name).toHaveURL(new RegExp(`/${SLUG}(/|$)`));
+      if (!mayOpen(row, held)) {
+        await expect(page.getByTestId('not-found-page'), row.name).toBeVisible();
+        continue;
+      }
       await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
       // A page may hold several level-1 headings: a titled `kn.record-list` renders one, and the
       // approvals inbox has a page header and two lists (gate 42999834205, split).
@@ -87,6 +109,7 @@ test.describe('Routes from data', () => {
     const componentId = await firstId('components');
 
     const rows = (await routeRows(page.request)).filter((row) => row.enabled && row.kind === 'component');
+    const held = await heldPermissions(page.request);
     // `/app/views/:view` (slice p2/29) opens a view by name, and the package ships no app view: the
     // case makes one with a heading for `:view` and removes it afterwards.
     let view: { id: string; name: string } | undefined;
@@ -142,6 +165,10 @@ test.describe('Routes from data', () => {
           .replace(':id', id)
           .replace(':view', view?.name ?? '');
         await page.goto(tenantPath(path));
+        if (!mayOpen(row, held)) {
+          await expect(page.getByTestId('not-found-page'), row.name).toBeVisible();
+          continue;
+        }
         await expect(page.getByRole('heading', { level: 1 }).first(), row.name).toBeVisible();
         await expect(page.getByTestId('unknown-component'), row.name).toHaveCount(0);
         await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
