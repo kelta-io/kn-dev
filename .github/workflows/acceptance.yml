@@ -39,7 +39,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           # acceptance/ plus the gate runner image's inputs outside it (monorepo/affects.toml).
-          PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$|kn-identity/conformance/|scripts/(requirements-distribution\.txt|distribution\.py|oci_verify\.py|node_sdk_probe\.py|node_sdk_bundle\.py)$|schemas/distribution\.schema\.json$)'
+          PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$|kn-identity/conformance/|scripts/(requirements-distribution\.txt|distribution\.py|oci_verify\.py|node_sdk_probe\.py|node_sdk_bundle\.py)$|schemas/distribution\.schema\.json$|kn-protocol/ids\.yaml$)'
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
