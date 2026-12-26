@@ -104,6 +104,8 @@ const PROP_KEYWORDS = new Set([
   // Kn-dev spec p8/14 R5, R14: the prop holds an icon name, or a value format.
   'x-kn-icon',
   'x-kn-value-format',
+  // Spec p2/35 R33: a string prop whose literal or message text can be edited in place.
+  'x-kn-inline',
 ]);
 
 /**
@@ -290,6 +292,10 @@ function expectDialect(key: string, propsSchema: unknown): void {
   walkProps(schema, '', (path, prop) => {
     for (const keyword of Object.keys(prop)) {
       expect(PROP_KEYWORDS.has(keyword), `${key}: ${path} uses ${keyword}, outside the props dialect`).toBe(true);
+    }
+    if ('x-kn-inline' in prop) {
+      expect(prop['x-kn-inline'], `${key}: ${path} x-kn-inline`).toBe(true);
+      expect(prop.type, `${key}: ${path} x-kn-inline is a string prop`).toBe('string');
     }
   });
 }
