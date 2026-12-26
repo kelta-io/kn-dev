@@ -18,7 +18,7 @@ use crate::report::{ArtifactEvidence, Blocker, SourceEvidence};
 use envelope::{Reader, Writer};
 
 const MAX_ROWS: u64 = 10_000;
-const KIND: &str = "synthetic-partial-v3";
+const KIND: &str = "synthetic-partial-v4";
 pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "tenant",
     "profile",
@@ -36,6 +36,7 @@ pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "user_credential",
     "password_history",
     "user_api_token",
+    "password_policy",
 ];
 
 #[derive(Deserialize)]
@@ -378,6 +379,9 @@ pub(crate) fn verify_with(
         || !h.source_history_digest.bytes().all(|b| b.is_ascii_hexdigit())
         || !release.accepts_evidence(&h.source_tag, &h.source_commit, &h.source_history_digest)
         || h.expected_counts.get("public.tenant") != Some(&1)
+        || h.expected_counts
+            .get("public.password_policy")
+            .is_none_or(|count| *count > 1)
         || PUBLIC_DATASETS
             .iter()
             .any(|table| !h.expected_counts.contains_key(&format!("public.{table}")))
@@ -431,7 +435,7 @@ pub(crate) fn verify_with(
                 }
                 let row = row.expose();
                 match record.dataset.as_str() {
-                    "public.tenant" => {}
+                    "public.tenant" | "public.password_policy" => {}
                     "public.profile" => {
                         profiles.insert(record.legacy_id.clone());
                     }
@@ -506,6 +510,7 @@ pub(crate) fn verify_with(
                         | "public.user_group"
                         | "public.record_share"
                         | "public.delegated_admin_scope"
+                        | "public.password_policy"
                 ) && row.get("tenant_id").and_then(serde_json::Value::as_str) != Some(h.tenant_id.as_str())
                 {
                     return Err(Blocker::new(code));

@@ -14,6 +14,18 @@ pub(super) async fn validate(
 ) -> Result<(), Blocker> {
     let checks = [
         (
+            "PASSWORD_POLICY_SHAPE_UNSUPPORTED",
+            "SELECT (SELECT count(*) FROM public.password_policy WHERE tenant_id=$1)>1 OR EXISTS (SELECT 1 FROM public.password_policy WHERE tenant_id=$1 AND (id='' OR octet_length(id)>36 OR NOT isfinite(created_at) OR NOT isfinite(updated_at) OR created_at>updated_at))",
+        ),
+        (
+            "PASSWORD_POLICY_MFA_UNSUPPORTED",
+            "SELECT EXISTS (SELECT 1 FROM public.password_policy WHERE tenant_id=$1 AND mfa_required IS TRUE)",
+        ),
+        (
+            "PASSWORD_POLICY_VALUE_UNSUPPORTED",
+            "SELECT EXISTS (SELECT 1 FROM public.password_policy WHERE tenant_id=$1 AND (min_length NOT BETWEEN 8 AND 64 OR max_length NOT BETWEEN 64 AND 128 OR min_length>max_length OR history_count NOT BETWEEN 1 AND 24 OR lockout_threshold NOT BETWEEN 3 AND 10 OR lockout_duration_minutes::bigint*60 NOT BETWEEN 600 AND 86400 OR (max_age_days IS NOT NULL AND max_age_days NOT BETWEEN 1 AND 3650)))",
+        ),
+        (
             "IDENTITY_EMAIL_COLLISION",
             "SELECT EXISTS (SELECT 1 FROM public.platform_user WHERE tenant_id = $1 GROUP BY lower(btrim(email)) HAVING count(*) > 1)",
         ),
