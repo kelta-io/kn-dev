@@ -10,6 +10,7 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  */
 import { createHash } from 'node:crypto';
 import { registerGeneratedSecret } from '../../support/credential-results';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { call, resourceOf, resourcesOf, show, uniqueName } from './api';
@@ -629,9 +630,13 @@ export const builders: Readonly<Record<string, Builder>> = {
   collections: {
     async prepare(request) {
       const prefix = uniqueName('acc_p208_c');
+      // P10/09 R7–R11: every create needs an available immutable ID prefix. Each validator
+      // body is either refused or immediately removed, so this preparation can reuse its choice.
+      const prefixes = await packagePrefixes(request, undefined, (r, _client, method, path) => call(r, method, path), [prefix]);
+      const idPrefix = packagePrefix(prefixes, prefix);
       let n = 0;
       return {
-        body: () => ({ name: `${prefix}_${n++}`, displayName: 'Acc p208' }),
+        body: () => ({ name: `${prefix}_${n++}`, displayName: 'Acc p208', idPrefix }),
         cleanup: () => dropCollectionsNamed(request, prefix),
       };
     },

@@ -49,6 +49,8 @@ export const AUDIT_RELATIONSHIPS = ['createdBy', 'updatedBy'] as const;
  */
 export const COMPUTED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   'tenant-modules': ['resolvedSettings', 'health', 'deadLetters'],
+  // P3/14 C14: computed public URL, outside the collection's schema and config item.
+  flows: ['webhookUrl'],
 };
 
 export interface Definition {
