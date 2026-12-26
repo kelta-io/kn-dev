@@ -342,16 +342,18 @@ test.describe('record history draft', forSlice('p2/30'), () => {
   test("a currency field's code keeps its history", async ({ request }) => {
     const collection = await tracked(request, ['title']);
     try {
-      const field = await post(request, admin, 'fields', { collectionId: collection.id, name: 'price', displayName: 'price', fieldType: 'CURRENCY' });
+      const field = await post(request, admin, 'fields', { collectionId: collection.id, name: 'price', displayName: 'price', fieldType: 'MONEY' });
       expect(field.status, show(field)).toBe(201);
-      const row = await post(request, admin, collection.name, { title: 'one', price: 100, price_currency_code: 'USD' });
+      const row = await post(request, admin, collection.name, { title: 'one', price: { amount: '100.00', currency: 'USD' } });
       expect(row.status, show(row)).toBe(201);
       const id = resourceOf(row).id;
       await eventually('the version exists', async () => resourcesOf(await call(request, admin, 'GET', history(collection, id))).length > 0);
-      await patch(request, admin, collection.name, id, { price_currency_code: 'EUR' });
-      const [newest] = resourcesOf(await call(request, admin, 'GET', history(collection, id)));
-      expect(newest?.attributes.changedFields).toEqual(['price_currency_code']);
-      expect(newest?.attributes.snapshot).toMatchObject({ price_currency_code: 'EUR' });
+      const updated = await patch(request, admin, collection.name, id, { price: { amount: '100.00', currency: 'EUR' } });
+      expect(updated.status, show(updated)).toBe(200);
+      const [newest, original] = resourcesOf(await call(request, admin, 'GET', history(collection, id)));
+      expect(newest?.attributes.changedFields).toEqual(['price']);
+      expect(newest?.attributes.snapshot).toMatchObject({ price: { amount: '100.00', currency: 'EUR' } });
+      expect(original?.attributes.snapshot).toMatchObject({ price: { amount: '100.00', currency: 'USD' } });
     } finally { await cleanUp(request, { collections: [collection] }); }
   });
 
@@ -381,11 +383,12 @@ test.describe('record history draft', forSlice('p2/30'), () => {
     try {
       await track(request, collection);
       const id = await rowWithVersions(request, collection);
+      const absent = wire(collection.idPrefix, '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
       for (const route of ['_history', '_history/1', '_diff?fromVersion=1&toVersion=2']) {
         const foreign = await call(request, member.client, 'GET', `/api/${collection.name}/${id}/${route}`);
-        const missing = await call(request, member.client, 'GET', `/api/${collection.name}/${ABSENT}/${route}`);
+        const missing = await call(request, member.client, 'GET', `/api/${collection.name}/${absent}/${route}`);
         expectError(foreign, 404, 'NOT_FOUND');
-        expect(refusal(foreign, id), route).toBe(refusal(missing, ABSENT));
+        expect(refusal(foreign, id), route).toBe(refusal(missing, absent));
       }
     } finally { await cleanUp(request, { users: [member.userId], collections: [collection], profiles: [member.profile] }); }
   });

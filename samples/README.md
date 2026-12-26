@@ -24,6 +24,8 @@ The gate packs `tasks` with the candidate `kn` for the config suite's sample cas
 item files only, with no `config-tree.json` (a repository never commits one) and no `seed/`.
 `config-staging.yml` plans and applies it to staging's sample tenant with `--mode full`, then
 checks drift. It holds the `tasks` sample's collections and fields; change those with `tasks`.
+Collection `idPrefix` values are immutable. Preserve the existing staging sample prefixes when
+refreshing either tree, and use the same prefixes on the isolated tenant that produces the export.
 Seeded rows of the `readOnly` types (activity sources, components, event types, permissions) are
 never in a tree (spec p2/08 Tree membership), so a full plan neither names nor deletes them. If a
 pin seeds a writable item into the tenant, refresh with `kn config pull --path samples/staging-tree

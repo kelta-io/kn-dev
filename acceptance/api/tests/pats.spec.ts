@@ -20,10 +20,10 @@ import { credentialText, credentialRequest } from '../../support/credential-resu
  * TENANT_B_*, ALLOW_MUTATION, KN_PHASE, KN_SLICES, SETTLE_MS).
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { storedId, wire } from '../../support/wire';
 import {
   ALLOW_MUTATION,
   SETTLE_MS,
-  UUID_PATTERN,
   WAITS,
   admin,
   call,
@@ -207,7 +207,12 @@ test.describe('personal access tokens: self-service', forSlice('p2/01'), () => {
     expect(answer.headers['cache-control'] ?? '').toContain('no-store');
     const { resource, token } = minted(answer);
     expect(resource.type).toBe('personal-access-tokens');
-    expect(resource.id).toMatch(UUID_PATTERN);
+    expect(resource.id).toMatch(/^pat_[0-9A-Za-z]{22}$/);
+    expect(answer.headers.location).toMatch(new RegExp(`/api/me/tokens/${resource.id}$`));
+    const read = await call(request, me.client, 'GET', `/api/me/tokens/${resource.id}`);
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    expect(resourceOf(read).id).toBe(resource.id);
+    expect(resourceOf(read).attributes).not.toHaveProperty('token');
     expect(TOKEN_SHAPE.test(token), 'the token is klt_ plus 40 letters and digits').toBe(true);
     expect(Object.keys(resource.attributes).sort()).toEqual([...ATTRIBUTES, 'token'].sort());
     expect(resource.attributes.tokenPrefix).toBe(token.slice(0, 8));
@@ -264,8 +269,17 @@ test.describe('personal access tokens: self-service', forSlice('p2/01'), () => {
     const { resource } = minted(await mint(request, owner.client, { name: tokenName(), expiresAt: inDays(1) }));
 
     expectError(await call(request, other.client, 'DELETE', `/api/me/tokens/${resource.id}`), 404, 'NOT_FOUND');
-    expectError(await call(request, owner.client, 'DELETE', `/api/me/tokens/${crypto.randomUUID()}`), 404, 'NOT_FOUND');
-    expectError(await call(request, owner.client, 'DELETE', '/api/me/tokens/not-a-uuid'), 404, 'NOT_FOUND');
+    const absent = wire('pat', crypto.randomUUID());
+    expectError(await call(request, owner.client, 'DELETE', `/api/me/tokens/${absent}`), 404, 'NOT_FOUND');
+    const raw = storedId('pat', resource.id);
+    for (const [invalid, reason] of [[raw, 'bareUuid'], [wire('usr', raw), 'wrongIdPrefix'], ['not-a-uuid', 'malformed']]) {
+      for (const method of ['GET', 'DELETE'] as const) {
+        const refused = await call(request, owner.client, method, `/api/me/tokens/${invalid}`);
+        expectError(refused, 404, 'NOT_FOUND');
+        expect(errorsOf(refused)[0]?.meta).toMatchObject({ reason, expectedPrefix: 'pat' });
+      }
+    }
+    expect((await listOwn(request, owner.client)).map((row) => row.id)).toContain(resource.id);
     expect((await call(request, owner.client, 'DELETE', `/api/me/tokens/${resource.id}`)).status).toBe(204);
     expectError(await call(request, owner.client, 'DELETE', `/api/me/tokens/${resource.id}`), 404, 'NOT_FOUND');
   });
@@ -425,10 +439,19 @@ test.describe('personal access tokens: admin', forSlice('p2/01'), () => {
     // spec R11, C1
     const target = await newUser(request);
     const self = await identityOf(request, admin);
-    const { resource, token } = minted(await mintFor(request, admin, target, { name: tokenName(), expiresAt: inDays(1) }));
+    const answer = await mintFor(request, admin, target, { name: tokenName(), expiresAt: inDays(1) });
+    const { resource, token } = minted(answer);
+    expect(resource.id).toMatch(/^pat_[0-9A-Za-z]{22}$/);
+    expect(answer.headers.location).toMatch(new RegExp(`/api/admin/users/${target}/tokens/${resource.id}$`));
     expect(createdBy(resource)).toBe(self.userId);
     expect((await identityOf(request, bearer(token))).userId).toBe(target);
     expect((await listFor(request, target)).map((r) => r.id)).toEqual([resource.id]);
+    const rawOwner = storedId('usr', target);
+    for (const [invalid, reason] of [[rawOwner, 'bareUuid'], [wire('pat', rawOwner), 'wrongIdPrefix'], ['not-a-user', 'malformed']]) {
+      const refused = await call(request, admin, 'GET', `/api/admin/users/${invalid}/tokens`);
+      expectError(refused, 404, 'NOT_FOUND');
+      expect(errorsOf(refused)[0]?.meta).toMatchObject({ reason, expectedPrefix: 'usr' });
+    }
 
     const revoked = await call(request, admin, 'DELETE', `/api/admin/users/${target}/tokens/${resource.id}`);
     expect(revoked.status, JSON.stringify(revoked.body)).toBe(204);

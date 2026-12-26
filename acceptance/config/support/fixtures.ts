@@ -1,6 +1,7 @@
 /** The collections cases build on, through the same API a tenant uses. Returns ids by name. */
 import { expect, type APIRequestContext } from '@playwright/test';
 import { withCollectionPrefix } from '../../support/wire';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 import { admin, call, isRecord, show, uniqueName, type Client } from './api';
 
 export interface Built {
@@ -12,6 +13,17 @@ const idOf = (data: unknown): string => {
   if (!isRecord(data) || typeof data.id !== 'string') throw new Error('expected one resource');
   return data.id;
 };
+
+/** A new authored tree item selects its immutable prefix without writing a probe collection. */
+export async function collectionItem(
+  request: APIRequestContext,
+  name: string,
+  attributes: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  const prefixes = await packagePrefixes(request, admin,
+    (context, client, method, path) => call(context, method, path, undefined, client), [name]);
+  return { name, displayName: name, idPrefix: packagePrefix(prefixes, name), ...attributes };
+}
 
 /** A user collection with STRING fields, as `/api/collections` and `/api/fields` make them. */
 export async function createCollection(

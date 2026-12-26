@@ -48,7 +48,7 @@ export function storedId(prefix: string, id: string): string {
  * A collection's `idPrefix` (R7) for a test collection named `name`: three lowercase letters from
  * a hash of the name and the attempt number.
  */
-function idPrefixFor(name: string, salt: number): string {
+export function idPrefixFor(name: string, salt: number): string {
   let hash = 2166136261 + salt * 16777619;
   for (const character of name) {
     hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;

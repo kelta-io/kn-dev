@@ -13,6 +13,8 @@
  * for the users API (06, 08); the cases that send a token to /api/me, for 06.
  */
 import { expect, test } from '@playwright/test';
+import { expectNoCode } from '../../support/no-code';
+import { wire } from '../../support/wire';
 import {
   API_SLICES,
   KN_PHASE,
@@ -20,6 +22,8 @@ import {
   UUID_PATTERN,
   WAITS,
   adminForMutation,
+  afterPost,
+  attr,
   audiences,
   authorizeUrl,
   claimUser,
@@ -32,6 +36,7 @@ import {
   env,
   eventually,
   forgedTokens,
+  formWith,
   getDiscovery,
   getJwks,
   gateOnIdentitySlices,
@@ -310,10 +315,9 @@ test.describe('authorization endpoint', () => {
       expect((await errorRedirect(browser, [['prompt', 'none login']])).get('error')).toBe('invalid_request');
       expect((await errorRedirect(browser, [['prompt', 'acc-unknown']])).get('error')).toBe('invalid_request');
       expect((await codeFlow(browser)).sawForm).toBe(true);
-      // signed in: login and select_account show the form, consent changes nothing
+      // Signed in: login requires password, select_account chooses an assignment, and consent changes nothing.
       expect((await codeFlow(browser, { extra: [['prompt', 'login']] })).sawForm).toBe(true);
-      // select_account also shows the assignment picker (kn-dev spec p9/02 R11 (a)) to a user with
-      // more than one live assignment, so the flow may end on it instead of at the client.
+      // P9/02 R11(a): select_account shows the assignment picker even for one live assignment.
       const selecting = defaultParams(newVerifier(), { extra: [['prompt', 'select_account']] });
       const { document } = await getDiscovery(browser.request, browser.issuer);
       const selected = await runAuthorize(
@@ -322,7 +326,22 @@ test.describe('authorization endpoint', () => {
         selecting.redirectUri,
         { username: env.username, password: env.password },
       );
-      expect(selected.sawForm).toBe(true);
+      expect(selected.sawForm).toBe(false);
+      expectNoCode(selected.callback, 'the assignment picker still needs a choice');
+      expect(/<form\b[^>]*\bid=["']assignment-picker["']/i.test(selected.last.text)).toBe(true);
+      const picker = formWith(selected.last, 'org_assignment');
+      if (picker === null) throw new Error('assignment picker missing');
+      expect(picker.method).toBe('post');
+      expect(typeof picker.hidden.assignment_request).toBe('string');
+      const choices = [...selected.last.text.matchAll(/<input\b[^>]*>/gi)]
+        .map((match) => match[0])
+        .filter((tag) => attr(tag, 'name') === 'org_assignment' && attr(tag, 'type') === 'radio' && !/\bdisabled(?:\s|=|>)/i.test(tag));
+      const choice = choices[0] === undefined ? null : attr(choices[0], 'value');
+      expect(typeof choice).toBe('string');
+      expect(String(choice)).toMatch(UUID_PATTERN);
+      const posted = await browser.postForm(picker.action, { ...picker.hidden, org_assignment: String(choice) });
+      const assigned = await afterPost(browser, posted, selecting.redirectUri);
+      expect(assigned.callback?.searchParams.has('code')).toBe(true);
       expect((await codeFlow(browser, { extra: [['prompt', 'consent']] })).sawForm).toBe(false);
     } finally {
       await browser.dispose();
@@ -477,8 +496,10 @@ test.describe('tokens and userinfo', () => {
         // the tenant API takes the token as the same user, with the token's profile (formerly
         // identity/'s @contract "a password sign-in returns a code whose tokens the gateway accepts")
         const identity = await identityOf(request, accessToken);
-        expect(identity.id).toBe(sub);
-        expect(identity.profileId).toBe(decodeJwt(accessToken).claims.profile_id);
+        expect(identity.id).toBe(wire('usr', String(sub)));
+        const profile = decodeJwt(accessToken).claims.profile_id;
+        expect(String(profile)).toMatch(UUID_PATTERN);
+        expect(identity.profileId).toBe(wire('prf', String(profile)));
       }
     } finally {
       await browser.dispose();

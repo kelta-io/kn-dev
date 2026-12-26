@@ -8,6 +8,7 @@ import {
   isRecord, resourcesOf, type ApiResult, type Client,
 } from '../support/authz';
 import { forSlice } from '../support/slices';
+import { storedId } from '../../support/wire';
 import { Socket } from '../../platform/support/realtime';
 import {
   collect, eventsFor, expectRecordEvent, nextSeq, recordFilter, RECORDS_STREAM, run,
@@ -68,11 +69,12 @@ test('P2.14 paired replicas refuse observed loss before revoke and never leak th
     const created = await post(request, clients[0], data.name, { title: 'Committed before observed transport loss' });
     expect(created.status, show(created)).toBe(201);
     const recordId = resourceOf(created).id;
+    const storedRecordId = storedId(data.idPrefix, recordId);
     // Resolve the actual tenant binding from its owned metadata, independent of JWT naming.
-    const rows = await sql("SELECT tenant_id::text FROM collection WHERE id = :'collection'::uuid", { collection: data.id });
+    const rows = await sql("SELECT tenant_id::text FROM collection WHERE id = :'collection'::uuid", { collection: storedId('col', data.id) });
     expect(rows).toHaveLength(1);
     const tenantId = rows[0];
-    const queued = await sql("SELECT count(*) FROM outbox WHERE tenant_id = :'tenant'::uuid AND convert_from(payload, 'UTF8')::jsonb->'payload'->>'recordId' = :'record'", { tenant: tenantId, record: recordId });
+    const queued = await sql("SELECT count(*) FROM outbox WHERE tenant_id = :'tenant'::uuid AND convert_from(payload, 'UTF8')::jsonb->'payload'->>'recordId' = :'record'", { tenant: tenantId, record: storedRecordId });
     expect(queued, 'the committed API write owns one production outbox event while relay is paused').toEqual(['1']);
     await run(NATS_KILL_CMD!);
     brokerStopped = true;
@@ -86,7 +88,7 @@ test('P2.14 paired replicas refuse observed loss before revoke and never leak th
     // Deliberate missing-notification fixture: SQL changes the real input and revision in
     // one transaction while every follower is disconnected. No artificial outbox event is
     // inserted; successful resynchronization must read the authoritative snapshot.
-    const revoked = await sql("BEGIN; WITH removed AS (DELETE FROM profile_object_permission WHERE tenant_id = :'tenant'::uuid AND id = :'grant'::uuid RETURNING 1) SELECT count(*) FROM removed; UPDATE authz_revision SET revision = revision +1, last_xid = pg_current_xact_id(), updated_at = now() WHERE tenant_id = :'tenant'::uuid RETURNING revision; COMMIT;", { tenant: tenantId, grant });
+    const revoked = await sql("BEGIN; WITH removed AS (DELETE FROM profile_object_permission WHERE tenant_id = :'tenant'::uuid AND id = :'grant'::uuid RETURNING 1) SELECT count(*) FROM removed; UPDATE authz_revision SET revision = revision +1, last_xid = pg_current_xact_id(), updated_at = now() WHERE tenant_id = :'tenant'::uuid RETURNING revision; COMMIT;", { tenant: tenantId, grant: storedId('pop', grant) });
     expect(revoked[0]).toBe('1');
     expect(Number(revoked[1])).toBeGreaterThan(0);
     for (const client of clients) {
@@ -113,7 +115,7 @@ test('P2.14 paired replicas refuse observed loss before revoke and never leak th
       expect(answer.code).toBe('FORBIDDEN');
     }
     const published = await collect(RECORDS_STREAM, recordFilter(data.name), start, { expected: 1 });
-    const own = eventsFor(published, recordId);
+    const own = eventsFor(published, storedRecordId);
     expect(own, 'the actual API write survives the relay pause and broker outage').toHaveLength(1);
     expectRecordEvent(own[0], tenantId, data.name);
     const observers: Socket[] = [];

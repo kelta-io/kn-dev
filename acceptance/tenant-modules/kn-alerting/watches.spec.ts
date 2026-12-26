@@ -68,6 +68,7 @@ import {
 import { browserConfigured, portalConfigured, portalUser, signIn, signInPortal, test, uiPath } from '../support/browser';
 import { forSlice } from '../support/slices';
 import { expect } from '../support/test';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   test.describe.configure({ mode: 'serial' });
@@ -482,10 +483,10 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   // -------------------------------------------------------------------------------------------
 
   /** A test package's collection with two dates and its rule on `ruleOn`. */
-  function rulePackage(collection: string, ruleOn: string) {
+  function rulePackage(collection: string, idPrefix: string, ruleOn: string) {
     const field = (name: string) => ({ collectionId: collection, name, fieldType: 'DATE', displayName: name });
     return [
-      recordsFile('collections', [{ name: collection, displayName: 'Acceptance rule items' }]),
+      recordsFile('collections', [{ name: collection, displayName: 'Acceptance rule items', idPrefix }]),
       recordsFile('fields', [field('dateStart'), field('dateEnd')]),
       recordsFile('validation-rules', [
         {
@@ -502,8 +503,10 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   test('a package rule on a collection the package does not create is refused at plan', async ({ request, moduleFixture }) => {
     const id = fixtureModuleId();
     const collection = `${id.replace(/-/g, '_')}_items`;
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
+    const idPrefix = packagePrefix(prefixes, collection);
     const space = moduleFixture.space('p601-foreign-rule');
-    const url = serveTestPackage(space, id, '1.0.0', rulePackage(collection, WATCHES), { system: [], objects: [] });
+    const url = serveTestPackage(space, id, '1.0.0', rulePackage(collection, idPrefix, WATCHES), { system: [], objects: [] });
     const stored = await registerVersion(request, admin, url, VERSIONS);
     try {
       const plan = await planOf(request, admin, { operation: 'install', versionId: stored });
@@ -519,6 +522,8 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
   test('uninstall removes the unedited dates-in-order rule; a deactivated one survives an upgrade', async ({ request, moduleFixture }) => {
     const id = fixtureModuleId();
     const collection = `${id.replace(/-/g, '_')}_items`;
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
+    const idPrefix = packagePrefix(prefixes, collection);
     const space = moduleFixture.space('p601-own-rule');
     const rulesOf = async (): Promise<Resource[]> =>
       (await listed(request, admin, 'validation-rules', `filter[name]=${DATES_RULE}`)).filter(
@@ -529,8 +534,8 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
       if (collectionRows.length === 0) return undefined;
       return (await rulesOf()).find((row) => relatedId(row, 'collectionId') === collectionRows[0].id);
     };
-    const first = await registerVersion(request, admin, serveTestPackage(space, id, '1.0.0', rulePackage(collection, collection), { system: [], objects: [] }), VERSIONS);
-    const second = await registerVersion(request, admin, serveTestPackage(space, id, '1.0.1', rulePackage(collection, collection), { system: [], objects: [] }), VERSIONS);
+    const first = await registerVersion(request, admin, serveTestPackage(space, id, '1.0.0', rulePackage(collection, idPrefix, collection), { system: [], objects: [] }), VERSIONS);
+    const second = await registerVersion(request, admin, serveTestPackage(space, id, '1.0.1', rulePackage(collection, idPrefix, collection), { system: [], objects: [] }), VERSIONS);
     let installed: string | null = null;
     try {
       // Installed and unedited: the uninstall removes it with the package.

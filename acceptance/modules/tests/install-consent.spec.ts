@@ -82,6 +82,7 @@ import {
 import { principalClient } from '../support/principals';
 import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 // ---------------------------------------------------------------------------------------------
 // Package files (spec C6, C7: `records/<type>.json` are the items of config type `<type>`)
@@ -91,8 +92,8 @@ function records(type: string, rows: readonly Json[]): TreeFile {
   return { path: `records/${type}.json`, content: `${JSON.stringify({ collection: type, records: rows }, null, 2)}\n` };
 }
 
-function collectionRow(name: string, displayName = `Acc ${name}`): Json {
-  return { name, displayName };
+function collectionRow(name: string, idPrefix: string, displayName = `Acc ${name}`): Json {
+  return { name, displayName, idPrefix };
 }
 
 function fieldRow(collection: string, name: string): Json {
@@ -255,9 +256,10 @@ async function provenanceOf(request: APIRequestContext, type: string, key: strin
 }
 
 /** Creates a collection as the admin, with one `STRING` field `label`; returns its ids. */
-async function scratchWithField(request: APIRequestContext): Promise<{ id: string; name: string; fieldId: string }> {
+async function scratchWithField(request: APIRequestContext): Promise<{ id: string; name: string; fieldId: string; idPrefix: string }> {
   const name = collectionName();
-  const collection = await create(request, admin, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+  const prefixes = await packagePrefixes(request, admin, call, [name]);
+  const collection = await create(request, admin, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix: packagePrefix(prefixes, name) });
   expect(collection.status, show(collection)).toBe(201);
   const id = resourceOf(collection).id;
   made.row(`/api/collections/${id}?confirmDestructive=true`);
@@ -272,7 +274,7 @@ async function scratchWithField(request: APIRequestContext): Promise<{ id: strin
   expect(field.status, show(field)).toBe(201);
   const ready = await until(() => call(request, admin, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name, fieldId: resourceOf(field).id };
+  return { id, name, fieldId: resourceOf(field).id, idPrefix: String(resourceOf(collection).attributes.idPrefix) };
 }
 
 /** Writes one record into user collection `name` as the admin, once its route answers. */
@@ -357,10 +359,11 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const collection = collectionName();
     const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-plan');
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
     const served = await serve(request, moduleFixture, base, {
       id,
       packageFiles: [
-        records('collections', [collectionRow(collection)]),
+        records('collections', [collectionRow(collection, packagePrefix(prefixes, collection))]),
         records('fields', [fieldRow(collection, 'title')]),
         records('permissions', [permissionRow(permission)]),
       ],
@@ -574,7 +577,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const scratch = await scratchWithField(request);
     await hideFromAdmin(request, scratch.fieldId);
     const served = await serve(request, moduleFixture, null, {
-      packageFiles: [records('collections', [collectionRow(scratch.name)])],
+      packageFiles: [records('collections', [collectionRow(scratch.name, scratch.idPrefix)])],
       grants: [{ collection: scratch.name, actions: ['read', 'edit'] }],
     });
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
@@ -591,10 +594,11 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     // A complete definition, so the version passes spec p4/01's structural check and the plan
     // refuses the type.
     const defined = collectionName();
+    const prefixes = await packagePrefixes(request, admin, call, [defined]);
     const definition: TreeFile = {
       path: `collections/${defined}.json`,
       content: `${JSON.stringify(
-        { name: defined, displayName: 'A packaged definition', table: defined, fields: [{ name: 'label', type: 'STRING' }] },
+        { name: defined, displayName: 'A packaged definition', idPrefix: packagePrefix(prefixes, defined), table: defined, fields: [{ name: 'label', type: 'STRING' }] },
         null,
         2,
       )}\n`,
@@ -636,9 +640,10 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
   test('a row another package owns is a conflict', async ({ request, moduleFixture }) => {
     // spec C8: another module's collection is never adopted
     const shared = collectionName();
-    const first = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared)])] });
+    const prefixes = await packagePrefixes(request, admin, call, [shared]);
+    const first = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared, packagePrefix(prefixes, shared))])] });
     await install(request, first.versionId);
-    const second = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared)])] });
+    const second = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared, packagePrefix(prefixes, shared))])] });
     const plan = await planOf(request, admin, { operation: 'install', versionId: second.versionId });
     expectFinding(blockersOf(plan), 'MODULE_PACKAGE_CONFLICT', { meta: { type: 'collections', key: shared, owner: `module:${first.id}` } });
   });
@@ -675,9 +680,10 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const collection = collectionName();
     const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-install');
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
     const served = await serve(request, moduleFixture, base, {
       id,
-      packageFiles: [records('collections', [collectionRow(collection)]), records('permissions', [permissionRow(permission)])],
+      packageFiles: [records('collections', [collectionRow(collection, packagePrefix(prefixes, collection))]), records('permissions', [permissionRow(permission)])],
       grants: [{ collection, actions: ['read', 'create'] }],
       system: [permission],
     });
@@ -736,7 +742,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const scratch = await scratchWithField(request);
     const before = await collectionNamed(request, scratch.name);
     const served = await serve(request, moduleFixture, null, {
-      packageFiles: [records('collections', [collectionRow(scratch.name, 'The module would rename it')])],
+      packageFiles: [records('collections', [collectionRow(scratch.name, scratch.idPrefix, 'The module would rename it')])],
       grants: [{ collection: scratch.name, actions: ['read'] }],
     });
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
@@ -888,11 +894,12 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     // spec R10, C24
     const edited = collectionName();
     const untouched = collectionName();
+    const prefixes = await packagePrefixes(request, admin, call, [edited, untouched]);
     const base = moduleSpace(moduleFixture, 'p403-upgrade');
     const id = moduleId();
     const v1 = await serve(request, moduleFixture, base, {
       id,
-      packageFiles: [records('collections', [collectionRow(edited, 'Edited one'), collectionRow(untouched, 'Untouched one')])],
+      packageFiles: [records('collections', [collectionRow(edited, packagePrefix(prefixes, edited), 'Edited one'), collectionRow(untouched, packagePrefix(prefixes, untouched), 'Untouched one')])],
     });
     const installId = await install(request, v1.versionId);
     await awaitActive(request, installId);
@@ -905,7 +912,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const v2 = await serve(request, moduleFixture, base, {
       id,
       version: '1.1.0',
-      packageFiles: [records('collections', [collectionRow(edited, 'Edited two'), collectionRow(untouched, 'Untouched two')])],
+      packageFiles: [records('collections', [collectionRow(edited, packagePrefix(prefixes, edited), 'Edited two'), collectionRow(untouched, packagePrefix(prefixes, untouched), 'Untouched two')])],
     });
     const upgrading: PlanRequest = { operation: 'upgrade', installId, versionId: v2.versionId };
     const plan = await planOf(request, admin, upgrading);
@@ -931,10 +938,11 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     // spec C24
     const dropped = collectionName();
     const edited = collectionName();
+    const prefixes = await packagePrefixes(request, admin, call, [dropped, edited]);
     const id = moduleId();
     const v1 = await serve(request, moduleFixture, null, {
       id,
-      packageFiles: [records('collections', [collectionRow(dropped), collectionRow(edited)])],
+      packageFiles: [records('collections', [collectionRow(dropped, packagePrefix(prefixes, dropped)), collectionRow(edited, packagePrefix(prefixes, edited))])],
     });
     const installId = await install(request, v1.versionId);
     const target = await collectionNamed(request, edited);
@@ -1075,9 +1083,10 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const empty = collectionName();
     const filled = collectionName();
     const edited = collectionName();
+    const prefixes = await packagePrefixes(request, admin, call, [empty, filled, edited]);
     const served = await serve(request, moduleFixture, null, {
       packageFiles: [
-        records('collections', [collectionRow(empty), collectionRow(filled), collectionRow(edited)]),
+        records('collections', [collectionRow(empty, packagePrefix(prefixes, empty)), collectionRow(filled, packagePrefix(prefixes, filled)), collectionRow(edited, packagePrefix(prefixes, edited))]),
         records('fields', [fieldRow(filled, 'label')]),
       ],
     });
@@ -1106,8 +1115,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
   test("removing the module's data needs allowDestructive", async ({ request, moduleFixture }) => {
     // spec C28
     const filled = collectionName();
+    const prefixes = await packagePrefixes(request, admin, call, [filled]);
     const served = await serve(request, moduleFixture, null, {
-      packageFiles: [records('collections', [collectionRow(filled)]), records('fields', [fieldRow(filled, 'label')])],
+      packageFiles: [records('collections', [collectionRow(filled, packagePrefix(prefixes, filled))]), records('fields', [fieldRow(filled, 'label')])],
     });
     const installId = await install(request, served.versionId);
     await addRecord(request, filled);
@@ -1130,9 +1140,10 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const collection = collectionName();
     const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-uninstall');
+    const prefixes = await packagePrefixes(request, admin, call, [collection]);
     const served = await serve(request, moduleFixture, base, {
       id,
-      packageFiles: [records('collections', [collectionRow(collection)]), records('permissions', [permissionRow(permission)])],
+      packageFiles: [records('collections', [collectionRow(collection, packagePrefix(prefixes, collection))]), records('permissions', [permissionRow(permission)])],
       grants: [{ collection, actions: ['read'] }],
       system: [permission],
     });

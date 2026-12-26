@@ -1,7 +1,7 @@
 /** Draft P2/31 plan contracts. Real Next HTTP against a stack; nothing here runs until the slice lands. */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, show, uniqueName, type Client } from '../support/api';
-import { createCollection, createField, createRecord, dropCollection, fieldItem, fieldKey, withEnvironmentValue, type Built } from '../support/fixtures';
+import { collectionItem, createCollection, createField, createRecord, dropCollection, fieldItem, fieldKey, withEnvironmentValue, type Built } from '../support/fixtures';
 import { added, authored, encodeKey, exportTree, MANIFEST, plan, planOf, planRaw, step, withItem, without, type TreeFile } from '../support/tree';
 import { forSlice } from '../support/slices';
 
@@ -114,7 +114,7 @@ test.describe('plan', forSlice('p2/31'), () => {
   test('steps follow dependency order', async ({ request }) => {
     const other = uniqueName();
     let files = authored(await exportTree(request));
-    files = added(files, 'collections', other, { name: other, displayName: other });
+    files = added(files, 'collections', other, await collectionItem(request, other));
     files = added(files, 'fields', fieldKey(other, 'title'), fieldItem(other, 'title'));
     const found = await plan(request, files);
     const position = (type: string, key: string) => found.steps.findIndex((entry) => entry.type === type && entry.key === key);
@@ -241,7 +241,7 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test('a path that disagrees with its key is refused', async ({ request }) => {
-    const files = added(authored(await exportTree(request)), 'collections', uniqueName(), { name: uniqueName(), displayName: 'x' });
+    const files = added(authored(await exportTree(request)), 'collections', uniqueName(), await collectionItem(request, uniqueName(), { displayName: 'x' }));
     errorWithCode(await planRaw(request, files, { mode: 'full' }), 422, 'TREE_INVALID');
   });
 

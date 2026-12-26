@@ -801,7 +801,7 @@ async fn pat_binding(h: &Harness, tenant: &T, id: &str) -> (Option<Uuid>, Option
         "SELECT org_node_id, org_assignment_id, revoked_at IS NOT NULL FROM personal_access_token WHERE tenant_id = $1 AND id = $2::uuid",
     )
     .bind(tenant.uuid())
-    .bind(id)
+    .bind(crate::testing::parse_any(id).unwrap())
     .fetch_one(&mut admin)
     .await
     .unwrap()
@@ -860,6 +860,30 @@ async fn the_admin_route_binds_an_assignment_of_the_owner(pool: PgPoolOptions, c
     let id = body["data"]["id"].as_str().unwrap().to_owned();
     let root = h.root_of(t, member).await;
     assert_eq!(pat_binding(&h, t, &id).await, (Some(t.uuid()), Some(root), false));
+    // Body wire IDs are checked at their linkage pointer before assignment ownership is
+    // resolved. An exact bare or wrong-prefix assignment must not mint a token.
+    let owner_wire = h.registry.prefixes().wire("users", &member.to_string());
+    let exact_path = format!("/{}/api/admin/users/{owner_wire}/tokens", t.slug);
+    for (invalid, reason) in [
+        (below.to_string(), "bareUuid"),
+        (h.registry.prefixes().wire("users", &below.to_string()), "wrongIdPrefix"),
+        ("bad-id".into(), "malformed"),
+    ] {
+        let mut named = mint("invalid");
+        named["data"]["relationships"] = json!({"orgAssignment":{"data":{"type":ASSIGNMENTS,"id":invalid}}});
+        let (status, bad) = read(
+            h.send_exact(Method::POST, &exact_path, t, Some(t.admin), Some(named))
+                .await,
+        )
+        .await;
+        assert_eq!((status, code(&bad)), (StatusCode::BAD_REQUEST, "INVALID_ID"));
+        assert_eq!(
+            bad["errors"][0]["source"]["pointer"],
+            "/data/relationships/orgAssignment/data/id"
+        );
+        assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+        assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "oas");
+    }
     // Another user's assignment is not the owner's.
     let admins = h.root_of(t, t.admin).await;
     let mut foreign = mint("foreign");

@@ -1,11 +1,21 @@
 {
   "active": true,
   "captureGeo": false,
+  "composer": [],
+  "deprecated": false,
   "displayName": "Tasks",
+  "erasureDeleteAllowed": true,
   "flowAccess": "write",
+  "idPrefix": "tas",
+  "inNewMenu": false,
+  "keyFields": [],
   "name": "tasks",
   "ownerScope": "NONE",
   "ownerScopeReads": true,
+  "rangeKeys": [],
+  "relatedLists": [],
   "trackHistory": false,
+  "treeReads": "down",
+  "treeScope": "node",
   "uniqueConstraints": []
 }

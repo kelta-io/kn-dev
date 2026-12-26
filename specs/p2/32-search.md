@@ -1,5 +1,7 @@
 # P2.32 — Search
 
+> **Current contract:** [P10/09 R11 and R19](../p10/09-wire-ids.md) register `six_` IDs for search-index status, using the collection’s stored UUID, and `sri_` IDs for reindex jobs and their linkage. The original collection and job UUID descriptions in §9.7 refer to those stored identities.
+
 > **Status:** 🟢 Built in kn-protocol (#126), kn-sdk-web (#58), kn-shell (#57, #61, #63) and kn-core
 > (#143, migration `0043_search.sql`, release v0.32.0). On a local all-in-one test stack on 2026-11-07,
 > with `kn` patched to kn-core #143 and kn-sdk-rust v0.22.1 and kn-shell `91ac320`, every `@p2-32`

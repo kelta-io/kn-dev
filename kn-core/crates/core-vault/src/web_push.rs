@@ -197,6 +197,23 @@ mod tests {
         let auth = URL_SAFE_NO_PAD.encode([5; 16]);
         let allowed = vec!["https://push.example.test".into()];
         let endpoint = "https://push.example.test/subscription/private-token";
+        assert!(Subscription::valid_format(endpoint, point, &auth));
+        // Structural parsing never proves authorization: an unapproved but well-shaped origin
+        // still cannot produce a Subscription usable by the registry or transport.
+        assert!(Subscription::valid_format(
+            "https://unapproved.example.test/t",
+            point,
+            &auth
+        ));
+        assert!(
+            Subscription::checked(
+                "https://unapproved.example.test/t".into(),
+                point.into(),
+                auth.clone(),
+                &allowed
+            )
+            .is_none()
+        );
         let valid = Subscription::checked(endpoint.into(), point.into(), auth.clone(), &allowed).unwrap();
         assert_eq!(valid.endpoint().expose(), endpoint);
         let normalized = Subscription::checked(
@@ -323,34 +340,11 @@ impl Subscription {
         let endpoint = kn_config::Secret::new(endpoint);
         let p256dh = kn_config::Secret::new(p256dh);
         let auth = kn_config::Secret::new(auth);
-        let text = endpoint.expose();
-        if text.len() > 2048 || text.chars().any(char::is_control) || text.contains('\\') {
-            return None;
-        }
-        let (_, remainder) = text.split_once("://")?;
-        let authority = remainder.split(['/', '?', '#']).next()?;
-        if authority.is_empty() || authority.contains('@') {
-            return None;
-        }
-        let url = Url::parse(text).ok()?;
-        if url.scheme() != "https"
-            || !matches!(url.host(), Some(Host::Domain(_)))
-            || url.port().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
-            || !approved_origins
-                .iter()
-                .any(|approved| origin(approved) && *approved == url.origin().ascii_serialization())
+        let url = Self::validated_url(endpoint.expose(), p256dh.expose(), auth.expose())?;
+        if !approved_origins
+            .iter()
+            .any(|approved| origin(approved) && *approved == url.origin().ascii_serialization())
         {
-            return None;
-        }
-        public_key(p256dh.expose())?;
-        if auth.expose().len() != 22 {
-            return None;
-        }
-        let bytes = URL_SAFE_NO_PAD.decode(auth.expose()).ok().map(Zeroizing::new)?;
-        if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&*bytes) != *auth.expose() {
             return None;
         }
         Some(Self {
@@ -359,6 +353,42 @@ impl Subscription {
             auth,
         })
     }
+    /// Checks only the closed subscription format for API validation. This grants no provider
+    /// approval or egress authorization and does not construct a usable subscription.
+    pub fn valid_format(endpoint: &str, p256dh: &str, auth: &str) -> bool {
+        Self::validated_url(endpoint, p256dh, auth).is_some()
+    }
+
+    fn validated_url(endpoint: &str, p256dh: &str, auth: &str) -> Option<Url> {
+        if endpoint.len() > 2048 || endpoint.chars().any(char::is_control) || endpoint.contains('\\') {
+            return None;
+        }
+        let (_, remainder) = endpoint.split_once("://")?;
+        let authority = remainder.split(['/', '?', '#']).next()?;
+        if authority.is_empty() || authority.contains('@') {
+            return None;
+        }
+        let url = Url::parse(endpoint).ok()?;
+        if url.scheme() != "https"
+            || !matches!(url.host(), Some(Host::Domain(_)))
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        public_key(p256dh)?;
+        if auth.len() != 22 {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(auth).ok().map(Zeroizing::new)?;
+        if bytes.len() != 16 || URL_SAFE_NO_PAD.encode(&*bytes) != auth {
+            return None;
+        }
+        Some(url)
+    }
+
     /// The endpoint; only a validated, pinned egress transport may consume it.
     pub fn endpoint(&self) -> &kn_config::Secret<String> {
         &self.endpoint

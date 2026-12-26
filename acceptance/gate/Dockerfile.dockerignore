@@ -22,6 +22,7 @@ schemas/*
 # The tree table the org-tree tagging sweep reads (spec p9/04 R6).
 !kn-protocol
 kn-protocol/*
+!kn-protocol/ids.yaml
 !kn-protocol/generated
 kn-protocol/generated/*
 !kn-protocol/generated/tree-operations.json
