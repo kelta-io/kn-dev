@@ -6,6 +6,8 @@
 
 ## 1. Scope
 
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment. Public browser enrollment and provider enablement remain pending.
+
 `notify.push`, `alerting.availability-matcher`. Browser subscriptions are real tenant data and
 must either continue with their original VAPID key or explicitly re-enroll; the converter may not
 pretend that dropping those devices is a complete migration. A browser app asks for user consent,
