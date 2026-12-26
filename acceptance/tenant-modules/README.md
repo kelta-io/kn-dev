@@ -66,10 +66,7 @@ The P6/13 cases (`kn-alerting/wins-target-resolution.spec.ts`, 11 cases) are sta
 kn-alerting 0.3.0 release. They require `KN_ALERTING_P6_13=1`, `KN_PHASE=6`, `KN_SLICES=p6/13`
 (for a focused run), `KN_ALERTING_URL`, platform and both tenant fixtures. The suite verifies the
 registered version is exactly 0.3.0, creates tenant-owned member profiles with an explicit wins
-read grant and both route permissions, and removes synthetic module data on uninstall. The current
-Phase 6 gate selects the 0.2.3 cases only. Enable the new cases in the alerting group together with
-its audited module image pin, previous-module pin (0.2.3), conformance report/count and group count. No P6/13 production gate
-evidence exists until that pair is actually run.
+read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects these 11 cases with the prior 70 cases, plus 47 expected conformance passes, using the reviewed 0.3.0 module image and 0.2.3 previous-module fixture. P6/13 production gate evidence requires the actual paired runs.
 
 The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
 credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)

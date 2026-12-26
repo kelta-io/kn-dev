@@ -439,8 +439,8 @@ case "$suite" in
     admin_a; platform; tenant_b
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
     export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
-    # The P6.13 cases are enabled in the reviewed 0.3.0 pin and gate-list change.
-    export KN_ALERTING_P6_13=0
+    # The Phase 6 alerting group uses the reviewed 0.3.0 module.
+    export KN_ALERTING_P6_13=1
     export KN_SUPPORT_URL=http://kn-support:8080 KN_BILLING_URL=http://kn-billing:8080
     # kn-campaigns (spec p6/08 C23), the `campaigns` group's module (spec p6/11 C9).
     export KN_CAMPAIGNS_URL=http://kn-campaigns:8080
