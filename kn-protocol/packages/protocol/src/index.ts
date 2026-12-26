@@ -1743,13 +1743,13 @@ export type SearchHit = {
 /**
  * Search index status v1 (search-indexes)
  *
- * One `search-indexes` resource of `GET /api/admin/search-indexes` (kn-dev spec p2/32 → §9.7, §9.8, R12, C16): the index status of one active user collection, `id` the collection's id. The counts are the last finished coverage check's (`search_coverage`), never a partial walk; `failedRecords` counts the collection's capped `search_retry` rows. `checkedAt` is null until the first check finishes. `reindex` is the collection's active `search-reindexes` job, or null. `$defs/list` is the answer, with `meta.totalIndexed` the sum of `indexedRecords`.
+ * One `search-indexes` resource of `GET /api/admin/search-indexes` (kn-dev spec p2/32 → §9.7, §9.8, R12, C16): the index status of one active user collection, `id` the registered `six_` wire ID derived from the collection's stored UUID. The counts are the last finished coverage check's (`search_coverage`), never a partial walk; `failedRecords` counts the collection's capped `search_retry` rows. `checkedAt` is null until the first check finishes. `reindex` is the collection's active `search-reindexes` job, or null. `$defs/list` is the answer, with `meta.totalIndexed` the sum of `indexedRecords`.
  *
  * Source: `schemas/core/search-index.v1.schema.json`.
  */
 export type SearchIndex = {
   type: "search-indexes";
-  /** The collection's id. */
+  /** The search-indexes wire ID for the collection's stored UUID. */
   id: string;
   attributes: SearchIndexAttributes;
   relationships: {
