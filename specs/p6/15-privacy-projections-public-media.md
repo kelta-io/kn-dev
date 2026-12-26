@@ -155,9 +155,14 @@ the policy/intake fails closed. Guest read of the media record and the catalog r
 on publication and every content/list read. The policy validator checks effective Guest field permissions. The first bounded media collection can expose only its catalog LOOKUP and explicitly approved core id/audit metadata; all other custom fields are hidden to Guest. Core already hides creator/updater user references. Keep raw captions, filenames, attachment/publication ids and private source observations out of Guest-readable data fields. Pending guest records
 are never inserted into the Guest-visible media collection.
 
-Derive the policy's immutable structural binding and revision from the authoritative resolved
-tenant setting, collection/field ids and effective authorization/schema generation. All checks
-read the durable current head and use the normal Guest bundle convergence fence. No positive authorization cache may outlive a policy/grant revoke. A stale/unknown revision fails closed.
+Derive the policy's immutable structural binding and durable monotonic generation from the
+authoritative resolved tenant setting, collection/field ids and effective authorization/schema head.
+A configuration hash alone does not establish its epoch. Bind every intent and publication receipt
+to the original authorized policy generation, tenant and route. An intake disable→enable, structural
+binding change or A→B→A update cannot revive invalidated intents or structural public bindings;
+require fresh approval where the binding changed. Terminal cancellation and revocation never reopen.
+All checks read the durable current head and use the normal Guest bundle convergence fence. No
+positive authorization cache may outlive a policy/grant revoke. A stale/unknown generation fails closed.
 
 ### B3. Exact native routes and configuration of public admission
 
@@ -216,14 +221,18 @@ Declare a native distribution-only manifest capability for this contract, scoped
 nor let an ordinary module invoke the new path. New native internal capability endpoint
 `POST /internal/modules/kn-files/public-media` is behind the existing internal token **and**
 verified forwarded native module-call assertion. A closed union of operations binds the
-specific signed route key, htm/htu, tenant/slug, current routability, distribution version and
-capability. The internal token is not a principal. Reject non-kn-files audience/sub,
-expired/bad assertion, ports/jobs/other routes, unauthenticated calls and supplied user or
-tenant fields. Public operations require no signed caller and a signed public client. Moderator
+specific signed route key, original signed `route.url`, htm/htu (including method and query),
+tenant/slug, current routability, distribution version and capability. The internal token is not a
+principal. Require exact native audience `kn-native://kn-files` and subject `kn-files`; reject
+installed-native or other audience/subject,
+expired/bad assertion, ports, jobs other than the exact signed native `kn-files.sweep`
+operations below, other routes, unauthenticated calls and supplied user or tenant fields. Public operations require no signed caller and a signed public client. Moderator
 operations require the signed actual member + node/assignment (normal core user checks), never
 accept a claimed moderator id. For intake bind the exact original public JSON body to its
-signed body hash and validate the closed input again in core. For finalize use the exact
-signed upload-id path and immutable reservation receipt. The completion secret is consumed
+signed body hash and validate the closed input again in core. For finalize use the exact signed upload-id path and immutable reservation receipt. For
+moderation, verify the bounded original decision body against the native signed body digest
+before strict parsing; require the same upload path and decision. A rejection never authorizes
+commit or approval. The completion secret is consumed
 only by files, never forwarded to core or stored in a record. Core needs no arbitrary private
 record read and returns bounded decisions/typed ids, not record bodies.
 
@@ -257,9 +266,16 @@ The operations are:
   collection/catalog query. It cannot ask about an arbitrary record or choose a new
   binding. Return allow/deny only, no record attributes or owner exemption.
 - `cancel`/reconcile only for the matching failed, expired or revoked reservation, with
-  narrow typed state transitions and the sweep's signed native job capability if needed.
-  A sweep must not create or publish a record. A failed cross-service response is resolved by
-  a fresh receipt read and the same transition, not a fresh create or arbitrary record lookup.
+  narrow typed state transitions. The exact native `kn-files.sweep` job may cancel or reconcile a
+  receipt, never create or publish a record. A failed cross-service response is resolved by a fresh
+  receipt read and the same transition.
+- `compensatePristine` only for that signed sweep job and its exact committed receipt. Independently
+  establish terminal, nonpublic Files state and the original reserved Core-created media row and
+  revision. Under its receipt lock verify the row is pristine, still at the committed revision and
+  never published; remove that exact row through the reviewed receipt-scoped compensation path,
+  with immutable audit and receipt completion. Absent rows replay safely. Any changed row, unknown
+  state, different parent/receipt or unavailable authoritative proof requires operator disposition.
+  The body carries no row id, arbitrary delete target or member publication authority.
 
 The internal endpoint accepts a closed discriminated body with `assertion` and
 `operation` plus exactly the operation's members below (64 KiB cap including the existing
@@ -271,12 +287,13 @@ stored receipt. JSON responses are no-store. Distinguish malformed/foreign asser
 | Operation | Remaining members and exact response |
 |---|---|
 | `reserve` | `{uploadId,attachmentId,publicId,body}`, where body is base64url of the exact signed intake bytes (maximum 16 KiB decoded). All ids are native-generated. Recheck the body digest and fixed create admission. Return the immutable `{uploadId,receiptId,mediaRecordId,collectionId,catalogRecordId,policyRevision,expiresAt}` for the selected tenant only. |
-| `commit` | `{uploadId,receiptId,verified:{attachmentId,size,sha256,contentType,etag}}`. Resolve all collection, catalog, public and record ids from the reservation, and compare verified original size/digest/type to the immutable intent. Return the stored `{mediaRecordId,publicId}`. Only the exact completion or approval route may commit its own upload id. |
+| `commit` | `{uploadId,receiptId,verified:{attachmentId,size,sha256,contentType,etag}}` on automatic completion; on a moderated commit add `body`, the base64url exact signed moderator approval JSON (maximum 16 KiB decoded). Verify its signed digest, closed decision (`approve`) and exact upload path before any Guest create. Resolve all collection, catalog, public and record ids from the reservation, and compare verified original size/digest/type to the immutable intent. Return the stored `{mediaRecordId,publicId}`. Only the exact completion or approval route may commit its own upload id. |
 | `registerPublication` | `{uploadId,publicId,attachmentId,collection,record,catalogKey,body}` from the signed member publication POST. Validate the original base64url signed input body and resolve the actual catalog relationship. Persist its exact private binding and awaiting/authorized state based on policy mode. Return `{receiptId,publicId,policyRevision,state}`. It never creates a media row or returns arbitrary record contents. |
 | `reviewIntent` | `{uploadIds:[…]}`, exactly one matching the signed moderator review-content path or at most 50 already reserved for the signed review-list collection. Resolve only known private media intents and require the signed member's setup and files permissions and current catalog/parent scope. Return allow/deny per upload id; only files may retrieve the matching private review bytes. |
-| `approvePublication` | `{uploadId,receiptId,decision}` for a signed moderator approval/rejection of the pre-existing member intent. The exact upload id is in the signed path and the decision is in the signed request body. Recheck moderator and current Guest readability, then return the same binding's authorized/rejected state without changing the ids. A guest intent instead uses its `commit`/cancel operation. |
+| `approvePublication` | `{uploadId,receiptId,body}` for a signed moderator approval/rejection of the pre-existing member intent. Decode the bounded original signed decision bytes (maximum 16 KiB), verify the digest and exact signed upload path, then strictly parse the closed `approve` or `reject` decision. Recheck moderator and current Guest readability, then return the same binding's authorized/rejected state without changing the ids. A guest intent instead uses its `commit`/cancel operation. |
 | `readPublishedParent` | `{publicIds:[…]}`, exactly one matching the signed content path or at most 50 within the signed list query's collection/catalog key. Resolve the stored bindings internally. Return `{records:[{publicId,allowed}]}`; a missing entry is denied. No client-supplied parent or owner reference. |
-| `cancel` | `{uploadId,receiptId}` for its matching failed/expired/rejected intent, exact signed completion, moderation/cleanup route or native `kn-files.sweep` job. Return a safe terminal state. No record creation, public lookup or arbitrary delete operation from a job. |
+| `cancel` | `{uploadId,receiptId}` for the matching failed/expired/rejected intent, exact signed completion, cleanup route or native `kn-files.sweep` job. A moderator rejection additionally carries the bounded original signed decision body, verified as `reject` against the signed digest and path. No completion secret is forwarded. Return a safe terminal state. No record creation, public lookup or arbitrary delete operation from a job. |
+| `compensatePristine` | `{uploadId,receiptId}` only under the exact signed native `kn-files.sweep` job. Verify the matching committed receipt, terminal nonpublic Files state and unchanged, never-published original row/revision as above. Audit and mark the receipt atomically. Return its verified terminal state; an uncertain or changed row refuses automated compensation. |
 | `revokePublication` | `{publicId}` for the exact signed required DELETE, or the scoped sweeper handling a proven parent deletion/expiry. Mark its binding terminal; return safe terminal state. Files closes the public link immediately even if this idempotent receipt reconciliation must retry. |
 
 Place any durably reserved core identity in a private tenant-scoped receipt table and use
@@ -460,9 +477,9 @@ and not again at completion/approval, including an intake rejected after edge ad
 |---|---|
 | Default/consent and partial rollout | Draft default-closed and independent flags cases. Unauthenticated write to protected policy, ordinary PAT/delegated or unauthorized member denied, policy change and re-enable receipt, malformed type/limits/cross-tenant field/owner reference and required hidden field refused, ordinary Guest create cannot mint public link. Old files/core/edge version and missing profile/capability/guard fail closed under dedicated mixed-version gate fixture. New release with empty policy changes no existing private route. |
 | Native signed boundary and tenant scope | Draft wrong-secret/wrong-tenant/forged field/cross-key/ordinary private access cases. Unit assertion vectors for missing or invalid internal token, wrong native audience/sub, non-native install, other route/method/path, replay, caller/tenant/client spoof, stale signature/head and non-root route. Exact header profile cannot be chosen by another module or a metadata route. |
-| Intake and limits | Draft concurrent pending/attempt and Guest-budget tests. Dedicated fresh-tenant ledger proves intake consumes one record attempt, completion/approval only call budget, prior failure charged, daily UTC reset, byte and tenant quota ceiling, in-flight cap and lost/delayed ledger response deny. Stale policy revision, invalid current binding and Guest field/row revocation stop completion. |
-| Storage/finalize | Draft real valid PNG, wrong/missing bytes, immutable PUT and type mismatch cases. Fake-store tests for no checksum/header, malformed image, ETag/conditional GET mismatch with same size, late PUT after cancellation, lost HEAD and interruption/restart. Expired completion and moderation intents stay unpublished. Sweep removes reservation/object only after PUT expiry. Core receipt replay after a lost commit, files failure after core commit, concurrent finalize/approve/revoke and exact orphan compensation all reconcile. |
-| Read/moderation/revocation | Draft browser image, moderated review/revoke, grant revoke, signed existing publication/delete and private signed download cases. Metadata list excludes pending/private/revoked items on every page, wrong/foreign publicId gives same 404, no store redirect/link, no CORS credentials, no private fields/log values. Policy read disabled or type/size/cross-collection binding changed refuses immediately. No cached page/next link or previous content URL bypasses current check. Streaming truncation/length limits never report a short success. Signed private download continues same-origin/attachment. |
+| Intake and limits | Draft concurrent pending/attempt and Guest-budget tests. Dedicated fresh-tenant ledger proves intake consumes one record attempt, completion/approval only call budget, prior failure charged, daily UTC reset, byte and tenant quota ceiling, in-flight cap and lost/delayed ledger response deny. Stale or unavailable policy generation, A→B→A, disable→enable, terminal canceled/revoked receipts, invalid current binding and Guest field/row revocation stop completion. Structural binding changes require fresh approval. |
+| Storage/finalize | Draft real valid PNG, wrong/missing bytes, immutable PUT and type mismatch cases. Fake-store tests for no checksum/header, malformed image, ETag/conditional GET mismatch with same size, late PUT after cancellation, lost HEAD and interruption/restart. Expired completion and moderation intents stay unpublished. Sweep removes reservation/object only after PUT expiry. Core receipt replay after a lost commit, files failure after core commit, concurrent finalize/approve/revoke and receipt-scoped pristine orphan compensation all reconcile. Reject altered signed decision bodies, reject→approve substitutions, unrelated sweep receipts, and compensation of a changed or ever-published record. Metadata-bearing fixtures cover every enabled PNG/JPEG/GIF/WebP type, animation and decompression/encoded-output limits, conditional source/derivative replacement and exact original download digest. |
+| Read/moderation/revocation | Draft browser image, moderated review/revoke, grant revoke, signed existing publication/delete and private signed download cases. Metadata list excludes pending/private/revoked items on every page, wrong/foreign publicId gives same 404, no store redirect/link, no CORS credentials, no private fields/log values. Policy read disabled or type/size/cross-collection binding changed refuses immediately. A later identical config cannot reauthorize a canceled, revoked or structurally invalidated binding. No cached page/next link or previous content URL bypasses current check. Streaming truncation/length limits never report a short success. Signed private download continues same-origin/attachment. |
 | Migration and rollout | R12 fixture byte/hash/type/dimension and provenance reconciliation, missing/unsafe object and source consent dispositions, isolated no-public rehearsal. Re-run p2/25 guest/field/owner tests, p6/04 attachments, existing p4/06/p4/16 module proxy/header vectors and the exact new native capability under all-in-one and split. Accepted gate reports no applicable skip. |
 
 The separate draft `acceptance/platform-modules/drafts/public-media.spec.ts` is outside the
@@ -474,12 +491,19 @@ setup and expected case counts are checked, and no applicable case is silently s
 
 Craig approved the metadata-stripped public derivative, with the exact verified upload retained
 privately. Require intentional, scoped publication consent; a past anonymous upload does not
-establish consent. Use a bounded decoder/encoder and a separate private storage key, verified
-digest, type, size, ETag, publication receipt, cleanup and quota accounting for the immutable
-derivative. Strip embedded metadata under the reviewed policy. A signed, authorized private
-download continues to serve the exact verified original bytes. Apply the public route, policy,
+establish consent. Decode the complete source under an original ETag-conditioned read, verifying
+its exact size and SHA-256. Derive public output solely from decoded pixels and explicitly safe
+framing fields, including bounded animation timing where supported. Discard original ancillary
+chunks, EXIF, XMP, ICC, comments, application data and trailing data. Keep encoded/decoded
+allocations, frame and pixel totals, worker concurrency and output bytes inside the reviewed
+limits, with a deadline that stops or safely bounds the underlying work. Refuse unsupported or
+unsafe variants. Store the immutable derivative under a separate private storage key with its own
+verified digest, type, size, ETag, receipt and cleanup; reserve and account for the original and
+derivative bytes atomically within current tenant and publication limits. Conditional verification
+binds both source and derivative versions. A signed, authorized private download continues to
+serve the exact verified original bytes. Apply the public route, policy,
 authorization, intent, expiry, isolation and revocation contract above to the derivative.
-Implementation, independent security review and gate evidence are pending.
+Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. Implementation and gate evidence are pending.
 
 ## 4. Review decisions
 
