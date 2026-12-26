@@ -1,6 +1,6 @@
 # P6.14 amendment — Signed browser enrollment authority (security)
 
-> **Status:** Proposed narrowly scoped security amendment. Craig's review and security-spec review required before implementation. No provider origin approval, public route enablement or gate status follows from this amendment.
+> **Status:** Narrowly scoped security amendment approved by Craig on 2026-12-26. Independent security-spec review required before implementation. No provider origin approval, public route enablement or gate status follows from this amendment.
 > **Parent:** [P6.14 R1–R3/R5/R7](14-browser-push-alerting.md), [p1/10](../p1/10-edge.md) assertion forwarding, p5/08 public connected-app code flow, p9/02 bound assignments.
 
 ## Existing contracts and gap
@@ -48,4 +48,4 @@ Implement the independent tests at SDK/edge assertion, notify forwarding/API and
 
 ## Review decision
 
-Craig and the security-spec reviewer must approve the narrowly extended edge proof, dedicated fixed-audience cross-service verifier and one-shot transaction receipt before public enrollment is implemented. The alternative is a separately authenticated notify-specific delegation capability that cryptographically binds the entire exact original body and live credential; the current shared internal token alone supplies no such proof. Recommend the route-specific edge proof so core can independently validate every security-relevant enrollment input and current credential without granting notify a general caller-assertion signing capability. The actual provider origins remain separately unapproved. Public browser enrollment remains disabled until these tests and the rest of P6.14 pass.
+Craig approved the route-specific edge proof, dedicated fixed-audience cross-service verifier and one-shot transaction receipt on 2026-12-26. Core independently validates every security-relevant enrollment input and current credential using the approved proof. Independent security-spec review remains required before public enrollment implementation. The actual provider origins remain separately unapproved. Public browser enrollment remains disabled until these tests and the rest of P6.14 pass.
