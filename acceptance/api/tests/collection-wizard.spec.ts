@@ -8,6 +8,7 @@
  * ../support/collections.ts.
  */
 import { expect, test } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 import {
   AUDIT_FIELDS,
   eventually,
@@ -67,16 +68,20 @@ test.describe('P1.07 collection wizard API', () => {
     const accounts = await createUserCollection(request, tenantA, [{ name: 'label', type: 'STRING' }], {}, {recordAccess: {canRead: true, canCreate: true}});
     targets.push(accounts);
     const name = uniqueName();
-    const created = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
-      name,
-      displayName: 'Projects',
-      displayField: 'title',
-      fields: [
-        { name: 'title', type: 'STRING', required: true, validation: { maxLength: 200 } },
-        { name: 'budget', type: 'number' },
-        { name: 'account', type: 'MASTER_DETAIL', reference: { collection: accounts.name, relationshipName: 'Account' } },
-      ],
-    }));
+    let requestedPrefix = '';
+    const created = await withCollectionPrefix(name, (idPrefix) => {
+      requestedPrefix = idPrefix;
+      return call(request, tenantA, 'POST', '/api/collection-definitions', define({
+        name, idPrefix,
+        displayName: 'Projects',
+        displayField: 'title',
+        fields: [
+          { name: 'title', type: 'STRING', required: true, validation: { maxLength: 200 } },
+          { name: 'budget', type: 'number' },
+          { name: 'account', type: 'MASTER_DETAIL', reference: { collection: accounts.name, relationshipName: 'Account' } },
+        ],
+      }));
+    });
     expect(created.status, show(created)).toBe(201);
     const definition = resourceOf(created);
     expect(definition.type).toBe('collection-definitions');
@@ -89,7 +94,7 @@ test.describe('P1.07 collection wizard API', () => {
     // The collection and its field records are included by default (spec p2/40 → collection-definitions).
     const collection = includedOf(created).find((item) => item.type === 'collections' && item.id === collectionId);
     expect(collection, show(created)).toBeDefined();
-    expect(collection?.attributes).toMatchObject({ name, displayName: 'Projects', currentVersion: 1, active: true });
+    expect(collection?.attributes).toMatchObject({ name, displayName: 'Projects', currentVersion: 1, active: true, idPrefix: requestedPrefix });
     const fields = includedOf(created).filter((item) => item.type === 'fields');
     expect(fields.map((field) => field.attributes.name)).toEqual([...AUDIT_FIELDS, 'title', 'budget', 'account']);
     const linked = definition.relationships.fieldRecords;

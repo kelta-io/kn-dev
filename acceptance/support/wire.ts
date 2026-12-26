@@ -24,6 +24,26 @@ export function wire(prefix: string, uuid: string): string {
   return `${prefix}_${body}`;
 }
 
+/** Decode a canonical wire id when a documented API projection explicitly retains stored UUIDs. */
+export function storedId(prefix: string, id: string): string {
+  if (!/^[a-z]{3}$/.test(prefix) || id.slice(0, 4) !== `${prefix}_` || !/^[0-9A-Za-z]{22}$/.test(id.slice(4))) {
+    throw new Error(`invalid ${prefix} wire id: ${id}`);
+  }
+  let value = 0n;
+  for (const character of id.slice(4)) {
+    value = value * 62n + BigInt(ALPHABET.indexOf(character));
+  }
+  const hex = value.toString(16).padStart(32, '0');
+  if (hex.length !== 32) {
+    throw new Error(`wire id exceeds UUID width: ${id}`);
+  }
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  if (wire(prefix, uuid) !== id) {
+    throw new Error(`noncanonical ${prefix} wire id: ${id}`);
+  }
+  return uuid;
+}
+
 /**
  * A collection's `idPrefix` (R7) for a test collection named `name`: three lowercase letters from
  * a hash of the name and the attempt number.

@@ -201,8 +201,8 @@ test.describe('P2.21 encrypted values', forSlice('p2/21'), () => {
   test.beforeAll(async ({ request }) => {
     collection = await createUserCollection(request, tenantA, [
       { name: 'title', type: 'STRING' },
-      { name: 'price', type: 'CURRENCY', encrypted: true },
-      { name: 'plain_price', type: 'CURRENCY' },
+      { name: 'price', type: 'MONEY', encrypted: true },
+      { name: 'plain_price', type: 'MONEY' },
       { name: 'note', type: 'STRING', encrypted: true },
       { name: 'score', type: 'INTEGER', encrypted: true },
       ...fields,
@@ -237,14 +237,20 @@ test.describe('P2.21 encrypted values', forSlice('p2/21'), () => {
     expect(resourceOf(patched).attributes.note).toBe('');
   });
 
-  test('a currency and its companion read back as a plain currency does', async ({ request }) => {
+  test('an encrypted MONEY value reads back as its plain twin does', async ({ request }) => {
+    const money = { amount: '19.99', currency: 'EUR' };
     const created = await postRecord(request, tenantA, collection.name, {
-      title: 'money', price: '19.99', price_currency_code: 'EUR', plain_price: '19.99', plain_price_currency_code: 'EUR',
+      title: 'money', price: money, plain_price: money,
     });
     expect(created.status, show(created)).toBe(201);
-    const served = resourceOf(created).attributes;
-    expect(served.price).toEqual(served.plain_price);
-    expect(served.price_currency_code).toBe('EUR');
+    const id = resourceOf(created).id;
+    for (const reply of [created, await call(request, tenantA, 'GET', `/api/${collection.name}/${id}`)]) {
+      const served = resourceOf(reply).attributes;
+      expect(served.price).toEqual(money);
+      expect(served.plain_price).toEqual(money);
+      expect(served.price_currency_code).toBeUndefined();
+      expect(served.plain_price_currency_code).toBeUndefined();
+    }
   });
 
   test('a value shaped like a legacy ciphertext is stored as plain input', async ({ request }) => {
@@ -264,7 +270,10 @@ test.describe('P2.21 encrypted values', forSlice('p2/21'), () => {
     for (const query of [
       `filter[note][eq]=${SENTINEL}`,
       'filter[note][isnull]=true',
-      'filter[price_currency_code][eq]=EUR',
+      'filter[price.currency][eq]=EUR',
+      'filter[price.currency][eq]=EUR&filter[price.amount][gt]=1',
+      'sort=price',
+      'filter[price.currency][eq]=EUR&sort=price.amount',
       'sort=note',
       'sort=-score',
     ]) {
@@ -273,7 +282,7 @@ test.describe('P2.21 encrypted values', forSlice('p2/21'), () => {
       expect(errorWithCode(refused, 'INVALID_QUERY')).toBeDefined();
       bodyHasNoSentinel(refused);
     }
-    for (const query of ['groupBy=note', 'sumOf=score', 'avgOf=score', 'minOf=score', 'maxOf=score']) {
+    for (const query of ['groupBy=note', 'sumOf=score', 'avgOf=score', 'minOf=score', 'maxOf=score', 'groupBy=price.currency', 'groupBy=price.currency&sumOf=price.amount']) {
       const refused = await call(request, tenantA, 'GET', `/api/${collection.name}/_aggregate?${query}`);
       expect(refused.status, `${query}: ${show(refused)}`).toBe(400);
       expect(errorWithCode(refused, 'INVALID_QUERY')).toBeDefined();
@@ -295,7 +304,7 @@ test.describe('P2.21 secrets', forSlice('p2/21'), () => {
   test.beforeEach(async ({ request }) => {
     collection = await createUserCollection(request, tenantA, [
       { name: 'title', type: 'STRING' },
-      { name: 'token', type: 'STRING', classification: 'secret', required: true },
+      { name: 'token', type: 'STRING', classification: 'secret', required: true, erasureAction: 'replace', erasureReplacement: 'erased-{id}' },
     ], { name: uniqueName('acc_p221s') }, { recordAccess: { canRead: true, canCreate: true, canEdit: true, canDelete: true } });
   });
   test.afterEach(async ({ request }) => {

@@ -7,6 +7,7 @@
  * ../support/collections.ts.
  */
 import { expect, test } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 import {
   AUDIT_FIELDS,
   call,
@@ -47,7 +48,11 @@ test.describe('P1.07 collections', () => {
 
   test('create fills the platform values', async ({ request }) => {
     const name = uniqueName();
-    const created = await postCollection(request, tenantA, { name, displayName: 'Acc' });
+    let requestedPrefix = '';
+    const created = await withCollectionPrefix(name, (idPrefix) => {
+      requestedPrefix = idPrefix;
+      return postCollection(request, tenantA, { name, displayName: 'Acc', idPrefix });
+    });
     expect(created.status, show(created)).toBe(201);
     const row = resourceOf(created);
     madeIds.push(row.id);
@@ -55,6 +60,7 @@ test.describe('P1.07 collections', () => {
     expect(row.attributes.active).toBe(true);
     expect(row.attributes.path).toBe(`/api/${name}`);
     expect(row.attributes.systemCollection).toBe(false);
+    expect(row.attributes.idPrefix).toBe(requestedPrefix);
   });
 
   test('name is required', async ({ request }) => {
@@ -71,7 +77,10 @@ test.describe('P1.07 collections', () => {
         'Collection name must start with a lowercase letter and contain only lowercase letters, numbers, underscores, and hyphens',
       );
     }
-    const kebab = await postCollection(request, tenantA, { name: `${uniqueName()}-kebab`, displayName: 'Acc' });
+    const kebabName = `${uniqueName()}-kebab`;
+    const kebab = await withCollectionPrefix(kebabName, (idPrefix) =>
+      postCollection(request, tenantA, { name: kebabName, displayName: 'Acc', idPrefix }),
+    );
     expect(kebab.status, show(kebab)).toBe(201);
     madeIds.push(resourceOf(kebab).id);
   });

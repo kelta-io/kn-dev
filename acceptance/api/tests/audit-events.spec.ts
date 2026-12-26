@@ -55,6 +55,7 @@ import { forSlice, sliceBuilt } from '../support/slices';
 import { nextAuditPage } from '../support/audit-pagination';
 import { registerRunSecret } from '../support/run-secrets';
 import { adminRead } from '../support/audit-settings';
+import { storedId } from '../../support/wire';
 
 // Phase 1's slices this suite needs; slice p2/11 itself is each describe's forSlice('p2/11').
 if (!sliceBuilt('p2/11')) gateOnTenancySlices();
@@ -244,7 +245,8 @@ async function closedWindows(request: APIRequestContext, eventType: string, filt
       const summary = summaries[0];
       const closed = detailsOf(summary).coalescing;
       if (!isRecord(closed)) throw new Error('summary lacks coalescing identity');
-      expect(closed.firstEventId).toBe(first.id);
+      // The catalogued producer detail uses the stored UUID; the tenant row has the public aev_ id.
+      expect(closed.firstEventId).toBe(storedId('aev', first.id));
       expect(closed.lostRepeats).not.toBe(true);
       const repeats = detailsOf(summary).repeats;
       expect(typeof repeats === 'number' && Number.isInteger(repeats) && repeats >= 0).toBe(true);
@@ -403,7 +405,7 @@ async function deactivateUserOf(request: APIRequestContext, client: Client, id: 
   expect(result.status, JSON.stringify(result.body)).toBe(200);
 }
 
-/** Waits for a row of the platform log with this event type and target id. */
+/** Waits for a row of the platform log with this event type and documented stored target id. */
 async function platformEvent(
   request: APIRequestContext,
   client: Client,
@@ -418,7 +420,10 @@ async function platformEvent(
       `/api/admin/audit-events?filter[eventType][eq]=${eventType}&filter[targetId][eq]=${targetId}`,
     );
     expect(result.status, JSON.stringify(result.body)).toBe(200);
-    return resourcesOf(result)[0] ?? null;
+    const found = resourcesOf(result)[0];
+    if (!found) return null;
+    expect(found.attributes.targetId).toBe(targetId);
+    return found;
   });
 }
 
@@ -496,7 +501,8 @@ test.describe('P2.11 sign-in events', forSlice('p2/11'), () => {
 
     const event = await eventFor(request, 'sign-in.succeeded', user.id, (e) => e.attributes.userAgent === agent);
     expect(event.type).toBe('audit-events');
-    expect(event.id).toMatch(UUID_PATTERN);
+    expect(event.id).toMatch(/^aev_[0-9A-Za-z]{22}$/);
+    expect(storedId('aev', event.id)).toMatch(UUID_PATTERN);
     expect(event.attributes.category).toBe('sign-in');
     expect(event.attributes.severity).toBe('info');
     expect(event.attributes.actorType).toBe('user');
@@ -809,12 +815,12 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
     expect(granted.status, JSON.stringify(granted.body)).toBe(201);
     const grantId = resourceOf(granted).id;
     try {
-      const event = await platformEvent(request, platformAdmin, 'platform-admin.granted', user.id);
+      const event = await platformEvent(request, platformAdmin, 'platform-admin.granted', storedId('usr', user.id));
       expect(event.type).toBe('platform-audit-events');
       expect(event.attributes.category).toBe('platform');
       expect(event.attributes.actorType).toBe('platform-admin');
       expect(event.attributes.actorUserId).toMatch(UUID_PATTERN);
-      expect(detailsOf(event).granteeTenantId).toBe(tenantId);
+      expect(detailsOf(event).granteeTenantId).toBe(storedId('tnt', tenantId));
 
       // Not in the tenant's own log, and not readable by a caller without the grant.
       const tenantRows = resourcesOf(await listEvents(request, { eventType: 'platform-admin.granted' }));
@@ -824,23 +830,23 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
     } finally {
       await revokePlatformAdmin(request, platformAdmin, grantId);
     }
-    const revoked = await platformEvent(request, platformAdmin, 'platform-admin.revoked', user.id);
+    const revoked = await platformEvent(request, platformAdmin, 'platform-admin.revoked', storedId('usr', user.id));
     expect(revoked.attributes.severity).toBe('warning');
     expect(revoked.attributes.actorType).toBe('platform-admin');
-    expect(detailsOf(revoked).granteeTenantId).toBe(tenantId);
+    expect(detailsOf(revoked).granteeTenantId).toBe(storedId('tnt', tenantId));
   });
 
   test('a tenant create and status change are in the platform log', async ({ request }) => {
     // spec C8; tenant.created, tenant.status-changed
     const platformAdmin = required(platform, WAITS.platform);
     const tenant = await createTenant(request, platformAdmin);
-    const created = await platformEvent(request, platformAdmin, 'tenant.created', tenant.id);
+    const created = await platformEvent(request, platformAdmin, 'tenant.created', storedId('tnt', tenant.id));
     expect(created.attributes.category).toBe('platform');
     expect(created.attributes.actorType).toBe('platform-admin');
     expect(created.attributes.actorUserId).toMatch(UUID_PATTERN);
 
     expect((await setTenantStatus(request, platformAdmin, tenant.id, 'SUSPENDED')).status).toBe(200);
-    const changed = await platformEvent(request, platformAdmin, 'tenant.status-changed', tenant.id);
+    const changed = await platformEvent(request, platformAdmin, 'tenant.status-changed', storedId('tnt', tenant.id));
     expect(changed.attributes.severity).toBe('warning');
     expect(detailsOf(changed)).toMatchObject({ from: 'ACTIVE', to: 'SUSPENDED' });
   });
@@ -864,14 +870,15 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
         return rows.find((row) => row.attributes.actorType === 'platform-admin') ?? null;
       });
       expect(related(event, 'actor')).toBeNull();
-      expect(JSON.stringify(event).includes(homeTenantId), "no id of the admin's tenant in the tenant's row").toBe(false);
+      expect(JSON.stringify(event).includes(homeTenantId), "no wire id of the admin's tenant in the tenant's row").toBe(false);
+      expect(JSON.stringify(event).includes(storedId('tnt', homeTenantId)), "no stored id of the admin's tenant in the tenant's row").toBe(false);
 
       const paired = await platformEvent(request, platformAdmin, 'claim-link.created', String(event.attributes.targetId));
       expect(paired.type).toBe('platform-audit-events');
       expect(paired.attributes.actorType).toBe('platform-admin');
       expect(paired.attributes.actorUserId).toMatch(UUID_PATTERN);
-      expect(paired.attributes.actorTenantId).toBe(homeTenantId);
-      expect(paired.attributes.targetTenantId).toBe(otherTenantId);
+      expect(paired.attributes.actorTenantId).toBe(storedId('tnt', homeTenantId));
+      expect(paired.attributes.targetTenantId).toBe(storedId('tnt', otherTenantId));
     } finally {
       await deactivateUserOf(request, other, user.id);
     }
