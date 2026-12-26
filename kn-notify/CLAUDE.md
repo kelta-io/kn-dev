@@ -52,9 +52,13 @@ remain eligible for exact-version internal delivery reads. Migration `0014_web_p
 stages the distinct encrypted browser rows in the existing RLS registry. Core's `vault::web_push_store`
 checks the current key and active member, shares the 20-device member cap, and binds ciphertext to
 the fresh enrollment revision. Tenant vault status/rewrap and key-destruction checks include these
-rows. Native dispatch and public device listing exclude browser rows. Public `platform: web`
-registration remains pending approved provider origins, integration of the staged provider
-DNS checks, enrollment auditing and the Web Push receipt worker.
+rows. Native dispatch excludes browser rows. The `platform: web` registration shape is closed and
+undergoes signed caller/app, subscription-format and guarded provider admission. It refuses all
+writes with `PUSH_DISABLED` while provider origins are empty and the protected enrollment call
+remains unwired. The device list and revoke routes expose only the exact signed active member's
+app-bound browser metadata, even when push is disabled; native token and Web Push subscription
+material are never returned. The cross-service signed enrollment trust boundary, transactional
+key-use auditing and Web Push receipt worker remain pending.
 No app should prompt for enrollment until those components and the provider stand-in gate pass.
 
 `push::web_push` is the staged provider security boundary: closed UUID/title/body/root-relative
@@ -63,7 +67,7 @@ RFC 8292, bounded TTL/body/retry and stable Topic. Egress preflight and fresh se
 check every address under mandatory plus platform denied ranges (no allowed-host exemptions),
 TLS verification and no redirects. Production provider origins are empty pending approval.
 RFC vector, independent decrypt/signature, DNS/rebind and local TLS guard tests accompany the
-transport. The delivery worker and public enrollment remain unwired.
+transport. The delivery worker and protected enrollment transaction remain unwired.
 
 ## The task-assigned notice (kn-dev spec p8/25 R19)
 
