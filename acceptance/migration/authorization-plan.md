@@ -58,3 +58,17 @@ These cases are required for corresponding subsequent mappers and the full gate.
 ## Evidence and graduation
 
 The current partial tests stay enabled as they are. Add isolated mapper tests and a dedicated synthetic authorization rehearsal only when the increment is implemented. Reuse the pinned fixture, actual converter and KN test binary from [the migration test README](README.md). Maintain source/unused target fixture integrity fingerprint, independent exact target readback, atomic stage receipt, rollback/restart, and sanitized aggregate counts for all selected, mapped, retired, blocked and verified grant rows. The full authorization test in R18 remains unselected as production evidence until the missing cases and real isolated tenant rehearsal pass. The final `authorization.spec.ts` must use actual KN bootstrapped API endpoints on both all-in-one and split topologies, including known synthetic fixture login, bearer and PAT positive and negative paths, root scopes, per-tenant reviewed portal/guest/integration permissions and cross-tenant refusals. A pre-activation compiled-policy result cannot substitute for that evidence.
+
+## Approved authorization mapping increment
+
+See the [P7.01 authorization crosswalk](../../specs/p7/01-tenant-converter.md#authorization-crosswalk-increment). Existing coverage and gates remain unchanged until implementation and approval.
+
+| Dataset | Next supported synthetic projection | Still blocked |
+| --- | --- | --- |
+| `profile_object_permission` | Stable grant ID, valid selected custom profile and imported tenant-owned collection, four independent boolean flags, scoped receipts and direct compiled decision parity | System/shared/module resource crosswalk and unresolved owner or references |
+| `profile_field_permission` | Stable grant ID, exact profile/collection/field ownership, VISIBLE/READ_ONLY/HIDDEN, field decision parity | MASKED, unknown enum, foreign or mismatched references |
+| `profile_system_permission` | Existing API_ACCESS, exact false/retired dispositions and independent positive-grant-set readback | All other positive keys until capability-specific crosswalk, catalog/package and scope parity |
+| `profile` (identity dependency) | Existing custom profiles, checked reserved-name collision and mapped root bindings | Built-ins, source/target grant divergence, edited/guest/portal templates and Q19 package provenance |
+| `user_group`, `group_membership`, `record_share`, `profile_custom_rules`, `delegated_admin_scope` | Existing zero-row census only | Nonempty source records until approved equivalent mapping or explicit per-feature disposition |
+
+The first increment is synthetic only and never authorizes an activation. The total mapping-required count remains 133. Independent compiled authorization evidence at the committed revision supplements grant-row readback; the later actual routed API decision matrix remains mandatory.
