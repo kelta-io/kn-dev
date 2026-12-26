@@ -98,6 +98,16 @@ jobs:
         timeout-minutes: 10
         with:
           fetch-depth: 0
+      - id: base
+        name: Comparison base of the checked commit
+        timeout-minutes: 1
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(bash scripts/ci-base.sh "${EVENT_BASE:-}" "${PR_HEAD:-}")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
       # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
       - uses: actions/setup-python@v6
         timeout-minutes: 3
@@ -108,7 +118,7 @@ jobs:
         if: github.event_name == 'push'
         timeout-minutes: 2
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           set -euo pipefail
           python3 scripts/affected.py --base "${BASE:-}" --markers --json 2> /dev/null \
@@ -138,7 +148,7 @@ jobs:
         timeout-minutes: 2
         env:
           # A PR: its base. A main push: the previous main commit. Dispatch: everything.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
           PASSED: ${{ steps.passed.outcome == 'success' && format('{0}/passed.txt', runner.temp) || '' }}
         run: |
           set -euo pipefail
@@ -149,7 +159,7 @@ jobs:
         name: Did a manifest or lock change
         timeout-minutes: 1
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
