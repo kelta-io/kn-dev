@@ -3741,7 +3741,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Display name, API name, description and status of the wizard's new collection.",
+      "description": "Display name, API name, immutable ID prefix, description and status of the wizard's new collection.",
       "displayName": "Collection basics",
       "events": [],
       "icon": "form",
@@ -3772,6 +3772,10 @@
           {
             "description": "The display name.",
             "id": "wizard-display-name-input"
+          },
+          {
+            "description": "The suggested editable ID prefix, immutable after create.",
+            "id": "wizard-id-prefix-input"
           },
           {
             "description": "The API name, derived until typed.",
@@ -3982,6 +3986,10 @@
           {
             "description": "The profiles given access.",
             "id": "wizard-review-grants"
+          },
+          {
+            "description": "The ID prefix.",
+            "id": "wizard-review-id-prefix"
           },
           {
             "description": "The API name.",

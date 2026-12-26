@@ -189,7 +189,7 @@ For Craig. Each has my recommendation.
 | R2 | `@kn/sdk ids.test.ts › the same vectors`; a cross-language check that both read `kn-protocol/ids.vectors.json` | TypeScript unit |
 | R4 | `kn_wire_id::tests::string_order_is_uuid_order`; `wire-ids.spec.ts › sort=id and a string sort agree` | unit; black-box |
 | R5, R6 | `scans::no_ad_hoc_id_parsing` (kn-core, kn-files, kn-identity, kn-mcp); the biome rule test in kn-shell | scan tests |
-| R7, R8 | `wire-ids.spec.ts › idPrefix is required, immutable and unique`; `› a system prefix is refused`; `core_metadata::collections::tests::prefix_rules` | black-box; unit |
+| R7, R8 | `wire-ids.spec.ts › idPrefix is required, immutable and unique`; `› a system prefix is refused`; `core_metadata::collections::tests::prefix_rules`; `collection-wizard.spec.ts › a taken ID prefix is reported at its input without resubmitting`; `wizard/steps.test.tsx` prefix suggestion, restored draft and definition body | black-box; unit |
 | R9 | `core_model::kernel::tests::system_prefixes_are_unique_and_complete`; `kn_core::metadata_docs` (the generated `system-collections.md` lists each) | unit |
 | R10 | `core_metadata::registry::tests::by_prefix_is_built_on_config_changed` | unit |
 | R11, R12, R41 | `scripts/lint-ids.py` self-test; `ids_yaml_prefixes_are_unique_and_disjoint_from_collections` | protocol job |

@@ -12,6 +12,8 @@ import { useRealtimeCollection } from '../realtime/provider.tsx';
 export interface CollectionSummary {
   readonly id: string;
   readonly name: string;
+  /** The immutable wire-id prefix (p10/09 R7), when served by the collection API. */
+  readonly idPrefix?: string;
   readonly displayName: string;
   readonly description: string | null;
   readonly active: boolean;
@@ -47,6 +49,7 @@ export function toCollectionSummary(resource: JsonApiResource): CollectionSummar
   return {
     id: resource.id,
     name: a.name,
+    ...(typeof a.idPrefix === 'string' ? { idPrefix: a.idPrefix } : {}),
     displayName: typeof a.displayName === 'string' && a.displayName !== '' ? a.displayName : a.name,
     description: typeof a.description === 'string' ? a.description : null,
     active: a.active !== false,

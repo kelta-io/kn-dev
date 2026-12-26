@@ -19,6 +19,12 @@ def groups(res: affected.Result) -> set[str]:
 
 
 class AffectedTest(unittest.TestCase):
+    def test_wire_id_register_rebuilds_shell_and_acceptance(self):
+        res = affected.compute(["kn-protocol/ids.yaml"])
+        self.assertIn("kn-shell", res.pnpm)
+        self.assertIn("kn-shell", res.images)
+        self.assertIn("acceptance", res.jobs)
+
     def test_docs_affect_nothing(self):
         res = affected.compute(["specs/ops/monorepo.md", "kn-core/docs/runbooks/jobs.md", "kn-core/CLAUDE.md"])
         self.assertFalse(res.everything)

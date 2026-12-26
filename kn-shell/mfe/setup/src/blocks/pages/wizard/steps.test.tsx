@@ -11,7 +11,16 @@ import { FieldListEditor } from '../collections/FieldListEditor.tsx';
 import { GrantMatrix } from '../profiles/GrantMatrix.tsx';
 import { CollectionBasics } from './CollectionBasics.tsx';
 import { CollectionReview } from './CollectionReview.tsx';
-import { checkBasics, defineBody, defineErrors, deriveName, displayFieldOf, EMPTY_BASICS } from './steps.ts';
+import { draftOf, EMPTY_DRAFT } from './context.tsx';
+import {
+  checkBasics,
+  defineBody,
+  defineErrors,
+  deriveName,
+  displayFieldOf,
+  EMPTY_BASICS,
+  suggestPrefix,
+} from './steps.ts';
 import { Wizard, WizardStep } from './Wizard.tsx';
 
 const NODE = { slotIds: {}, dispatch: () => undefined, on: {}, pending: false, slots: {} };
@@ -98,11 +107,36 @@ describe('wizard/steps', () => {
     expect(checkBasics(EMPTY_BASICS)).toEqual({
       displayName: 'core.wizard.error.required',
       name: 'core.wizard.error.required',
+      idPrefix: 'core.wizard.error.required',
     });
-    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'Bad Name' })).toEqual({
+    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'Bad Name', idPrefix: 'abc' })).toEqual({
       name: 'core.wizard.error.namePattern',
     });
-    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'a-b_c1' })).toEqual({});
+    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'a-b_c1', idPrefix: 'abc' })).toEqual({});
+    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'abc', idPrefix: 'A12' })).toEqual({
+      idPrefix: 'core.wizard.error.prefixPattern',
+    });
+    expect(checkBasics({ ...EMPTY_BASICS, displayName: 'A', name: 'abc', idPrefix: 'pat' })).toEqual({
+      idPrefix: 'core.wizard.error.prefixTaken',
+    });
+  });
+
+  it('suggests available prefixes from names and the registered resource prefix namespace', () => {
+    expect(suggestPrefix('orders')).toBe('ord');
+    expect(suggestPrefix('a-2')).toBe('aaa');
+    expect(suggestPrefix('foo_bar', new Set(['foo', 'foa']))).toBe('fob');
+    expect(suggestPrefix('patient')).toBe('paa'); // pat is reserved by personal-access-tokens.
+    expect(suggestPrefix('')).toBe('');
+  });
+
+  it('hydrates a draft from before prefixes and keeps an explicitly chosen prefix', () => {
+    const { idPrefix: _prefix, prefixEdited: _edited, ...oldBasics } = EMPTY_BASICS;
+    const old = { ...EMPTY_DRAFT, basics: { ...oldBasics, displayName: 'Orders', name: 'orders' } };
+    expect(draftOf(old).basics).toMatchObject({ name: 'orders', idPrefix: 'ord', prefixEdited: false });
+    expect(draftOf({ ...old, basics: { ...old.basics, idPrefix: 'xyz', prefixEdited: true } }).basics).toMatchObject({
+      idPrefix: 'xyz',
+      prefixEdited: true,
+    });
   });
 
   it('the display field defaults to the first required text field, else the first text field, else none', () => {
@@ -116,13 +150,14 @@ describe('wizard/steps', () => {
   });
 
   it('builds one collection-definitions body with the display field and reference targets', () => {
-    const basics = { ...EMPTY_BASICS, displayName: ' Orders ', name: 'orders', description: '' };
+    const basics = { ...EMPTY_BASICS, displayName: ' Orders ', name: 'orders', idPrefix: 'ord', description: '' };
     const owner = { ...field('owner', 'LOOKUP'), referenceTarget: 'users' };
     expect(defineBody(basics, [field('title', 'STRING', true), owner], 'title', TYPE_MAP)).toEqual({
       data: {
         type: 'collection-definitions',
         attributes: {
           name: 'orders',
+          idPrefix: 'ord',
           displayName: 'Orders',
           active: true,
           composer: ['note', 'task'],
@@ -151,13 +186,14 @@ describe('wizard/steps', () => {
       status: 400,
       errors: [
         { detail: 'Name is taken', source: { pointer: '/data/attributes/name' } },
+        { detail: 'Prefix is taken', source: { pointer: '/data/attributes/idPrefix' } },
         { detail: 'Field name is reserved', source: { pointer: '/data/attributes/fields/0/name' } },
         { detail: 'Unknown target', source: { pointer: '/data/attributes/fields/1/reference/collection' } },
         { detail: 'Display field must be text', source: { pointer: '/data/attributes/displayField' } },
       ],
     });
     expect(defineErrors(error, 'Failed')).toEqual({
-      basics: { name: 'Name is taken' },
+      basics: { name: 'Name is taken', idPrefix: 'Prefix is taken' },
       rows: { 0: 'Field name is reserved', 1: 'Unknown target' },
       summary: ['Display field must be text'],
     });
@@ -232,6 +268,54 @@ describe('collection wizard', { timeout: 15_000 }, () => {
     expect(screen.getByTestId('wizard-field-row-0')).toHaveTextContent('Field name is reserved');
   });
 
+  it('suggests an unused prefix, preserves an edited choice, and shows the exact server collision without retry', async () => {
+    const { user, requests } = renderShell('/collections/new', {
+      objectPermissions: NO_GRANTS,
+      api: {
+        'GET /api/field-types': FIELD_TYPES,
+        'GET /api/collections': () =>
+          list([{ type: 'collections', id: 'existing', attributes: { name: 'existing', idPrefix: 'foo' } }]),
+        'POST /api/collection-definitions': () =>
+          jsonApi(409, {
+            errors: [
+              {
+                status: '409',
+                code: 'UNIQUE_VIOLATION',
+                detail: 'Prefix is already taken',
+                source: { pointer: '/data/attributes/idPrefix' },
+              },
+            ],
+          }),
+      },
+    });
+    await user.type(await screen.findByTestId('wizard-display-name-input'), 'Foo Bar');
+    const prefix = screen.getByTestId('wizard-id-prefix-input');
+    await waitFor(() => expect(prefix).toHaveValue('foa'));
+    await user.clear(prefix);
+    await user.type(prefix, 'pat');
+    expect(screen.getByTestId('wizard-next-button')).toBeDisabled();
+    await user.clear(prefix);
+    await user.type(prefix, 'xyz');
+    await user.clear(screen.getByTestId('wizard-name-input'));
+    await user.type(screen.getByTestId('wizard-name-input'), 'other');
+    expect(prefix).toHaveValue('xyz');
+    await user.click(screen.getByTestId('wizard-next-button'));
+    await user.click(screen.getByTestId('wizard-next-button'));
+    expect(screen.getByTestId('wizard-review-id-prefix')).toHaveTextContent('xyz');
+    await user.click(screen.getByTestId('wizard-create-button'));
+    await waitFor(() => expect(currentStep()).toBe('wizard-step-circle-1'));
+    expect(screen.getByText('Prefix is already taken')).toBeVisible();
+    expect(prefix).toHaveValue('xyz');
+    const posts = requests.filter(
+      (request) => request.method === 'POST' && request.path === '/api/collection-definitions',
+    );
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.body).toMatchObject({ data: { attributes: { idPrefix: 'xyz' } } });
+    await user.clear(prefix);
+    await user.type(prefix, 'xya');
+    expect(screen.queryByText('Prefix is already taken')).not.toBeInTheDocument();
+  });
+
   it('offers the text fields as display field and sends the choice in the definition, then opens the detail', async () => {
     const id = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
     const { user, router, requests } = renderShell('/collections/new', {
@@ -264,11 +348,13 @@ describe('collection wizard', { timeout: 15_000 }, () => {
     expect([...select.querySelectorAll('option')].map((o) => o.value)).toEqual(['label', 'title']);
     await user.selectOptions(select, 'title');
     expect(screen.getByTestId('wizard-review-name')).toHaveTextContent('display_test');
+    expect(screen.getByTestId('wizard-review-id-prefix')).toHaveTextContent('dis');
     await user.click(screen.getByTestId('wizard-create-button'));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/acme-co/collections/${id}`));
     const define = requests.find((r) => r.method === 'POST');
     expect(define?.path).toBe('/api/collection-definitions');
+    expect(define?.body).toMatchObject({ data: { attributes: { idPrefix: 'dis' } } });
     expect(
       (define?.body as { data: { attributes: { displayField?: string } } } | undefined)?.data.attributes.displayField,
     ).toBe('title');

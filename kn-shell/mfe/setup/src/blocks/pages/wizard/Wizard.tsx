@@ -95,6 +95,13 @@ export function Wizard({ props, slots, nodeId }: ViewComponentProps): ReactNode 
     if (submit === undefined) {
       return;
     }
+    // A restored draft or a refreshed available-prefix list can invalidate an earlier step.
+    const invalid = steps.findIndex((step) => !Object.values(validity[step.id] ?? {}).every(Boolean));
+    if (invalid !== -1) {
+      update((d) => ({ ...d, touched: true }));
+      go(invalid);
+      return;
+    }
     setBusy(true);
     try {
       const outcome = await submit.run(draft, { client, types: types.data, fallback: t('core.wizard.failed') });

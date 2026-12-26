@@ -63,6 +63,7 @@ test.describe('Collection Wizard', () => {
 
     await expect(wizard.displayNameInput).toHaveValue('My Test Collection');
     await expect(wizard.nameInput).toHaveValue('my_test_collection');
+    await expect(wizard.idPrefixInput).toHaveValue(/^[a-z]{3}$/);
     await expect(wizard.descriptionInput).toHaveValue('A collection created during e2e testing');
   });
 
@@ -139,18 +140,52 @@ test.describe('Collection Wizard', () => {
     await expect(page.getByTestId('wizard-field-row-0')).toContainText('Field name is reserved');
   });
 
+  test('a taken ID prefix is reported at its input without resubmitting', async ({ page }) => {
+    const wizard = new CollectionWizardPage(page);
+    await wizard.goto();
+    let submissions = 0;
+    await page.route('**/api/collection-definitions', (route) => {
+      submissions += 1;
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/vnd.api+json',
+        body: JSON.stringify({
+          errors: [{ status: '409', code: 'UNIQUE_VIOLATION', detail: 'ID prefix is taken',
+            source: { pointer: '/data/attributes/idPrefix' } }],
+        }),
+      });
+    });
+    await wizard.fillBasics({ displayName: 'Prefix collision', name: uniqueName('prefix') });
+    await expect(wizard.idPrefixInput).toHaveValue(/^[a-z]{3}$/);
+    const prefix = await wizard.idPrefixInput.inputValue();
+    await wizard.nextButton.click();
+    await wizard.nextToReview();
+    await expect(wizard.reviewIdPrefix).toHaveText(prefix);
+    await wizard.createButton.click();
+    await expect.poll(() => wizard.currentStep()).toBe(1);
+    await expect(page.getByText('ID prefix is taken')).toBeVisible();
+    await expect(wizard.idPrefixInput).toHaveValue(prefix);
+    expect(submissions).toBe(1);
+    await wizard.idPrefixInput.fill('A12');
+    await expect(wizard.nextButton).toBeDisabled();
+    await expect(page.getByText('ID prefix is taken')).not.toBeVisible();
+  });
+
   test('the display field is sent in the definition', async ({ page, data }) => {
     // (review 2026-11-01, finding 20) Review offers the text fields; the first one is the default.
     const wizard = new CollectionWizardPage(page);
     await wizard.goto();
     const name = uniqueName('display');
     await wizard.fillBasics({ displayName: `Display ${name}`, name });
+    await expect(wizard.idPrefixInput).toHaveValue(/^[a-z]{3}$/);
+    const prefix = await wizard.idPrefixInput.inputValue();
     await wizard.nextButton.click();
     await wizard.addField({ name: 'amount', displayName: 'Amount', type: 'DOUBLE' });
     await wizard.addField({ name: 'label', displayName: 'Label', type: 'STRING' });
     await wizard.addField({ name: 'title', displayName: 'Title', type: 'STRING' });
     await wizard.nextToReview();
 
+    await expect(wizard.reviewIdPrefix).toHaveText(prefix);
     await expect(wizard.displayFieldSelect).toHaveValue('label');
     const options = await wizard.displayFieldSelect.locator('option').evaluateAll((items) =>
       items.map((item) => (item as HTMLOptionElement).value),
@@ -162,8 +197,9 @@ test.describe('Collection Wizard', () => {
       (req) => req.method() === 'POST' && req.url().endsWith('/api/collection-definitions'),
     );
     await wizard.createButton.click();
-    const body = (await defined).postDataJSON() as { data: { attributes: { displayField?: unknown } } };
+    const body = (await defined).postDataJSON() as { data: { attributes: { displayField?: unknown; idPrefix?: unknown } } };
     expect(body.data.attributes.displayField).toBe('title');
+    expect(body.data.attributes.idPrefix).toBe(prefix);
     await expect(page.getByTestId('collection-detail-page')).toBeVisible();
     await data.track(name);
   });

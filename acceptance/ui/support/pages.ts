@@ -80,6 +80,7 @@ export class CollectionWizardPage {
   readonly container: Locator;
   readonly displayNameInput: Locator;
   readonly nameInput: Locator;
+  readonly idPrefixInput: Locator;
   readonly descriptionInput: Locator;
   readonly activeCheckbox: Locator;
   readonly addFieldButton: Locator;
@@ -87,6 +88,7 @@ export class CollectionWizardPage {
   readonly fieldsTable: Locator;
   readonly reviewDisplayName: Locator;
   readonly reviewName: Locator;
+  readonly reviewIdPrefix: Locator;
   /** (review 2026-11-01, finding 20) The Review step's display-field select. */
   readonly displayFieldSelect: Locator;
   readonly nextButton: Locator;
@@ -103,6 +105,7 @@ export class CollectionWizardPage {
     this.container = page.getByTestId('collection-wizard-page');
     this.displayNameInput = page.getByTestId('wizard-display-name-input');
     this.nameInput = page.getByTestId('wizard-name-input');
+    this.idPrefixInput = page.getByTestId('wizard-id-prefix-input');
     this.descriptionInput = page.getByTestId('wizard-description-input');
     this.activeCheckbox = page.getByTestId('wizard-active-checkbox');
     this.addFieldButton = page.getByTestId('wizard-add-field-button');
@@ -110,6 +113,7 @@ export class CollectionWizardPage {
     this.fieldsTable = page.getByTestId('wizard-fields-table');
     this.reviewDisplayName = page.getByTestId('wizard-review-display-name');
     this.reviewName = page.getByTestId('wizard-review-name');
+    this.reviewIdPrefix = page.getByTestId('wizard-review-id-prefix');
     this.displayFieldSelect = page.getByTestId('wizard-display-field-select');
     this.nextButton = page.getByTestId('wizard-next-button');
     this.backButton = page.getByTestId('wizard-back-button');

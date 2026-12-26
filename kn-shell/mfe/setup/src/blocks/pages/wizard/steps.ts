@@ -2,6 +2,7 @@
 // the display name, each step's client checks, the display-field choice, the one `collection-definitions` body
 // (spec 07 C20) and where a refused definition's errors go.
 import type { ApiError } from '@kn/sdk';
+import prefixRegister from '../../../../../../../kn-protocol/ids.yaml?raw';
 import {
   autoNumberOf,
   conditionOf,
@@ -20,6 +21,10 @@ export interface Basics {
   readonly name: string;
   /** The name was typed: it no longer follows the display name. */
   readonly nameEdited: boolean;
+  /** The immutable three-letter wire-id prefix (p10/09 R7). */
+  readonly idPrefix: string;
+  /** The user chose a prefix; it no longer follows the name. */
+  readonly prefixEdited: boolean;
   readonly description: string;
   readonly active: boolean;
   /** What the collection's record pages take (kn-dev spec p8/25 R9); a new one takes notes and tasks. */
@@ -35,6 +40,8 @@ export const EMPTY_BASICS: Basics = {
   displayName: '',
   name: '',
   nameEdited: false,
+  idPrefix: '',
+  prefixEdited: false,
   description: '',
   active: true,
   composer: COMPOSER_TYPES,
@@ -56,9 +63,46 @@ export function deriveName(displayName: string): string {
     .slice(0, COLLECTION_NAME_MAX);
 }
 
+const PREFIX_PATTERN = /^[a-z]{3}$/;
+const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
+const reserved = [...prefixRegister.matchAll(/\bprefix:\s*([a-z]{3})\s*}/g)].flatMap((match) =>
+  match[1] === undefined ? [] : [match[1]],
+);
+if (reserved.length === 0 || new Set(reserved).size !== reserved.length) {
+  throw new Error('Cannot read the wire ID prefix register');
+}
+export const RESERVED_PREFIXES: ReadonlySet<string> = new Set(reserved);
+
+/** Suggest the first three letters, then available suffix letters while keeping as much of the name as possible. */
+export function suggestPrefix(name: string, used: ReadonlySet<string> = RESERVED_PREFIXES): string {
+  const letters = name
+    .toLowerCase()
+    .replace(/[^a-z]/g, '')
+    .slice(0, 3);
+  if (letters === '') return '';
+  const available = (prefix: string) => !RESERVED_PREFIXES.has(prefix) && !used.has(prefix);
+  const preferred = letters.padEnd(3, 'a');
+  if (available(preferred)) return preferred;
+  for (const stem of [letters.slice(0, 2), letters.slice(0, 1), '']) {
+    const start = stem.padEnd(3, 'a');
+    for (const a of stem.length >= 1 ? (start[0] ?? '') : ALPHABET) {
+      for (const b of stem.length >= 2 ? (start[1] ?? '') : ALPHABET) {
+        for (const c of ALPHABET) {
+          const candidate = `${a}${b}${c}`;
+          if (available(candidate)) return candidate;
+        }
+      }
+    }
+  }
+  return '';
+}
+
 /** Message keys of the basics step's client checks, by input. */
-export function checkBasics(basics: Basics): Partial<Record<'displayName' | 'name', string>> {
-  const errors: Partial<Record<'displayName' | 'name', string>> = {};
+export function checkBasics(
+  basics: Basics,
+  used: ReadonlySet<string> = RESERVED_PREFIXES,
+): Partial<Record<'displayName' | 'name' | 'idPrefix', string>> {
+  const errors: Partial<Record<'displayName' | 'name' | 'idPrefix', string>> = {};
   if (basics.displayName.trim() === '') {
     errors.displayName = 'core.wizard.error.required';
   }
@@ -66,6 +110,13 @@ export function checkBasics(basics: Basics): Partial<Record<'displayName' | 'nam
     errors.name = 'core.wizard.error.required';
   } else if (basics.name.length > COLLECTION_NAME_MAX || !COLLECTION_NAME_PATTERN.test(basics.name)) {
     errors.name = 'core.wizard.error.namePattern';
+  }
+  if (basics.idPrefix === '') {
+    errors.idPrefix = 'core.wizard.error.required';
+  } else if (!PREFIX_PATTERN.test(basics.idPrefix)) {
+    errors.idPrefix = 'core.wizard.error.prefixPattern';
+  } else if (used.has(basics.idPrefix) || RESERVED_PREFIXES.has(basics.idPrefix)) {
+    errors.idPrefix = 'core.wizard.error.prefixTaken';
   }
   return errors;
 }
@@ -104,6 +155,7 @@ export function defineBody(
       type: 'collection-definitions',
       attributes: {
         name: basics.name,
+        idPrefix: basics.idPrefix,
         displayName: basics.displayName.trim(),
         ...(description === '' ? {} : { description }),
         active: basics.active,
@@ -140,7 +192,7 @@ export const NO_DEFINE_ERRORS: DefineErrors = { basics: {}, rows: {}, summary: [
 
 const ATTRIBUTES = '/data/attributes/';
 const FIELD_ROW = /^\/data\/attributes\/fields\/(\d+)(\/|$)/;
-const BASICS_KEYS = new Set(['name', 'displayName', 'description', 'active', 'composer', 'inNewMenu']);
+const BASICS_KEYS = new Set(['name', 'displayName', 'idPrefix', 'description', 'active', 'composer', 'inNewMenu']);
 
 const join = (current: string | undefined, message: string): string =>
   current === undefined ? message : `${current} ${message}`;

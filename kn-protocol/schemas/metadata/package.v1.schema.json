@@ -5477,7 +5477,7 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
-          "description": "Display name, API name, description and status of the wizard's new collection.",
+          "description": "Display name, API name, immutable ID prefix, description and status of the wizard's new collection.",
           "displayName": "Collection basics",
           "events": [],
           "icon": "form",
@@ -5508,6 +5508,10 @@
               {
                 "description": "The display name.",
                 "id": "wizard-display-name-input"
+              },
+              {
+                "description": "The suggested editable ID prefix, immutable after create.",
+                "id": "wizard-id-prefix-input"
               },
               {
                 "description": "The API name, derived until typed.",
@@ -5718,6 +5722,10 @@
               {
                 "description": "The profiles given access.",
                 "id": "wizard-review-grants"
+              },
+              {
+                "description": "The ID prefix.",
+                "id": "wizard-review-id-prefix"
               },
               {
                 "description": "The API name.",
@@ -56368,6 +56376,18 @@
         },
         {
           "area": "setup",
+          "key": "core.wizard.error.prefixPattern",
+          "locale": "en",
+          "text": "Use exactly three lower-case letters."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.error.prefixTaken",
+          "locale": "en",
+          "text": "This prefix is already in use or reserved."
+        },
+        {
+          "area": "setup",
           "key": "core.wizard.error.required",
           "locale": "en",
           "text": "This is required."
@@ -56389,6 +56409,18 @@
           "key": "core.wizard.fields",
           "locale": "en",
           "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.idPrefix",
+          "locale": "en",
+          "text": "ID prefix"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.idPrefixHint",
+          "locale": "en",
+          "text": "Three lower-case letters at the start of every record ID. The prefix cannot change after creation."
         },
         {
           "area": "setup",
