@@ -513,7 +513,7 @@ cmd_run() {
   if ((PHASE >= 3)); then phase_env+=(-e GITHUB_STAND_IN_URL=http://github-stand-in:8080); fi
   # Phase 4 (spec p4/15 C3): core fetches and calls the module fixture, which the modules suite's
   # worker runs in this container, as `module-fixture` on the stack's network.
-  local runner_net=()
+  local runner_net=() runner_extra=()
   if ((PHASE >= 4)); then
     runner_net+=(--network-alias module-fixture)
   fi
@@ -531,13 +531,18 @@ cmd_run() {
     phase_env+=(-e KN_GATE_RUNNER_CONTAINER)
     phase_env+=(-e KEYCLOAK_URL=https://keycloak:8443 -e RELAY_MAILPIT_URL=http://mailpit-relay:8025)
   fi
+  # P6.16's test provider recorder forwards billing to the stack's stripe-mock and exposes
+  # session evidence only inside the runner. The Phase 6 gate overlay names this runner alias.
+  if ((PHASE >= 6)); then
+    runner_extra+=(--stripe-capture)
+  fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" "${runner_net[@]}" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
     "${IMAGE_ENV[@]}" "${phase_env[@]}" "${content_env[@]}" \
-    "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
+    "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" "${runner_extra[@]}" >/dev/null
   # The stack files, copied: on a homelab runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
   local -A copied=()

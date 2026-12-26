@@ -24,44 +24,44 @@
   ],
   "files": [
     {
-      "bytes": 223,
+      "bytes": 445,
       "path": "collections/k~projects.json",
-      "sha256": "1c83775a7162040adde8a803c02443f5c3cc1ba0bdab78e97f208b55fea289a9"
+      "sha256": "3209fa05a2632b85a76de61af8777bb2096815ce16b1fdfcb504d09857a59036"
     },
     {
-      "bytes": 217,
+      "bytes": 439,
       "path": "collections/k~tasks.json",
-      "sha256": "2042f35875aa68c31cecd4a28743739ba29a2fd00de7bcf67c740bc9cc828f22"
+      "sha256": "783c17da41d5786bf1943c9b33fb3d0d7013ec167575feb09380a695a3544e6b"
     },
     {
-      "bytes": 346,
-      "path": "fields/k~projects%2Edescription.json",
-      "sha256": "9407351e6ae7f92948d1a215e2dea41ea56447a0df1ca63c58f1333bafa3447e"
+      "bytes": 369,
+      "path": "fields/k~projects.description.json",
+      "sha256": "6685e4f7ffb48ab97c2deb5e84f7c3b835db012cd57b9ac3006ecdc36f2ffa02"
     },
     {
-      "bytes": 334,
-      "path": "fields/k~projects%2Ename.json",
-      "sha256": "7401b72b10e25ea4d7eb95ac03db2f112354c1a81f6d61ca7fc849b35a0bdbb9"
+      "bytes": 357,
+      "path": "fields/k~projects.name.json",
+      "sha256": "e9864fed2e359d9fa009098cabbaddabf21fcb8b373fe8b2df14d56a1899a61a"
     },
     {
-      "bytes": 332,
-      "path": "fields/k~tasks%2Edone.json",
-      "sha256": "9c4fa0a74e89d52d67a9b6df41d13ce69bdbafd508b76dee8aeb2ece145c082f"
+      "bytes": 355,
+      "path": "fields/k~tasks.done.json",
+      "sha256": "0528c782bcaf86abb9632e824bd59558e606b6a0424e40c30e0cdbae65b854a1"
     },
     {
-      "bytes": 337,
-      "path": "fields/k~tasks%2Edue_date.json",
-      "sha256": "a073050e69317d365279d9218a40a388a2a91506c2d3bd04cb5c1b48ef6231cb"
+      "bytes": 360,
+      "path": "fields/k~tasks.due_date.json",
+      "sha256": "a4be52a3a3f6d3ca718dd3fc36f79df5e8ea3f54c0346fc800f7a559a8b6ef9b"
     },
     {
-      "bytes": 376,
-      "path": "fields/k~tasks%2Eproject.json",
-      "sha256": "a84312553148ebb6294afa17c16e04afeadff9a2dd78ea23d312f450eac63cc6"
+      "bytes": 399,
+      "path": "fields/k~tasks.project.json",
+      "sha256": "bd9e0c68d8552adc94bab6949198efaf07e94a1d48e5cbcad9cd21c17115b078"
     },
     {
-      "bytes": 333,
-      "path": "fields/k~tasks%2Etitle.json",
-      "sha256": "6003899080af3c8259be90cc7426f205beb9d7bcffe565273351a13173c9e5e9"
+      "bytes": 356,
+      "path": "fields/k~tasks.title.json",
+      "sha256": "a6bfa37999a0198da6ca8d6caaef12a4a34e22ba51d3d48bcb1de73b91a650f5"
     }
   ],
   "formatVersion": 1,
@@ -77,32 +77,32 @@
       "type": "collections"
     },
     {
-      "file": "fields/k~projects%2Edescription.json",
+      "file": "fields/k~projects.description.json",
       "key": "projects.description",
       "type": "fields"
     },
     {
-      "file": "fields/k~projects%2Ename.json",
+      "file": "fields/k~projects.name.json",
       "key": "projects.name",
       "type": "fields"
     },
     {
-      "file": "fields/k~tasks%2Edone.json",
+      "file": "fields/k~tasks.done.json",
       "key": "tasks.done",
       "type": "fields"
     },
     {
-      "file": "fields/k~tasks%2Edue_date.json",
+      "file": "fields/k~tasks.due_date.json",
       "key": "tasks.due_date",
       "type": "fields"
     },
     {
-      "file": "fields/k~tasks%2Eproject.json",
+      "file": "fields/k~tasks.project.json",
       "key": "tasks.project",
       "type": "fields"
     },
     {
-      "file": "fields/k~tasks%2Etitle.json",
+      "file": "fields/k~tasks.title.json",
       "key": "tasks.title",
       "type": "fields"
     }
@@ -124,11 +124,11 @@
   },
   "types": {
     "collections": {
-      "schemaHash": "8a84cd6fce8e0d370dce2bcb9371d1cc194933215acac3819f27548d7af018f7",
+      "schemaHash": "519aee505be8677122b15c009b6ac0ac8d5cd8c227d100310a43563311184701",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json"
     },
     "fields": {
-      "schemaHash": "01fab8608061ee886900ca81056cc4c023e9bf4b55c8915d995f42e5361f25d0",
+      "schemaHash": "6b8839df06729a172a0fe3f954abba59bc68a49cb31935bc7876080547586749",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json"
     }
   }

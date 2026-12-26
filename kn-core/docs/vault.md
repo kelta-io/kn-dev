@@ -139,6 +139,26 @@ one, and opens its secret. The answer carries `properties` (`appId`, `projectId`
 read window. The credential's test is kn-notify's native one (C23 of p4/07): it exchanges a token and
 sends a `validate_only` message.
 
+`notify.web-push` (kn-dev spec p6/14 R1/R7, `vault::web_push`) checks one tenant's active
+public authorization-code connected app and its registered HTTPS redirect origin. A tenant-only
+`web-push-vapid` credential binds `appId` (the immutable connected-app client id), `origin`,
+`keyVersion`, `publicKey` and `contact`; its `state` is `current` or `retiring`. The private
+scalar is a write-only 32-byte unpadded base64url value. Credential writes validate the EC pair
+and reject changes to the app, origin, version or public key; create a new version to rotate.
+Changing a bound contact without supplying the matching private scalar clears the secret.
+
+The internal request to `POST /internal/vault/capabilities/notify.web-push/reads` is exactly
+`{"tenantId":"<uuid>","appId":"<connected app client id>"}` for current-key discovery. The
+answer has public properties and an empty secret object. An exact `keyVersion` additionally
+selects an active current or retiring key for delivery; the internal answer then carries its
+private scalar. Credential names never come from the request. Inactive or unknown tenants/apps,
+nonregistered origins, disabled push, absent/duplicate keys, mismatched EC pairs and unavailable
+secrets fail closed. Each key read uses the tenant vault scope and coalesced `vault-credential.read`
+audit window. The separately verified external app-key read receives only `appId`, `keyVersion`
+and `publicKey`. The internal protected device registry uses the same tenant vault DEK with a
+revision-bound slot. Its data and rotation are staged; public device enrollment and Web Push
+transport still require the approved provider and client path.
+
 `identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
 Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;
 kn-identity only), body exactly `{"tenantId": "<uuid>", "provider": "<name>"}` (an object, no
@@ -241,6 +261,12 @@ requester, or the drift writer). The background task `vault tenant read windows`
 
 `protection status`, `rewrap` and `clear --credential` cover the vault's rows of every tenant (any
 status) and the platform: see `runbooks/field-keys.md`. `rewrap` keeps `secretUpdatedAt`.
+Tenant vault status and rewrap include browser subscription envelopes in `notify.push_device`
+when migration `0014_web_push_devices.sql` is installed. Their unique slot binds tenant, member,
+app, original VAPID version and public point, endpoint digest, device id and revision. The
+operator counts include unreadable subscriptions and the DEK destruction check uses those same
+counts. Explicit device revocation removes the row; rewrap preserves the enrollment revision and
+updated time.
 
 ## Platform keys of custom hosts (kn-dev spec p9/10 R15)
 

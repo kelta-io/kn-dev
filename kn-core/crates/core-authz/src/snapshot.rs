@@ -1,7 +1,7 @@
 //! Tenant snapshot publication barrier (p2/14).
 //!
 //! This state machine is independent of SQL and NATS. The config follower owns mutation;
-//! request paths can only evaluate through [`Snapshots::with_current`]. A retained snapshot
+//! requests may raise a durable generation fence and evaluate through [`Snapshots::with_current`]. A retained snapshot
 //! is diagnostic data after invalidation, never an authorization fallback.
 
 use std::collections::BTreeMap;
@@ -220,11 +220,6 @@ impl<T> Snapshots<T> {
             .unwrap_or(false)
     }
 
-    /// The durable revision `tenant` is already closed to (zero when none).
-    pub fn watermark(&self, tenant: TenantId) -> Option<Generation> {
-        self.state.read().ok()?.tenants.get(&tenant).map(|t| t.watermark)
-    }
-
     /// Observes an invalidation before starting any asynchronous work. Duplicate/older
     /// deliveries cannot lower a watermark or reopen a previously invalidated generation.
     pub fn invalidate(&self, tenant: TenantId, generation: Generation) {
@@ -234,6 +229,30 @@ impl<T> Snapshots<T> {
             tenant.build_epoch = tenant.build_epoch.saturating_add(1);
             tenant.usable = false;
         }
+    }
+
+    /// Raises the minimum observed durable revision atomically. Unlike a config event, this
+    /// observation does not supersede an in-flight build: publication already checks the current
+    /// watermark, so a build at this revision can still complete and an older one cannot.
+    /// Returns true only when the currently usable bundle meets the requested minimum.
+    pub fn require_generation(&self, tenant: TenantId, minimum: Generation) -> bool {
+        let Ok(mut state) = self.state.write() else {
+            return false;
+        };
+        let ready = state.follower_ready;
+        let tenant = state.tenants.entry(tenant).or_default();
+        if ready
+            && tenant.usable
+            && tenant.installed.as_ref().is_some_and(|installed| {
+                tenant.served_metadata == Some(installed.metadata)
+                    && installed.metadata.generation >= tenant.watermark.max(minimum)
+            })
+        {
+            return true;
+        }
+        tenant.watermark = tenant.watermark.max(minimum);
+        tenant.usable = false;
+        false
     }
 
     /// Captures the build barrier in a ready follower epoch. Startup/new-tenant lifecycle
@@ -452,6 +471,41 @@ mod tests {
         install(&snapshots, tenant, current, false);
         assert!(!snapshots.publish(slow, old, true));
         assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    #[test]
+    fn a_durable_minimum_does_not_cancel_a_matching_in_flight_build() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        snapshots.invalidate(tenant, Generation::default());
+        let matching = snapshots.begin_build(tenant).unwrap();
+        let current = metadata(5, 2);
+        assert!(!snapshots.require_generation(tenant, current.generation));
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), None);
+        assert!(snapshots.publish_complete(matching, current, false));
+        assert!(snapshots.require_generation(tenant, current.generation));
+        assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    #[test]
+    fn a_newer_durable_minimum_refuses_a_stale_build_and_cannot_reopen_after_loss() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        let stale = snapshots.begin_build(tenant).unwrap();
+        let next = metadata(5, 2);
+        assert!(!snapshots.require_generation(tenant, next.generation));
+        assert!(!snapshots.publish_complete(stale, old, true));
+        let matching = snapshots.begin_build(tenant).unwrap();
+        snapshots.follower_lost();
+        assert!(!snapshots.require_generation(tenant, next.generation));
+        assert!(!snapshots.publish_complete(matching, next, false));
+        assert_eq!(snapshots.with_usable(tenant, |v, _| *v), None);
     }
 
     /// Spec p2/14 → The backstop refreshes in place: only a follower with no observed loss is

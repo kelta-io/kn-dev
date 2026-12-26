@@ -395,7 +395,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test("a machine token acts with exactly the app's grants", async ({ request }) => {
-    const granted = await scratchCollection(request);
+    const granted = await scratchCollection(request, { canRead: true, canCreate: true });
     const other = await scratchCollection(request);
     try {
       const created = await app(request, { permissions: { objects: [{ collection: granted.name, actions: ['read', 'create'] }] } });

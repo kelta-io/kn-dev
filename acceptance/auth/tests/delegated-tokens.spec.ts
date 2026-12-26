@@ -344,7 +344,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
     let target: Install | null = null;
     let scratch: Scratch | null = null;
     try {
-      scratch = await scratchCollection(request, admin, 'acc_p501_write', true);
+      scratch = await scratchCollection(request, admin, 'acc_p501_write', true, { canRead: true, canCreate: true });
       target = await installActing(request, moduleFixture, 'p501-write', { objects: [{ collection: scratch.name, actions: ['read', 'create'] }] });
       const callerId = await meId(request, admin);
       const { client } = await delegatedFor(request, admin, target);

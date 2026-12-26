@@ -90,7 +90,7 @@ pub async fn register(tx: &mut TenantTx<'_>, input: Registration<'_>) -> Result<
         .execute(tx.conn())
         .await?;
     let others: i64 = sqlx::query_scalar(
-        "SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND NOT (app_id=$3 AND token=$4)",
+        "SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND NOT (app_id=$3 AND token IS NOT DISTINCT FROM $4)",
     )
     .bind(tenant)
     .bind(input.user)
@@ -130,7 +130,7 @@ pub async fn devices(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Device>, E
     let rows = sqlx::query(concat!(
         "SELECT ",
         device_columns!(),
-        " FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id"
+        " FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY created_at,id"
     ))
     .bind(tenant)
     .bind(user)
@@ -143,7 +143,7 @@ pub async fn devices(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Device>, E
 pub async fn unregister(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<bool, Error> {
     let tenant = tx.tenant().as_uuid();
     Ok(
-        sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
+        sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND platform<>'web'")
             .bind(tenant)
             .bind(user)
             .bind(id)
@@ -154,11 +154,57 @@ pub async fn unregister(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<b
     )
 }
 
+/// Browser-safe metadata. No subscription material, endpoint digest, revision or key point is
+/// selected by the notification API.
+#[derive(sqlx::FromRow)]
+pub struct WebDevice {
+    /// Stable device id.
+    pub id: Uuid,
+    /// VAPID key version used by this device.
+    pub key_version: String,
+    /// Stored app locale.
+    pub locale: String,
+    /// Microseconds since the epoch.
+    pub created_us: i64,
+    /// Microseconds since the epoch.
+    pub updated_us: i64,
+}
+
+/// A browser app token must name an active human member, even if a stale upstream principal
+/// response says that a service user is active. No user identity is taken from the request body.
+pub async fn web_member(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public.platform_user WHERE tenant_id=$1 AND id=$2 AND status='ACTIVE' AND user_type IN ('INTERNAL','PORTAL'))")
+        .bind(tx.tenant().as_uuid()).bind(user).fetch_one(tx.conn()).await?)
+}
+
+/// List only the signed member and exact connected app's browser devices. Device revocation and
+/// metadata remain available even while the provider is disabled.
+pub async fn web_devices(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    app_id: &str,
+) -> Result<Vec<WebDevice>, Error> {
+    Ok(sqlx::query_as("SELECT id,web_key_version AS key_version,locale,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM updated_at)*1000000)::bigint AS updated_us FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND app_id=$3 AND platform='web' AND EXISTS(SELECT 1 FROM public.platform_user WHERE tenant_id=$1 AND id=$2 AND status='ACTIVE' AND user_type IN ('INTERNAL','PORTAL')) ORDER BY created_at,id")
+        .bind(tx.tenant().as_uuid()).bind(user).bind(app_id).fetch_all(tx.conn()).await?)
+}
+
+/// Explicit consent withdrawal removes exactly the signed member/app's current device. Native
+/// deletion and another browser app cannot delete a protected browser row.
+pub async fn unregister_web(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    app_id: &str,
+    id: Uuid,
+) -> Result<bool, Error> {
+    Ok(sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND app_id=$3 AND id=$4 AND platform='web' AND EXISTS(SELECT 1 FROM public.platform_user WHERE tenant_id=$1 AND id=$2 AND status='ACTIVE' AND user_type IN ('INTERNAL','PORTAL'))")
+        .bind(tx.tenant().as_uuid()).bind(user).bind(app_id).bind(id).execute(tx.conn()).await?.rows_affected() == 1)
+}
+
 /// The locale of the recipient's newest device, if any.
 pub async fn device_locale(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<String>, Error> {
     let tenant = tx.tenant().as_uuid();
     Ok(sqlx::query_scalar(
-        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY updated_at DESC,id DESC LIMIT 1",
+        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY updated_at DESC,id DESC LIMIT 1",
     )
     .bind(tenant)
     .bind(user)
@@ -184,7 +230,7 @@ pub struct Target {
 pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, Error> {
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
-        "SELECT id,token,environment,app_id,platform FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at,id",
+        "SELECT id,token,environment,app_id,platform FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY created_at,id",
     )
     .bind(tenant)
     .bind(user)
@@ -206,7 +252,7 @@ pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, E
 /// Deletes a device APNs called gone, if it still holds that token.
 pub async fn prune(tx: &mut TenantTx<'_>, id: Uuid, token: &Secret<String>) -> Result<(), Error> {
     let tenant = tx.tenant().as_uuid();
-    sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND id=$2 AND token=$3")
+    sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND id=$2 AND token=$3 AND platform<>'web'")
         .bind(tenant)
         .bind(id)
         .bind(token.expose())

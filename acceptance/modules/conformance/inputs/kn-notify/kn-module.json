@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-notify",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "name": "Kelta notify",
   "description": "Notifications: the SMTP relay, message templates, the channel providers, the in-app inbox, push, the delivery log, the kn-notify.email and kn-notify.notify flow actions and the kn-notify.send and kn-notify.deliveries ports.",
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "d3bbe852eb3ce6b94c5ed2ceddc826f0c1d79801098f4c64c3b9da55c53c7e20"
+    "sha256": "42ea76507f873169bb78c51c93223a80da37189e70bf6f4f8b9d475693d61f68"
   },
   "actions": [
     {

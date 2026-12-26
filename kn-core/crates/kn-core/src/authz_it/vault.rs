@@ -2702,3 +2702,360 @@ async fn oidc_client_reads_are_audited_in_windows(pool: PgPoolOptions, connect: 
     assert!(!format!("{rows:?}").contains("auditedOidcSecret5"));
     assert!(platform_audited(&h, &credential, 0).await.is_empty());
 }
+
+/// P6/14: only the registered tenant/application's public key is discoverable; an exact old
+/// version can still be opened by the internal consumer after rotation, never by another tenant.
+#[sqlx::test(migrations = false)]
+async fn web_push_vapid_is_bound_to_tenant_app_version_and_pair(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    const READ: &str = "/internal/vault/capabilities/notify.web-push/reads";
+    const POINT: &str = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
+    let h = Harness::new(pool, connect).await;
+    let (status, app) = h.call(Method::POST, &api_path(&h.a,"connected-apps"), &h.a, Some(h.a.admin), Some(json!({"data":{"type":"connected-apps","attributes":{"name":"web-push-app","clientType":"public","grantTypes":["authorization_code"],"scopes":["openid"],"redirectUris":["https://app.example.test/cb"]}}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{app}");
+    let app_key = app["data"]["attributes"]["clientId"].as_str().unwrap();
+    let mut scalar = [0; 32];
+    scalar[31] = 1;
+    let private = URL_SAFE_NO_PAD.encode(scalar);
+    let props = json!({"appId":app_key,"origin":"https://app.example.test","keyVersion":"v1","publicKey":POINT,"contact":"mailto:push@example.test","state":"current"});
+    let create_body = |name: &str, properties: Value, private_key: &str| json!({"data":{"type":"credentials","attributes":{"name":name,"credentialType":"web-push-vapid","properties":properties,"secret":{"privateKey":private_key}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(h.b.admin),
+            Some(create_body("foreign", props.clone(), &private)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.a),
+            &h.a,
+            Some(h.a.admin),
+            Some(create_body(
+                "wrong-key",
+                props.clone(),
+                &URL_SAFE_NO_PAD.encode([3; 32]),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.a),
+            &h.a,
+            Some(h.a.admin),
+            Some(create_body("web-vapid", props.clone(), &private)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(!body.to_string().contains(&private));
+    let id = resource_id(&body);
+    let request = json!({"tenantId":h.a.uuid(),"appId":app_key});
+    let (status, public) = h.internal(Method::POST, READ, Some(TOKEN), Some(request.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{public}");
+    assert_eq!(public["properties"]["publicKey"], POINT);
+    assert_eq!(public["secret"], json!({}));
+    assert!(!public.to_string().contains(&private));
+    verify_web_push_registry(&h, app_key, POINT).await;
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            READ,
+            Some(TOKEN),
+            Some(json!({"tenantId":h.b.uuid(),"appId":app_key})),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let mut retiring = props.clone();
+    retiring["state"] = json!("retiring");
+    patched(&h, &h.a, &id, json!({"properties":retiring})).await;
+    let (status, body) = h.internal(Method::POST, READ, Some(TOKEN), Some(request.clone())).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let versioned = json!({"tenantId":h.a.uuid(),"appId":app_key,"keyVersion":"v1"});
+    let (status, secret) = h
+        .internal(Method::POST, READ, Some(TOKEN), Some(versioned.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(secret["secret"]["privateKey"], private);
+    patched(&h, &h.a, &id, json!({"active":false})).await;
+    let (status, body) = h.internal(Method::POST, READ, Some(TOKEN), Some(versioned)).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE")
+    );
+    let (status, _) = h.internal(Method::POST, READ, Some("wrong"), Some(request)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// The same real app/VAPID authority that backs discovery also backs protected storage. The
+/// private notify migration runs against the existing fixture before the registry is used.
+async fn verify_web_push_registry(h: &Harness, app: &str, point: &str) {
+    use crate::vault::web_push_store::{self as registry, Error, Registration};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use core_protection::{Owner, PURPOSE_VAULT};
+    use core_vault::web_push::Subscription;
+    let keys = crate::testing::test_field_keys();
+    let directory = crate::protection::keys::attach(
+        &keys,
+        h.db.clone(),
+        None,
+        crate::protection::keys::ProviderConfig::from(|_| None).unwrap(),
+    )
+    .unwrap();
+    let old = keys
+        .current_dek(Owner::Tenant(h.a.uuid()), PURPOSE_VAULT)
+        .await
+        .unwrap();
+    let before = crate::protection::vault::status_lines(&h.db, &keys, Some(h.a.slug))
+        .await
+        .unwrap();
+    let count = |lines: &[crate::protection::vault::VaultStatusLine], kid: core_protection::DekId| {
+        lines
+            .iter()
+            .filter(|line| line.key_id == kid.0.simple().to_string())
+            .map(|line| line.rows)
+            .sum::<i64>()
+    };
+    kn_db::migrate::run(
+        &h.tdb.database(),
+        &[kn_db::migrate::Migrations::new(
+            "notify",
+            sqlx::migrate!("../../../kn-notify/crates/kn-notify/migrations"),
+        )],
+        &[],
+        &kn_db::DbOptions::default(),
+    )
+    .await
+    .unwrap();
+    let endpoint = "https://push.example.test/capability-token";
+    let auth = URL_SAFE_NO_PAD.encode([9; 16]);
+    let subscription = Subscription::checked(
+        endpoint.into(),
+        point.into(),
+        auth.clone(),
+        &["https://push.example.test".into()],
+    )
+    .unwrap();
+    let scope = h.scope(&h.a).await;
+    let input = |member, caller_app, app_id, key_version| Registration {
+        member,
+        caller_app,
+        app_id,
+        key_version,
+        subscription: &subscription,
+        locale: "en",
+    };
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    assert_eq!(
+        registry::register(&mut tx, &keys, input(h.a.admin, "other", app, "v1")).await,
+        Err(Error::Refused)
+    );
+    assert_eq!(
+        registry::register(&mut tx, &keys, input(h.a.admin, app, app, "wrong")).await,
+        Err(Error::Refused)
+    );
+    assert_eq!(
+        registry::register(&mut tx, &keys, input(h.b.admin, app, app, "v1")).await,
+        Err(Error::Refused)
+    );
+    sqlx::query("INSERT INTO notify.push_device(id,tenant_id,user_id,platform,token,environment,app_id,locale) SELECT gen_random_uuid(),$1,$2,'apple',repeat('a',62)||lpad(to_hex(i),2,'0'),'production','ABCDE12345.io.example.app','en' FROM generate_series(1,20) i")
+        .bind(h.a.uuid()).bind(h.a.admin).execute(tx.conn()).await.unwrap();
+    assert_eq!(
+        registry::register(&mut tx, &keys, input(h.a.admin, app, app, "v1")).await,
+        Err(Error::Limit)
+    );
+    sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND token=$3")
+        .bind(h.a.uuid())
+        .bind(h.a.admin)
+        .bind(format!("{}01", "a".repeat(62)))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    let first = registry::register(&mut tx, &keys, input(h.a.admin, app, app, "v1"))
+        .await
+        .unwrap();
+    assert!(first.created);
+    assert_eq!(registry::list(&mut tx, h.a.admin, app).await.unwrap().len(), 1);
+    assert!(registry::list(&mut tx, h.a.admin, "other").await.unwrap().is_empty());
+    assert!(registry::list(&mut tx, h.b.admin, app).await.unwrap().is_empty());
+    tx.commit().await.unwrap();
+    let lines = crate::protection::vault::status_lines(&h.db, &keys, Some(h.a.slug))
+        .await
+        .unwrap();
+    assert_eq!(count(&lines, old), count(&before, old) + 1);
+    let other_scope = h.scope(&h.b).await;
+    let mut other_tx =
+        h.db.begin_tenant(&other_scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    assert_eq!(
+        registry::register(&mut other_tx, &keys, input(h.b.admin, app, app, "v1")).await,
+        Err(Error::Refused)
+    );
+    assert!(
+        !registry::unregister(&mut other_tx, h.b.admin, app, first.id)
+            .await
+            .unwrap()
+    );
+    other_tx.commit().await.unwrap();
+    let second_member = h.user(&h.a, "webpush-test-peer@example.test", "Standard User").await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let second = registry::register(&mut tx, &keys, input(h.a.admin, app, app, "v1"))
+        .await
+        .unwrap();
+    assert_eq!(second.id, first.id);
+    assert!(!second.created);
+    assert_ne!(second.revision, first.revision);
+    let moved = registry::register(&mut tx, &keys, input(second_member, app, app, "v1"))
+        .await
+        .unwrap();
+    assert_eq!(moved.id, second.id);
+    assert_ne!(moved.revision, second.revision);
+    assert!(registry::list(&mut tx, h.a.admin, app).await.unwrap().is_empty());
+    assert_eq!(registry::list(&mut tx, second_member, app).await.unwrap().len(), 1);
+    assert!(!registry::unregister(&mut tx, h.a.admin, app, moved.id).await.unwrap());
+    let second = registry::register(&mut tx, &keys, input(h.a.admin, app, app, "v1"))
+        .await
+        .unwrap();
+    assert_eq!(second.id, moved.id);
+    assert_ne!(second.revision, moved.revision);
+    assert!(
+        !registry::prune(&mut tx, second_member, app, moved.id, moved.revision)
+            .await
+            .unwrap()
+    );
+
+    assert!(
+        !registry::prune(&mut tx, h.a.admin, app, first.id, first.revision)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !registry::unregister(&mut tx, h.a.admin, "other", second.id)
+            .await
+            .unwrap()
+    );
+    assert!(!registry::unregister(&mut tx, h.b.admin, app, second.id).await.unwrap());
+    let (token, envelope, kid): (Option<String>, Vec<u8>, Vec<u8>) =
+        sqlx::query_as("SELECT token,web_envelope,web_kid FROM notify.push_device WHERE tenant_id=$1 AND id=$2")
+            .bind(h.a.uuid())
+            .bind(second.id)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert!(token.is_none());
+    assert_eq!(core_vault::claimed_dek(&envelope), Some(old));
+    assert_eq!(kid, old.bytes());
+    assert!(
+        !envelope
+            .windows(endpoint.len())
+            .any(|chunk| chunk == endpoint.as_bytes())
+    );
+    assert!(!envelope.windows(auth.len()).any(|chunk| chunk == auth.as_bytes()));
+    tx.commit().await.unwrap();
+    let next_key = directory
+        .rotate(Owner::Tenant(h.a.uuid()), PURPOSE_VAULT)
+        .await
+        .unwrap();
+    assert_ne!(next_key, old);
+    keys.evict(old);
+    // Corrupt only the browser envelope tag. The credential will rewrap, but this row must
+    // stay under the old DEK and independently prevent key destruction until repaired or revoked.
+    let mut tampered = envelope.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE notify.push_device SET web_envelope=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(h.a.uuid())
+        .bind(second.id)
+        .bind(&tampered)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    assert_eq!(
+        crate::protection::vault::rewrap(&h.db, &keys, Some(h.a.slug), 100, &mut out)
+            .await
+            .unwrap(),
+        1
+    );
+    let lines = crate::protection::vault::status_lines(&h.db, &keys, Some(h.a.slug))
+        .await
+        .unwrap();
+    assert_eq!(count(&lines, old), 1);
+    assert_eq!(
+        crate::protection::keys_in_use(&h.db, h.registry.catalog(), &keys, h.a.uuid(), &[old])
+            .await
+            .unwrap(),
+        vec![old]
+    );
+    sqlx::query("UPDATE notify.push_device SET web_envelope=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(h.a.uuid())
+        .bind(second.id)
+        .bind(&envelope)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let mut out = Vec::new();
+    assert_eq!(
+        crate::protection::vault::rewrap(&h.db, &keys, Some(h.a.slug), 100, &mut out)
+            .await
+            .unwrap(),
+        0
+    );
+    let lines = crate::protection::vault::status_lines(&h.db, &keys, Some(h.a.slug))
+        .await
+        .unwrap();
+    assert_eq!(count(&lines, old), 0);
+    assert!(
+        crate::protection::keys_in_use(&h.db, h.registry.catalog(), &keys, h.a.uuid(), &[old])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(count(&lines, next_key), count(&before, old) + 1);
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let (version, revision, envelope): (String, Uuid, Vec<u8>) = sqlx::query_as(
+        "SELECT web_key_version,web_revision,web_envelope FROM notify.push_device WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(h.a.uuid())
+    .bind(second.id)
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(version, "v1");
+    assert_eq!(revision, second.revision);
+    assert_eq!(core_vault::claimed_dek(&envelope), Some(next_key));
+    assert!(
+        !registry::prune(&mut tx, h.a.admin, app, first.id, first.revision)
+            .await
+            .unwrap()
+    );
+    assert!(registry::unregister(&mut tx, h.a.admin, app, second.id).await.unwrap());
+    assert!(!registry::unregister(&mut tx, h.a.admin, app, second.id).await.unwrap());
+    tx.commit().await.unwrap();
+    let lines = crate::protection::vault::status_lines(&h.db, &keys, Some(h.a.slug))
+        .await
+        .unwrap();
+    assert_eq!(count(&lines, next_key), count(&before, old));
+}

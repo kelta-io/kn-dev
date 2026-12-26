@@ -1,0 +1,17 @@
+{
+  "active": true,
+  "collectionId": "tasks",
+  "deprecated": false,
+  "displayName": "Title",
+  "encrypted": false,
+  "fieldOrder": 4,
+  "fieldType": "STRING",
+  "hierarchical": false,
+  "immutable": false,
+  "name": "title",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

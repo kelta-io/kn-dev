@@ -1,5 +1,7 @@
 # P1.07 — Collections, fields (basic types), relationships, DDL + reconcile, wizard API
 
+> **Current contract:** For current collection creation, [P10/09 R7](../p10/09-wire-ids.md) requires a unique three-letter `idPrefix` on every tenant-defined collection. Current record and reference linkage follows that slice’s wire-ID rules.
+
 > **Status:** ✅ Built (2026-11-01). Merged: kelta-io/kn-sdk-rust#10 `v0.8.0` (the DDL session),
 > kelta-io/kn-core#10 `v0.8.0` (the slice body), #12 (`_define` answers every error at once) and
 > #14 `v0.11.0` (the routes behind core-authz's caller check; security path, reviewed by Craig),

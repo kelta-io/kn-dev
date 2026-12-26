@@ -40,6 +40,8 @@ enum Reads {
     /// Tenant-wide authority, or a path only a root binding reaches (the edge admits a non-root
     /// binding only on R28's list): the projection, which is the root assignment's.
     Root,
+    /// An isolated legacy database row in a converter artifact; never a KN principal or claim.
+    LegacySource,
 }
 
 /// Every non-test source that names `platform_user` and `profile_id`, by path under `crates/`,
@@ -170,6 +172,21 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         Reads::Holders,
         "create-root-assignments reads the projection once to create the assignments",
     ),
+    (
+        "kn-migrate-from-kelta/src/artifact.rs",
+        Reads::LegacySource,
+        "P7.01 authenticates the legacy source row and checks its profile foreign key against exported profiles; it reads no target authorization projection",
+    ),
+    (
+        "kn-migrate-from-kelta/src/identity_mapper.rs",
+        Reads::LegacySource,
+        "P7.01 maps authenticated legacy source users and their profile foreign keys; it does not read a target authorization projection or claim",
+    ),
+    (
+        "core-tenancy/src/migration/identity.rs",
+        Reads::Root,
+        "P7.01 synthetic target readback reconciles the imported user's root profile projection and its independently written root assignment; no live admission",
+    ),
 ];
 
 /// C2: every reader of `platform_user.profile_id` is classified; a new one fails until it is.
@@ -269,6 +286,14 @@ const EMAIL_DOMAINS: &str = "an email domain's check, job or decommission (kn-de
 /// Every `NodeBinding::root` label in kn-core's sources, with why (R38). Test code's label is
 /// `test`.
 const ROOT_BINDINGS: &[(&str, &str)] = &[
+    (
+        "core-tenancy:legacy-migration",
+        "P7.01: synthetic importer scoped to the frozen PROVISIONING tenant",
+    ),
+    (
+        "core-tenancy:legacy-migration-identity",
+        "P7.01: isolated synthetic identity stage scoped to the frozen PROVISIONING tenant",
+    ),
     ("core-api:formula_checks", ROUTE),
     ("core-api:records", GATE),
     ("core-authz:api", ENTRY),
@@ -390,6 +415,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:operation_plans/sweep", BACKGROUND),
     ("kn-core:protection", OPERATOR),
     ("kn-core:protection/vault", OPERATOR),
+    ("kn-core:protection/web-push", OPERATOR),
     ("kn-core:record_tools", FLOW),
     ("kn-core:settings", BACKGROUND),
     ("kn-core:tenancy", BACKGROUND),
@@ -399,6 +425,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/module_read", ROUTE),
     ("kn-core:vault/oidc_client", INTERNAL),
     ("kn-core:vault/relay", INTERNAL),
+    ("kn-core:vault/web-push", INTERNAL),
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
     ("realtime-reach", REACH),
@@ -700,7 +727,6 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
         2,
         "the id shapes R25 distinguishes: bare UUID (refused by R26) and wire id",
     ),
-    ("core-query/src/scope.rs", 1, "a stored owner value"),
     ("core-query/src/running.rs", 1, "a stored id"),
     (
         "core-query/src/include.rs",

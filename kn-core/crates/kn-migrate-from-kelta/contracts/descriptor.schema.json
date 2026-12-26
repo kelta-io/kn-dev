@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Protected migration database descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dsn", "host", "port", "database", "role", "clusterName", "systemIdentifier", "databaseOid", "deploymentKind", "productionClusterName", "release"],
+  "properties": {
+    "dsn": {"type": "string", "format": "uri", "writeOnly": true},
+    "host": {"type": "string", "minLength": 1},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "database": {"type": "string", "minLength": 1},
+    "role": {"type": "string", "minLength": 1},
+    "clusterName": {"type": "string", "minLength": 1},
+    "systemIdentifier": {"type": "string", "pattern": "^[0-9]+$"},
+    "databaseOid": {"type": "string", "pattern": "^[0-9]+$"},
+    "deploymentKind": {"enum": ["restored-clone", "isolated-rehearsal"]},
+    "productionClusterName": {"type": "string", "minLength": 1},
+    "release": {"type": "string", "minLength": 1},
+    "distributionSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "if": {"properties": {"deploymentKind": {"const": "isolated-rehearsal"}}},
+  "then": {"required": ["distributionSha256"]}
+}

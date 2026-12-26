@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-JOBS = ("guards", "protocol", "acceptance", "tooling", "stand-in", "clock", "wasm-guests", "renderer", "apple", "ui-core-wasm", "mcp-view")
+JOBS = ("guards", "protocol", "acceptance", "migration", "tooling", "stand-in", "clock", "wasm-guests", "renderer", "apple", "ui-core-wasm", "mcp-view")
 
 
 # --- globs ----------------------------------------------------------------------------------
@@ -490,14 +490,26 @@ def outputs(res: Result, passed: set[str] | None = None, root: Path = ROOT, pref
         for e in matrix:
             e["key"] = ""
     tested = sorted({m for e in matrix for m in e["packages"].replace("-p ", "").split()})
+    archive_groups = {entry["group"]: entry["filter"] for entry in matrix}
+    build_packages = set(tested)
+    if "migration" in res.jobs:
+        build_packages.add("kn-core")
+        core_filter = archive_groups.get("core", "")
+        if "package(kn-core)" not in core_filter.split(" | "):
+            archive_groups["core"] = " | ".join(filter(None, [core_filter, "package(kn-core)"]))
     return {
         "everything": str(res.everything).lower(),
         "rust": str(bool(res.rust)).lower(),
         "rust_packages": " ".join(f"-p {p}" for p in sorted(res.rust)),
         "rust_matrix": json.dumps({"include": matrix}),
-        # The packages the remaining shards test: Rust build archives exactly these.
+        # The packages the remaining shards test. Migration can require a build even if all
+        # ordinary core shards are skipped by pass markers.
         "rust_tests": str(bool(matrix)).lower(),
         "rust_test_packages": " ".join(f"-p {p}" for p in tested),
+        "rust_build": str(bool(build_packages)).lower(),
+        "rust_build_packages": " ".join(f"-p {p}" for p in sorted(build_packages)),
+        "rust_archive_groups": json.dumps([{"group": group, "filter": filt}
+                                          for group, filt in sorted(archive_groups.items())]),
         "run_rust_lint": str(run["rust-lint"]).lower(),
         "run_typescript": str(run["typescript"]).lower(),
         "run_browser": str(run["browser"]).lower(),

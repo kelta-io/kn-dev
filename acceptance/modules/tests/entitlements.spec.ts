@@ -107,7 +107,7 @@ test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
 
   test.beforeAll(async ({ playwright }) => {
     const context = await playwright.request.newContext();
-    scratch = await scratchCollection(context, admin);
+    scratch = await scratchCollection(context, admin, { canRead: true, canCreate: true, canDelete: true });
     owner = await userIdOf(context, admin);
     await context.dispose();
   });
@@ -626,7 +626,7 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
 
   test("a member's plan caps their records, enforced by core", async ({ request }) => {
     const key = entitlementKey();
-    const scratch = await scratchCollection(request, admin);
+    const scratch = await scratchCollection(request, admin, { canRead: true, canCreate: true });
     let quota: Resource | null = null;
     let ids: { subscription: string; customer: string } | null = null;
     const sub = await plan(request, 'subscription', { [key]: 2 });

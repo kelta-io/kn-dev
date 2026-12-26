@@ -81,6 +81,35 @@ pub struct ProvisionedTenant {
     pub pending: Vec<PendingReceipt>,
 }
 
+/// The converter's isolated target tenant, without an invented first admin.
+#[cfg(any(test, feature = "testing"))]
+#[derive(Debug)]
+pub struct ProvisionedImportTenant {
+    /// The new tenant record. Its status is always PROVISIONING.
+    pub tenant: Record,
+    /// The events to commit with the journal reservation and provisioning transaction.
+    pub pending: Vec<PendingReceipt>,
+}
+
+struct CreatedTenant {
+    tenant: Record,
+    admin_user_id: Option<Uuid>,
+    pending: Vec<PendingReceipt>,
+}
+
+impl CreatedTenant {
+    fn with_admin(self) -> Result<ProvisionedTenant, ProvisionError> {
+        let admin_user_id = self
+            .admin_user_id
+            .ok_or_else(|| WriteError::Internal("provisioned tenant has no first admin".into()))?;
+        Ok(ProvisionedTenant {
+            tenant: self.tenant,
+            admin_user_id,
+            pending: self.pending,
+        })
+    }
+}
+
 /// Why a tenant was not created. The transaction must be rolled back.
 #[derive(Debug, thiserror::Error)]
 pub enum ProvisionError {
@@ -149,6 +178,11 @@ impl Provisioner {
         }
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn migration_settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// Every slug no new tenant may take: the edge's segments, then `tenancy.reserved-slugs`,
     /// which only adds (C6).
     pub fn reserved_slugs(&self) -> BTreeSet<String> {
@@ -196,12 +230,52 @@ impl Provisioner {
             name: new.name,
             edition: new.edition,
             parent: None,
-            admin_email: new.admin_email,
-            admin_first_name: new.admin_first_name,
-            admin_last_name: new.admin_last_name,
+            status: kn_service::TenantStatus::Active,
+            admin: Some(AdminSpec {
+                email: new.admin_email,
+                first_name: new.admin_first_name,
+                last_name: new.admin_last_name,
+            }),
             inherited: Vec::new(),
         };
-        self.create(tx, &request, actor, correlation_id, client, spec).await
+        self.create(tx, &request, actor, correlation_id, client, spec)
+            .await?
+            .with_admin()
+    }
+
+    /// The Phase 7 synthetic rehearsal's provisioning path. It reuses the normal package,
+    /// tenant-row and root-node pipeline, but never creates an ACTIVE tenant or invents an admin.
+    /// The mapped tenant id is supplied by the run's immutable identity map. This method is
+    /// unavailable in ordinary production service builds until the import contract is complete.
+    #[cfg(any(test, feature = "testing"))]
+    pub async fn provision_import(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        id: TenantId,
+        slug: String,
+        name: String,
+        edition: Option<String>,
+    ) -> Result<ProvisionedImportTenant, ProvisionError> {
+        if id.as_uuid().get_version_num() != 7 || normalize_slug(&slug).contains(SANDBOX_SEPARATOR) {
+            return Err(WriteError::Internal("invalid migration identity or tenant slug".into()).into());
+        }
+        let actor = Actor::Platform(core_metadata::PlatformWriter::CONVERTER);
+        let request = Request::platform(core_metadata::PlatformWriter::CONVERTER, None, None);
+        let spec = Spec {
+            id,
+            slug,
+            name,
+            edition,
+            parent: None,
+            status: kn_service::TenantStatus::Provisioning,
+            admin: None,
+            inherited: Vec::new(),
+        };
+        let created = self.create(tx, &request, &actor, None, None, spec).await?;
+        Ok(ProvisionedImportTenant {
+            tenant: created.tenant,
+            pending: created.pending,
+        })
     }
 
     /// A sandbox's provisioning (kn-dev spec p6/03 → Create, step 2), in `tx` (a `PlatformTx`
@@ -233,12 +307,18 @@ impl Provisioner {
             name: request.name().to_owned(),
             edition: Some(request.edition().to_owned()),
             parent: Some(request.parent()),
-            admin_email: request.admin_email().to_owned(),
-            admin_first_name: request.admin_first_name().map(str::to_owned),
-            admin_last_name: request.admin_last_name().map(str::to_owned),
+            status: kn_service::TenantStatus::Active,
+            admin: Some(AdminSpec {
+                email: request.admin_email().to_owned(),
+                first_name: request.admin_first_name().map(str::to_owned),
+                last_name: request.admin_last_name().map(str::to_owned),
+            }),
             inherited: request.inherited().to_vec(),
         };
-        self.create(tx, &write, &actor, None, None, spec).await.map(Some)
+        self.create(tx, &write, &actor, None, None, spec)
+            .await?
+            .with_admin()
+            .map(Some)
     }
 
     /// Steps 1 to 5 of a create of `spec`, written with `request`.
@@ -250,7 +330,7 @@ impl Provisioner {
         correlation_id: Option<&str>,
         client: Option<&kn_audit::Client>,
         spec: Spec,
-    ) -> Result<ProvisionedTenant, ProvisionError> {
+    ) -> Result<CreatedTenant, ProvisionError> {
         let new = spec;
         // A new tenant's package writes UI inputs: this fence precedes the metadata guard the
         // tenant write takes. No export sees the tenant until this commits, so no export guard.
@@ -288,7 +368,7 @@ impl Provisioner {
         if let Some(edition) = &new.edition {
             tenant.insert("edition".into(), json!(edition));
         }
-        tenant.insert("status".into(), json!(kn_service::TenantStatus::Active.as_str()));
+        tenant.insert("status".into(), json!(new.status.as_str()));
         // 3. The package installs as an effect of the tenant's own create, so its definitions
         // exist when the tenant row's first version is written.
         let install = InstallPackage { loader: &self.loader };
@@ -334,47 +414,53 @@ impl Provisioner {
             client,
         };
         pending.push(core_org_tree::create_root(tx, id, &new.name, root_audit).await?);
-        // 4. (C8, C9)
-        let profile_name: String = self
-            .settings
-            .platform()
-            .get(ADMIN_PROFILE_KEY)
-            .map_err(|e| WriteError::Internal(format!("{ADMIN_PROFILE_KEY}: {e}")))?;
-        let profiles = store::find_by(
-            &mut Tx::PlatformFor(tx, id),
-            collection(PROFILES)?,
-            "name",
-            &json!(profile_name),
-        )
-        .await?;
-        let Some(profile_id) = profiles.first().and_then(|p| p.get("id")).cloned() else {
-            tracing::error!(setting = ADMIN_PROFILE_KEY, profile = %profile_name, "no such profile after the install");
-            return Err(ProvisionError::AdminProfileMissing(profile_name));
-        };
-        let mut admin = Record::new();
-        admin.insert("email".into(), json!(new.admin_email));
-        admin.insert(
-            "firstName".into(),
-            new.admin_first_name.map_or(Value::Null, Value::String),
-        );
-        admin.insert(
-            "lastName".into(),
-            new.admin_last_name.map_or(Value::Null, Value::String),
-        );
-        admin.insert("profileId".into(), profile_id);
-        admin.insert("userType".into(), json!("INTERNAL"));
-        admin.insert("status".into(), json!("ACTIVE"));
-        let user = self
-            .pipeline
-            .create(&mut Tx::PlatformFor(tx, id), request, collection(USERS)?, admin)
+        // 4. Normal provisioning creates a first admin. An import instead supplies its users
+        // from the approved identity map and remains PROVISIONING and unroutable.
+        let admin_user_id = if let Some(admin_spec) = new.admin {
+            let profile_name: String = self
+                .settings
+                .platform()
+                .get(ADMIN_PROFILE_KEY)
+                .map_err(|e| WriteError::Internal(format!("{ADMIN_PROFILE_KEY}: {e}")))?;
+            let profiles = store::find_by(
+                &mut Tx::PlatformFor(tx, id),
+                collection(PROFILES)?,
+                "name",
+                &json!(profile_name),
+            )
             .await?;
-        let admin_user_id = user
-            .record
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(|| WriteError::Internal("a created user without an id".into()))?;
-        pending.extend(user.pending);
+            let Some(profile_id) = profiles.first().and_then(|p| p.get("id")).cloned() else {
+                tracing::error!(setting = ADMIN_PROFILE_KEY, profile = %profile_name, "no such profile after the install");
+                return Err(ProvisionError::AdminProfileMissing(profile_name));
+            };
+            let mut admin = Record::new();
+            admin.insert("email".into(), json!(admin_spec.email));
+            admin.insert(
+                "firstName".into(),
+                admin_spec.first_name.map_or(Value::Null, Value::String),
+            );
+            admin.insert(
+                "lastName".into(),
+                admin_spec.last_name.map_or(Value::Null, Value::String),
+            );
+            admin.insert("profileId".into(), profile_id);
+            admin.insert("userType".into(), json!("INTERNAL"));
+            admin.insert("status".into(), json!("ACTIVE"));
+            let user = self
+                .pipeline
+                .create(&mut Tx::PlatformFor(tx, id), request, collection(USERS)?, admin)
+                .await?;
+            let admin_user_id = user
+                .record
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(|| WriteError::Internal("a created user without an id".into()))?;
+            pending.extend(user.pending);
+            Some(admin_user_id)
+        } else {
+            None
+        };
         // Kn-dev spec p6/03 C4: a sandbox's inherited limits, as its own tenant-scope values.
         for (key, value) in &new.inherited {
             let mut row = Record::new();
@@ -417,10 +503,10 @@ impl Provisioner {
             tenant_id = %id,
             slug = %slug,
             actor = ?actor,
-            admin_user_id = %admin_user_id,
+            admin_user_id = ?admin_user_id,
             "tenant provisioned"
         );
-        Ok(ProvisionedTenant {
+        Ok(CreatedTenant {
             tenant: written.record,
             admin_user_id,
             pending,
@@ -435,10 +521,15 @@ struct Spec {
     name: String,
     edition: Option<String>,
     parent: Option<TenantId>,
-    admin_email: String,
-    admin_first_name: Option<String>,
-    admin_last_name: Option<String>,
+    status: kn_service::TenantStatus,
+    admin: Option<AdminSpec>,
     inherited: Vec<(String, Value)>,
+}
+
+struct AdminSpec {
+    email: String,
+    first_name: Option<String>,
+    last_name: Option<String>,
 }
 
 /// The setting values collection.

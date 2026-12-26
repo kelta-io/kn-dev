@@ -13,6 +13,7 @@
  * no tenant, spec C27) have no HTTP writer and are covered by kn-sdk-rust and kn-core tests.
  * Environment: see support/events.ts.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import {
   type Captured,
@@ -76,9 +77,9 @@ function eventsOf(messages: readonly Captured[], recordId: string): Captured[] {
 }
 
 async function createCollection(request: Parameters<typeof call>[0], name: string): Promise<string> {
-  const created = await call(request, tenantA, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true } },
-  });
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, active: true } },
+  }));
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const id = resourceOf(created).id;
   cleanup.push(id);
@@ -131,11 +132,15 @@ test('a refused config write publishes nothing', async ({ request }) => {
   // Events of collections the earlier cases created may still arrive; they are not this case's.
   const earlier = new Set(cleanup.filter((other) => other !== id));
 
-  const duplicate = await call(request, tenantA, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: 'Duplicate', active: true } },
-  });
+  const duplicate = await withCollectionPrefix(`${name}_duplicate`, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: 'Duplicate', idPrefix, active: true } },
+  }));
   expect(duplicate.status, JSON.stringify(duplicate.body)).toBeGreaterThanOrEqual(400);
   expect(duplicate.status).toBeLessThan(500);
+  expect(duplicate.body.errors).toEqual(expect.arrayContaining([expect.objectContaining({
+    source: { pointer: '/data/attributes/name' },
+    code: expect.stringMatching(/^(unique|UNIQUE_VIOLATION)$/),
+  })]));
 
   // Sentinel: an accepted update after the refused create.
   const renamed = await call(request, tenantA, 'PATCH', `/api/collections/${id}`, {

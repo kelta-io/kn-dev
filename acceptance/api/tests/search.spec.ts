@@ -1,7 +1,7 @@
 /**
  * P2.32 — search (kn-dev spec specs/p2/32-search.md; inventory rows `core.search.full-text`,
- * `core.search.search-settings`). Draft contract: the slice is not built, and nothing here is
- * runtime evidence.
+ * `core.search.search-settings`). P10/09 R11 and R19 define the registered wire IDs of the
+ * admin search resources.
  *
  * Kelta Next suite. `GET /api/_search?filter[text]=…&page[size]=…` answers records of any user
  * collection as JSON:API resources of their own type, with `meta.label`. Indexing is a work
@@ -17,6 +17,7 @@
  * Environment: ../support/records.ts's.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { storedId, wire } from '../../support/wire';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -258,16 +259,21 @@ test.describe('P2.32 search', forSlice('p2/32'), () => {
       expect(started.status, show(started)).toBe(202);
       const job = resourceOf(started);
       expect(job.type).toBe('search-reindexes');
+      expect(job.id).toMatch(/^sri_[0-9A-Za-z]{22}$/);
       await eventually('the reindex finishes', async () => {
         const read = await call(request, tenantA, 'GET', `/api/admin/search-reindexes/${job.id}`);
         expect(read.status, show(read)).toBe(200);
-        return resourceOf(read).attributes.state === 'DONE';
+        const current = resourceOf(read);
+        expect(current.id).toBe(job.id);
+        return current.attributes.state === 'DONE';
       });
       await untilFound(request, term, id);
       const status = await call(request, tenantA, 'GET', '/api/admin/search-indexes');
       expect(status.status, show(status)).toBe(200);
-      const row = (status.body.data as unknown as { id: string; attributes: Record<string, unknown> }[])
-        .find((candidate) => candidate.id === collection.id);
+      const indexId = wire('six', storedId('col', collection.id));
+      const row = (status.body.data as unknown as { id: string; type: string; attributes: Record<string, unknown> }[])
+        .find((candidate) => candidate.id === indexId);
+      expect(row?.type).toBe('search-indexes');
       expect(row?.attributes.collection).toBe(collection.name);
       expect(row?.attributes.indexedRecords).toBe(1);
 

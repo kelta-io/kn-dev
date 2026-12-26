@@ -58,6 +58,9 @@ jobs:
       rust_packages: ${{ steps.affected.outputs.rust_packages }}
       rust_matrix: ${{ steps.affected.outputs.rust_matrix }}
       rust_tests: ${{ steps.affected.outputs.rust_tests }}
+      rust_build: ${{ steps.affected.outputs.rust_build }}
+      rust_build_packages: ${{ steps.affected.outputs.rust_build_packages }}
+      rust_archive_groups: ${{ steps.affected.outputs.rust_archive_groups }}
       rust_test_packages: ${{ steps.affected.outputs.rust_test_packages }}
       run_rust_lint: ${{ steps.affected.outputs.run_rust_lint }}
       run_typescript: ${{ steps.affected.outputs.run_typescript }}
@@ -72,6 +75,7 @@ jobs:
       browser_filters: ${{ steps.affected.outputs.browser_filters }}
       protocol: ${{ steps.affected.outputs.job_protocol }}
       acceptance: ${{ steps.affected.outputs.job_acceptance }}
+      migration: ${{ steps.affected.outputs.job_migration }}
       tooling: ${{ steps.affected.outputs.job_tooling }}
       sdk: ${{ steps.affected.outputs.job_sdk }}
       stand_in: ${{ steps.affected.outputs.job_stand_in }}
@@ -94,6 +98,16 @@ jobs:
         timeout-minutes: 10
         with:
           fetch-depth: 0
+      - id: base
+        name: Comparison base of the checked commit
+        timeout-minutes: 1
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(bash scripts/ci-base.sh "${EVENT_BASE:-}" "${PR_HEAD:-}")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
       # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
       - uses: actions/setup-python@v6
         timeout-minutes: 3
@@ -104,7 +118,7 @@ jobs:
         if: github.event_name == 'push'
         timeout-minutes: 2
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           set -euo pipefail
           python3 scripts/affected.py --base "${BASE:-}" --markers --json 2> /dev/null \
@@ -134,7 +148,7 @@ jobs:
         timeout-minutes: 2
         env:
           # A PR: its base. A main push: the previous main commit. Dispatch: everything.
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
           PASSED: ${{ steps.passed.outcome == 'success' && format('{0}/passed.txt', runner.temp) || '' }}
         run: |
           set -euo pipefail
@@ -145,7 +159,7 @@ jobs:
         name: Did a manifest or lock change
         timeout-minutes: 1
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.base }}
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
@@ -301,7 +315,7 @@ jobs:
           fi
       - name: Tooling unit tests
         timeout-minutes: 3
-        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py scripts/test_ui_core_deps.py
+        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py scripts/test_ui_core_deps.py scripts/test_migration_target_artifact.py
       # kn-apple's hygiene and source guard (spec p8/02 R3, R4, R7, R55, R63): no bundle id, team or
       # signing material in the repo, minimum OS 26, and no Swift file that decides data.
       - name: Apple hygiene
@@ -355,9 +369,9 @@ jobs:
   rust-build:
     name: Rust build
     needs: [changes, guards]
-    if: needs.changes.outputs.rust_tests == 'true'
+    if: needs.changes.outputs.rust_build == 'true'
     runs-on: kelta-large
-    timeout-minutes: 50
+    timeout-minutes: 65
     outputs:
       archives: ${{ steps.store.outputs.archives }}
     steps:
@@ -376,12 +390,12 @@ jobs:
       - name: Test archives
         timeout-minutes: 40
         env:
-          PACKAGES: ${{ needs.changes.outputs.rust_test_packages }}
-          MATRIX: ${{ needs.changes.outputs.rust_matrix }}
+          PACKAGES: ${{ needs.changes.outputs.rust_build_packages }}
+          ARCHIVE_GROUPS: ${{ needs.changes.outputs.rust_archive_groups }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/archives"
-          jq -r '.include | unique_by(.group)[] | [.group, .filter] | @tsv' <<< "$MATRIX" > "$RUNNER_TEMP/groups.tsv"
+          jq -r '.[] | [.group, .filter] | @tsv' <<< "$ARCHIVE_GROUPS" > "$RUNNER_TEMP/groups.tsv"
           test -s "$RUNNER_TEMP/groups.tsv"
           while IFS=$'\t' read -r group filter; do
             # PACKAGES is a list of `-p <name>` arguments, split on purpose.
@@ -390,11 +404,26 @@ jobs:
               --archive-file "$RUNNER_TEMP/archives/nextest-$group.tar.zst" < /dev/null
           done < "$RUNNER_TEMP/groups.tsv"
           (cd "$RUNNER_TEMP/archives" && du -h -- *) | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Extract migration target test from the core archive
+        if: needs.changes.outputs.migration == 'true'
+        timeout-minutes: 5
+        run: python3 .github/scripts/migration-target-artifact.py pack "$RUNNER_TEMP/archives/nextest-core.tar.zst" "$RUNNER_TEMP/migration-target"
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.migration == 'true'
+        timeout-minutes: 10
+        with:
+          name: migration-target-test
+          path: ${{ runner.temp }}/migration-target/
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error
+          overwrite: true
       # The archives (~2.5 GB together) go to the CI bucket on the runners' own network: a dozen shards
       # pulling it from the artifact store at once saturate the homelab's internet link (~4 min
       # a shard). Keys are dated and kept 3 days, so "Re-run failed jobs" still finds it; each
       # build sweeps older ones. No bucket (a fork, Dependabot) or a failed upload: the artifact.
       - name: Archives to the CI bucket
+        if: needs.changes.outputs.rust_tests == 'true'
         id: store
         timeout-minutes: 10
         env:
@@ -423,7 +452,7 @@ jobs:
           echo "archives=$archives" >> "$GITHUB_OUTPUT"
           .github/scripts/ci-blob.sh sweep nextest/ 3 || echo "::warning::Sweeping old archives failed."
       - uses: actions/upload-artifact@v7
-        if: steps.store.outputs.archives == ''
+        if: needs.changes.outputs.rust_tests == 'true' && steps.store.outputs.archives == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
@@ -470,7 +499,8 @@ jobs:
     name: Rust tests (${{ matrix.name }})
     needs: [changes, rust-build, rust-lint]
     if: >-
-      !cancelled() && needs.rust-build.result == 'success'
+      !cancelled() && needs.changes.outputs.rust_tests == 'true'
+      && needs.rust-build.result == 'success'
       && (needs.rust-lint.result == 'success' || needs.rust-lint.result == 'skipped')
     # The group's `runner` in monorepo/affects.toml. kn-core's fixtures (NATS JetStream, the template
     # database) time out on a medium runner.
@@ -1574,6 +1604,12 @@ jobs:
     if: needs.changes.outputs.acceptance == 'true'
     uses: ./.github/workflows/acceptance.yml
 
+  migration-acceptance:
+    name: migration acceptance
+    needs: [changes, rust-build]
+    if: needs.changes.outputs.migration == 'true'
+    uses: ./.github/workflows/migration-acceptance.yml
+
   images:
     name: Image (${{ matrix.image }})
     needs: [changes, guards, rust-lint, rust-tests, typescript, stand-in, clock]
@@ -1723,6 +1759,7 @@ jobs:
       - stand-in
       - clock
       - acceptance
+      - migration-acceptance
       - images
       - retag
     if: always()
@@ -1733,12 +1770,17 @@ jobs:
         timeout-minutes: 2
         env:
           NEEDS: ${{ toJSON(needs) }}
+          MIGRATION_REQUIRED: ${{ needs.changes.outputs.migration }}
         run: |
           set -euo pipefail
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
           if [ -n "$failed" ]; then
             echo "::error::Quality Gate failed: ${failed}"
+            exit 1
+          fi
+          if [ "$MIGRATION_REQUIRED" = true ] && [ "$(jq -r '."migration-acceptance".result' <<< "$NEEDS")" != success ]; then
+            echo "::error::Migration acceptance was required but did not pass."
             exit 1
           fi
           echo "Quality Gate passed."

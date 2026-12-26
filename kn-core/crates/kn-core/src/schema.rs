@@ -730,6 +730,8 @@ mod tests {
             "job_run",
             "job_type",
             "legal_hold",
+            "legacy_migration_identity",
+            "legacy_migration_run",
             "lifecycle",
             "list_view",
             "calendar",
@@ -896,6 +898,9 @@ mod tests {
                 "notification_preference",
                 "llm_model",
                 "llm_prompt",
+                // P7.01: only the scoped converter root transaction writes these journals.
+                "legacy_migration_identity",
+                "legacy_migration_run",
             ]
             .into_iter()
             .flat_map(|table| {
@@ -1079,6 +1084,8 @@ mod tests {
             "job_type",
             "kn_export_catalog_guard",
             "legal_hold",
+            "legacy_migration_identity",
+            "legacy_migration_run",
             "lifecycle",
             "list_view",
             "calendar",

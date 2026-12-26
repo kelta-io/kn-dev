@@ -390,3 +390,13 @@ prefix; existing names fail instead of being adopted. Creation rolls back with t
 transaction. Completed per-target/schema proofs survive narrowing; a later metadata target
 outside that declared footprint fails closed. Core owns durable guard registration, lifecycle
 validation and readiness, not an SDK name-based existence repair.
+
+### Guarded egress response heads
+
+`kn-egress` provides `Egress::validate_destination` for a DNS/address preflight without a
+connection. Subsequent requests resolve again and pin only their own checked addresses.
+`Egress::send_head` uses the same guarded TLS client and connect/total deadlines as `send`,
+returns `ResponseHead` with status and headers, and discards the body without reading it.
+`Request::private_path` redacts capability URL paths in Debug. Existing callers retain their
+buffered, streaming or upgrade contracts. These additive APIs are available to in-tree callers
+without an SDK version or pin change. An out-of-tree caller requires the normal SDK release.

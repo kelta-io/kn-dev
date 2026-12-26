@@ -527,8 +527,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     let child: Scratch | null = null;
 
     test.beforeAll(async ({ request }) => {
-      parent = await scratchCollection(request, admin, uniqueName('acc_mcp_acct'), ['name']);
-      child = await scratchCollection(request, admin, uniqueName('acc_mcp_cont'), ['email']);
+      parent = await scratchCollection(request, admin, uniqueName('acc_mcp_acct'), ['name'], false, { canRead: true, canCreate: true });
+      child = await scratchCollection(request, admin, uniqueName('acc_mcp_cont'), ['email'], false, { canRead: true, canCreate: true });
       const field = await call(request, admin, 'POST', '/api/fields', {
         data: {
           type: 'fields',

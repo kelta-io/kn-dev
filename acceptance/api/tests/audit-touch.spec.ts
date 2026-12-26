@@ -8,7 +8,8 @@
  * Environment: ../support/tenancy.ts (API_BASE_URL, API_TOKEN, …), plus AUDIT_TOUCH_WAIT_MS.
  */
 import { expect, test } from '@playwright/test';
-import { UUID_PATTERN, admin, call, expectError } from '../support/tenancy';
+import { UUID_PATTERN, admin, call, expectError, resourceOf } from '../support/tenancy';
+import { createNamedCollection, deleteCollection } from '../support/records';
 import { forSlice } from '../support/slices';
 import { wire } from '../../support/wire';
 
@@ -142,31 +143,37 @@ test.describe('P10.19 recording and touch', forSlice('p10/19'), () => {
     // suite: it reads the touch events the admin's own gets produce once the admin's profile is marked
     // `reads-and-writes` (AUDIT_TOUCH_READS=1 says the environment did that).
     test.skip(process.env.AUDIT_TOUCH_READS !== '1', 'the admin profile is not marked reads-and-writes');
-    const tag = suffix();
-    const made = await call(request, admin, 'POST', '/api/collections', {
-      data: { type: 'collections', attributes: { name: `touch-${tag}`, displayName: `Touch ${tag}` } },
-    });
-    expect(made.status).toBe(201);
-    const created = await call(request, admin, 'POST', `/api/touch-${tag}`, {
-      data: { type: `touch-${tag}`, attributes: {} },
-    });
-    const id = (created.body.data as { id: string }).id;
-    for (let n = 0; n < 3; n += 1) {
-      expect((await call(request, admin, 'GET', `/api/touch-${tag}/${id}`)).status).toBe(200);
+    const name = `touch-${suffix()}`;
+    const collection = await createNamedCollection(request, admin, name, [], true, { canRead: true, canCreate: true });
+    try {
+      const made = await call(request, admin, 'GET', `/api/collections/${collection.id}`);
+      expect(made.status).toBe(200);
+      const prefix = String(resourceOf(made).attributes.idPrefix);
+      const created = await call(request, admin, 'POST', `/api/${name}`, {
+        data: { type: name, attributes: {} },
+      });
+      expect(created.status).toBe(201);
+      const id = resourceOf(created).id;
+      for (let n = 0; n < 3; n += 1) {
+        expect((await call(request, admin, 'GET', `/api/${name}/${id}`)).status).toBe(200);
+      }
+      expect((await call(request, admin, 'GET', `/api/${name}`)).status).toBe(200);
+      const missing = wire(prefix, '00000000-0000-7000-8000-000000000000');
+      expectError(await call(request, admin, 'GET', `/api/${name}/${missing}`), 404);
+      const reads = await until(async () => {
+        const read = await call(
+          request,
+          admin,
+          'GET',
+          `/api/audit-events?filter[eventType]=touch.record-read&filter[targetId]=${id}&page[size]=10`,
+        );
+        const rows = read.body.data as Array<{ attributes: { details: { coalescing?: { phase: string } } } }>;
+        return rows.length > 0 ? rows : undefined;
+      });
+      expect(reads.filter((r) => r.attributes.details.coalescing?.phase === 'first')).toHaveLength(1);
+    } finally {
+      await deleteCollection(request, admin, collection);
     }
-    await call(request, admin, 'GET', `/api/touch-${tag}`);
-    expectError(await call(request, admin, 'GET', `/api/touch-${tag}/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}`), 404);
-    const reads = await until(async () => {
-      const read = await call(
-        request,
-        admin,
-        'GET',
-        `/api/audit-events?filter[eventType]=touch.record-read&filter[targetId]=${id}&page[size]=10`,
-      );
-      const rows = read.body.data as Array<{ attributes: { details: { coalescing?: { phase: string } } } }>;
-      return rows.length > 0 ? rows : undefined;
-    });
-    expect(reads.filter((r) => r.attributes.details.coalescing?.phase === 'first')).toHaveLength(1);
   });
 
   test('a record’s trail needs read access to the record, else 404', async ({ request }) => {

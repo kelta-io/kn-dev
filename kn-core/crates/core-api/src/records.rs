@@ -2512,6 +2512,12 @@ async fn perform<G: Gate>(
     }
     // A definition row outside the caller's view is not writable either (spec p2/24 §6).
     let definition = |id: Option<&str>, sent: Option<&core_metadata::store::Record>| {
+        // Decode with the engine's resolved collection prefix before checking the scope and
+        // authorization bundle, which hold stored row UUIDs. A malformed URL remains the
+        // engine's ordinary RecordIdInvalid answer; the original id stays on the write path.
+        let id = id
+            .map(|raw| core_query::engine::record_id(collection, raw))
+            .transpose()?;
         let refused = id.is_some_and(|id| scope.excludes(id))
             || state.gate.definition_refused(
                 caller,

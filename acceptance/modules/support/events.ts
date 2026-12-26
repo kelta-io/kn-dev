@@ -4,6 +4,7 @@
  * event as the install's principal; event flows (spec kn-dev/specs/p4/05-module-events.md). Not a
  * test file. Tokens are never printed: every token a case sends is registered as a run secret.
  */
+import { scratchCollection, type Scratch } from './principals';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, create, isRecord, resourceOf, resourcesOf, show, uniqueName, until, type ApiResult, type Client, type Resource } from './api';
@@ -169,22 +170,8 @@ export function label(prefix: string): string {
 }
 
 /** A user collection named `name` with one `STRING` field `label`, once its record route answers. */
-export async function namedCollection(request: APIRequestContext, client: Client, name: string): Promise<{ id: string; name: string }> {
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
-  expect(created.status, show(created)).toBe(201);
-  const id = resourceOf(created).id;
-  const field = await create(
-    request,
-    client,
-    '/api/fields',
-    'fields',
-    { name: 'label', displayName: 'Label', fieldType: 'STRING' },
-    { collectionId: { data: { type: 'collections', id } } },
-  );
-  expect(field.status, show(field)).toBe(201);
-  const ready = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
-  expect(ready.status, show(ready)).toBe(200);
-  return { id, name };
+export function namedCollection(request: APIRequestContext, client: Client, name: string): Promise<Scratch> {
+  return scratchCollection(request, client, { canRead: true, canCreate: true }, name);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -685,3 +685,17 @@ failures cannot be resealed green. The official merge reader and independent Pyt
 reader verify these bindings. Phase 2+ refuses historical unsealed run shapes. Previously
 recorded Phase 1 evidence remains readable; it is not retroactively certified by this change.
 Milestone receipts retain their separate namespace and cannot enter the official gate.
+
+### External customer billing return (p6/16)
+
+On Phase 6 and later gate stacks, the runner's private `module-fixture:12112` endpoint
+forwards the four kn-billing Stripe operations to the stack's existing stripe-mock. The
+`billing-external-return` group alone arms its loopback-only request recorder at
+`STRIPE_CAPTURE_URL=http://127.0.0.1:12112`. The record contains session return URL fields,
+the checkout idempotency key's digest and whether the mock was called; credential headers
+and other form values are never retained. The proxy models Stripe's replay/conflict behavior
+for the stateless mock while armed and is transparent for other groups. No test requires
+a payment, payment-provider account or public port. The group includes the 53 expected kn-billing conformance checks on its unchanged isolated twin.
+It is released alongside the reviewed kn-billing 0.6+ pin and requires the usual matching Phase 5
+report. The live customer
+app browser/session rehearsal remains a separate migration acceptance condition.

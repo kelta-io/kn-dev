@@ -328,10 +328,7 @@ impl ReadScope {
 
     /// Whether the row predicate excludes the record `id` by id alone: a definition row removed
     /// from the caller's reads (spec p2/24 D3), which that caller may not write either.
-    pub fn excludes(&self, id: &str) -> bool {
-        let Ok(id) = Uuid::try_parse(id) else {
-            return false;
-        };
+    pub fn excludes(&self, id: Uuid) -> bool {
         self.conditions().iter().any(|condition| match condition {
             Condition::Compare {
                 field,

@@ -1,0 +1,18 @@
+{
+  "active": true,
+  "collectionId": "tasks",
+  "deprecated": false,
+  "displayName": "Project",
+  "encrypted": false,
+  "fieldOrder": 7,
+  "fieldType": "LOOKUP",
+  "hierarchical": false,
+  "immutable": false,
+  "name": "project",
+  "referenceCollectionId": "projects",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

@@ -92,7 +92,7 @@ test.describe("P8.10 kn-mcp saved views and record pages", forSlice("p8/10"), ()
   test.beforeAll(async ({ request }) => {
     installId = await ensureLatest(request, admin);
     saved = await settingsOf(request, admin, installId);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_saved"), ["title"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_saved"), ["title"], false, { canRead: true, canCreate: true });
     const made = await call(request, admin, "POST", `/api/${scratch.name}`, {
       data: { type: scratch.name, attributes: { title: marker } },
     });

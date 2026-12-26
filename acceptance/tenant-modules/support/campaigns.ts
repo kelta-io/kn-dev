@@ -14,6 +14,7 @@
  *   KN_CAMPAIGNS_URL  kn-campaigns' own address (`http://localhost:${KN_DEV_CAMPAIGNS_PORT:-8096}`),
  *                     the upstream of the fixture's `/kn-campaigns` proxy. Every case skips without it.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { randomBytes } from 'node:crypto';
 
 import type { APIRequestContext } from '@playwright/test';
@@ -98,7 +99,7 @@ export interface Audience {
 /** A tenant data collection with `email` (EMAIL), `firstName` and `lang` (STRING); waits until it serves records. */
 export async function audienceCollection(request: APIRequestContext, client: Client = admin): Promise<Audience> {
   const name = uniqueName('acc_p608');
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+  const created = await withCollectionPrefix(name, (idPrefix) => create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }));
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
   for (const [field, type] of [

@@ -166,7 +166,7 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
 
   test.beforeAll(async ({ request }) => {
     installId = await ensureLatest(request, admin);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_ops"), ["title", "secret", "stage"], true);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_ops"), ["title", "secret", "stage"], true, { canRead: true, canCreate: true, canEdit: true, canDelete: true });
     if (member !== null) {
       // The member reads and edits the scratch collection, but never its `secret` field.
       const standard = await profileId(request, admin, "Standard User");
@@ -611,8 +611,8 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
 
   test.beforeAll(async ({ request }) => {
     installId = await ensureLatest(request, admin);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics"), ["title", "secret", "stage"]);
-    hidden = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics_private"), ["stage"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics"), ["title", "secret", "stage"], false, { canRead: true, canCreate: true });
+    hidden = await scratchCollection(request, admin, uniqueName("acc_mcp_metrics_private"), ["stage"], false, { canRead: true, canCreate: true });
     for (const [target, attributes] of [
       [scratch, { stage: "a", secret: "s" }], [scratch, { stage: "a", secret: "s" }], [scratch, { stage: "b", secret: "s" }], [hidden, { stage: "a" }],
     ] as const) {

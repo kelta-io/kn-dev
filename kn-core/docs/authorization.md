@@ -191,6 +191,16 @@ and live combined topology acceptance are still pending.
 Provisioning/package installs commit many config rows at one durable authorization revision.
 Normal config lifecycle still invalidates synchronously for each relevant delivery. Before
 recompiling it reads tenant status and authz_revision in one authoritative RR read transaction.
+**Durable-head races (2026-12-25, p2/14):** a request uses `Snapshots::require_generation`
+to raise its verified SQL head atomically. A matching lifecycle build keeps its ticket, and a
+build below the new watermark cannot publish. Ordinary config events still supersede builds;
+only the primary follower may resynchronize after loss. `settings::priority_authorization_dispatcher`
+receives generation-only live events on a separate subscription, invokes the same shared
+observe/apply and realtime path, and ignores reloads or an unready follower. An atomic
+`ConfigRegistry::observe_unseen` avoids duplicate invalidation after publication. Identity
+admissions and internal edge documents fence the actual durable head. No wait budget or
+security decision changes. The next formal Phase 5 pair must verify the convergence fix.
+
 Only an installed **complete** bundle at that exact head, with the same follower epoch and
 unchanged ticket/build epoch/watermark/served metadata, can be atomically reopened. It retains
 the identical immutable bundle, including full served user definitions; this is not a compiler

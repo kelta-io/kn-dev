@@ -1,7 +1,7 @@
 [package]
 name = "kn-notify"
 description = "Kelta Next tenant email templates, durable SMTP delivery and email logs."
-version = "3.2.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
+version = "3.3.0" # the module version in module/kn-module.json (spec p4/01): kept, unlike the service crates
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
@@ -71,9 +71,11 @@ rustls-pki-types.workspace = true
 # The SNS verifier (kn-dev spec p5/13 C14-C18, moved to kn-sns by p6/05 C18).
 kn-sns.workspace = true
 aws-lc-rs.workspace = true
+zeroize.workspace = true
 base64.workspace = true
 # The unsubscribe token's key ring (kn-dev spec p5/13 C7).
 core-protection.workspace = true
+core-vault.workspace = true
 # The unsubscribe pages' template HTML (kn-dev spec p5/13 C10).
 # A tenant relay's TLS from connect over kn-egress's stream (kn-dev spec p5/12 C4).
 tokio-rustls.workspace = true

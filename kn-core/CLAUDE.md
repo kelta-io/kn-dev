@@ -233,6 +233,8 @@ each new crate stays small (Gate 0 build budget).
 
 ## Binaries and wiring
 
+`kn-migrate-from-kelta` (spec p7/01) is an operator-only, separate migration binary. Its initial source-contract and mapping preflight uses a read-only, repeatable-read transaction against the approved legacy restore and a separate read-only target catalog check. Its source SQL operates on the legacy schema, not on KN tenant-runtime data. See [`crates/kn-migrate-from-kelta/README.md`](crates/kn-migrate-from-kelta/README.md) and the [restore inspection runbook](crates/kn-migrate-from-kelta/ops/restore-inspection.md). Its synthetic artifact verifier also validates the source identity projection and reports only aggregate row counts. See the crate’s mapping coverage for the outstanding target adapters. Its path is security-owned.
+
 - `main()` (`src/main.rs`) → `cli::main()`: parse arguments (exit `2`), read the bootstrap config
   (`kn_config::Bootstrap`) and the optional issuer base (`config::issuer_from_env()`), every
   problem of both at once (exit `78`), then `serve` or `migrate`.
@@ -945,14 +947,17 @@ P2/13 uses `kn_routes::ApiPrefixes::contract()` for both route migration and res
 collection names; there is no separate Core prefix copy. `platform.public-base-url` defaults
 to blank. Edge/identity setting packages are kn-protocol's `modules/`, read in place.
 
-## P2/14 implementation in progress
+## P2/14 authorization lifecycle
 
 `core-authz::snapshot` owns the pure tenant publication barrier: JSON-safe durable revisions,
 maximum invalidation watermark, follower epoch/readiness, served registry fingerprint match,
 and atomic complete-snapshot publication. Decisions execute under `with_current` so invalidated
-handles cannot survive as authorization leases. Only startup/config follower lifecycle may call
-mutation methods; runtime wiring, compiler, transactional revision/outbox and gate integration
-remain pending. See `docs/authorization.md`; this increment is not acceptance completion.
+handles cannot survive as authorization leases. Only startup/config follower lifecycle publishes
+bundles. A request can atomically raise the durable minimum and close a behind bundle, without
+cancelling a matching in-flight build. The generation-only subscription in `settings.rs` accelerates
+live durable notifications, shares delivery-ID deduplication with the primary subscription and
+ignores recovery/reload. The primary remains responsible for lifecycle startup, recovery and readiness.
+See `docs/authorization.md` and spec p2/14 (2026-12-25).
 
 Ordinary P2/14 config bursts may revalidate the identical complete bundle only after an
 RR authoritative same-head/status read and atomic same-follower/ticket/watermark/metadata
@@ -1079,3 +1084,7 @@ guest refusal in `read_scope::cedar_access`, `menu_counts` and `author::FlowLaun
 - Workspace home, inbox and own profile (kn-dev spec p8/27; **security paths**: `core-metadata/src/inbox.rs`, `core-authz` `api.rs`, `read_scope.rs`, the `ui-routes` seed and the setting definitions): the collection attribute `personalRead: "self"` (`CollectionSpec.personal_read`, package check "personalRead needs a personalField and is `self`") makes `read_scope::personal_rows` a `recipient = caller` condition instead of `IS NULL`, and `personal::check_reach` lets only the named user reach their row on update and delete (an admin gets `404`); `notifications` sets it. `core_metadata::inbox::Rules` (access hook `inbox-writes`): no create (`403`), only `readAt` and `archivedAt` change, `readAt` more than 300 s ahead is `400`. kn-notify emits a `notifications` record event for each inbox write, so only the recipient's sockets receive it. Menus: region `bar`, count op `isnull`, action `shell.profile`. Seeds: views `core.home`, `core.inbox`, routes `core.app.home` (view `core.home`) and `core.app.inbox`. Settings: `ui.recent` (user), `ui.recent.max`, `ui.locales`, `users.self-edit.fields`. `collections.inNewMenu` (migration `0429`): off by default, a system collection refuses it. `PATCH /api/me` (`api.rs` `patch_me`): a signed-in session only (`amr` `oidc`, no impersonation, else `403`), `firstName`, `lastName`, `locale`, `timezone` narrowed by `users.self-edit.fields`, names cleaned by `service_display_name`, timezone IANA, locale in `ui.locales` or unchanged; it writes `platform_user` by SQL and emits the `users` record event; `GET /api/me` serves the four values and `meta.editable`. Tests: `core-authz` `read_scope::tests::personal_read_self_is_the_caller_only`, `core-metadata` `inbox::tests`, `menus::tests::bar_region_and_isnull_count`, kn-notify `each_inbox_write_emits_one_record_event`, `acceptance/api/tests/{notify-inbox,me-profile,in-new-menu,ui-recent}.spec.ts`.
 
 - Collection-level owner custody is stored on the optional `profile-object-permissions.ownerCustodian` flag (p2/25). `core-authz::profiles` validates it, `loader` joins it into the named collection’s custodian set, and the existing compiler owner rule limits the exemption to permitted CRUD and non-portal callers.
+
+### P6.14 tenant Web Push VAPID custody
+
+`vault::web_push` is a security path. The `notify.web-push` internal capability accepts a tenant and registered public connected-app client id with optional exact key version; it checks the app’s HTTPS redirect origin and unique active key, opens the tenant’s bound `web-push-vapid` envelope, verifies the ES256 P-256 pair and audits the read. Current-key lookup returns an empty secret object; exact active current or retiring key reads are the delivery path. The credential write validator refuses unknown app bindings, mismatched P-256 pairs and identity changes. Tests are `core_vault::web_push`, `vault::web_push::tests`, and `authz_it::vault::web_push_vapid_is_bound_to_tenant_app_version_and_pair`. `vault::web_push_store` is also a security path: migration `kn-notify/0014_web_push_devices.sql` adds the discriminated protected browser revision in the shared RLS device registry. Core confirms the current credential and active member, checks tenant/app and version, enforces the native+web cap and unique endpoint digest, and seals the member/revision-bound envelope. `protection::vault` includes protected browser rows in status, rewrap and key-destruction checks. Public enrollment and provider transport remain pending.

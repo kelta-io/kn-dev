@@ -4309,6 +4309,16 @@
       "gate": {
         "system": "SEND_PUSH"
       }
+    },
+    {
+      "area": "notify/push",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/web-push-keys/{appId}",
+      "operationId": "getWebPushKey",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "The signed connected app's public VAPID key."
     }
   ],
   "collections": [

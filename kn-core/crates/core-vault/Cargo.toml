@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
+p256.workspace = true
 core-catalogs.workspace = true
 core-flows.workspace = true
 core-protection.workspace = true

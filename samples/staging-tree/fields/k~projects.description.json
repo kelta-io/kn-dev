@@ -1,0 +1,17 @@
+{
+  "active": true,
+  "collectionId": "projects",
+  "deprecated": false,
+  "displayName": "Description",
+  "encrypted": false,
+  "fieldOrder": 5,
+  "fieldType": "TEXT",
+  "hierarchical": false,
+  "immutable": false,
+  "name": "description",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

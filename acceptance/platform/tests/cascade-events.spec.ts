@@ -13,6 +13,9 @@
  * null `previousData` (spec 05 R7, finding 11). The cascade limit (`409 CASCADE_TOO_LARGE`) is
  * a kn-core integration test: a black-box case would need more than 10000 records.
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from '../support/slices';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   call,
@@ -20,6 +23,7 @@ import {
   collect,
   dataOf,
   eventsFor,
+  fixtureSettle,
   isRecord,
   payloadOf,
   READY_TIMEOUT_MS,
@@ -43,6 +47,7 @@ interface Made {
   readonly name: string;
   /** Reference field name to its target collection's name. */
   readonly references: Readonly<Record<string, string>>;
+  recordAccessGrant?: string;
 }
 
 interface FieldSpec {
@@ -57,16 +62,22 @@ const made: Made[] = [];
 test.afterEach(async ({ request }) => {
   // Children first: a referenced collection cannot be deleted (spec 07 C13).
   for (const collection of made.reverse()) {
-    await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+    try {
+      if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+        (method, path, body) => call(request, tenantA, method, path, body), fixtureSettle, collection.recordAccessGrant,
+      );
+    } finally {
+      await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`);
+    }
   }
   made.length = 0;
 });
 
 /** A user collection with `fields` (POST /api/collections, then POST /api/fields). */
-async function makeCollection(request: APIRequestContext, name: string, fields: readonly FieldSpec[]): Promise<Made> {
-  const created = await call(request, tenantA, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
-  });
+async function makeCollection(request: APIRequestContext, name: string, fields: readonly FieldSpec[], canDelete = false): Promise<Made> {
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, tenantA, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } },
+  }));
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const references: Record<string, string> = {};
   for (const field of fields) {
@@ -75,6 +86,10 @@ async function makeCollection(request: APIRequestContext, name: string, fields: 
   }
   const collection: Made = { id: resourceOf(created).id, name, references };
   made.push(collection);
+  collection.recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, tenantA, method, path, body), fixtureSettle,
+    sliceBuilt('p2/14'), collection, { canRead: true, canCreate: true, canDelete },
+  );
   for (const field of fields) {
     // collectionId and referenceCollectionId are relationships (spec p2/40 D6).
     const relationships: Record<string, unknown> = { collectionId: { data: { type: 'collections', id: collection.id } } };
@@ -115,7 +130,7 @@ function eventsOf(collection: Made, startSeq: number, expected: number): Promise
 
 test('a parent delete publishes one event per cascaded child', async ({ request }) => {
   const prefix = uniqueName('acc_p108e');
-  const parents = await makeCollection(request, `${prefix}_parents`, [{ name: 'label', type: 'STRING' }]);
+  const parents = await makeCollection(request, `${prefix}_parents`, [{ name: 'label', type: 'STRING' }], true);
   const children = await makeCollection(request, `${prefix}_children`, [
     { name: 'parent', type: 'MASTER_DETAIL', target: parents.id },
     { name: 'label', type: 'STRING' },
@@ -167,7 +182,7 @@ test('a parent delete publishes one event per cascaded child', async ({ request 
 
 test('a cleared lookup publishes record.updated', async ({ request }) => {
   const prefix = uniqueName('acc_p108e');
-  const targets = await makeCollection(request, `${prefix}_targets`, [{ name: 'label', type: 'STRING' }]);
+  const targets = await makeCollection(request, `${prefix}_targets`, [{ name: 'label', type: 'STRING' }], true);
   const refs = await makeCollection(request, `${prefix}_refs`, [
     { name: 'target', type: 'LOOKUP', target: targets.id },
     { name: 'label', type: 'STRING' },
@@ -218,7 +233,7 @@ test('a lookup to a cascaded child is cleared with an event', async ({ request }
   // C22, Q12 (review 2026-11-01, finding 10): a LOOKUP to a record the cascade deletes is
   // cleared through the engine like a LOOKUP to the deleted record itself.
   const prefix = uniqueName('acc_p108e');
-  const parents = await makeCollection(request, `${prefix}_parents`, [{ name: 'label', type: 'STRING' }]);
+  const parents = await makeCollection(request, `${prefix}_parents`, [{ name: 'label', type: 'STRING' }], true);
   const children = await makeCollection(request, `${prefix}_children`, [
     { name: 'parent', type: 'MASTER_DETAIL', target: parents.id },
     { name: 'label', type: 'STRING' },

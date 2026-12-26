@@ -16,6 +16,7 @@
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { parseArgs } from "node:util";
+import { startStripeCapture } from "./stripe-capture.mjs";
 
 const CONNECT_TIMEOUT_MS = 5_000;
 
@@ -82,11 +83,15 @@ export async function startLoopback({ listen, target, log = (line) => process.st
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { values } = parseArgs({ options: { listen: { type: "string", default: "127.0.0.1:8080" }, target: { type: "string" } } });
+    const { values } = parseArgs({ options: { listen: { type: "string", default: "127.0.0.1:8080" }, target: { type: "string" }, "stripe-capture": { type: "boolean", default: false } } });
     if (!values.target) throw new Error("usage: loopback.mjs --target <host:port> [--listen 127.0.0.1:8080]");
     const server = await startLoopback(values);
+    const capture = values["stripe-capture"] ? await startStripeCapture() : null;
     console.log(`loopback: listening on ${values.listen}, forwarding to ${values.target}`);
-    const stop = () => server.close(() => process.exit(0));
+    const stop = () => {
+      capture?.close();
+      server.close(() => process.exit(0));
+    };
     process.on("SIGTERM", stop);
     process.on("SIGINT", stop);
   } catch (error) {

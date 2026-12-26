@@ -46,6 +46,7 @@ import {
   TEMPLATES,
   WATCHES,
   admitted,
+  applyOf,
   alertTemplate,
   alertsOf,
   awaitActive,
@@ -78,6 +79,7 @@ import {
   planAndApply,
   planAttributes,
   planOf,
+  postTarget,
   postWatch,
   previousAlertingUrl,
   profileWith,
@@ -122,6 +124,7 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
 
   let context: APIRequestContext | null = null;
   let versionId: string | null = null;
+  let moduleVersion = '';
   let installId: string | null = null;
   let poller: Poller | null = null;
   let memberProfile = '';
@@ -135,6 +138,10 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
     test.setTimeout(240_000);
     context = await playwright.request.newContext();
     versionId = await registerVersion(context, platformAdmin as Client, proxyAlerting(moduleFixture));
+    const registered = await call(context, platformAdmin as Client, 'GET', `${REGISTRY}/${versionId}`);
+    expect(registered.status, show(registered)).toBe(200);
+    moduleVersion = String(resourceOf(registered).attributes.version);
+    expect(['0.2.3', '0.3.0'], 'review a new alerting pin').toContain(moduleVersion);
     installId = await install(context, admin, versionId);
     await putSettings(context, installId, BASE_SETTINGS);
     await setFanOutActive(context, false);
@@ -746,7 +753,9 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
   // C1: the upgrade
   // -------------------------------------------------------------------------------------------
 
-  test("the upgrade from 01's version shows the widened consent and applies without allowDestructive", async ({ request, moduleFixture }) => {
+  test(process.env.KN_ALERTING_P6_13 === '1'
+    ? 'the upgrade from 0.2.3 preserves targets and watches and requires the reviewed new consent'
+    : "the upgrade from 01's version shows the widened consent and applies without allowDestructive", async ({ request, moduleFixture }) => {
     const owner = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN: tenant A already has this version installed');
     test.skip(previousAlertingUrl === null, "needs KN_ALERTING_PREVIOUS_URL: kn-alerting at slice p6/01's version beside the stack");
     test.setTimeout(300_000);
@@ -754,7 +763,23 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
     let otherInstall: string | null = null;
     try {
       previousVersion = await registerVersion(request, platformAdmin as Client, proxyPreviousAlerting(moduleFixture));
+      const winsBuilt = moduleVersion === '0.3.0';
+      let retainedTarget: string | null = null;
+      let retainedWatch: string | null = null;
+      if (winsBuilt) {
+        const previous = await call(request, platformAdmin as Client, 'GET', `${REGISTRY}/${previousVersion}`);
+        expect(previous.status, show(previous)).toBe(200);
+        expect(resourceOf(previous).attributes.version, 'the P6/13 upgrade predecessor is 0.2.3').toBe('0.2.3');
+      }
       otherInstall = await install(request, owner, previousVersion);
+      if (winsBuilt) {
+        const target = await postTarget(request, owner, { source: 'acc-p613-upgrade', externalId: `preserved-${otherInstall}`, name: 'Preserved across upgrade' });
+        expect(target.status, show(target)).toBe(201);
+        retainedTarget = resourceOf(target).id;
+        const watch = await postWatch(request, owner, { target: retainedTarget });
+        expect(watch.status, show(watch)).toBe(201);
+        retainedWatch = resourceOf(watch).id;
+      }
       const planned = { operation: 'upgrade' as const, installId: otherInstall, versionId: versionId as string };
       const plan = await planOf(request, owner, planned);
       expect(blockersOf(plan), show(plan)).toEqual([]);
@@ -762,9 +787,21 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
       for (const widened of ['observation-batches', INGEST_PERMISSION, 'fan-out', 'kn-notify.send', 'kn-billing.entitlements', 'kn_alerting_slots', 'users']) {
         expect(consent, `the consent names ${widened}`).toContain(widened);
       }
-      await planAndApply(request, owner, planned, false);
+      if (winsBuilt) {
+        for (const widened of ['kn_alerting_wins', 'kn_alerting_target_catalog', 'KN_ALERTING__WIN', 'KN_ALERTING__RESOLVE_TARGET', 'win-publications', 'recent-wins', 'win-stats', 'target-resolutions']) {
+          expect(consent, `the consent names ${widened}`).toContain(widened);
+        }
+        expectError(await applyOf(request, owner, planned, resourceOf(plan).id, false), 409, 'DESTRUCTIVE_NOT_ALLOWED');
+      }
+      await planAndApply(request, owner, planned, winsBuilt);
       const upgraded = await awaitActive(request, owner, otherInstall);
       expect(relatedId(upgraded, 'moduleVersion') ?? versionId).toBe(versionId);
+      if (retainedTarget !== null && retainedWatch !== null) {
+        expect((await call(request, owner, 'GET', `/api/kn_alerting_targets/${retainedTarget}`)).status).toBe(200);
+        const retained = await call(request, owner, 'GET', `/api/${WATCHES}/${retainedWatch}`);
+        expect(retained.status, show(retained)).toBe(200);
+        expect(relatedId(resourceOf(retained), 'target')).toBe(retainedTarget);
+      }
     } finally {
       await uninstallQuietly(request, owner, otherInstall, true);
       if (previousVersion !== null) await call(request, platformAdmin as Client, 'DELETE', `${REGISTRY}/${previousVersion}`);

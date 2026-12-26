@@ -23,6 +23,11 @@ on:
       - schemas/distribution.schema.json
       - acceptance/*/package.json
       - acceptance/*/package-lock.json
+      - acceptance/modules/conformance/**
+      - kn-protocol/modules/kn-notify/**
+      - kn-protocol/modules/kn-mcp/**
+      - kn-protocol/modules/kn-observability/**
+      - kn-protocol/modules/kn-files/**
       - scripts/affected.py
       - scripts/distribution.py
       - scripts/oci_verify.py
@@ -45,6 +50,11 @@ on:
       - schemas/distribution.schema.json
       - acceptance/*/package.json
       - acceptance/*/package-lock.json
+      - acceptance/modules/conformance/**
+      - kn-protocol/modules/kn-notify/**
+      - kn-protocol/modules/kn-mcp/**
+      - kn-protocol/modules/kn-observability/**
+      - kn-protocol/modules/kn-files/**
       - scripts/affected.py
       - scripts/distribution.py
       - scripts/oci_verify.py

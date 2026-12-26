@@ -120,7 +120,12 @@ fn platform_writers_are_used_only_by_their_owners() {
         ),
         (
             concat!("PlatformWriter::", "CONVERTER"),
-            &["core-metadata/src/actor.rs"],
+            &[
+                "core-metadata/src/actor.rs",
+                "core-tenancy/src/provision.rs",
+                "core-tenancy/src/migration.rs",
+                "core-tenancy/src/migration/identity.rs",
+            ],
         ),
         (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
         // Kn-dev spec p3/11 C9: the approvals engine's outcome writes; the pipeline names it for
@@ -438,6 +443,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-query/src/engine.rs",
             "core-settings/src/service.rs",
             "core-tenancy/src/provision.rs",
+            // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
+            "core-tenancy/src/migration.rs",
             // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
             "kn-core/src/record_tools/literals.rs",
             // Spec p3/07 C4: a slim record event's record, read again to match a record trigger's
@@ -493,6 +500,18 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // P7.01: isolated source contract inspection reads only the approved legacy schema
+            // and resolved tenant census/references. Target catalog checks are read-only; no
+            // Kelta Next user-facing record fields are served by the converter.
+            "kn-migrate-from-kelta/src/connection.rs",
+            "kn-migrate-from-kelta/src/connection/target.rs",
+            "kn-migrate-from-kelta/src/source.rs",
+            // The synthetic-only partial artifact streams scoped rows into a private authenticated
+            // file; it exposes no Kelta Next API field and has no real-source export path.
+            "kn-migrate-from-kelta/src/source/export.rs",
+            "kn-migrate-from-kelta/src/source/physical.rs",
+            "kn-migrate-from-kelta/src/source/plan.rs",
+            "kn-migrate-from-kelta/src/source/schema.rs",
             // Kn-dev spec p10/17 R28, R33: the analytics health checks read the published objects
             // and the applied contracts' names; no record field.
             "core-analytics/src/health.rs",
@@ -846,6 +865,13 @@ fn raw_sql_reads_are_the_checked_list() {
             // internal registry serves its five ids.
             "core-tenancy/src/domains/claim.rs",
             "core-tenancy/src/provision.rs",
+            // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
+            "core-tenancy/src/migration.rs",
+            // P7.01: isolated target identity rehearsal reads its own root grants, users,
+            // credentials, history and PAT receipts; no credential or record field is served.
+            "core-tenancy/src/migration/identity.rs",
+            // P7.01: the synthetic root transaction reconciles its own guarded setting rows.
+            "core-tenancy/src/migration/password_policy.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
             // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the
@@ -1033,6 +1059,15 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p5/12 C7: the tenant credential `notify.relay.credential` names, opened
             // for kn-notify's relay login.
             "kn-core/src/vault/relay.rs",
+            // Kn-dev spec p6/14 R1, R7: tenant-scoped public connected-app redirect metadata
+            // and the app-bound VAPID credential id/name/properties. The audited capability
+            // returns current public key metadata to its own app or opens the exact delivery
+            // key version internally. No connected-app secret or record field is served.
+            "kn-core/src/vault/web_push.rs",
+            // Kn-dev spec p6/14 R2/R3/R7: the existing notification device registry, exact
+            // tenant/member/app and enrollment revision, protected opaque envelope and DEK
+            // count. No browser subscription material leaves this storage owner.
+            "kn-core/src/vault/web_push_store.rs",
             "kn-core/src/vault/store.rs",
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and
             // trigger into memory to route deliveries; it answers no field to anyone.

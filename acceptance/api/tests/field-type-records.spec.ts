@@ -1,6 +1,6 @@
 /**
  * P2.05 — record CRUD with the extended field types and a composite unique key (kn-dev spec
- * p2/05 R1–R8, R10, R11): CURRENCY and its currency code, PERCENT, PHONE, EMAIL, URL, RICH_TEXT,
+ * p2/05 R1–R8, R10, R11): MONEY (as revised by P10/03), PERCENT, PHONE, EMAIL, URL, RICH_TEXT,
  * EXTERNAL_ID and ARRAY round-trip through a record; the type checks answer 400 type; a duplicate
  * EXTERNAL_ID or composite key answers 409 UNIQUE_VIOLATION.
  *
@@ -52,7 +52,7 @@ test.describe('P2.05 extended field types on a record', forSlice('p2/05'), () =>
     const context = await playwright.request.newContext();
     try {
       typed = await createUserCollection(context, tenantA, [
-        { name: 'amount', type: 'CURRENCY' },
+        { name: 'amount', type: 'MONEY' },
         { name: 'share', type: 'PERCENT' },
         { name: 'phone', type: 'PHONE' },
         { name: 'mail', type: 'EMAIL' },
@@ -85,19 +85,18 @@ test.describe('P2.05 extended field types on a record', forSlice('p2/05'), () =>
     return typed.name;
   }
 
-  test('CURRENCY stores 2 decimals and serves its currency code beside the amount', async ({ request }) => {
-    // R1, R2
-    const priced = await roundTrip(request, name(), { amount: 1234.567, amount_currency_code: 'EUR' });
-    expect(priced.amount).toBe(1234.57);
-    expect(priced.amount_currency_code).toBe('EUR');
+  test('MONEY stores exact currency amounts without rounding or a separate code', async ({ request }) => {
+    // P10/03 supersedes P2.05's currency companion and rounding contract.
+    const priced = await roundTrip(request, name(), { amount: { amount: '1234.570', currency: 'EUR' } });
+    expect(priced.amount).toEqual({ amount: '1234.57', currency: 'EUR' });
+    expect(priced.amount_currency_code).toBeUndefined();
 
-    const rounded = await roundTrip(request, name(), { amount: '99.999' });
-    expect(rounded.amount, 'a numeric string is coerced, then rounded to 2 decimals').toBe(100);
-    expect(rounded.amount_currency_code, 'no code sent: null').toBeNull();
+    const overprecise = await postRecord(request, tenantA, name(), { amount: { amount: '1234.567', currency: 'EUR' } });
+    expectOneError(overprecise, 400, { ...VALIDATION, code: 'moneyScale', pointer: '/data/attributes/amount/amount' });
 
-    const negative = await roundTrip(request, name(), { amount: -12.5, amount_currency_code: 'USD' });
-    expect(negative.amount).toBe(-12.5);
-    expect(negative.amount_currency_code).toBe('USD');
+    const negative = await roundTrip(request, name(), { amount: { amount: '-12.50', currency: 'USD' } });
+    expect(negative.amount).toEqual({ amount: '-12.50', currency: 'USD' });
+    expect(negative.amount_currency_code).toBeUndefined();
   });
 
   test('PERCENT stores 4 decimals', async ({ request }) => {

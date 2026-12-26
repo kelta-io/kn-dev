@@ -120,7 +120,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
   test.beforeAll(async ({ request }) => {
     installId = await ensureInstalled(request, admin);
     // History on: the via-kn-mcp case reads the record's history.
-    scratch = await scratchCollection(request, admin, uniqueName('acc_mcp'), ['title', 'secret'], true);
+    scratch = await scratchCollection(request, admin, uniqueName('acc_mcp'), ['title', 'secret'], true, { canRead: true, canCreate: true, canEdit: true, canDelete: true });
   });
 
   test.afterAll(async ({ request }) => {
@@ -375,7 +375,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
   });
 
   test('a result over max-result-bytes is RESULT_TOO_LARGE', async ({ request }) => {
-    const big = await scratchCollection(request, admin, uniqueName('acc_mcp_big'), ['title']);
+    const big = await scratchCollection(request, admin, uniqueName('acc_mcp_big'), ['title'], false, { canRead: true, canCreate: true });
     const before = await settingsOf(request, admin, installId);
     try {
       for (let index = 0; index < 40; index += 1) {
@@ -421,7 +421,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
 
   test("another tenant's collection is in no enum and its record is not found", async ({ request }) => {
     const other = need(tenantB, 'TENANT_B_BASE_URL and TENANT_B_TOKEN are required');
-    const theirs = await scratchCollection(request, other, uniqueName('acc_mcp_b'), ['title']);
+    const theirs = await scratchCollection(request, other, uniqueName('acc_mcp_b'), ['title'], false, { canRead: true, canCreate: true });
     try {
       const created = await call(request, other, 'POST', `/api/${theirs.name}`, { data: { type: theirs.name, attributes: { title: 'theirs' } } });
       expect(created.status, show(created)).toBe(201);

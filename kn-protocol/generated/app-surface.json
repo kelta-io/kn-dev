@@ -61,7 +61,7 @@
       "method": "GET",
       "path": "/api/notify/push-devices",
       "operationId": "listPushDevices",
-      "summary": "The caller's own devices, newest first.",
+      "summary": "The caller's own devices, oldest first.",
       "contract": "openapi/notify/push.yaml#listPushDevices"
     },
     {
@@ -77,6 +77,13 @@
       "operationId": "deletePushDevice",
       "summary": "Deletes one of the caller's devices (sign-out, workspace removal).",
       "contract": "openapi/notify/push.yaml#deletePushDevice"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notify/web-push-keys/{appId}",
+      "operationId": "getWebPushKey",
+      "summary": "Reads the current public VAPID key for the signed-in web app only.",
+      "contract": "openapi/notify/push.yaml#getWebPushKey"
     },
     {
       "method": "GET",

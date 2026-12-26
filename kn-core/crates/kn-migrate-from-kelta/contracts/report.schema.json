@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Migration preflight report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation", "status", "migrationReady", "blockers"],
+  "properties": {
+    "operation": {"enum": ["inspect", "plan", "export", "import", "verify", "activate"]},
+    "status": {"enum": ["ready", "blocked"]},
+    "migrationReady": {"const": false},
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code"],
+        "properties": {
+          "code": {"type": "string"},
+          "table": {"type": "string"}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tag", "commit", "historyKind", "version", "migrationCount", "historyDigest"],
+      "properties": {
+        "tag": {"type": "string"},
+        "commit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+        "historyKind": {"enum": ["fresh-v1", "baseline-v92"]},
+        "version": {"const": "227"},
+        "migrationCount": {"const": 67},
+        "historyDigest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
+    "census": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selectedTenantCount", "linkedSandboxCount", "tables"],
+      "properties": {
+        "selectedTenantCount": {"const": 1},
+        "linkedSandboxCount": {"type": "integer", "minimum": 0},
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["table", "selectedRows", "classification"],
+            "properties": {
+              "table": {"type": "string"},
+              "selectedRows": {"type": "integer", "minimum": 0},
+              "classification": {"enum": ["mapping-required", "known-unused", "retired-rebuild", "retired-ephemeral", "platform-excluded", "ownership-unresolved"]}
+            }
+          }
+        }
+      }
+    },
+    "identityProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profiles",
+        "systemGrants",
+        "skippedSystemGrants",
+        "users",
+        "passwordCredentials",
+        "passwordHistories",
+        "passwordPolicyRows",
+        "passwordPolicySettings",
+        "passwordPolicyMinLengthStrengthened",
+        "personalAccessTokens",
+        "skippedInvalidPersonalAccessTokens"
+      ],
+      "properties": {
+        "profiles": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "systemGrants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skippedSystemGrants": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passwordCredentials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passwordHistories": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passwordPolicyRows": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "passwordPolicySettings": {
+          "const": 9
+        },
+        "passwordPolicyMinLengthStrengthened": {
+          "type": "boolean"
+        },
+        "personalAccessTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skippedInvalidPersonalAccessTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "diagnosticArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "rowCount", "datasetCount", "integrityVerified"],
+      "properties": {
+        "runId": {"type": "string", "format": "uuid"},
+        "rowCount": {"type": "integer", "minimum": 0},
+        "datasetCount": {"type": "integer", "minimum": 0},
+        "integrityVerified": {"type": "boolean"}
+      }
+    }
+  }
+}

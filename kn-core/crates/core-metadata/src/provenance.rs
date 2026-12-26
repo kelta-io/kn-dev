@@ -151,7 +151,8 @@ fn content_of(collection: &Collection, record: &Record, system_maintained: bool)
 }
 
 /// The most unset members [`recorded_by_legacy_rule`] tries leaving out, so a row's check stays
-/// bounded (2^10 hashes); a row with more reads as modified, as before.
+/// bounded (2^10 hashes); a row with more uses only the full hash and a fixed field-types
+/// compatibility check for specifically known historical shapes.
 const MOST_UNSET: usize = 10;
 
 /// Whether `record`'s member `key` holds what a row stored before the field existed reads back
@@ -164,6 +165,29 @@ fn unset(collection: &Collection, key: &str, value: &Value) -> bool {
             .is_some_and(|default| default == value)
 }
 
+/// `field_type.codec` (migration 0113) and `behavior` (0330) were added in that order,
+/// both nullable. Catalog rows already had enough unset members to exceed `MOST_UNSET`
+/// when those columns joined the read-back form. Only the two historical suffix omissions
+/// are valid above that cap. Every other field, including unset ones already present in the
+/// historical form, stays in the exact hash.
+fn recorded_field_type_suffix(collection: &Collection, content: &Record, recorded: &str) -> bool {
+    if collection.name() != core_model::kernel::FIELD_TYPES {
+        return false;
+    }
+    [&["behavior"][..], &["codec", "behavior"][..]]
+        .into_iter()
+        .any(|suffix| {
+            if !suffix.iter().all(|key| content.get(*key).is_some_and(Value::is_null)) {
+                return false;
+            }
+            let mut earlier = content.clone();
+            for key in suffix {
+                earlier.remove(*key);
+            }
+            recorded == hash_of(&Value::Object(earlier))
+        })
+}
+
 /// Whether `recorded` is `record`'s hash under an earlier rule, and differs from its hash now:
 /// such a row is unmodified, and its hash is re-recorded under the current rule. The earlier
 /// rules:
@@ -171,8 +195,9 @@ fn unset(collection: &Collection, key: &str, value: &Value) -> bool {
 /// - R28 before kn-dev spec p3/04 B13, which counted system-maintained fields.
 /// - A hash recorded before a field joined the collection. The row read back without the key
 ///   then, and with it now, as `null` or at the field's default, so the same content hashes
-///   differently and every package upgrade of the row was refused as a tenant edit. Every subset
-///   of the row's unset members is tried left out. A member that is not unset now (a value set or
+///   differently and every package upgrade of the row was refused as a tenant edit. For up to
+///   `MOST_UNSET` unset members every subset is tried; above that cap only the full hash and
+///   the two fixed field-types historical suffixes are tried. A member not unset now (a value set or
 ///   changed since) is always hashed, and a member the hash had stays in the subset that matches
 ///   it, so an edit still reads as one.
 pub fn recorded_by_legacy_rule(collection: &Collection, record: &Record, recorded: Option<&str>) -> bool {
@@ -191,7 +216,8 @@ pub fn recorded_by_legacy_rule(collection: &Collection, record: &Record, recorde
             .take(MOST_UNSET + 1)
             .collect();
         if candidates.len() > MOST_UNSET {
-            return recorded == hash_of(&Value::Object(content.clone()));
+            return recorded == hash_of(&Value::Object(content.clone()))
+                || recorded_field_type_suffix(collection, &content, recorded);
         }
         (0..1_u32 << candidates.len()).any(|left_out| {
             let mut subset = content.clone();

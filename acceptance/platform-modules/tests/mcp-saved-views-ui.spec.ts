@@ -46,8 +46,8 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
 
   test.beforeAll(async ({ request }) => {
     await ensureLatest(request, admin);
-    parent = await scratchCollection(request, admin, uniqueName("acc_saved_ui"), ["title"], true);
-    child = await scratchCollection(request, admin, uniqueName("acc_saved_ui_line"), ["title"]);
+    parent = await scratchCollection(request, admin, uniqueName("acc_saved_ui"), ["title"], true, { canRead: true, canCreate: true });
+    child = await scratchCollection(request, admin, uniqueName("acc_saved_ui_line"), ["title"], false, { canRead: true, canCreate: true });
     const lookup = await call(request, admin, "POST", "/api/fields", {
       data: {
         type: "fields",

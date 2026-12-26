@@ -26,20 +26,21 @@ phase: 6
 topologies: [all-in-one, split]
 env: { KN_PHASE: "6" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 groups:
-  alerting:  { slices: [p6/01, p6/02], needs: [], why: "kn-alerting: watches, ingest, dispatch" }
+  alerting:  { slices: [p6/01, p6/02, p6/13], needs: [], why: "kn-alerting: watches, ingest, dispatch, wins and target resolution" }
   sandboxes: { slices: [p6/03], needs: [], why: "sandboxes (core)" }
   files:     { slices: [p6/04], needs: [], why: "kn-files: attachments" }
   support:   { slices: [p6/05, p6/06, p6/07], needs: [files], why: "kn-support: inbound, console, SLA and auto-reply" }
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
   campaigns: { slices: [p6/08], needs: [], why: "kn-campaigns: campaigns, sends and recipients (spec p6/11 C9)" }
   bulk-jobs: { slices: [p6/09], needs: [], why: "bulk record jobs (core; spec p6/11 C9)" }
+  billing-external-return: { slices: [p6/16], needs: [], why: "kn-billing: approved customer app return (requires reviewed v0.6.0+ pin)" }
 notGated:
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
-  # dispatch; then the kit against kn-alerting's twin (C6).
-  - { id: kn-alerting, group: alerting, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-01|@p6-02", cases: 70, timeout: 3600 }
-  - { id: kn-conformance-alerting, group: alerting, dir: acceptance/modules, env: { TARGETS: kn-alerting }, probes: { conformance.sh: 45 } }
+  # dispatch + 11 wins and target resolution; then the kit against kn-alerting's twin (C6).
+  - { id: kn-alerting, group: alerting, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-01|@p6-02|@p6-13", cases: 81, timeout: 3600 }
+  - { id: kn-conformance-alerting, group: alerting, dir: acceptance/modules, env: { TARGETS: kn-alerting }, probes: { conformance.sh: 47 } }
   # Sandboxes (spec p6/03): the config and auth folders' p6/03 cases, under their folders' mappings.
   - { id: kn-sandboxes-config, group: sandboxes, dir: acceptance/config, fixture: kn-config, grep: "@p6-03", cases: 28, timeout: 1800 }
   - { id: kn-sandboxes-auth, group: sandboxes, dir: acceptance/auth, fixture: kn-auth, grep: "@p6-03", cases: 12, timeout: 1800 }
@@ -57,6 +58,10 @@ suites:                                # in run order
   - { id: kn-conformance-campaigns, group: campaigns, dir: acceptance/modules, env: { TARGETS: kn-campaigns }, probes: { conformance.sh: 41 } }
   # Bulk record jobs (spec p6/09; joined by spec p6/11 C9): acceptance/automation's bulk-jobs.spec.ts.
   - { id: kn-bulk-jobs, group: bulk-jobs, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-09", cases: 38, timeout: 1800 }
+  # P6.16: the runner's Stripe capture proxy verifies exact fixed return fields and the
+  # Stripe mock's idempotency behavior; uses the Phase 4 billing/module fixture and admin token.
+  - { id: kn-billing-external-return, group: billing-external-return, dir: acceptance/modules, fixture: kn-modules, grep: "@p6-16", cases: 7, timeout: 1800, env: { STRIPE_CAPTURE_URL: "http://127.0.0.1:12112" } }
+  - { id: kn-conformance-billing-external-return, group: billing-external-return, dir: acceptance/modules, env: { TARGETS: kn-billing }, probes: { conformance.sh: 53 } }
 exclude:
   - case: "acceptance/modules/conformance-files.sh › *"
     topologies: [all-in-one]

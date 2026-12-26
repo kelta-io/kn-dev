@@ -22,7 +22,8 @@ use core_identity_data::pats::{
     MintBinding, PERSONAL_ACCESS_TOKENS, PatError, RevokeReason, SELF_SERVICE_SETTING, TOO_MANY_TOKENS,
     TURNED_OFF_DETAIL, Token,
 };
-use core_metadata::{Actor, WriteError};
+use core_metadata::{Actor, Pipeline, WriteError};
+use core_model::{IdProblem, Prefixes};
 use core_settings::api::RequestHead;
 use kn_jsonapi::{Document, Identifier, LinkBuilder, Policy, Relationship, Rendered, Resource};
 use kn_service::Routes;
@@ -102,10 +103,10 @@ struct Scope {
 }
 
 impl Scope {
-    fn self_link(&self, id: Uuid) -> String {
-        let id = id.to_string();
+    fn self_link(&self, pipeline: &Pipeline, id: Uuid) -> String {
+        let id = pipeline.wire_id(PERSONAL_ACCESS_TOKENS, id);
         if self.admin {
-            let owner = self.owner.to_string();
+            let owner = pipeline.wire_id("users", self.owner);
             self.links
                 .path(&["admin", "users", owner.as_str(), "tokens", id.as_str()])
         } else {
@@ -122,21 +123,28 @@ impl Scope {
         }
     }
 
-    fn resource(&self, token: &Token, secret: Option<&str>) -> Result<Value, ApiError> {
-        let mut resource = Resource::new(PERSONAL_ACCESS_TOKENS, token.id.to_string())
-            .attribute("name", token.name.clone())
-            .attribute("tokenPrefix", token.token_prefix.clone())
-            .attribute("expiresAt", token.expires_at.to_string())
-            .attribute(
-                "lastUsedAt",
-                token.last_used_at.map_or(Value::Null, |t| Value::String(t.to_string())),
-            )
-            .attribute("createdAt", token.created_at.to_string())
-            .relationship(
-                "createdBy",
-                Relationship::to_one(token.created_by.map(|u| Identifier::new("users", u.to_string()))),
-            )
-            .self_link(self.self_link(token.id));
+    fn resource(&self, pipeline: &Pipeline, token: &Token, secret: Option<&str>) -> Result<Value, ApiError> {
+        let mut resource = Resource::new(
+            PERSONAL_ACCESS_TOKENS,
+            pipeline.wire_id(PERSONAL_ACCESS_TOKENS, token.id),
+        )
+        .attribute("name", token.name.clone())
+        .attribute("tokenPrefix", token.token_prefix.clone())
+        .attribute("expiresAt", token.expires_at.to_string())
+        .attribute(
+            "lastUsedAt",
+            token.last_used_at.map_or(Value::Null, |t| Value::String(t.to_string())),
+        )
+        .attribute("createdAt", token.created_at.to_string())
+        .relationship(
+            "createdBy",
+            Relationship::to_one(
+                token
+                    .created_by
+                    .map(|u| Identifier::new("users", pipeline.wire_id("users", u))),
+            ),
+        )
+        .self_link(self.self_link(pipeline, token.id));
         if let Some(secret) = secret {
             resource = resource.attribute("token", secret.to_owned());
         }
@@ -167,9 +175,10 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
     let not_found = || ApiError::not_found(format!("User '{user}' not found"));
     let owner = state
         .pipeline
-        .stored_id("users", user)
-        .or_else(|| Uuid::try_parse(user).ok())
-        .ok_or_else(not_found)?;
+        .registry()
+        .prefixes()
+        .stored("users", user)
+        .map_err(|problem| not_found().with_id_problem(&problem))?;
     let tenant = caller.tenant.id.as_uuid();
     let below = (!caller.binding.is_root(tenant)).then_some(caller.binding.node);
     let mut tx = match below {
@@ -256,14 +265,19 @@ async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
     tx.commit().await?;
     let data = tokens
         .iter()
-        .map(|t| scope.resource(t, None))
+        .map(|t| scope.resource(&state.pipeline, t, None))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Document::collection(data).render(StatusCode::OK).into_response())
 }
 
 async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, ApiError> {
     let not_found = || refused(PatError::NotFound(id.to_owned()));
-    let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let token_id = state
+        .pipeline
+        .registry()
+        .prefixes()
+        .stored(PERSONAL_ACCESS_TOKENS, id)
+        .map_err(|problem| not_found().with_id_problem(&problem))?;
     let mut tx = state
         .db
         .begin_tenant(
@@ -278,7 +292,7 @@ async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, Ap
     };
     tx.commit().await?;
     let token = token.ok_or_else(not_found)?;
-    Ok(Document::resource(scope.resource(&token, None)?)
+    Ok(Document::resource(scope.resource(&state.pipeline, &token, None)?)
         .render(StatusCode::OK)
         .into_response())
 }
@@ -299,10 +313,7 @@ fn assignment_refused() -> ApiError {
 /// Mint step 1: a `personal-access-tokens` document without an id (spec p2/40 rule 6); its
 /// attributes and the `orgAssignment` relationship it names, if any (kn-dev spec p9/02 R24,
 /// `personal-access-token.v1` `$defs/create`).
-fn mint_attributes(
-    body: &Bytes,
-    stored_assignment: impl FnOnce(&str) -> Option<Uuid>,
-) -> Result<(Map<String, Value>, Option<Uuid>), ApiError> {
+fn mint_attributes(body: &Bytes, prefixes: &Prefixes) -> Result<(Map<String, Value>, Option<Uuid>), ApiError> {
     let data = resource_object(body, Target::Create(PERSONAL_ACCESS_TOKENS))?;
     let attributes = match data.get("attributes") {
         None | Some(Value::Null) => Map::new(),
@@ -317,9 +328,17 @@ fn mint_attributes(
                 data.get("type").and_then(Value::as_str),
                 data.get("id").and_then(Value::as_str),
             ) {
-                (Some("org-assignments"), Some(id)) => stored_assignment(id)
-                    .or_else(|| Uuid::try_parse(id).ok())
-                    .ok_or_else(assignment_refused)?,
+                (Some("org-assignments"), Some(id)) => {
+                    prefixes.stored("org-assignments", id).map_err(|problem: IdProblem| {
+                        ApiError::at(
+                            StatusCode::BAD_REQUEST,
+                            "INVALID_ID",
+                            "Invalid id",
+                            "/data/relationships/orgAssignment/data/id",
+                        )
+                        .with_id_problem(&problem)
+                    })?
+                }
                 _ => return Err(assignment_refused()),
             };
             Some(id)
@@ -374,8 +393,8 @@ async fn mint(
         .commit(tx, pending)
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    let resource = scope.resource(&minted.token, Some(minted.secret.expose()))?;
-    let location = scope.self_link(minted.token.id);
+    let resource = scope.resource(&state.pipeline, &minted.token, Some(minted.secret.expose()))?;
+    let location = scope.self_link(&state.pipeline, minted.token.id);
     let rendered = Document::resource(resource)
         .render(StatusCode::CREATED)
         .header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -401,6 +420,13 @@ fn audit<'a>(state: &'a AuthzState, caller: &'a Caller) -> Result<pats::Audit<'a
 }
 
 async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReason) -> Result<Response, ApiError> {
+    let not_found = || refused(PatError::NotFound(id.to_owned()));
+    let token_id = state
+        .pipeline
+        .registry()
+        .prefixes()
+        .stored(PERSONAL_ACCESS_TOKENS, id)
+        .map_err(|problem| not_found().with_id_problem(&problem))?;
     let outbox = state.pipeline.emitter().outbox();
     let audit = audit(state, &scope.caller)?;
     let mut tx = state
@@ -412,24 +438,31 @@ async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReaso
         .await?;
     if scope.below.is_some() {
         // Kn-dev spec p9/07 R27: a token not bound below the node admin's node is not found.
-        let token = Uuid::parse_str(id).ok();
-        let held = match token {
-            Some(token) => pats::get(&mut tx, scope.owner, token).await?,
-            None => None,
-        };
+        let held = pats::get(&mut tx, scope.owner, token_id).await?;
         let reached = match held {
             Some(token) => below(&mut tx, scope, &token).await?,
             None => false,
         };
         if !reached {
-            return Err(refused(PatError::NotFound(id.to_owned())));
+            return Err(not_found());
         }
     }
     let pending = {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
-        pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)
-            .await
-            .map_err(refused)?
+        pats::revoke(
+            &mut marker_tx,
+            outbox,
+            &audit,
+            scope.owner,
+            &token_id.to_string(),
+            &scope.actor(),
+            reason,
+        )
+        .await
+        .map_err(|error| match error {
+            PatError::NotFound(_) => not_found(),
+            other => refused(other),
+        })?
     };
     outbox.commit(tx, pending).await.map_err(|e| ApiError::internal(&e))?;
     Ok(Rendered::no_content().into_response())
@@ -453,7 +486,7 @@ async fn mint_own(State(state): State<AuthzState>, head: RequestHead, body: Byte
     let scope = own(&state, &head).await?;
     // Kn-dev spec p9/02 R24: a self-service token takes the caller's own binding; a named
     // `orgAssignment` is ignored.
-    let (attributes, _) = mint_attributes(&body, |id| state.pipeline.stored_id("org-assignments", id))?;
+    let (attributes, _) = mint_attributes(&body, state.pipeline.registry().prefixes())?;
     let view = state
         .settings
         .tenant(scope.caller.tenant.id)
@@ -501,7 +534,7 @@ async fn mint_user(
 ) -> Result<Response, ApiError> {
     let scope = admin(&state, &head, &user).await?;
     grant_holder_check(&state, &scope).await?;
-    let (attributes, assignment) = mint_attributes(&body, |id| state.pipeline.stored_id("org-assignments", id))?;
+    let (attributes, assignment) = mint_attributes(&body, state.pipeline.registry().prefixes())?;
     let binding = assignment.map_or(MintBinding::Root, MintBinding::Assignment);
     mint(&state, &scope, &attributes, binding).await
 }
@@ -524,7 +557,8 @@ mod tests {
 
     #[test]
     fn mint_document_checks() {
-        let attrs = |body: &str| mint_attributes(&Bytes::from(body.to_owned()), |_| None);
+        let prefixes = Prefixes::of([("org-assignments", "oas")]);
+        let attrs = |body: &str| mint_attributes(&Bytes::from(body.to_owned()), &prefixes);
         assert_eq!(attrs("{}").unwrap_err().code(), "INVALID_PAYLOAD");
         assert_eq!(
             attrs(r#"{"name":"x","expiresInDays":1}"#).unwrap_err().code(),
@@ -552,8 +586,9 @@ mod tests {
         assert_eq!(ok.0.get("name"), Some(&Value::String("n".into())));
         assert_eq!(ok.1, None);
         let bound = Uuid::now_v7();
+        let assignment_id = prefixes.wire("org-assignments", &bound.to_string());
         let with = attrs(&format!(
-            r#"{{"data":{{"type":"personal-access-tokens","relationships":{{"orgAssignment":{{"data":{{"type":"org-assignments","id":"{bound}"}}}}}}}}}}"#
+            r#"{{"data":{{"type":"personal-access-tokens","relationships":{{"orgAssignment":{{"data":{{"type":"org-assignments","id":"{assignment_id}"}}}}}}}}}}"#
         ))
         .unwrap();
         assert_eq!(with.1, Some(bound));

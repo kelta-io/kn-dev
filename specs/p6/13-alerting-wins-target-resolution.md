@@ -46,11 +46,13 @@ Craig approved the recommended designs on 2026-12-25. Both decisions are approve
 
 | Rules | Proposed executable tests |
 |---|---|
-| R1/R2/R3 | `acceptance/tenant-modules/kn-alerting/wins.spec.ts`: member create/list, blank/overlength/invalid quantity, owner injection, mismatch target/watch/alert, other tenant/unreadable refs, unauthorized member get/list, staff read with exact grant, guest raw read denied; module fixture tests for route dual-token write and fields. |
+| R1/R2/R3 | `acceptance/tenant-modules/kn-alerting/wins-target-resolution.spec.ts`: member create/list, blank/overlength/invalid quantity, owner injection, mismatch target/watch/alert, other tenant/unreadable refs, unauthorized member get/list, staff read with exact grant, guest raw read denied; module fixture tests for route dual-token write and fields. |
 | R4/R5/R9 | Same suite: default private, opted-in public returns five exact fields and no ids, label opt-in, withdrawal immediately removes, bounded recent limit, private excluded from public stats, tenant/disabled module separation, public URL with forged credentials stays public, no unrestricted filters; conformance route tests for projection and permissions. |
-| R6/R7/R8/R9 | `acceptance/tenant-modules/kn-alerting/target-resolution.spec.ts`: existing active target, inactive rejection, off/unknown/ineligible source, no user metadata spoof, wrong catalog/tenant/ref and malformed key, concurrent create converges once, caller lacking permission, quota refusal leaves no extra watch or demand, eligible future target appears after sync, cross-tenant route denial. |
+| R6/R7/R8/R9 | `acceptance/tenant-modules/kn-alerting/wins-target-resolution.spec.ts`: existing active target, inactive rejection, off/unknown/ineligible source, no user metadata spoof, wrong catalog/tenant/ref and malformed key, concurrent create converges once, caller lacking permission, quota refusal leaves no extra watch or demand, eligible future target appears after sync, cross-tenant route denial. |
 | R1–R9 | Production migration acceptance synthetic fixtures plus isolated clone counts, mapped refs and public subset; fresh both-topology Phase 6 alerting group pair on exact updated platform + module pin. Add suite identities/counts to actual acceptance/gate list after implementation. |
 
 ## 6. Docs
 
 Update p6 README/inventory rows and `kn-alerting` package/README; document generic catalog grant configuration, accepted wire shapes, privacy, migration and operator jobs. Add the gate report only after checks run. No source member names, tokens, live catalog or tenant-specific code in committed fixtures.
+
+The reviewed 0.3.0 release and the 0.2.3 previous-module fixture are selected together with the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), 81 total alerting cases and 47 conformance passes. The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.

@@ -6,12 +6,14 @@
  * the ordinary config API, and the `view-node-<id>` test ids the view runtime gives each node
  * (kn-sdk-web `view-runtime/registry.tsx`: a part's own ids sit under its node's).
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { randomBytes } from 'node:crypto';
 
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { releaseOwnedRecordAccess, type FixtureCall, type FixtureSettle } from '../../support/owned-record-access';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall, type FixtureSettle } from '../../support/owned-record-access';
 import { admin, call, create, resourceOf, show, until, type Client } from './api';
+import { sliceBuilt } from './slices';
 
 export type Json = Record<string, unknown>;
 
@@ -60,12 +62,12 @@ export const settle: FixtureSettle = async (description, check) => {
 /** A user collection with one `title` field and one record, made by tenant A's admin. */
 export async function parentRecord(request: APIRequestContext, made: Made): Promise<{ collection: string; collectionId: string; record: string }> {
   const collection = `acc_${randomBytes(5).toString('hex')}`;
-  const created = await call(request, admin, 'POST', '/api/collection-definitions', {
+  const created = await withCollectionPrefix(collection, (idPrefix) => call(request, admin, 'POST', '/api/collection-definitions', {
     data: {
       type: 'collection-definitions',
-      attributes: { name: collection, displayName: collection, displayField: 'title', fields: [{ name: 'title', displayName: 'Title', type: 'STRING' }] },
+      attributes: { name: collection, displayName: collection, idPrefix, displayField: 'title', fields: [{ name: 'title', displayName: 'Title', type: 'STRING' }] },
     },
-  });
+  }));
   expect([200, 201], show(created)).toContain(created.status);
   // A `collection-definitions` resource is keyed by the collection's name; the `collections` row
   // has the id an object grant names.
@@ -74,6 +76,8 @@ export async function parentRecord(request: APIRequestContext, made: Made): Prom
   const collectionId = String((row.body.data as Array<{ id: string }>)[0]?.id ?? '');
   expect(collectionId, show(row)).not.toBe('');
   made.add(`/api/collections/${collectionId}?confirmDestructive=true`);
+  made.grant(await grantOwnedRecordAccess(fixtureCall(request, admin), settle, sliceBuilt('p2/14'),
+    { id: collectionId, name: collection }, { canRead: true, canCreate: true }));
   const routed = await until(() => call(request, admin, 'GET', `/api/${collection}?page[size]=1`), (r) => r.status === 200, 30_000);
   expect(routed.status, show(routed)).toBe(200);
   const record = await call(request, admin, 'POST', `/api/${collection}`, { data: { type: collection, attributes: { title: 'parent' } } });

@@ -29,6 +29,7 @@
  *   KN_PHASE, KN_SLICES, SETTLE_MS
  *                       as in the other suites (../../api/support/tenancy.ts).
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { captureAuthSecrets, type AuthSecretCapture } from '../../identity/support/auth-secret-capture';
@@ -566,11 +567,12 @@ export class DataFactory {
       ...field,
       ...(referenceTarget === undefined ? {} : { reference: { collection: referenceTarget } }),
     }));
-    const reply = await api(this.request, 'POST', '/api/collection-definitions', {
+    const reply = await withCollectionPrefix(name, (idPrefix) => api(this.request, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
           name,
+          idPrefix,
           displayName,
           active: input.active ?? true,
           ...(input.displayField === undefined ? {} : { displayField: input.displayField }),
@@ -578,7 +580,7 @@ export class DataFactory {
           fields,
         },
       },
-    });
+    }));
     expect(reply.status, `define ${name}: ${reply.text.slice(0, 300)}`).toBe(201);
     // The definition's id is the name; the collection's id is its `collection` relationship.
     const relationships = dataOf(reply).relationships;

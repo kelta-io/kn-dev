@@ -8,14 +8,16 @@
  * waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts; MEMBER_TOKEN for the
  * permission case.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, test } from '@playwright/test';
-import type { RecordAccess } from '../../support/owned-record-access';
+import { grantOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import {
   call,
   collectionRow,
   createUserCollection,
   deleteCollection,
   errorAtPointer,
+  eventually,
   postRecord,
   relatedId,
   resourceOf,
@@ -25,7 +27,7 @@ import {
   type UserCollection,
 } from '../support/collections';
 import { errorsWith, patchCollection, setUniqueConstraints } from '../support/field-types';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { member, token, WAITS } from '../support/tenancy';
 
 test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
@@ -154,11 +156,12 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
 
   test('a collection definition takes uniqueConstraints', async ({ request }) => {
     const name = `acc_p205_${token()}`;
-    const created = await call(request, tenantA, 'POST', '/api/collection-definitions', {
+    const created = await withCollectionPrefix(name, (idPrefix) => call(request, tenantA, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
           name,
+          idPrefix,
           displayName: 'Defined',
           fields: [
             { name: 'sku', type: 'STRING' },
@@ -167,13 +170,19 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
           uniqueConstraints: [{ fields: ['sku', 'warehouse'] }],
         },
       },
-    });
+    }));
     expect(created.status, show(created)).toBe(201);
     const id = String(relatedId(resourceOf(created), 'collection'));
-    made.push({ id, name, fieldIds: {} });
+    const owner: UserCollection = { id, name, fieldIds: {} };
+    made.push(owner);
+    const recordAccessGrant = await grantOwnedRecordAccess(
+      (method, path, body) => call(request, tenantA, method, path, body),
+      eventually, sliceBuilt('p2/14'), owner, { canRead: true, canCreate: true },
+    );
+    if (recordAccessGrant !== undefined) made[made.length - 1] = { ...owner, recordAccessGrant };
     expect((await collectionRow(request, tenantA, id)).attributes.uniqueConstraints).toEqual([{ fields: ['sku', 'warehouse'] }]);
-    await write(request, { id, name, fieldIds: {} }, { sku: 'a', warehouse: 'w1' }, 201);
-    await write(request, { id, name, fieldIds: {} }, { sku: 'a', warehouse: 'w1' }, 409);
+    await write(request, owner, { sku: 'a', warehouse: 'w1' }, 201);
+    await write(request, owner, { sku: 'a', warehouse: 'w1' }, 409);
   });
 
   test('a system collection takes no unique constraint', async ({ request }) => {

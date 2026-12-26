@@ -1830,11 +1830,13 @@ name = "core-tenancy"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "bcrypt",
  "core-metadata",
  "core-model",
  "core-org-tree",
  "core-outbox",
  "core-settings",
+ "core-storage",
  "futures",
  "getrandom 0.3.4",
  "idna",
@@ -1849,8 +1851,10 @@ dependencies = [
  "kn-settings",
  "psl",
  "rcgen",
+ "rust_decimal",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "sqlx",
  "thiserror 2.0.21",
  "time",
@@ -1858,6 +1862,7 @@ dependencies = [
  "tracing",
  "uuid",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -1870,6 +1875,7 @@ dependencies = [
  "core-protection",
  "hmac",
  "kn-config",
+ "p256",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -3790,6 +3796,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bcrypt",
  "bytes",
  "calamine",
  "clap",
@@ -3842,6 +3849,7 @@ dependencies = [
  "kn-jobs",
  "kn-jose",
  "kn-jsonapi",
+ "kn-migrate-from-kelta",
  "kn-nats",
  "kn-outbox",
  "kn-rate",
@@ -3877,6 +3885,7 @@ dependencies = [
  "url",
  "uuid",
  "wit-component 0.261.0",
+ "zeroize",
  "zip",
 ]
 
@@ -4274,6 +4283,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-migrate-from-kelta"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "bcrypt",
+ "clap",
+ "core-tenancy",
+ "futures",
+ "jiff",
+ "kn-config",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "kn-module"
 version = "0.47.0"
 dependencies = [
@@ -4356,7 +4387,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "3.2.0"
+version = "3.3.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",
@@ -4372,6 +4403,7 @@ dependencies = [
  "core-outbox",
  "core-protection",
  "core-settings",
+ "core-vault",
  "futures",
  "html5ever",
  "httpdate",
@@ -4413,6 +4445,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -7180,6 +7213,8 @@ dependencies = [
  "log",
  "memchr",
  "percent-encoding",
+ "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -26,3 +26,6 @@ pub use types::{CredentialType, CredentialTypes, Scope, SecretError};
 /// A credential's secret in the clear: a JSON object of strings that cannot be serialized or
 /// printed.
 pub type SecretValue = kn_config::Secret<serde_json::Value>;
+
+/// Tenant Web Push VAPID bindings.
+pub mod web_push;

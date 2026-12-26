@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private synthetic migration diagnostic artifact frame",
+  "description": "Plaintext frame schema inside the authenticated encrypted envelope. This is not a migration-ready export manifest.",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false, "required": ["type", "data"],
+      "properties": {
+        "type": {"const": "header"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts", "physicalCollections"],
+          "properties": {
+            "kind": {"const": "synthetic-partial-v4"},
+            "runId": {"type": "string", "format": "uuid"},
+            "sourceTag": {"const": "migration-source/v227-8c7ea76"},
+            "sourceCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+            "sourceHistoryDigest": {"$ref": "#/$defs/sha256"},
+            "sourceSchemaDigest": {"$ref": "#/$defs/sha256"},
+            "snapshot": {"type": "string", "minLength": 1},
+            "snapshotTime": {"type": "string", "minLength": 1},
+            "targetPlatformCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+            "targetDistributionSha256": {"$ref": "#/$defs/sha256"},
+            "tenantSlug": {"type": "string", "minLength": 1},
+            "tenantId": {"type": "string", "minLength": 1},
+            "expectedCounts": {"$ref": "#/$defs/counts"},
+            "physicalCollections": {"type": "object", "propertyNames": {"pattern": "^physical\\.collection-[1-9][0-9]*$"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 36}}
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false, "required": ["type", "data"],
+      "properties": {
+        "type": {"const": "record"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["dataset", "legacyId", "targetId", "rowJson"],
+          "properties": {
+            "dataset": {"type": "string"},
+            "legacyId": {"type": "string", "minLength": 1},
+            "targetId": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+            "rowJson": {"type": "string", "contentMediaType": "application/json"}
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false, "required": ["type", "data"],
+      "properties": {
+        "type": {"const": "end"},
+        "data": {
+          "type": "object", "additionalProperties": false,
+          "required": ["rowCount", "datasetCounts", "payloadSha256", "datasetSha256"],
+          "properties": {
+            "rowCount": {"type": "integer", "minimum": 0, "maximum": 10000},
+            "datasetCounts": {"$ref": "#/$defs/counts"},
+            "payloadSha256": {"$ref": "#/$defs/sha256"},
+            "datasetSha256": {"type": "object", "additionalProperties": {"$ref": "#/$defs/sha256"}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "count": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["public.tenant", "public.profile", "public.profile_system_permission", "public.profile_object_permission", "public.profile_field_permission", "public.profile_custom_rules", "public.group_membership", "public.user_group", "public.record_share", "public.delegated_admin_scope", "public.platform_user", "public.collection", "public.field", "public.user_credential", "public.password_history", "public.user_api_token", "public.password_policy"],
+      "properties": {
+        "public.tenant": {"const": 1},
+        "public.profile": {"$ref": "#/$defs/count"},
+        "public.profile_system_permission": {"$ref": "#/$defs/count"},
+        "public.profile_object_permission": {"$ref": "#/$defs/count"},
+        "public.profile_field_permission": {"$ref": "#/$defs/count"},
+        "public.profile_custom_rules": {"$ref": "#/$defs/count"},
+        "public.group_membership": {"$ref": "#/$defs/count"},
+        "public.user_group": {"$ref": "#/$defs/count"},
+        "public.record_share": {"$ref": "#/$defs/count"},
+        "public.delegated_admin_scope": {"$ref": "#/$defs/count"},
+        "public.platform_user": {"$ref": "#/$defs/count"},
+        "public.collection": {"$ref": "#/$defs/count"},
+        "public.field": {"$ref": "#/$defs/count"},
+        "public.user_credential": {"$ref": "#/$defs/count"},
+        "public.password_history": {"$ref": "#/$defs/count"},
+        "public.user_api_token": {"$ref": "#/$defs/count"},
+        "public.password_policy": {"enum": [0, 1]}
+      },
+      "patternProperties": {"^physical\\.collection-[1-9][0-9]*$": {"$ref": "#/$defs/count"}}
+    }
+  }
+}

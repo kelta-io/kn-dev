@@ -11,6 +11,7 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  * schemas/collection-type-schema.v1.schema.json and config-type-schema.v1.schema.json are
  * kn-protocol's at 2b78014 (kelta-io/kn-protocol#29): copy them again when they change.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -280,9 +281,9 @@ export function sampleValue(property: JsonObject): Json | undefined {
 export const PREFIX = 'acc_p210';
 
 export async function createCollection(request: APIRequestContext, name = uniqueName(PREFIX)): Promise<{ id: string; name: string }> {
-  const created = await call(request, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
-  });
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } },
+  }));
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   return { id: resourceOf(created).id, name };
 }

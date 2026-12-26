@@ -3,6 +3,7 @@
  * in a browser signed in through the issuer. Bundles are packed by the candidate `kn`
  * (`KN_CONFIG_BIN`) from real sealed exports, so the page reads what a user would upload.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,7 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { call, uniqueName } from '../support/api';
 import { openPackages } from '../support/browser';
-import { bundleOf, install, manifest, rows, sealedTree, seed, type SeedRecord } from '../support/bundle';
+import { bundleOf, collectionPrefix, install, manifest, rows, sealedTree, seed, type SeedRecord } from '../support/bundle';
 import { kn } from '../support/cli';
 import { describeCollection, fieldKey } from '../support/fixtures';
 import { forSlice } from '../support/slices';
@@ -88,7 +89,7 @@ test.describe('the packages page', forSlice('p2/36'), () => {
     const name = uniqueName();
     const bundleName = name.replaceAll('_', '-');
     const first = await sealedTree(request, name, ['title', 'dropped', 'edited']);
-    const second = await sealedTree(request, name, ['title', 'edited']);
+    const second = await sealedTree(request, name, ['title', 'edited'], undefined, collectionPrefix(first, name));
     expect((await install(request, first, bundleOf(manifest(bundleName, '1.0.0')))).status).toBe(201);
     await describeCollection(request, { name, id: await collectionId(request, name) }, 'edited by the tenant');
     return { name, file: await pack(second, bundleName, '2.0.0') };
@@ -142,9 +143,9 @@ test.describe('the packages page', forSlice('p2/36'), () => {
     await expect(page.getByTestId('packages-apply')).toBeEnabled();
     // The target moves between plan and apply: the server answers PLAN_STALE and the page stops.
     const other = uniqueName();
-    const made = await call(request, 'POST', '/api/collections', {
-      data: { type: 'collections', attributes: { name: other, displayName: other } },
-    });
+    const made = await withCollectionPrefix(other, (idPrefix) => call(request, 'POST', '/api/collections', {
+      data: { type: 'collections', attributes: { name: other, displayName: other, idPrefix } },
+    }));
     expect(made.status).toBe(201);
     await page.getByTestId('packages-apply').click();
     await expect(page.getByTestId('packages-result-error')).toBeVisible();

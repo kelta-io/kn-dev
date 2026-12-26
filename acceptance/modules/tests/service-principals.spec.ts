@@ -441,7 +441,7 @@ test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), ()
       let withheld: Scratch | null = null;
       let install: FixtureInstall | null = null;
       try {
-        consented = await scratchCollection(request, admin);
+        consented = await scratchCollection(request, admin, { canRead: true, canCreate: true });
         withheld = await scratchCollection(request, admin);
         install = await installWith(request, moduleFixture, 'p402-grants', [
           { collection: consented.name, actions: ['read', 'create'] },

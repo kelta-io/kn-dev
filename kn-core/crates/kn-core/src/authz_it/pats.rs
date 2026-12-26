@@ -90,7 +90,7 @@ async fn only_the_hash_is_stored(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(response.headers()["cache-control"], "no-store");
     assert_eq!(response.headers()["content-type"], "application/vnd.api+json");
     let location = response.headers()["location"].to_str().unwrap().to_owned();
-    let (_, body) = read(response).await;
+    let (_, body) = read_exact(response).await;
     let data = &body["data"];
     assert_eq!(data["type"], "personal-access-tokens");
     assert_eq!(body["jsonapi"]["version"], "1.1");
@@ -98,13 +98,15 @@ async fn only_the_hash_is_stored(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(location, format!("{path}/{}", data["id"].as_str().unwrap()));
     assert_eq!(
         data["relationships"]["createdBy"]["data"],
-        json!({"type": "users", "id": h.a.admin.to_string()})
+        json!({"type": "users", "id": h.registry.prefixes().wire("users", &h.a.admin.to_string())})
     );
     let token = data["attributes"]["token"].as_str().unwrap().to_owned();
     assert!(pats::is_token_shape(&token));
     assert_eq!(data["attributes"]["tokenPrefix"], &token[..8]);
     assert!(data["attributes"]["lastUsedAt"].is_null());
-    let id = crate::testing::parse_any(data["id"].as_str().unwrap()).unwrap();
+    let wire_id = data["id"].as_str().unwrap();
+    assert!(wire_id.starts_with("pat_"));
+    let id = crate::testing::parse_any(wire_id).unwrap();
 
     // The row holds the hash (32 bytes) and nothing else of the token (C9).
     let mut admin = h.tdb.admin().await;
@@ -118,13 +120,28 @@ async fn only_the_hash_is_stored(pool: PgPoolOptions, connect: PgConnectOptions)
     assert!(!row.contains(&token[8..]), "the stored row holds no token");
 
     // The list and the read never hold the token.
-    let (status, list) = h.get(&path, &h.a, h.a.admin).await;
+    let (status, list) = read_exact(h.send_exact(Method::GET, &path, &h.a, Some(h.a.admin), None).await).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
+    assert_eq!(list["data"][0]["id"], wire_id);
     assert!(!list.to_string().contains(&token));
-    let (status, one) = h.get(&location, &h.a, h.a.admin).await;
+    let (status, one) = read_exact(h.send_exact(Method::GET, &location, &h.a, Some(h.a.admin), None).await).await;
     assert_eq!(status, StatusCode::OK);
     assert!(one["data"]["attributes"].get("token").is_none());
+    assert_eq!(one["data"]["id"], wire_id);
+    for (invalid, reason) in [
+        (id.to_string(), "bareUuid"),
+        (h.registry.prefixes().wire("users", &id.to_string()), "wrongIdPrefix"),
+        ("bad-id".into(), "malformed"),
+    ] {
+        let target = format!("{path}/{invalid}");
+        for method in [Method::GET, Method::DELETE] {
+            let (status, bad) = read(h.send_exact(method, &target, &h.a, Some(h.a.admin), None).await).await;
+            assert_eq!((status, code(&bad)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+            assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+            assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "pat");
+        }
+    }
 
     // A revoke keeps the row (C8) and writes the marker (C6).
     let (status, body) = h.call(Method::DELETE, &location, &h.a, Some(h.a.admin), None).await;
@@ -142,9 +159,13 @@ async fn only_the_hash_is_stored(pool: PgPoolOptions, connect: PgConnectOptions)
     assert!(marker["revokedAtMs"].as_i64().is_some());
     let (_, list) = h.get(&path, &h.a, h.a.admin).await;
     assert_eq!(list["data"], json!([]));
-    let (status, body) = h.call(Method::DELETE, &location, &h.a, Some(h.a.admin), None).await;
+    let (status, body) = read_exact(
+        h.send_exact(Method::DELETE, &location, &h.a, Some(h.a.admin), None)
+            .await,
+    )
+    .await;
     assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
-    assert_eq!(detail(&body), format!("Personal access token '{id}' not found"));
+    assert_eq!(detail(&body), format!("Personal access token '{wire_id}' not found"));
 }
 
 /// R8: another user's token, an unknown id and a malformed id are `404`; mint step 1's codes.
@@ -305,26 +326,45 @@ async fn platform_admin_mints_for_a_grant_holder(pool: PgPoolOptions, connect: P
     }
 
     // A tenant admin mints for a plain user; createdBy is the admin.
-    let (status, body) = h
-        .call(
+    let (status, body) = read_exact(
+        h.send(
             Method::POST,
             &user_tokens(&h.a, standard),
             &h.a,
             Some(tenant_admin),
             Some(mint_body("ci")),
         )
-        .await;
+        .await,
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(
         body["data"]["relationships"]["createdBy"]["data"]["id"],
-        tenant_admin.to_string()
+        h.registry.prefixes().wire("users", &tenant_admin.to_string())
     );
-    assert!(
-        body["data"]["links"]["self"]
-            .as_str()
-            .unwrap()
-            .starts_with(&user_tokens(&h.a, standard))
+    let owner_wire = h.registry.prefixes().wire("users", &standard.to_string());
+    let token_wire = body["data"]["id"].as_str().unwrap();
+    assert!(token_wire.starts_with("pat_"));
+    assert_eq!(
+        body["data"]["links"]["self"],
+        format!("/{}/api/admin/users/{owner_wire}/tokens/{token_wire}", h.a.slug)
     );
+    for (invalid, reason) in [
+        (standard.to_string(), "bareUuid"),
+        (
+            h.registry
+                .prefixes()
+                .wire("personal-access-tokens", &standard.to_string()),
+            "wrongIdPrefix",
+        ),
+        ("bad-id".into(), "malformed"),
+    ] {
+        let path = format!("/{}/api/admin/users/{invalid}/tokens", h.a.slug);
+        let (status, bad) = read(h.send_exact(Method::GET, &path, &h.a, Some(tenant_admin), None).await).await;
+        assert_eq!((status, code(&bad)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+        assert_eq!(bad["errors"][0]["meta"]["reason"], reason);
+        assert_eq!(bad["errors"][0]["meta"]["expectedPrefix"], "usr");
+    }
 
     // A grant holder: only a platform admin mints or revokes; the list is allowed.
     let mut tx = h.db.begin_platform("test-grant").await.unwrap();

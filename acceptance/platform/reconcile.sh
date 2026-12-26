@@ -34,7 +34,7 @@
 #   KN_SLICES         optional. Comma-separated Phase 1 slices the stack has built (as in
 #   KN_PHASE          ../api/support/tenancy.ts). Unset, or KN_PHASE 2 or later, means every slice.
 #
-# Needs bash 4.4+, psql 15+, curl, jq, GNU coreutils.
+# Needs bash 4.4+, psql 15+, curl, jq, Python 3, GNU coreutils.
 # shellcheck disable=SC2317,SC2329  # cleanup helpers run indirectly, through on_exit
 set -euo pipefail
 shopt -s inherit_errexit
@@ -125,8 +125,10 @@ require_stack
 
 status="$(api GET /api/tenants)"
 [[ "$status" == 200 ]] || { fail "fixture" "GET /api/tenants answered $status"; finish; }
-TENANT_ID="$(jq -r '.data[0].id' "$WORK/reply.json")"
-SCHEMA="$(admin_sql "SELECT data_schema FROM tenant WHERE id = '$TENANT_ID'")"
+TENANT_WIRE_ID="$(jq -er '.data[0].id' "$WORK/reply.json")"
+TENANT_ID="$(stored_wire_id tnt "$TENANT_WIRE_ID")"
+SCHEMA="$(admin_sql "SELECT data_schema FROM tenant WHERE id = $(sql_lit "$TENANT_ID")")"
+[[ "$SCHEMA" =~ ^t_[a-z0-9_]+$ ]] || { fail "fixture" "invalid tenant data schema"; finish; }
 NAME="acc_p107_$(rand_hex 4)_r"
 ORPHAN="acc_p107_$(rand_hex 4)_orphan"
 COLLECTION_ID=""
@@ -136,10 +138,8 @@ cleanup() {
 }
 on_exit cleanup
 
-status="$(api POST /api/collection-definitions "$(jq -n -c --arg name "$NAME" '{data: {type: "collection-definitions",
-  attributes: {name: $name, displayName: "Reconcile", fields: [{name: "x", type: "STRING"}, {name: "n", type: "INTEGER"}]}}}')")"
-[[ "$status" == 201 ]] || { fail "fixture" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"; finish; }
-COLLECTION_ID="$(jq -r '.data.relationships.collection.data.id' "$WORK/reply.json")"
+define_probe_collection COLLECTION_ID "$(jq -n -c --arg name "$NAME" '{name: $name,
+  displayName: "Reconcile", fields: [{name: "x", type: "STRING"}, {name: "n", type: "INTEGER"}]}')" "fixture"
 TABLE="\"$SCHEMA\".\"$NAME\""
 
 column_type() {

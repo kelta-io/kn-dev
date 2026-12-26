@@ -49,6 +49,7 @@ services). The suite runs one worker: the module fixture
 | `AUTH_BASE_URL` | no | Reaches the issuer's origin through another origin, as in acceptance/auth |
 | `MAILPIT_URL`, `MAIL_TIMEOUT_MS` | no | The stack's Mailpit API and how long a case waits for a mail (default 60000): the mail cases skip without `MAILPIT_URL` |
 | `KN_BILLING_URL` | no | kn-billing's own address (the stack's `modules` profile): the entitlement cases with kn-billing installed skip without it |
+| `KN_ALERTING_P6_13` | no | `0` on the existing 0.2.3 gate; `1` only with the reviewed 0.3.0 module and new gate selection |
 | `KN_ALERTING_PREVIOUS_URL` | no | kn-alerting at slice p6/01's version, with `KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/kn-alerting-previous`: the upgrade case skips without it |
 | `MODULE_FIXTURE_*` | no | As in `acceptance/modules/support/module-fixture.mjs` |
 | `UI_BASE_URL`, `UI_TENANT_SLUG`, `UI_USERNAME`, `UI_PASSWORD` | no | The browser cases (`support/browser.ts`); they skip without them |
@@ -60,6 +61,12 @@ with admin-minted PATs (spec p2/25 design call 8), on profiles it creates. The p
 create a connected app `poller` with `client_credentials` and `KN_ALERTING__INGEST`, pause the
 packaged `kn-alerting-fan-out` schedule and start job runs themselves. It deactivates them
 and uninstalls kn-alerting with `removeData` in `afterAll`.
+
+The P6/13 cases (`kn-alerting/wins-target-resolution.spec.ts`, 11 cases) are staged for the reviewed
+kn-alerting 0.3.0 release. They require `KN_ALERTING_P6_13=1`, `KN_PHASE=6`, `KN_SLICES=p6/13`
+(for a focused run), `KN_ALERTING_URL`, platform and both tenant fixtures. The suite verifies the
+registered version is exactly 0.3.0, creates tenant-owned member profiles with an explicit wins
+read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects these 11 cases with the prior 70 cases, plus 47 expected conformance passes, using the reviewed 0.3.0 module image and 0.2.3 previous-module fixture. P6/13 production gate evidence requires the actual paired runs.
 
 The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
 credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)
@@ -108,6 +115,7 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/watches.spec.ts` | `alerting.watch-model`, `alerting.member-watches` |
 | `kn-alerting/ingest.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
+| `kn-alerting/wins-target-resolution.spec.ts` | `alerting.wins` |
 | `kn-campaigns/campaigns.spec.ts` | `campaigns.campaigns`, `campaigns.suppressions` |
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
 | `kn-support/inbound.spec.ts` | `support.inbound-ingest` |

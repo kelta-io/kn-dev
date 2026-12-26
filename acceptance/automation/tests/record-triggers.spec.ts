@@ -378,17 +378,8 @@ test.describe('P3.07 record triggers', forSlice('p3/07'), () => {
     const target = await scratch(request);
     const flow = await recordFlow(request, target.name, ['CREATED']);
 
-    const twin = await create(request, other, '/api/collections', 'collections', { name: target.name, displayName: `Acc ${target.name}` });
-    expect(twin.status, show(twin)).toBe(201);
-    const twinId = resourceOf(twin).id;
-    cleanups.push(async () => {
-      await call(request, other, 'DELETE', `/api/collections/${twinId}?confirmDestructive=true`);
-    });
-    await until(
-      () => call(request, other, 'GET', `/api/${target.name}?page[size]=1`),
-      (result) => result.status === 200,
-      60_000,
-    );
+    const twin = await scratchCollection(request, other, [], { canRead: true, canCreate: true }, target.name);
+    cleanups.push(() => dropScratch(request, other, twin));
     const elsewhere = await postRecord(request, other, target.name, {});
     const here = await postRecord(request, admin, target.name, { title: uniqueName('here') });
 

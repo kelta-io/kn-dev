@@ -59,7 +59,7 @@ paths:
         - name: key
           in: path
           required: true
-          schema: { type: string, enum: [notify.smtp, notify.relay, module.platform-credential, identity.oidc-client] }
+          schema: { type: string, enum: [notify.smtp, notify.relay, module.platform-credential, identity.oidc-client, notify.web-push] }
       requestBody:
         required: true
         content:
@@ -70,6 +70,7 @@ paths:
                 - $ref: '../../schemas/internal/notify-relay-read.v1.schema.json#/$defs/request'
                 - $ref: '#/components/schemas/ModulePlatformCredentialRead'
                 - $ref: '../../schemas/internal/oidc-client-read.v1.schema.json#/$defs/request'
+                - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/webPushRequest'
       responses:
         '200':
           description: The opened credential, for one operation.

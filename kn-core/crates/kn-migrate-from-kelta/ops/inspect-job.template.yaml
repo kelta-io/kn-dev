@@ -1,0 +1,105 @@
+# Template only: fill image digest, approved namespace, dedicated Secret names and tenant slug
+# from the private migration runbook, then review the rendered Job/NetworkPolicy before applying.
+# No target is mounted and this container has no Kubernetes service account token.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kn-migration-inspect
+  namespace: "${RESTORE_NAMESPACE}"
+  labels:
+    app: kn-migration-inspect
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: kn-migration-inspect
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inspect
+          image: "${CONVERTER_IMAGE_BY_DIGEST}"
+          imagePullPolicy: IfNotPresent
+          args:
+            - inspect
+            - --source-tag
+            - migration-source/v227-8c7ea76
+            - --tenant
+            - "${APPROVED_TENANT_SLUG}"
+            - --source-descriptor
+            - /run/kn-migration/source.json
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          volumeMounts:
+            - name: descriptor
+              mountPath: /run/kn-migration/source.json
+              subPath: source.json
+              readOnly: true
+            - name: ca
+              mountPath: /run/kn-migration/source-ca.crt
+              subPath: ca.crt
+              readOnly: true
+      volumes:
+        - name: descriptor
+          secret:
+            secretName: "${SOURCE_DESCRIPTOR_SECRET}"
+            defaultMode: 0440
+        - name: ca
+          secret:
+            secretName: "${RESTORE_CA_SECRET}"
+            items:
+              - key: ca.crt
+                path: ca.crt
+            defaultMode: 0440
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kn-migration-inspect-egress
+  namespace: "${RESTORE_NAMESPACE}"
+spec:
+  podSelector:
+    matchLabels:
+      app: kn-migration-inspect
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: "${RESTORE_CLUSTER}"
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

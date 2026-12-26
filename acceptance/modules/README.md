@@ -458,3 +458,15 @@ fixture's TLS, CA and egress entry and trusts nothing new. Without `CONFORMANCE_
 skips. What the stub was called with is read back from
 its `conformance_stub_calls` records ([`support/stub.ts`](support/stub.ts)). The port case also needs
 slice p4/07. They typecheck and list; none has run, since slice p4/10 is not built.
+
+## P6.16 external billing return
+
+The `billing-external-return` Phase 6 group requires kn-billing 0.6.0 or a reviewed compatible
+later pin. It uses the existing Phase 4 billing fixture and the local-only
+`STRIPE_CAPTURE_URL=http://127.0.0.1:12112` on the gate runner. The runner forwards the module's
+Stripe API calls to stripe-mock; the dedicated suite records fixed session return fields and
+hashed idempotency keys and emulates Stripe's duplicate-key behavior. No real payment or customer
+app network request is made. A gate on a pre-0.6 billing pin cannot run this suite. For a separate
+test stack use the same pinned module and capture proxy; run
+`KN_PHASE=6 KN_SLICES=p6/16 npx playwright test --grep @p6-16` only with the fixture routed through
+the capture endpoint. Phase 4/5 lists retain their existing gate scope.
