@@ -216,7 +216,8 @@ test.describe('P2.40 /api/me resources', forSlice('p2/40'), () => {
     }
     expect(me.relationships.orgAssignment).toMatchObject({ data: { type: 'org-assignments', id: expect.stringMatching(/^oas_[0-9A-Za-z]{22}$/) } });
     expect(me.relationships.orgNode).toMatchObject({ data: { type: 'org-nodes', id: expect.stringMatching(/^org_[0-9A-Za-z]{22}$/) } });
-    expect(plain.body.meta).toMatchObject({ editable: [] });
+    // P8/27 R21–R22: the tenant administrator may edit all four own-profile fields.
+    expect(plain.body.meta).toMatchObject({ editable: ['firstName', 'lastName', 'locale', 'timezone'] });
     const permissionsLink = (me.relationships.permissions as { links?: { related?: unknown } }).links?.related;
     expect(String(permissionsLink)).toMatch(/^\/[^/]+\/api\/me\/permissions$/);
 

@@ -284,6 +284,10 @@ error `meta` first (`kn_core::testing::assert_wire_errors`). Not an id: `meta.gr
   `setup_audit.rs` and `module_installs.rs` also read the raw bytes, and send a bare UUID to see it
   refused.
 
+- **PAT audit targets** (R31). The public tenant `audit-events` resource serves a `pat_` target ID
+  when `targetType` is `pat`, using the permanent register. Historical stored UUIDs and the audit
+  digest inputs are preserved. The filter continues to match both stored and wire target IDs.
+
 Still UUIDs, each its own contract: `module-tasks`, their heartbeats and `module-events` (typed
 `Uuid` in the module SDK), a dead letter's `eventId` and a replay's `deliveryId` (the module reads
 the same ids in the delivery), and the ids of the unstored `tenant-module-health-checks` and

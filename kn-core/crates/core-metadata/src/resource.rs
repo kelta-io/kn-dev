@@ -53,6 +53,14 @@ pub fn resource_with(
                 (Some(target), Value::String(id)) => Value::String(collection.prefixes.wire(&target, &id)),
                 (_, value) => value,
             }
+        } else if collection.name() == "audit-events"
+            && field.name() == "targetId"
+            && value_of("targetType").as_ref().and_then(Value::as_str) == Some("pat")
+            && let Value::String(id) = &value
+        {
+            // Spec p10/09 R31: the audit row retains its stored target for its digest,
+            // while the PAT identifier served to an audit reader is the registered wire id.
+            Value::String(collection.prefixes.wire("personal-access-tokens", id))
         } else {
             value
         };
@@ -173,6 +181,31 @@ mod tests {
             owner
         );
         assert_eq!(resource["relationships"]["elsewhere"]["data"], Value::Null);
+    }
+
+    /// A PAT audit target uses the same wire identifier as the token resource (p10/09 R31).
+    #[test]
+    fn audit_pat_target_serves_wire_id() {
+        let registry = registry_with(&[], Vec::new());
+        let audit = registry.get("audit-events").unwrap();
+        let stored_id = "0190a0b0-0000-7000-8000-000000000001";
+        let wire = audit.prefixes.wire("personal-access-tokens", stored_id);
+        assert!(wire.starts_with("pat_"));
+        for (target_type, target_id, expected) in [
+            ("pat", stored_id, wire.as_str()),
+            ("pat", wire.as_str(), wire.as_str()),
+            ("route", stored_id, stored_id),
+            ("oauth-client", "kelta-platform", "kelta-platform"),
+        ] {
+            let stored = record(json!({
+                "id": "0190a0b0-0000-7000-8000-000000000002",
+                "targetType": target_type,
+                "targetId": target_id,
+            }));
+            let served = resource(audit, &stored, &links()).unwrap();
+            assert_eq!(served["attributes"]["targetId"], json!(expected));
+            assert_eq!(stored["targetId"], json!(target_id));
+        }
     }
 
     /// R7: no server-only field; `relationships` holds the references (the audit ones always).
