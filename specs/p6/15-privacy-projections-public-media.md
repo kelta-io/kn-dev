@@ -136,7 +136,7 @@ tenant's policy consent.
 | `catalogCollectionId`, `catalogReferenceFieldId` | Stable ids of an active tenant-owned data collection and an immutable-in-intake single LOOKUP field on the media collection targeting exactly that catalog. No user/group/owner field, formula, arbitrary join or client-chosen relationship. Input `catalogKey` below is the catalog's canonical record wire id (p10/09), not an arbitrary query or a guessed raw database UUID. An app with an external natural key resolves it through its already approved public catalog. |
 | `guestReadEnabled`, `guestIntakeEnabled` | Explicit booleans, both false initially. Intake may be enabled while read is closed, for moderation/incomplete rollout. An enabled automatic guest-intake policy requires read enabled. Disabling intake revokes uncommitted guest intents but does not implicitly revoke the already published images whose read policy is still enabled. |
 | `publicationMode` | `moderated` or `automatic`. Recommend moderated initially. Every automatic publication still requires explicit upload/publication intent, verified passive bytes and current guest-read checks. Never publish preexisting attachments just because a flag changed. |
-| `allowCaption` | Boolean, default false. If enabled, an explicit notice says the caption is public on publication. At intake it is plain text of at most 280 Unicode characters, controls/markup prohibited, stored in the private intent and shown only after publication. Do not project filenames, original owner, embedded image metadata or arbitrary record fields into public metadata. Disclosure of embedded image metadata depends on the pending original-byte versus stripped-derivative approval below. In either case only deliberately published media is exposed. |
+| `allowCaption` | Boolean, default false. If enabled, an explicit notice says the caption is public on publication. At intake it is plain text of at most 280 Unicode characters, controls/markup prohibited, stored in the private intent and shown only after publication. Do not project filenames, original owner, embedded image metadata or arbitrary record fields into public metadata. The public derivative strips embedded image metadata (B8). |
 | `allowedTypes` | Nonempty unique subset of exactly `image/png`, `image/jpeg`, `image/gif`, `image/webp`. Intersection with currently effective `files.allowed-types` and `modules.routes.response-media-types` must admit each. No wildcard, SVG, HTML, PDF, HEIC fallback, redirects or active type. These four are already the passive image defaults of the route proxy. |
 | `maxObjectBytes` | Required integer 1–26,214,400 (the existing default files upload ceiling for a tenant). Actual limit is the minimum of this policy, `files.max-upload-bytes`/platform ceiling and `modules.routes.max-stream-bytes`. Tighten at runtime even after an upload began. |
 | `maxPending` | Required integer 1–100 concurrent private intents for this policy including pending upload, verification and moderation. Enforce with an atomic tenant reservation under existing files lock/accounting. |
@@ -339,8 +339,7 @@ presigned links or object keys. Append audit/outbox in the same state transactio
    sniffer is a bounded type check. Inline publication also requires validation of the complete
    image under reviewed decoder resource limits. Use hard bounds of 8192 pixels in either
    dimension, 32 million total decoded pixels across frames, and at most 128 frames, bounded by
-   the call deadline and object limit. Preserve original upload bytes privately. The final
-   selected public representation is subject to the product approval below, and must have its
+   the call deadline and object limit. Preserve original upload bytes privately. The metadata-stripped public derivative must have its
    own verified size, MIME, digest and ETag. An invalid image is marked
    for deletion or a safe nonpublic retry according to p6/04, and its reservation charge is
    retained. The guest upload id/secret authorizes at most one pending-file transition and
@@ -471,20 +470,16 @@ current Playwright testDir and gate selection. It becomes the actual
 `tests/public-media.spec.ts` tagged p6/15 only when the implementation is present, fixture
 setup and expected case counts are checked, and no applicable case is silently skipped.
 
-### B8. Public representation decision pending
+### B8. Public representation (approved 2026-12-26)
 
-The previously approved design requires intentional passive image publication and exact
-private upload preservation. Before implementing the inline content path, confirm whether
-the public representation is a metadata-stripped derivative (recommended, retaining the
-original privately) or the exact verified original bytes with explicit disclosure of
-embedded image metadata. Do not infer consent from a past anonymous upload. A derivative
-requires a bounded decoder/encoder and its own private key, verified digest, type, size,
-ETag, publication receipt, cleanup and quota accounting. Its output must be immutable and
-strip embedded metadata under the reviewed policy. Original-byte publication requires
-explicit consent that embedded metadata travels with the public bytes. The public route,
-policy, authorization, intent, expiry, isolation and revocation contract above applies
-to either selection. No implementation/gate selection or assertion about byte identity or
-metadata stripping is approved by this draft alone.
+Craig approved the metadata-stripped public derivative, with the exact verified upload retained
+privately. Require intentional, scoped publication consent; a past anonymous upload does not
+establish consent. Use a bounded decoder/encoder and a separate private storage key, verified
+digest, type, size, ETag, publication receipt, cleanup and quota accounting for the immutable
+derivative. Strip embedded metadata under the reviewed policy. A signed, authorized private
+download continues to serve the exact verified original bytes. Apply the public route, policy,
+authorization, intent, expiry, isolation and revocation contract above to the derivative.
+Implementation, independent security review and gate evidence are pending.
 
 ## 4. Review decisions
 

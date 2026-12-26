@@ -49,6 +49,12 @@ const PNG = Buffer.concat([
   chunk('IDAT', deflateSync(Buffer.from([0, 20, 80, 160]))),
   chunk('IEND', Buffer.alloc(0)),
 ]);
+const PRIVATE_METADATA = 'Synthetic private image metadata';
+const PNG_WITH_METADATA = Buffer.concat([
+  PNG.subarray(0, 33),
+  chunk('tEXt', Buffer.from(`Comment\0${PRIVATE_METADATA}`)),
+  PNG.subarray(33),
+]);
 const HTML = Buffer.from('<html><script>throw new Error("must never run")</script></html>');
 
 interface Policy {
@@ -297,13 +303,13 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await readyForPublicRead(request, f);
       // A valid supplied member credential has no effect on the public route. The record
       // still has guest provenance after finalization with the scoped completion secret.
-      const p = pending(await intake(request, f, PNG, {}, admin));
+      const p = pending(await intake(request, f, PNG_WITH_METADATA, {}, admin));
       expect(await mediaCount(request, f)).toBe(0);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
       expect((await complete(request, p, otherGuest())).status).toBe(404);
       expect((await complete(request, p, anonymous, 'A'.repeat(43))).status).toBe(404);
       expect((await complete(request, p)).status).toBe(409); // correct proof; bytes not uploaded
-      expect(await put(request, p.upload, PNG)).toBe(200);
+      expect(await put(request, p.upload, PNG_WITH_METADATA)).toBe(200);
       const id = published(await complete(request, p));
       expect(published(await complete(request, p))).toBe(id);
       expect(await mediaCount(request, f)).toBe(1);
@@ -324,11 +330,9 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       expect(image.headers()['set-cookie']).toBeUndefined();
       expect(image.headers()['access-control-allow-credentials']).not.toBe('true');
       expect(servedBytes.subarray(0, 8)).toEqual(PNG.subarray(0, 8));
-      // Final representation decision pending: if original-byte publication is approved,
-      // assert servedBytes equals PNG. For a stripped derivative, use a metadata-bearing
-      // fixture and assert the public derivative has no embedded metadata while the signed
-      // original download retains the original digest. This draft asserts only a safe valid
-      // image and the verified public response length; no representation-specific gate pass.
+      // B8: published bytes are the stripped derivative; the browser decodes it below.
+      expect(servedBytes.includes(Buffer.from(PRIVATE_METADATA))).toBe(false);
+      expect(sha256Hex(servedBytes)).not.toBe(sha256Hex(PNG_WITH_METADATA));
       expect((await content(request, id, otherGuest())).status()).toBe(404);
       expect((await content(request, p.id)).status()).toBe(404);
       // Browser proof of a guest <img> on another origin with neither cookies nor bearer.
@@ -537,7 +541,7 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       expect(made.status).toBe(201);
       const record = resourceOf(made).id;
       const parent: Parent = { collectionId: f.policy.collectionId, collection: f.media, record, grants: [] };
-      const attachment = await stored(request, admin, parent, PNG);
+      const attachment = await stored(request, admin, parent, PNG_WITH_METADATA);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
       const intent = { data: { type: 'public-media-publications', attributes: {
         collection: f.media, record, attachmentId: attachment,
@@ -546,7 +550,14 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       const denied = await call(request, required(member, 'member without collection grant'), 'POST', PUBLICATIONS, intent);
       expect([403, 404]).toContain(denied.status);
       const id = published(await call(request, admin, 'POST', PUBLICATIONS, intent));
-      expect((await content(request, id)).status()).toBe(200);
+      const derived = await content(request, id);
+      expect(derived.status()).toBe(200);
+      expect((await derived.body()).includes(Buffer.from(PRIVATE_METADATA))).toBe(false);
+      const original = await request.get(`${admin.base}${ATTACHMENTS}/${attachment}/content`, {
+        failOnStatusCode: false, headers: { Authorization: `Bearer ${registerSecret(admin.token ?? '')}` },
+      });
+      expect(original.status()).toBe(200);
+      expect(sha256Hex(await original.body())).toBe(sha256Hex(PNG_WITH_METADATA));
       // The attachment id itself never works as the public identifier.
       expect((await content(request, attachment)).status()).toBe(404);
       expect((await call(request, admin, 'DELETE', `/api/${f.media}/${record}`)).status).toBe(204);
