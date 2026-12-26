@@ -2149,7 +2149,8 @@ fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
 
 /// Spec p4/01 C24: no install resolves the module fixture or trusts the bundle. Only the Phase 4
 /// test overlays name `module-fixture` or the bundle; the Phase 4 gate overlays only reset the
-/// host entry and hand the bundle over by content.
+/// host entry and hand the bundle over by content. P6.16 additionally permits the exact Stripe
+/// recorder URL in the Phase 6 gate overlays.
 #[test]
 fn only_the_phase_four_test_overlays_add_the_module_fixture() {
     for name in compose_files() {
@@ -2166,6 +2167,17 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
             assert!(
                 mentions_of(&file, FIXTURE_HOST).is_empty(),
                 "{name} names the module fixture"
+            );
+        } else if PHASE_SIX_GATE_OVERLAYS.iter().any(|(overlay, _)| *overlay == name) {
+            // P6.16's Stripe recorder runs in the gate's module-fixture runner. Only this
+            // provider-test URL may name it here; no other host entry or CA is permitted.
+            assert_eq!(
+                named,
+                [(
+                    "services.kn-billing.environment.KN_BILLING_STRIPE_API_BASE".to_owned(),
+                    "http://module-fixture:12112".to_owned()
+                )],
+                "{name}"
             );
         } else if name == MODULES_FILE {
             // An installed module's base URL is the fixture's proxied prefix (spec p4/12 C25,
