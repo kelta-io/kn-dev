@@ -626,7 +626,7 @@ impl Engine {
             }
             let mut collection = collection.clone();
             collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
-            collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, None));
+            collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, authorized.as_deref(), None));
             return Ok(Resolved {
                 collection,
                 definition: None,
@@ -672,9 +672,9 @@ impl Engine {
         if let Some(data) = self.pipeline.host_data(tx.tenant()).await {
             collection.host_data = data.slot();
         }
-        // Kn-dev spec p10/09 R10, R14, R15: every collection's wire id prefix, as the tenant's
-        // registry holds them; the collection's own is the one just read.
-        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, Some(&user)));
+        // Kn-dev spec p10/09 R10, R14, R15: the same authorized metadata bundle supplies the
+        // reference targets' prefixes (p2/14). The collection's own is the one just read.
+        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, authorized.as_deref(), Some(&user)));
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -704,24 +704,34 @@ impl Engine {
         }
     }
 
-    /// The wire id prefixes of the system collections and `tenant`'s user collections, with `own`.
+    /// The system and user collection prefixes from the same metadata used for resolution.
     fn prefixes_of(
         &self,
         tenant: kn_db::TenantId,
         registry: &core_model::SystemCollectionRegistry,
+        authorized: Option<&MetadataSnapshot>,
         own: Option<&UserCollection>,
     ) -> core_model::Prefixes {
         let mut table = (**registry.prefixes()).clone();
-        let snapshot = self.users.snapshot();
-        for user in snapshot.of(tenant).filter(|user| user.active) {
-            if let Some(prefix) = user.id_prefix.as_deref() {
+        let mut add = |user: &UserCollection| {
+            if user.active
+                && let Some(prefix) = user.id_prefix.as_deref()
+            {
                 table.insert(&user.name, prefix);
             }
+        };
+        if let Some(snapshot) = authorized {
+            for user in snapshot.collections.values() {
+                add(user);
+            }
+        } else {
+            // Framework users without an authorization source retain the legacy registry.
+            for user in self.users.snapshot().of(tenant) {
+                add(user);
+            }
         }
-        if let Some(own) = own
-            && let Some(prefix) = own.id_prefix.as_deref()
-        {
-            table.insert(&own.name, prefix);
+        if let Some(own) = own {
+            add(own);
         }
         table
     }
