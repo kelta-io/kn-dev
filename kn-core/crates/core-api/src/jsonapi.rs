@@ -421,10 +421,9 @@ mod tests {
     fn aggregate_collection_relationship_is_wire() {
         let collection = gadgets();
         let stored = "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70";
-        let expected = kn_wire_id::encode(
-            kn_wire_id::Prefix::parse("col").unwrap(),
-            uuid::Uuid::parse_str(stored).unwrap(),
-        );
+        // The canonical vector shared with the protocol example avoids parsing stored UUIDs
+        // in this JSON:API boundary.
+        let expected = "col_02yZUmTs6Qh190PCnJ0dwu";
         let query = core_query::aggregate::parse(
             &[],
             &collection,
@@ -433,7 +432,7 @@ mod tests {
         )
         .unwrap();
         // The stored UUID is encoded here; already-wired input keeps its exact spelling.
-        for input in [stored, expected.as_str()] {
+        for input in [stored, expected] {
             let document = aggregate(&collection, input.to_owned(), &query, &[], &links()).unwrap();
             assert_eq!(
                 document["data"]["relationships"]["collection"]["data"],
