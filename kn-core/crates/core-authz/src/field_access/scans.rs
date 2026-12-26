@@ -870,6 +870,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // P7.01: isolated target identity rehearsal reads its own root grants, users,
             // credentials, history and PAT receipts; no credential or record field is served.
             "core-tenancy/src/migration/identity.rs",
+            // P7.01: the synthetic root transaction reconciles its own guarded setting rows.
+            "core-tenancy/src/migration/password_policy.rs",
             "core-tenancy/src/registry.rs",
             // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
             // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the
