@@ -186,7 +186,11 @@ async fn failed_include_fails_the_request(pool: PgPoolOptions, connect: PgConnec
 #[sqlx::test(migrations = false)]
 async fn aggregate_counts_every_row(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let collection_id = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let wire = h.wire("collections", &collection_id.to_string());
+    let (status, collection) = h.call_raw(Method::GET, &format!("collections/{wire}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{collection}");
+    assert_eq!(collection["data"]["id"], wire);
     let gadgets = table(&h, "gadgets");
     let tenant = h.scope.id().as_uuid();
     h.tdb
@@ -198,9 +202,14 @@ async fn aggregate_counts_every_row(pool: PgPoolOptions, connect: PgConnectOptio
         ))
         .await;
     let (status, body) = h
-        .call(Method::GET, "gadgets/_aggregate?groupBy=size&sumOf=size", None)
+        .call_raw(Method::GET, "gadgets/_aggregate?groupBy=size&sumOf=size", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    // Check the unnormalized response: Harness::call would unwire ids and hide this regression.
+    assert_eq!(
+        body["data"]["relationships"]["collection"]["data"],
+        json!({"type":"collections", "id":wire})
+    );
     let attributes = &body["data"]["attributes"];
     assert_eq!(attributes["total"], 2500, "{body}");
     let groups = attributes["groups"].as_array().unwrap();

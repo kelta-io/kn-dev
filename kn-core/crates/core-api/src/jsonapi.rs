@@ -284,7 +284,10 @@ pub fn aggregate(
     let data = resource
         .relationship(
             "collection",
-            Relationship::to_one(Some(Identifier::new("collections", collection_id))),
+            Relationship::to_one(Some(Identifier::new(
+                "collections",
+                collection.prefixes.wire("collections", &collection_id),
+            ))),
         )
         .self_link(self_link.clone())
         .build()?;
@@ -410,6 +413,36 @@ mod tests {
             let text = value["attributes"][name].as_str().unwrap();
             assert!(text.ends_with('Z'), "{text}");
             assert!(text.parse::<jiff::Timestamp>().is_ok(), "{text}");
+        }
+    }
+
+    /// P10/09 R15: the aggregate identifies its collection by the target's wire prefix.
+    #[test]
+    fn aggregate_collection_relationship_is_wire() {
+        let collection = gadgets();
+        let stored = "0193e0a2-7c4b-7d1e-9a10-3b2c4d5e6f70";
+        let expected = kn_wire_id::encode(
+            kn_wire_id::Prefix::parse("col").unwrap(),
+            uuid::Uuid::parse_str(stored).unwrap(),
+        );
+        let query = core_query::aggregate::parse(
+            &[],
+            &collection,
+            &core_query::ReadScope::testing_all(),
+            core_query::aggregate::Limits::new(200, 3),
+        )
+        .unwrap();
+        // The stored UUID is encoded here; already-wired input keeps its exact spelling.
+        for input in [stored, expected.as_str()] {
+            let document = aggregate(&collection, input.to_owned(), &query, &[], &links()).unwrap();
+            assert_eq!(
+                document["data"]["relationships"]["collection"]["data"],
+                json!({"type":"collections", "id": expected})
+            );
+            assert_eq!(
+                document["data"]["id"],
+                core_query::aggregate::id_of("/acme/api/gadgets/_aggregate")
+            );
         }
     }
 
