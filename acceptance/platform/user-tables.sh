@@ -38,7 +38,7 @@
 #   KN_SLICES         optional. Comma-separated Phase 1 slices the stack has built (as in
 #   KN_PHASE          ../api/support/tenancy.ts). Unset, or KN_PHASE 2 or later, means every slice.
 #
-# Needs bash 4.4+, psql 15+, curl, jq, GNU coreutils.
+# Needs bash 4.4+, psql 15+, curl, jq, Python 3, GNU coreutils.
 # shellcheck disable=SC2317,SC2329  # cleanup helpers run indirectly, through on_exit
 set -euo pipefail
 shopt -s inherit_errexit
@@ -116,8 +116,10 @@ require_stack
 
 TENANT="$(api GET /api/tenants)"
 [[ "$TENANT" == 200 ]] || { fail "fixtures" "GET /api/tenants answered $TENANT"; finish; }
-TENANT_ID="$(jq -r '.data[0].id' "$WORK/reply.json")"
-SCHEMA="$(admin_sql "SELECT data_schema FROM tenant WHERE id = '$TENANT_ID'")"
+TENANT_WIRE_ID="$(jq -er '.data[0].id' "$WORK/reply.json")"
+TENANT_ID="$(stored_wire_id tnt "$TENANT_WIRE_ID")"
+SCHEMA="$(admin_sql "SELECT data_schema FROM tenant WHERE id = $(sql_lit "$TENANT_ID")")"
+[[ "$SCHEMA" =~ ^t_[a-z0-9_]+$ ]] || { fail "fixture" "invalid tenant data schema"; finish; }
 
 SUFFIX="$(rand_hex 4)"
 TARGET="acc_p107_${SUFFIX}_t"
@@ -130,27 +132,9 @@ remove_collections() {
 }
 on_exit remove_collections
 
-# define <var> <json attributes>: POST /api/collection-definitions; sets <var> to the new
-# collection's id. It runs in this shell, not in a command substitution, so its FAIL line is
-# printed and counted and `finish` ends the script.
-define() {
-  local status name
-  status="$(api POST /api/collection-definitions "{\"data\":{\"type\":\"collection-definitions\",\"attributes\":$2}}")"
-  # kn-core retries a create that met a busy authorization snapshot after its commit, and the retry
-  # answers 400 `unique` for the name the first try created (gate 42808228438, all-in-one). The
-  # names here are random, so that answer means this call created it: read it back.
-  name="$(jq -r '.name' <<<"$2")"
-  if [[ "$status" == 400 ]] && jq -e '.errors[0].code == "unique" and .errors[0].source.pointer == "/data/attributes/name"' \
-      "$WORK/reply.json" >/dev/null 2>&1; then
-    status="$(api GET "/api/collection-definitions/$name")"
-    [[ "$status" == 200 ]] && status=201
-  fi
-  if [[ "$status" != 201 ]]; then
-    fail "fixtures" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"
-    finish
-  fi
-  printf -v "$1" '%s' "$(jq -r '.data.relationships.collection.data.id' "$WORK/reply.json")"
-}
+# The existing name-conflict recovery after a committed busy create remains scoped to these
+# random fixture names; the helper verifies the recovered definition's exact requested prefix.
+define() { define_probe_collection "$1" "$2" "fixtures" recover-name; }
 
 define TARGET_ID "$(jq -n -c --arg name "$TARGET" '{name: $name, displayName: "Target", fields: [{name: "label", type: "STRING"}]}')"
 define MAIN_ID "$(jq -n -c --arg name "$MAIN" --arg target "$TARGET" '{
@@ -169,6 +153,8 @@ define MAIN_ID "$(jq -n -c --arg name "$MAIN" --arg target "$TARGET" '{
     {name: "lk", type: "LOOKUP", reference: {collection: $target}},
     {name: "md", type: "MASTER_DETAIL", reference: {collection: $target}}
   ]}')"
+
+MAIN_UUID="$(stored_wire_id col "$MAIN_ID")"
 
 TABLE_SQL="to_regclass(format('%I.%I', $(sql_lit "$SCHEMA"), $(sql_lit "$MAIN")))"
 TARGET_SQL="to_regclass(format('%I.%I', $(sql_lit "$SCHEMA"), $(sql_lit "$TARGET")))"
@@ -220,7 +206,7 @@ check "field columns are nullable with no default" "0" "
 
 check "column names are stored snake_case" "foo_bar" "
   SELECT column_name FROM public.field
-   WHERE collection_id = $(sql_lit "$MAIN_ID") AND name = 'fooBar'"
+   WHERE collection_id = $(sql_lit "$MAIN_UUID") AND name = 'fooBar'"
 
 # Both directions: no active non-audit field without its column, no column without its field.
 check "every field row has its column" "" "
@@ -230,7 +216,7 @@ check "every field row has its column" "" "
        AND a.attname NOT IN ('id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'org_node_id')),
   rows AS (
     SELECT column_name AS col FROM public.field
-     WHERE collection_id = $(sql_lit "$MAIN_ID")
+     WHERE collection_id = $(sql_lit "$MAIN_UUID")
        AND name NOT IN ('createdAt', 'createdBy', 'updatedAt', 'updatedBy'))
   SELECT coalesce(string_agg(coalesce(c.col, '-') || '/' || coalesce(r.col, '-'), ','), '')
     FROM cols c FULL JOIN rows r ON r.col = c.col

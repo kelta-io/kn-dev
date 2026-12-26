@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets.ts';
+import { withCollectionPrefix } from './wire.ts';
 
 let stage = 'import';
 const pass = 'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n';
@@ -27,7 +28,7 @@ async function exercise() {
   stage = 'metadata';
   const base = sdk.parseBaseUrl(process.env.API_BASE_URL ?? '');
   // 30 s per call: a 5 s budget failed the CRUD stage's first write during a 7 s database stall
-  // (gate 42976224571, split). No call is retried, so a slow answer must still be waited for.
+  // (gate 42976224571, split). Only an explicit fixture prefix collision retries a write.
   const timeoutMs = () => 30_000;
   const admin = sdk.createApiClient({ ...base, timeoutMs, session: sdk.tokenSession(process.env.API_TOKEN ?? '') });
   const me = (await admin.get('/api/me')).data.data;
@@ -40,19 +41,40 @@ async function exercise() {
   try {
     for (const [name, fields] of [[target, [{ name: 'name', type: 'STRING', required: true }]],
       [subject, [{ name: 'title', type: 'STRING', required: true }, { name: 'account', type: 'LOOKUP', reference: { collection: target }, required: true }]]]) {
-      const created = (await admin.post('/api/collection-definitions', { data: {
-        type: 'collection-definitions', attributes: { name, displayName: 'Installed Node probe', fields: fields.map(field => ({ ...field, displayName: field.name })) },
-      } })).data.data;
-      const id = created?.relationships?.collection?.data?.id;
-      if (typeof id !== 'string') fail();
+      let requestedPrefix;
+      const reply = await withCollectionPrefix(name, async (idPrefix) => {
+        requestedPrefix = idPrefix;
+        try {
+          const response = await admin.post('/api/collection-definitions', { data: {
+            type: 'collection-definitions', attributes: { name, idPrefix, displayName: 'Installed Node probe', fields: fields.map(field => ({ ...field, displayName: field.name })) },
+          } });
+          return { status: response.status, body: response.data };
+        } catch (error) {
+          // The SDK throws on non-2xx. Retry only the same precise prefix collision as the
+          // acceptance helper; a name error, busy response or other failure must fail the probe.
+          if (error instanceof sdk.ApiError && error.kind === 'http' && [400, 409].includes(error.status) &&
+              error.errors.some(entry => ['unique', 'UNIQUE_VIOLATION'].includes(entry.code) && entry.source?.pointer === '/data/attributes/idPrefix')) {
+            return { status: error.status, body: { errors: error.errors } };
+          }
+          throw error;
+        }
+      });
+      assert.equal(reply.status, 201);
+      const created = reply.body.data;
+      const linkage = created?.relationships?.collection?.data;
+      const id = linkage?.id;
+      if (created?.id !== name || linkage?.type !== 'collections' || typeof id !== 'string' || !/^col_[0-9A-Za-z]{22}$/.test(id)) fail();
+      const collection = reply.body.included?.find(row => row.type === 'collections' && row.id === id);
+      if (collection?.attributes?.name !== name) fail();
       collections.push(id);
+      assert.equal(collection.attributes.idPrefix, requestedPrefix);
       const grant = await sdk.records(admin, 'profile-object-permissions').create({
         attributes: { canRead: true, canCreate: true, canEdit: true, canDelete: true },
         relationships: { profileId: sdk.ref('profiles', profileId), collectionId: sdk.ref('collections', id) },
       });
       grants.push(grant.data.id);
     }
-    // Metadata and grants propagate through the real registry; no write is retried.
+    // Metadata and grants propagate through the real registry before any data write.
     const deadline = Date.now() + 30_000;
     for (const name of [target, subject]) {
       for (;;) {

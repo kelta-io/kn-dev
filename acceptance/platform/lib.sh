@@ -93,6 +93,93 @@ done
 SCHEMAS_SQL="ARRAY[$(sql_list "$SCHEMAS")]::text[]"
 unset _s
 
+# stored_wire_id <prefix> <wire id>: canonical typed base-62 UUID for internal SQL only.
+# API calls must keep the original wire id (p10/09 R1–R2, R21–R26).
+stored_wire_id() {
+  python3 - "$1" "$2" <<'PYTHON'
+import re
+import sys
+import uuid
+
+prefix, wire = sys.argv[1:]
+alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+if not re.fullmatch("[a-z]{3}", prefix) or not re.fullmatch(prefix + "_[0-9A-Za-z]{22}", wire):
+    sys.exit("invalid typed wire id")
+value = 0
+for letter in wire[4:]:
+    value = value * 62 + alphabet.index(letter)
+if value >= 1 << 128:
+    sys.exit("wire id is outside UUID width")
+print(uuid.UUID(int=value))
+PYTHON
+}
+
+# collection_prefix <ASCII fixture name> <attempt>: match acceptance/support/wire.ts.
+collection_prefix() {
+  python3 - "$1" "$2" <<'PYTHON'
+import re
+import sys
+
+name, attempt = sys.argv[1:]
+if not re.fullmatch("[a-z][a-z0-9_]*", name) or not re.fullmatch("[0-7]", attempt):
+    sys.exit("invalid collection fixture prefix input")
+mask = (1 << 32) - 1
+value = (2166136261 + int(attempt) * 16777619) & mask
+for byte in name.encode("ascii"):
+    value = ((value ^ byte) * 16777619) & mask
+letters = []
+for _ in range(3):
+    letters.append(chr(97 + value % 26))
+    value = ((value // 26) ^ (value << 5)) & mask
+print("".join(letters))
+PYTHON
+}
+
+# define_probe_collection <var> <json attributes> <case label> [recover-name]
+# Uses the caller's api helper and reply.json. Retry only a precise idPrefix collision.
+# A name collision recovery, where explicitly enabled, must find the exact planned prefix.
+# This is a fixture write, not a substitute for any of the caller's counted assertions.
+define_probe_collection() {
+  local result_var="$1" attributes="$2" case_label="$3" recover_name="${4:-}"
+  local name status prefix body collection_id attempt
+  name="$(jq -er '.name | select(type == "string")' <<<"$attributes")"
+  if [[ ! "$name" =~ ^[a-z][a-z0-9_]*$ ]]; then
+    fail "$case_label" "invalid collection fixture name"
+    finish
+  fi
+  for attempt in {0..7}; do
+    prefix="$(collection_prefix "$name" "$attempt")"
+    body="$(jq -nc --argjson attributes "$attributes" --arg prefix "$prefix" \
+      '{data: {type: "collection-definitions", attributes: ($attributes + {idPrefix: $prefix})}}')"
+    status="$(api POST /api/collection-definitions "$body")"
+    if [[ "$status" == 400 || "$status" == 409 ]] && jq -e \
+        'any(.errors[]?; (.code == "unique" or .code == "UNIQUE_VIOLATION") and .source.pointer == "/data/attributes/idPrefix")' \
+        "$WORK/reply.json" >/dev/null 2>&1 && ((attempt < 7)); then
+      continue
+    fi
+    if [[ "$recover_name" == recover-name && "$status" == 400 ]] && jq -e \
+        '.errors[0].code == "unique" and .errors[0].source.pointer == "/data/attributes/name"' \
+        "$WORK/reply.json" >/dev/null 2>&1; then
+      status="$(api GET "/api/collection-definitions/$name")"
+      [[ "$status" == 200 ]] && status=201
+    fi
+    break
+  done
+  if [[ "$status" != 201 ]]; then
+    fail "$case_label" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"
+    finish
+  fi
+  collection_id="$(jq -er '.data.relationships.collection.data | select(.type == "collections") | .id | select(type == "string")' "$WORK/reply.json")"
+  if ! stored_wire_id col "$collection_id" >/dev/null ||
+      ! jq -e --arg id "$collection_id" --arg name "$name" --arg prefix "$prefix" \
+        'any(.included[]?; .type == "collections" and .id == $id and .attributes.name == $name and .attributes.idPrefix == $prefix)' \
+        "$WORK/reply.json" >/dev/null; then
+    fail "$case_label" "collection definition does not match the requested name and immutable prefix"
+    finish
+  fi
+  printf -v "$result_var" '%s' "$collection_id"
+}
+
 # --- connections ----------------------------------------------------------------------------
 
 _psql() { timeout "$PSQL_TIMEOUT" psql -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
