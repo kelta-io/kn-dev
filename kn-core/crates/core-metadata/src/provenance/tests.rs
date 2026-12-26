@@ -167,6 +167,196 @@ fn a_defaulted_field_added_since_the_hash_is_not_a_modification() {
     assert!(!recorded_by_legacy_rule(permissions, &renamed, Some(&recorded)));
 }
 
+// Complete read-back shape of the old core RICH_TEXT catalog entry (before migration
+// 0113), with today's nullable/default columns. The independently computed vectors
+// below deliberately keep all the other unset fields. No staging records or hashes are used.
+fn historical_field_type() -> Record {
+    json!({
+        "id":"0190f0a0-0000-7000-8000-000000000001",
+        "key":"RICH_TEXT", "displayName":"Rich Text",
+        "description":"Formatted text, stored as HTML.",
+        "computed":false, "platformDerived":false, "storageType":"text",
+        "storageConfig":null, "validation":null, "companions":null, "unique":false,
+        "schema":null, "codec":null, "aliases":["rich_text"], "relationship":null,
+        "renderer":"rich_text", "formatter":null, "masking":null,
+        "search":"fulltext", "behavior":null, "active":true
+    })
+    .as_object()
+    .cloned()
+    .unwrap_or_default()
+}
+
+const FIELD_TYPE_PRE_BEHAVIOR: &str = "f7c32b02dfb14fcc454ac750b19a803fc181257dcbec9f4ad7f9d9bb5f491d51";
+const FIELD_TYPE_PRE_CODEC: &str = "c577c82f732ed9b38dcd2e4162bb562587d5150bca2b93b0448eef6399bac3cc";
+const FIELD_TYPE_PRE_B13: &str = "14ed4a469c779e79bd336d91fbec2e574a4fadaa63d342895ba82a70312a7910";
+
+#[test]
+fn field_type_historical_suffix_matches_above_the_generic_cap() {
+    let registry = registry_with(&[], Vec::new());
+    let field_types = registry.get("field-types").expect("kernel field-types");
+    let row = historical_field_type();
+    let content = content_of(field_types, &row, true);
+    assert_eq!(
+        content
+            .iter()
+            .filter(|(key, value)| unset(field_types, key, value))
+            .count(),
+        12
+    );
+    let old_mode = content_of(field_types, &row, false);
+    assert_eq!(
+        old_mode
+            .iter()
+            .filter(|(key, value)| unset(field_types, key, value))
+            .count(),
+        13
+    );
+    assert!(recorded_by_legacy_rule(
+        field_types,
+        &row,
+        Some(&hash_of(&Value::Object(old_mode)))
+    ));
+    for (keys, mode, hash) in [
+        (&["behavior"][..], true, FIELD_TYPE_PRE_BEHAVIOR),
+        (&["codec", "behavior"][..], true, FIELD_TYPE_PRE_CODEC),
+        (&["codec", "behavior"][..], false, FIELD_TYPE_PRE_B13),
+    ] {
+        let mut earlier = content_of(field_types, &row, mode);
+        for key in keys {
+            earlier.remove(*key);
+        }
+        assert_eq!(hash_of(&Value::Object(earlier)), hash);
+        assert!(recorded_by_legacy_rule(field_types, &row, Some(hash)));
+    }
+    // Eleven unset members still exceeds the cap. The value of `codec` is retained in the
+    // exact earlier hash if it existed before behavior joined.
+    let mut with_codec = row.clone();
+    with_codec.insert("codec".into(), json!("rich-text"));
+    with_codec.insert("storageType".into(), json!("json"));
+    let mut earlier = content_of(field_types, &with_codec, true);
+    assert_eq!(
+        earlier
+            .iter()
+            .filter(|(key, value)| unset(field_types, key, value))
+            .count(),
+        11
+    );
+    earlier.remove("behavior");
+    assert!(recorded_by_legacy_rule(
+        field_types,
+        &with_codec,
+        Some(&hash_of(&Value::Object(earlier)))
+    ));
+    assert!(!recorded_by_legacy_rule(
+        field_types,
+        &row,
+        Some(&content_hash(field_types, &row))
+    ));
+    assert!(!recorded_by_legacy_rule(field_types, &row, None));
+    assert!(!recorded_by_legacy_rule(field_types, &row, Some("unrecognized")));
+}
+
+#[test]
+fn field_type_historical_suffix_does_not_hide_edits_or_other_omissions() {
+    let registry = registry_with(&[], Vec::new());
+    let field_types = registry.get("field-types").expect("kernel field-types");
+    let row = historical_field_type();
+    for (key, value) in [
+        ("description", json!("Tenant edit")),
+        ("renderer", Value::Null),
+        ("codec", json!("rich-text")),
+        ("behavior", json!("defined-values")),
+        ("behavior", json!("none")),
+    ] {
+        let mut edited = row.clone();
+        edited.insert(key.to_owned(), value);
+        assert!(
+            !recorded_by_legacy_rule(field_types, &edited, Some(FIELD_TYPE_PRE_CODEC)),
+            "{key}"
+        );
+    }
+    let mut edited = row.clone();
+    edited.insert("platformDerived".into(), json!(true));
+    assert!(!recorded_by_legacy_rule(field_types, &edited, Some(FIELD_TYPE_PRE_B13)));
+    // Dropping only codec or an unrelated unset field is not a historical suffix above the cap.
+    for hash in [
+        "6dabc5e6cb3ee78cd8ed5f4ad53ecea1ebbf0bbd804e48025d87e7be81b4ae6e",
+        "9b3c3edaf72025f676948cf4348d74d09ff6a2518a3a5cf42e9c111094e909af",
+    ] {
+        assert!(!recorded_by_legacy_rule(field_types, &row, Some(hash)));
+    }
+    // The generic limit is unchanged for another collection even where its names happen to
+    // include the same two unset members as field-types.
+    let mut fields = vec![
+        json!({"name":"name","type":"STRING","required":true}),
+        json!({"name":"codec","type":"STRING"}),
+        json!({"name":"behavior","type":"STRING"}),
+    ];
+    let mut generic = Record::from_iter([
+        ("name".to_owned(), json!("Fixture")),
+        ("codec".to_owned(), Value::Null),
+        ("behavior".to_owned(), Value::Null),
+    ]);
+    for i in 0..9 {
+        let key = format!("optional{i}");
+        fields.push(json!({"name":key,"type":"STRING"}));
+        generic.insert(key, Value::Null);
+    }
+    let spec=json!({"name":"legacy-things","displayName":"Legacy things","table":"legacy_thing","idPrefix":"zlg","fields":fields}).to_string();
+    let generic_registry = registry_with(&[("collections/legacy-things.json", spec.as_str())], Vec::new());
+    let other = generic_registry.get("legacy-things").expect("fixture collection");
+    let content = content_of(other, &generic, true);
+    assert_eq!(
+        content.iter().filter(|(key, value)| unset(other, key, value)).count(),
+        11
+    );
+    let mut earlier = content;
+    earlier.remove("behavior");
+    assert!(!recorded_by_legacy_rule(
+        other,
+        &generic,
+        Some(&hash_of(&Value::Object(earlier)))
+    ));
+}
+
+#[test]
+fn historical_field_type_is_not_added_to_the_tenant_config_tree() {
+    use crate::config::{ConfigTypes, NoPlatformRows, ProvenanceRow, build};
+    use crate::hooks::Hooks;
+    use std::collections::{BTreeMap, HashMap};
+    let types = ConfigTypes::new(std::sync::Arc::new(registry_with(&[], Vec::new())));
+    let row = historical_field_type();
+    let id = Uuid::parse_str(row["id"].as_str().expect("fixture id")).expect("fixture uuid");
+    let provenance = HashMap::from([(
+        ("field-types".to_owned(), id),
+        ProvenanceRow {
+            package: CORE_PACKAGE.to_owned(),
+            hash: Some(FIELD_TYPE_PRE_CODEC.to_owned()),
+            ownership: Some(Ownership::Created),
+        },
+    )]);
+    let snapshot = |record| {
+        build(
+            &types,
+            &Hooks::default(),
+            &NoPlatformRows,
+            BTreeMap::from([("field-types".to_owned(), vec![record])]),
+            &provenance,
+        )
+    };
+    let actual = snapshot(row.clone());
+    let item = actual.items.values().next().expect("one field type");
+    assert!(!item.modified);
+    assert!(!item.in_tree);
+    assert!(!item.package_update);
+    let mut edited = row;
+    edited.insert("description".into(), json!("Tenant edit"));
+    let actual = snapshot(edited);
+    let item = actual.items.values().next().expect("one field type");
+    assert!(item.modified);
+    assert!(item.in_tree);
+}
+
 /// The apply rule table of the Provenance contract.
 #[test]
 fn apply_rule_table() {
@@ -432,6 +622,94 @@ mod db {
         let items = install(&tdb.db(), upgraded("New text"), a).await;
         assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "UPDATE")]);
         assert_eq!(description(&tdb, a).await.as_deref(), Some("New text"));
+    }
+
+    /// The historical field-types omission is accepted by the ordinary package loader.
+    /// A current row is rehashed in place, an old rich-text catalog row is upgraded by the
+    /// package, and a genuine edit stays KEEP_MODIFIED. No reset or schema-data conversion.
+    #[sqlx::test(migrations = false)]
+    async fn field_type_historical_hash_rehashes_and_upgrades_without_overwriting_edits(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        use super::{content_hash, content_of, hash_of};
+        use crate::store::{self, Tx};
+        use serde_json::Value;
+        let tdb = database(pool, connect).await;
+        let tenant = tenant(&tdb, "acme").await;
+        let registry = base();
+        let collection = registry.get("field-types").unwrap();
+        let db = tdb.db();
+        install(&db, registry.clone(), tenant).await;
+        let mut admin = tdb.admin().await;
+        let read = |key: &'static str| {
+            let db = db.clone();
+            async move {
+                let mut tx = db
+                    .begin_platform("test: read field-type provenance fixture")
+                    .await
+                    .unwrap();
+                let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM field_type WHERE tenant_id=$1 AND key=$2")
+                    .bind(tenant.as_uuid())
+                    .bind(key)
+                    .fetch_one(tx.conn())
+                    .await
+                    .unwrap();
+                let row = store::find(&mut Tx::PlatformFor(&mut tx, tenant), collection, id, false)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                tx.rollback().await.unwrap();
+                row
+            }
+        };
+        let hash = |row: &super::Record, suffix: &[&str]| {
+            let mut earlier = content_of(collection, row, true);
+            for key in suffix {
+                earlier.remove(*key);
+            }
+            hash_of(&Value::Object(earlier))
+        };
+        let string = read("STRING").await;
+        let string_legacy = hash(&string, &["codec", "behavior"]);
+        let now = content_hash(collection, &string);
+        assert_ne!(string_legacy, now);
+        sqlx::query("UPDATE package_resource SET content_hash=$3 WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key=$2 AND ownership='CREATED'").bind(tenant.as_uuid()).bind("STRING").bind(&string_legacy).execute(&mut admin).await.unwrap();
+        let items = install(&db, registry.clone(), tenant).await;
+        assert!(
+            !actions(&items, "field-types").iter().any(|(key, _)| key == "STRING"),
+            "unchanged STRING is KEEP"
+        );
+        let rehashed:String=sqlx::query_scalar("SELECT content_hash FROM package_resource WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key='STRING'").bind(tenant.as_uuid()).fetch_one(&mut admin).await.unwrap();
+        assert_eq!(rehashed, now);
+        // Model the stored source catalog definition before the approved rich-text codec upgrade.
+        let mut tx = fixture_tx(&db, tenant).await;
+        sqlx::query("UPDATE field_type SET description='Formatted text, stored as HTML.',storage_type='text',codec=NULL WHERE tenant_id=$1 AND key='RICH_TEXT'").bind(tenant.as_uuid()).execute(tx.conn()).await.unwrap();
+        tx.commit().await.unwrap();
+        let rich = read("RICH_TEXT").await;
+        let rich_legacy = hash(&rich, &["codec", "behavior"]);
+        sqlx::query("UPDATE package_resource SET content_hash=$3 WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key=$2 AND ownership='CREATED'").bind(tenant.as_uuid()).bind("RICH_TEXT").bind(&rich_legacy).execute(&mut admin).await.unwrap();
+        let items = install(&db, registry.clone(), tenant).await;
+        assert!(actions(&items, "field-types").contains(&("RICH_TEXT".to_owned(), "UPDATE")));
+        let upgraded = read("RICH_TEXT").await;
+        assert_eq!(upgraded["codec"], "rich-text");
+        assert_eq!(upgraded["storageType"], "json");
+        let rehashed:String=sqlx::query_scalar("SELECT content_hash FROM package_resource WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key='RICH_TEXT'").bind(tenant.as_uuid()).fetch_one(&mut admin).await.unwrap();
+        assert_eq!(rehashed, content_hash(collection, &upgraded));
+        // Same historical STRING receipt, but change an actual retained member.
+        sqlx::query("UPDATE package_resource SET content_hash=$3 WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key=$2 AND ownership='CREATED'").bind(tenant.as_uuid()).bind("STRING").bind(&string_legacy).execute(&mut admin).await.unwrap();
+        let mut tx = fixture_tx(&db, tenant).await;
+        sqlx::query("UPDATE field_type SET description='Fixture edit' WHERE tenant_id=$1 AND key='STRING'")
+            .bind(tenant.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let items = install(&db, registry.clone(), tenant).await;
+        assert!(actions(&items, "field-types").contains(&("STRING".to_owned(), "KEEP_MODIFIED")));
+        assert_eq!(read("STRING").await["description"], "Fixture edit");
+        let retained:String=sqlx::query_scalar("SELECT content_hash FROM package_resource WHERE tenant_id=$1 AND package_key='core' AND resource_type='field-types' AND natural_key='STRING'").bind(tenant.as_uuid()).fetch_one(&mut admin).await.unwrap();
+        assert_eq!(retained, string_legacy);
     }
 
     /// C20: an edited row is never overwritten, whoever created it.
