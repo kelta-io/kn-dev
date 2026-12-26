@@ -10,6 +10,7 @@ use core_model::Collection;
 use core_query::EngineError;
 use kn_jsonapi::Source;
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 use crate::body::{self, Target};
 use crate::error::ApiError;
@@ -19,8 +20,8 @@ use crate::error::ApiError;
 pub struct DefinitionChange<'a> {
     /// The collection written: `collections`, `fields` or `global-picklists` among others.
     pub collection: &'a str,
-    /// The row written; `None` on a create.
-    pub id: Option<&'a str>,
+    /// The stored UUID of the row written; `None` on a create.
+    pub id: Option<Uuid>,
     /// The attributes and references sent; `None` on a revert, whose body is not read here.
     pub sent: Option<&'a Record>,
 }
