@@ -329,6 +329,22 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'MANAGE_DOMAINS',
     'OFFBOARD_ORG_NODES',
     'VIEW_NODE_USAGE',
+    // Core's later catalog permissions (see the corresponding Phase 10 slice contracts).
+    'MANAGE_RECORD_ENTRIES',
+    'MANAGE_ANALYTICS',
+    'MANAGE_CALENDARS',
+    'RUN_CALCULATIONS',
+    'MANAGE_LLM_MODELS',
+    'MANAGE_SNAPSHOTS',
+    'MANAGE_CONNECTORS',
+    'VIEW_CONNECTOR_LOG',
+    'VIEW_NOTIFICATION_LOG',
+    'RUN_BULK_ACTIONS',
+    'EXPORT_RECORDS',
+    'VIEW_ANALYTICS',
+    'OVERRIDE_SEAL',
+    'ERASE_PERSONAL_DATA',
+    'MANAGE_LEGAL_HOLDS',
   ],
   // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
   // internal built-in profile but Minimum Access, whatever KN_PHASE says.
@@ -434,6 +450,7 @@ export async function grantField(request: APIRequestContext, profile: string, fi
 export interface UserCollection {
   readonly id: string;
   readonly name: string;
+  readonly idPrefix: string;
   /** Field name to field id. */
   readonly fieldIds: Record<string, string>;
 }
@@ -477,13 +494,19 @@ export async function createCollection(
   });
   // A 503 after the definition committed (kn-core#212, not in every pinned core) makes the retry a
   // duplicate: the collection is there, so read it back by its unique name.
-  let id: string;
+  let collection;
   if (created.retried && unique(created)) {
-    id = await collectionId(request, name);
+    const id = await collectionId(request, name);
+    const read = await call(request, admin, 'GET', `/api/collections/${id}`);
+    expect(read.status, show(read)).toBe(200);
+    collection = resourceOf(read);
   } else {
     expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
-    id = resourceOf(created).id;
+    collection = resourceOf(created);
   }
+  const id = collection.id;
+  const idPrefix = collection.attributes.idPrefix;
+  if (typeof idPrefix !== 'string' || !/^[a-z]{3}$/.test(idPrefix)) throw new Error('invalid collection idPrefix');
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const added = (await postConverging(request, 'fields', { collectionId: id, name: field, displayName: field, fieldType: 'STRING' })).result;
@@ -491,7 +514,7 @@ export async function createCollection(
     fieldIds[field] = resourceOf(added).id;
   }
   await eventually(`/api/${name} is served`, async () => (await call(request, admin, 'GET', `/api/${name}?page[size]=1`)).status === 200);
-  return { id, name, fieldIds };
+  return { id, name, idPrefix, fieldIds };
 }
 
 /** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
