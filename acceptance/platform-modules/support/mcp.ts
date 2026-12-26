@@ -9,6 +9,9 @@
  * `ensureInstalled` installs kn-mcp in the client's tenant through the install API (spec p4/03:
  * plan, then apply with the plan's digest) when the gate's fixture did not (spec C22).
  */
+import { withCollectionPrefix } from '../../support/wire';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, isRecord, resourceOf, resourcesOf, show, type ApiResult, type Client } from './api';
@@ -431,6 +434,16 @@ export interface Scratch {
   readonly name: string;
   /** Field name to field id. */
   readonly fieldIds: Record<string, string>;
+  readonly recordAccessGrant?: string;
+}
+
+async function settleFixture(description: string, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`timed out: ${description}`);
 }
 
 /** Creates a user collection with text fields `fields` and waits until its record route answers. */
@@ -440,13 +453,18 @@ export async function scratchCollection(
   name: string,
   fields: readonly string[],
   trackHistory = false,
+  access: RecordAccess = { canRead: true },
 ): Promise<Scratch> {
-  const created = await call(request, client, 'POST', '/api/collections', {
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, client, 'POST', '/api/collections', {
     // `ownerScope: NONE` (spec p2/25 R1): every reader with the grant sees every row, whoever made it.
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ownerScope: 'NONE' } },
-  });
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, ownerScope: 'NONE' } },
+  }));
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, client, method, path, body), settleFixture,
+    sliceBuilt('p2/14'), { id, name }, access,
+  );
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const added = await call(request, client, 'POST', '/api/fields', {
@@ -473,12 +491,19 @@ export async function scratchCollection(
     ready = await call(request, client, 'GET', `/api/${name}?page[size]=1`);
   }
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name, fieldIds };
+  return { id, name, fieldIds, recordAccessGrant };
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */
 export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
-  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(
+      (method, path, body) => call(request, client, method, path, body), settleFixture, scratch.recordAccessGrant,
+    );
+  } finally {
+    await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }
 
 /** The id of the tenant's profile named `name`. */

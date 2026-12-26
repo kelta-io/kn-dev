@@ -13,6 +13,7 @@
  * the run, so `GET /api/_search?filter[text]=<word>` matches every record of this fixture and
  * nothing else.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 import { admin, call, cleanUp, isRecord, resourceOf, resourcesOf, RUN, sleep, type ApiResult, type Client } from './org-tree';
@@ -62,9 +63,12 @@ export async function recordAt(request: APIRequestContext, collection: Collectio
 /** A user collection with a searchable, tracked STRING `name`, a DATETIME `happenedAt`, and history on. */
 export async function createTrackedCollection(request: APIRequestContext, tag: string, attributes: Record<string, unknown>): Promise<Collection> {
   const name = `acc_p905_${tag}_${RUN}`.replace(/-/g, '_');
-  const created = await call(request, admin, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, trackHistory: true, ...attributes } },
+  const create = (idPrefix: string) => call(request, admin, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, trackHistory: true, ...attributes } },
   });
+  const created = typeof attributes.idPrefix === 'string'
+    ? await create(attributes.idPrefix)
+    : await withCollectionPrefix(name, create);
   expect(created.status, `create collection ${name}: ${JSON.stringify(created.body)}`).toBe(201);
   const id = resourceOf(created).id;
   const field = await call(request, admin, 'POST', '/api/fields', {

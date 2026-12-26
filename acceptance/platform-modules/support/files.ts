@@ -14,6 +14,7 @@
  * Upload and download links are bearer capabilities: they are registered with the run's secret
  * inventory and never printed.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { expect, type APIRequestContext } from '@playwright/test';
@@ -69,12 +70,12 @@ const settle: FixtureSettle = async (description, check) => {
 /** A user collection with one `title` field and one record, made by tenant A's admin. */
 export async function parentRecord(request: APIRequestContext, client: Client = admin): Promise<Parent> {
   const name = collectionName();
-  const created = await call(request, client, 'POST', '/api/collection-definitions', {
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, client, 'POST', '/api/collection-definitions', {
     data: {
       type: 'collection-definitions',
-      attributes: { name, displayName: name, displayField: 'title', fields: [{ name: 'title', displayName: 'Title', type: 'STRING' }] },
+      attributes: { name, displayName: name, idPrefix, displayField: 'title', fields: [{ name: 'title', displayName: 'Title', type: 'STRING' }] },
     },
-  });
+  }));
   expect([200, 201], show(created)).toContain(created.status);
   // A `collection-definitions` resource is named by the collection's name; the grants and the
   // delete name its `collections` row.
@@ -82,11 +83,15 @@ export async function parentRecord(request: APIRequestContext, client: Client = 
   const rows = isRecord(found.body) && Array.isArray(found.body.data) ? found.body.data : [];
   expect(rows.length, show(found)).toBe(1);
   const collectionId = String((rows[0] as { id: unknown }).id);
+  const grants: string[] = [];
+  const recordAccessGrant = await grantOwnedRecordAccess(fixtureCall(request, client), settle, sliceBuilt('p2/14'),
+    { id: collectionId, name }, { canRead: true, canCreate: true });
+  if (recordAccessGrant !== undefined) grants.push(recordAccessGrant);
   const routed = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 30_000);
   expect(routed.status, show(routed)).toBe(200);
   const record = await call(request, client, 'POST', `/api/${name}`, { data: { type: name, attributes: { title: 'parent' } } });
   expect(record.status, show(record)).toBe(201);
-  return { collectionId, collection: name, record: String(resourceOf(record).id), grants: [] };
+  return { collectionId, collection: name, record: String(resourceOf(record).id), grants };
 }
 
 /** Grants `who`'s profile `access` on the parent's collection (spec p2/14's object grants). */

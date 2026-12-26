@@ -679,7 +679,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     let scratch: Scratch | null = null;
     let install: FixtureInstall | null = null;
     try {
-      scratch = await scratchCollection(request, admin);
+      scratch = await scratchCollection(request, admin, { canRead: true, canCreate: true });
       const space = moduleFixture.space('pages');
       install = await installEvents(request, admin, moduleFixture, {
         space,

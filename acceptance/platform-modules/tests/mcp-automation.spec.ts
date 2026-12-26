@@ -157,6 +157,7 @@ test.describe("P5.16 kn-mcp automation", forSlice("p5/16"), () => {
       admin,
       uniqueName("acc_mcp_auto"),
       ["title", "secret"],
+      false, { canRead: true, canCreate: true },
     );
     for (const field of ["title", "secret"]) {
       const patched = await call(

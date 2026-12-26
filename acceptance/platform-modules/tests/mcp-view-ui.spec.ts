@@ -73,7 +73,7 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
 
   test.beforeAll(async ({ request }) => {
     await ensureLatest(request, admin);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_ui"), ["title", "body"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_ui"), ["title", "body"], false, { canRead: true, canCreate: true });
     for (const [title, body] of [
       ["first", "short"],
       ["second", "short"],
@@ -256,7 +256,7 @@ test.describe("P8.21 the View opens once per material change", forSlice("p8/21")
 
   test.beforeAll(async ({ request }) => {
     await ensureLatest(request, admin);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_load"), ["title"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_load"), ["title"], false, { canRead: true, canCreate: true });
     const made = await call(request, admin, "POST", `/api/${scratch.name}`, {
       data: { type: scratch.name, attributes: { title: "only" } },
     });

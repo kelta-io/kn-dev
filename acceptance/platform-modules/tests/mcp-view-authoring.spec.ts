@@ -152,7 +152,7 @@ test.describe("P8.17 kn-mcp view authoring", forSlice("p8/17"), () => {
     // kn-mcp 1.12.0 (p8/17) is the newest version: the install is upgraded to it.
     installId = await ensureLatest(request, admin);
     saved = await settingsOf(request, admin, installId);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_authoring"), ["title"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_authoring"), ["title"], false, { canRead: true, canCreate: true });
     const made = await call(request, admin, "POST", `/api/${scratch.name}`, { data: { type: scratch.name, attributes: { title: marker } } });
     expect(made.status, show(made)).toBe(201);
     recordId = resourceOf(made).id;

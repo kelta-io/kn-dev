@@ -1,7 +1,7 @@
 /** A bundle as a client sends it: `files` plus `bundle` (spec p2/36 R3). */
 import { expect, type APIRequestContext } from '@playwright/test';
 import { admin, attributesOf, call, isRecord, show, type ApiResult, type Client } from './api';
-import { planOf, type TreeFile } from './tree';
+import { fileOf, planOf, type TreeFile } from './tree';
 import { withCollectionPrefix } from '../../support/wire';
 
 export interface SeedRecord {
@@ -38,10 +38,12 @@ export async function sealedTree(
   name: string,
   fields: readonly string[] = ['title'],
   selfLookup?: string,
+  exactPrefix?: string,
 ): Promise<TreeFile[]> {
-  const created = await withCollectionPrefix(name, (idPrefix) => call(request, 'POST', '/api/collections', {
+  const create = (idPrefix: string) => call(request, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: name, idPrefix } },
-  }));
+  });
+  const created = exactPrefix === undefined ? await withCollectionPrefix(name, create) : await create(exactPrefix);
   expect(created.status, show(created)).toBe(201);
   const id = String((created.body.data as { id?: unknown }).id);
   for (const field of fields) {
@@ -72,6 +74,13 @@ export async function sealedTree(
   if (!Array.isArray(files)) throw new Error('export has no files');
   await call(request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
   return files.filter(isRecord).map((file) => ({ path: String(file.path), content: String(file.content) }));
+}
+
+/** Retain the immutable collection identity across adoption and package versions. */
+export function collectionPrefix(files: readonly TreeFile[], name: string): string {
+  const idPrefix: unknown = JSON.parse(fileOf(files, 'collections', name).content).idPrefix;
+  if (typeof idPrefix !== 'string' || !/^[a-z]{3}$/.test(idPrefix)) throw new Error(`collection ${name} has no valid prefix`);
+  return idPrefix;
 }
 
 export async function install(

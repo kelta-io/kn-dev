@@ -4,6 +4,7 @@
  * for balances (R20-R22), the flow tools (R19) and the setup page wait for the rest of the slice
  * (spec status line). Kelta Next suite. Environment: see ../support/collections.ts.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import { call, errorsOf, show, tenantA, uniqueName } from '../support/collections';
 import { forSlice } from '../support/slices';
@@ -24,17 +25,18 @@ test.describe('P10.04 ledger', forSlice('p10/04'), () => {
   let name = '';
   test.beforeEach(async ({ request }) => {
     name = uniqueName('acc_p1004');
-    const created = await call(request, tenantA, 'POST', '/api/collection-definitions', {
+    const created = await withCollectionPrefix(name, (idPrefix) => call(request, tenantA, 'POST', '/api/collection-definitions', {
       data: {
         type: 'collection-definitions',
         attributes: {
           name,
+          idPrefix,
           displayName: name,
           fields: FIELDS,
           ledger: { account: 'account', amount: 'amount', effectiveDate: 'effectiveOn', dimensions: [] },
         },
       },
-    });
+    }));
     expect(created.status, show(created)).toBe(201);
   });
 

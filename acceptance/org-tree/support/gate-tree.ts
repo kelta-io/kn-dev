@@ -24,6 +24,7 @@
  * the parent map, and the objects at a node come from the live map (`placed`), which records
  * every object a case creates or moves.
  */
+import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 import { admin, call, cleanUp, createNode, createType, isRecord, ownTenantId, resourceOf, resourcesOf, ROOT_TYPE, RUN, sleep, type Client } from './org-tree';
@@ -263,7 +264,7 @@ export async function grantObject(
 
 async function createWorkCollection(request: APIRequestContext, tag: string): Promise<Collection> {
   const name = `acc_p914_${tag}_w_${RUN}`.replace(/-/g, '_');
-  const created = await call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } } });
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, admin, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } } }));
   expect(created.status, `create collection ${name}: ${show(created.body)}`).toBe(201);
   const id = resourceOf(created).id;
   const field = await call(request, admin, 'POST', '/api/fields', {

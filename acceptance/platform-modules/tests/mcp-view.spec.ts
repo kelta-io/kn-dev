@@ -128,7 +128,7 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
   test.beforeAll(async ({ request }) => {
     installId = await ensureLatest(request, admin);
     saved = await settingsOf(request, admin, installId);
-    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view"), ["title", "body"]);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view"), ["title", "body"], false, { canRead: true, canCreate: true });
     const made = await call(request, admin, "POST", `/api/${scratch.name}`, {
       data: { type: scratch.name, attributes: { title: "first", body: "short" } },
     });
