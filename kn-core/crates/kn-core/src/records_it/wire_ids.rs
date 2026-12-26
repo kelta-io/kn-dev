@@ -155,3 +155,69 @@ async fn body_and_query_ids_are_checked_against_their_prefix(pool: PgPoolOptions
     assert_eq!(refused["errors"][0]["meta"]["reason"], "bareUuid", "{refused}");
     let _ = wire;
 }
+
+#[derive(Debug)]
+struct FixedMetadata(TenantId, Arc<core_query::MetadataSnapshot>);
+
+impl core_query::CollectionSnapshotSource for FixedMetadata {
+    fn snapshot(&self, tenant: TenantId) -> Option<Arc<core_query::MetadataSnapshot>> {
+        (tenant == self.0).then(|| self.1.clone())
+    }
+}
+
+/// P2/14: the authorization bundle can serve new collection definitions before the legacy
+/// collection follower catches up. Their wire prefixes must come from the same bundle, including
+/// references to other user collections (P10/09 R10, R22).
+#[sqlx::test(migrations = false)]
+async fn authorized_metadata_supplies_reference_prefixes_when_legacy_registry_lags(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    shop(&h).await;
+    let (status, created) = h
+        .call_raw(Method::POST, "customers", Some(document(json!({"name": "Ann"}))))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let customer_id = id(&created["data"]);
+    let stored_id = kn_wire_id::decode(&customer_id).unwrap().1.to_string();
+
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let mut collections = BTreeMap::new();
+    for name in ["customers", "invoices"] {
+        let definition = core_storage::definition::load_by_name(&mut tx, name, false)
+            .await
+            .unwrap()
+            .unwrap();
+        collections.insert(name.to_owned(), Arc::new(definition));
+    }
+    let snapshot = Arc::new(core_query::MetadataSnapshot {
+        version: core_model::AuthorizationVersion {
+            follower_epoch: 1,
+            generation: 1,
+            input_hash: [1; 32],
+        },
+        collections,
+    });
+    let legacy = UserCollections::new(h.db.clone(), Arc::new(Scopes(h.tenants.clone())));
+    assert!(legacy.get(h.scope.id(), "customers").is_none());
+    let engine =
+        Engine::new(h.pipeline.clone(), legacy).with_metadata_source(Arc::new(FixedMetadata(h.scope.id(), snapshot)));
+    let body = serde_json::to_vec(&json!({"data": {"type": "invoices", "attributes": {"number": "A-1"},
+        "relationships": {"customer": {"data": {"type": "customers", "id": customer_id}}}}}))
+    .unwrap();
+    for fresh in [Fresh::Registry, Fresh::Database { lock: false }] {
+        let invoice = engine.resolve(&mut tx, "invoices", fresh).await.unwrap();
+        let sent =
+            core_api::body::sent(&body, core_api::body::Target::Create("invoices"), &invoice.collection).unwrap();
+        assert_eq!(sent.attributes["customer"], json!(stored_id));
+        assert_eq!(invoice.collection.prefixes.wire("customers", &stored_id), customer_id);
+    }
+    let system = engine.resolve(&mut tx, "collections", Fresh::Registry).await.unwrap();
+    assert_eq!(system.collection.prefixes.wire("customers", &stored_id), customer_id);
+    tx.commit().await.unwrap();
+    h.stop().await;
+}
