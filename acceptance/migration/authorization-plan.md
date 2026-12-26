@@ -1,6 +1,6 @@
-# P7.01 authorization acceptance plan (proposed)
+# P7.01 authorization acceptance plan
 
-This plan extends the existing synthetic artifact-to-target and identity rehearsals for the approved [tenant converter](../../specs/p7/01-tenant-converter.md). Its first increment covers custom profile CRUD and exact field grants for mapped tenant-owned data collections. The planned cases have not been implemented or executed. The tenant remains PROVISIONING. The full authorization gate still requires actual routed KN API evidence on both topologies after explicitly approved isolated activation.
+This plan extends the existing synthetic artifact-to-target and identity rehearsals for the approved [tenant converter](../../specs/p7/01-tenant-converter.md). Its first increment covers custom profile CRUD and exact field grants for mapped tenant-owned data collections. Craig approved this design on 2026-12-26. The planned cases have not been implemented or executed. The tenant remains PROVISIONING. The full authorization gate still requires actual routed KN API evidence on both topologies after explicitly approved isolated activation.
 
 ## Fixture and independent oracle
 
