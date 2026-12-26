@@ -8,6 +8,8 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  * Bodies are flat: a by-id reference holds the target's UUID, and the validator cases send it as
  * a relationship (spec p2/40 D6), as the type's schema says (`x-kn-ref` with `by: "id"`).
  */
+import { createHash } from 'node:crypto';
+import { registerGeneratedSecret } from '../../support/credential-results';
 import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { call, resourceOf, resourcesOf, show, uniqueName } from './api';
@@ -132,6 +134,15 @@ async function dropNamed(request: APIRequestContext, type: string, attribute: st
   }
 }
 
+/** Currencies are permanent catalog entries; the fixture deactivates its own code. */
+export async function deactivateCurrency(request: APIRequestContext, id: string): Promise<void> {
+  const changed = await call(request, 'PATCH', `/api/currencies/${id}`, {
+    data: { type: 'currencies', id, attributes: { active: false } },
+  });
+  expect(changed.status, show(changed)).toBe(200);
+  expect(resourceOf(changed).attributes.active).toBe(false);
+}
+
 /** A 1 by 1 RGBA PNG (kn-dev spec p6/12 C9's sniff reads its IHDR). */
 const PNG_1X1 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -186,7 +197,279 @@ async function createOidcFixture(request: APIRequestContext): Promise<{ issuer: 
   };
 }
 
+/** Fresh lower-case natural keys for config types with simple independent definitions. */
+function namedPrepared(
+  request: APIRequestContext,
+  type: string,
+  attribute: string,
+  prefix: string,
+  attributes: Record<string, unknown>,
+  cleanup?: () => Promise<void>,
+): Prepared {
+  let next = 0;
+  return {
+    body: () => ({ ...structuredClone(attributes), [attribute]: `${prefix}-${next++}` }),
+    async cleanup() {
+      await dropNamed(request, type, attribute, prefix);
+      await cleanup?.();
+    },
+  };
+}
+
+const dashedName = (prefix: string): string => uniqueName(prefix).replaceAll('_', '-');
+
+async function requireAnalyticsDisabled(request: APIRequestContext): Promise<void> {
+  const base = process.env.PLATFORM_BASE_URL?.replace(/\/+$/, '');
+  const token = process.env.PLATFORM_TOKEN;
+  if (!base || !token) throw new Error('analytics schema fixture needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
+  const answer = await request.get(`${base}/api/admin/settings/analytics.enabled`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.api+json' },
+    failOnStatusCode: false,
+  });
+  expect(answer.status(), 'read the effective platform analytics setting').toBe(200);
+  const body = await answer.json();
+  expect(body.data.attributes.value, 'analytics publication is disabled on the disposable stack').toBe(false);
+}
+
 export const builders: Readonly<Record<string, Builder>> = {
+  'analytics-schemas': {
+    async prepare(request) {
+      await requireAnalyticsDisabled(request);
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      await createField(request, collectionId, { name: 'title', type: 'STRING' });
+      const prefix = uniqueName('p208_analytics');
+      let next = 0;
+      return {
+        body: () => ({ name: `${prefix}_${next++}`, version: 1, displayName: 'Acceptance declaration',
+          views: [{ name: 'rows', collection, description: 'Rows', columns: [{ field: 'title', description: 'Title' }] }], policy: {} }),
+        async cleanup() {
+          await dropNamed(request, 'analytics-schemas', 'name', prefix);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
+  'channel-providers': {
+    async prepare(request) {
+      return namedPrepared(request, 'channel-providers', 'name', dashedName('p208-channel'),
+        { channel: 'in-app', kind: 'native', native: 'inbox', enabled: false });
+    },
+  },
+  connectors: {
+    async prepare(request) {
+      const api = await builders.apis.prepare(request);
+      if (api === null) throw new Error('connector fixture needs an API definition');
+      const body = api.body();
+      const made = await call(request, 'POST', '/api/apis', { data: { type: 'apis', attributes: body } });
+      expect(made.status, show(made)).toBe(201);
+      return namedPrepared(request, 'connectors', 'name', dashedName('p208-connector'),
+        { displayName: 'Acceptance API connector', kind: 'api', api: body.name, enabled: false }, () => api.cleanup());
+    },
+  },
+  currencies: {
+    async prepare(request) {
+      // A currency code is permanent (p10/03 R11); create only unused synthetic codes.
+      const existing = await call(request, 'GET', '/api/currencies?filter[code][starts]=XQ&page[size]=200');
+      expect(existing.status, show(existing)).toBe(200);
+      const taken = new Set(resourcesOf(existing).map(row => String(row.attributes.code)));
+      const available = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `XQ${letter}`).filter(code => !taken.has(code));
+      const attempted = new Set<string>();
+      return {
+        body() {
+          const code = available.shift();
+          if (code === undefined) throw new Error('fixture currency code range exhausted');
+          attempted.add(code);
+          return { code, name: 'Acceptance currency', exponent: 2, active: true };
+        },
+        async cleanup() {
+          const rows = await call(request, 'GET', '/api/currencies?filter[code][starts]=XQ&page[size]=200');
+          expect(rows.status, show(rows)).toBe(200);
+          for (const row of resourcesOf(rows).filter(row => attempted.has(String(row.attributes.code)) && row.attributes.active === true)) {
+            await deactivateCurrency(request, row.id);
+          }
+        },
+      };
+    },
+  },
+  'decision-tables': {
+    async prepare(request) {
+      return namedPrepared(request, 'decision-tables', 'name', dashedName('p208-decision'), {
+        inputs: [{ name: 'amount', type: 'NUMBER', required: true }], outputs: [{ name: 'level', type: 'NUMBER' }],
+        rows: [{ when: 'true', then: { level: 1 } }],
+      });
+    },
+  },
+  'erasure-reasons': {
+    async prepare(request) {
+      return namedPrepared(request, 'erasure-reasons', 'key', dashedName('p208-reason'), { displayName: 'Acceptance reason' });
+    },
+  },
+  'erasure-rules': {
+    async prepare(request) {
+      const pair = await createLinkedPair(request);
+      const fields = ['ref'];
+      for (let i = 0; i < 12; i++) {
+        const name = `subject_${i}`;
+        await createField(request, pair.b.id, { name, type: 'LOOKUP' },
+          { referenceCollectionId: { data: { type: 'collections', id: pair.a.id } } });
+        fields.push(name);
+      }
+      return {
+        body() {
+          const field = fields.shift();
+          if (field === undefined) throw new Error('fixture erasure rule fields exhausted');
+          return { collectionId: pair.b.id, referenceField: field, action: 'include' };
+        },
+        async cleanup() {
+          const rows = await call(request, 'GET', `/api/erasure-rules?filter[collectionId][eq]=${pair.b.id}`);
+          expect(rows.status, show(rows)).toBe(200);
+          for (const row of resourcesOf(rows)) {
+            const removed = await call(request, 'DELETE', `/api/erasure-rules/${row.id}`);
+            expect(removed.status, show(removed)).toBe(204);
+          }
+          await dropLinkedPair(request, pair);
+        },
+      };
+    },
+  },
+  lifecycles: {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      await createField(request, collectionId, { name: 'stage', type: 'PICKLIST',
+        picklist: { values: [{ value: 'draft' }, { value: 'sent' }], restricted: true } });
+      return namedPrepared(request, 'lifecycles', 'name', dashedName('p208-lifecycle'), {
+        collection, field: 'stage', initialState: 'draft', states: [{ name: 'draft' }, { name: 'sent', final: true }],
+        transitions: [{ name: 'send', from: ['draft'], to: 'sent' }],
+      }, () => dropCollection(request, collectionId));
+    },
+  },
+  'llm-models': {
+    async prepare(request) {
+      const prefix = dashedName('p208-model');
+      const host = `${prefix}.example.com`;
+      const origin = `https://${host}`;
+      const approved = await call(request, 'POST', '/api/egress-hosts', {
+        data: { type: 'egress-hosts', attributes: { host, description: 'Acceptance fixture host' } },
+      });
+      expect(approved.status, show(approved)).toBe(201);
+      const credential = `${prefix}-credential`;
+      const secret = `${prefix}-synthetic-token`;
+      registerGeneratedSecret(secret);
+      const made = await call(request, 'POST', '/api/credentials', { data: { type: 'credentials', attributes: {
+        name: credential, credentialType: 'bearer-token', properties: { baseUrl: origin }, secret: { token: secret },
+      } } });
+      expect(made.status, 'create synthetic model credential').toBe(201);
+      expect(made.text.includes(secret), 'credential is not returned').toBe(false);
+      return namedPrepared(request, 'llm-models', 'name', prefix,
+        { displayName: 'Acceptance model', protocol: 'chat-completions', baseUrl: origin, model: 'fixture', credential, active: false },
+        async () => {
+          const deleted = await call(request, 'DELETE', `/api/credentials/${resourceOf(made).id}`);
+          expect(deleted.status, show(deleted)).toBe(204);
+          const removed = await call(request, 'DELETE', `/api/egress-hosts/${resourceOf(approved).id}`);
+          expect(removed.status, show(removed)).toBe(204);
+        });
+    },
+  },
+  'llm-prompts': {
+    async prepare(request) {
+      return namedPrepared(request, 'llm-prompts', 'name', dashedName('p208-prompt'), { version: 1, user: 'Fixture prompt', status: 'DRAFT' });
+    },
+  },
+  'llm-recordings': {
+    async prepare(request) {
+      const hashes: string[] = [];
+      return {
+        body() {
+          const hash = createHash('sha256').update(uniqueName('p208_recording')).digest('hex');
+          hashes.push(hash);
+          return { requestHash: hash, protocol: 'messages', providerModel: 'fixture', response: '{"answer":"imported"}', source: 'IMPORTED' };
+        },
+        async cleanup() {
+          for (const hash of hashes) await dropNamed(request, 'llm-recordings', 'requestHash', hash);
+        },
+      };
+    },
+  },
+  'notification-categories': {
+    async prepare(request) {
+      return namedPrepared(request, 'notification-categories', 'key', dashedName('p208-category'),
+        { displayName: 'Acceptance category', mandatory: false, urgent: false });
+    },
+  },
+  'reach-relations': {
+    async prepare(request) {
+      const subject = uniqueName();
+      const collection = uniqueName();
+      const subjectId = await createCollection(request, subject);
+      const collectionId = await createCollection(request, collection);
+      const users = await call(request, 'GET', '/api/collections?filter[name][eq]=users');
+      expect(users.status, show(users)).toBe(200);
+      const userCollection = resourcesOf(users)[0];
+      expect(userCollection, 'users collection').toBeDefined();
+      await createField(request, collectionId, { name: 'who', type: 'LOOKUP' },
+        { referenceCollectionId: { data: { type: 'collections', id: userCollection.id } } });
+      await createField(request, collectionId, { name: 'subject', type: 'LOOKUP' },
+        { referenceCollectionId: { data: { type: 'collections', id: subjectId } } });
+      const scoped = await call(request, 'PATCH', `/api/collections/${collectionId}`, { data: {
+        type: 'collections', id: collectionId, attributes: { treeScope: 'tenant' },
+      } });
+      expect(scoped.status, show(scoped)).toBe(200);
+      return namedPrepared(request, 'reach-relations', 'name', dashedName('p208-reach'),
+        { collection, userField: 'who', subjectField: 'subject' }, async () => {
+          await dropCollection(request, collectionId);
+          await dropCollection(request, subjectId);
+        });
+    },
+  },
+  'retention-policies': {
+    async prepare(request) {
+      const collectionId = await createCollection(request);
+      await createField(request, collectionId, { name: 'closedOn', type: 'DATE' });
+      return namedPrepared(request, 'retention-policies', 'name', dashedName('p208-retention'),
+        { collectionId, basisField: 'closedOn', retainDays: 365, action: 'anonymize', active: false },
+        () => dropCollection(request, collectionId));
+    },
+  },
+  'seal-rules': {
+    async prepare(request) {
+      const collectionId = await createCollection(request);
+      return namedPrepared(request, 'seal-rules', 'name', dashedName('p208-seal'),
+        { collectionId, condition: 'false', errorMessage: 'Fixture', operations: ['update'] },
+        () => dropCollection(request, collectionId));
+    },
+  },
+  'snapshot-specs': {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      return namedPrepared(request, 'snapshot-specs', 'name', dashedName('p208-snapshot'), {
+        params: [{ name: 'invoice', type: 'uuid', required: true }], records: [{ collection, id: { param: 'invoice' } }],
+      }, () => dropCollection(request, collectionId));
+    },
+  },
+  'ui-record-actions': {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      await createField(request, collectionId, { name: 'status', type: 'STRING' });
+      return namedPrepared(request, 'ui-record-actions', 'name', `tenant.${dashedName('p208-action')}`, {
+        collection, label: 'Acceptance record action', kind: 'update', config: { set: { status: 'covered' } }, active: false,
+      }, () => dropCollection(request, collectionId));
+    },
+  },
+  'ui-view-templates': {
+    async prepare(request) {
+      return namedPrepared(request, 'ui-view-templates', 'name', `tenant.${dashedName('p208-template')}`, {
+        label: 'Acceptance view template', kind: 'view', definition: {
+          schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [{ kind: 'component', id: 'records',
+            type: 'kn.record-list', componentVersion: '1.7.0', props: { collection: { $fill: 'collection' } }, slots: {}, events: {} }],
+        },
+      });
+    },
+  },
+
   // P2/15 and P2/07 add writable tenant CONFIG collections. Exercise their actual
   // ordinary record contracts in the generic P2/08 validator/graph jobs too.
   'global-picklists': {

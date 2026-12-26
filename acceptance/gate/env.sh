@@ -324,7 +324,7 @@ case "$suite" in
     admin_a; member; minimum; platform; tenant_b ;;
   kn-metadata-contract)
     export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1 KN_CONFIG_EXPORT_BIN="$KN_BIN"
-    admin_a; member ;;
+    admin_a; member; platform ;;
   kn-config)
     [[ -n "${GATE_TENANT_C:-}" ]] || die "kn-config needs tenant C (fixtures.sh with KN_PHASE=2)"
     export API_BASE_URL="$A_BASE" EMPTY_BASE_URL="$ORIGIN/$GATE_TENANT_C" KN_CONFIG_BIN="$KN_BIN"

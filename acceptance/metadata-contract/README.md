@@ -92,12 +92,15 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `API_BASE_URL` | a tenant's base URL through the edge (`<edge>/<tenant slug>`) | every case |
 | `API_TOKEN` | a user of that tenant on the System Administrator profile | every case |
 | `MEMBER_TOKEN` | a user of that tenant on the Standard User profile (no `VIEW_SETUP`) | `config-types.spec.ts › the config read API needs VIEW_SETUP` (skips without it) |
+| `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | the disposable stack platform API and admin bearer | read the effective `analytics.enabled` setting before testing a blocked declaration |
 | `KN_PHASE`, `KN_SLICES` | what the stack has built (above) | gating |
 
 Every collection a case makes is a new `acc_p208_…` (p2/08) or `acc_p210_…` (p2/10) user collection, deleted after its case or describe. The
 `setting-values` builder takes a tenant-scope setting the tenant has no value for and deletes the
 value it wrote; when every candidate has a value, the validator cases skip that type. One worker:
-the graph cases compare whole-tenant answers, so run the suite alone against its tenant.
+the graph cases compare whole-tenant answers, so run the suite alone against its tenant. The currency
+fixture deactivates its own unused code under p10/03 R11; the analytics fixture requires extraction
+to be disabled and verifies the declaration is blocked before deleting it.
 
 ## Running
 
@@ -107,6 +110,7 @@ From this folder, against a stack with p2/08:
 npm ci
 export API_BASE_URL=http://<kn edge>/<tenant slug> API_TOKEN=<tenant admin token>
 export MEMBER_TOKEN=<tenant Standard User token>
+export PLATFORM_BASE_URL=<platform API base> PLATFORM_TOKEN=<platform admin token>
 export KN_SLICES=p2/08          # on a stack with the slice; unset at the Phase 2 gate (KN_PHASE=2)
 npx playwright test
 npm run typecheck
