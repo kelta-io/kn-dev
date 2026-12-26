@@ -160,4 +160,4 @@ acceptance remain pending. No provider is enabled and public enrollment remains 
 
 ## Proposed signed enrollment security amendment
 
-See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review remains required. Public browser enrollment and provider enablement remain pending.
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment. Public browser enrollment and provider enablement remain pending.
