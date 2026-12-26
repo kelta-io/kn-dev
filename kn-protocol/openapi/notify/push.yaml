@@ -14,6 +14,14 @@ info:
     Android device through FCM HTTP v1 with the `fcm-service-account` credential (kn-dev spec p10/13 R40, R41). A device
     APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted.
 
+    Browser devices have a separate closed registration shape: `platform: web`, `appId`,
+    `keyVersion`, `locale`, and `subscription` with `endpoint`, `p256dh`, and `auth`. The signed
+    connected app must match the requested app. Browser enrollment is staged and returns
+    `409 PUSH_DISABLED` until the protected enrollment boundary and approved provider origins
+    are complete; no subscription is stored by this route yet. Existing browser metadata and
+    consent revocation are restricted to the signed active member and exact app, including
+    while push delivery is disabled. Responses contain no subscription material.
+
     Register, in this order: (1) spec p2/40's negotiation and write rules; (2) the attributes
     (`400` per field at its pointer, with the field's code: `unknown`, `required`, `type`, `enum`, `format` or `size`, from kn-protocol `errors.yaml`); (3) an `ACTIVE` user (`403` `FORBIDDEN`) of an `ACTIVE`
     tenant (`404` `TENANT_NOT_FOUND`); (4) `appId` in `native.apple.app-ids`, or for `platform: android` in `native.android.app-ids` (a sandbox
@@ -70,12 +78,12 @@ paths:
       operationId: listPushDevices
       x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
-      summary: The caller's own devices, newest first.
+      summary: The caller's own devices, oldest first. Browser devices are limited to the signed app.
       x-kn-caller: member
       x-kn-tree: {scope: self}
       responses:
         '200':
-          description: The caller's devices (at most 100).
+          description: The caller's devices (at most 100). Web responses contain keyVersion and omit native environment.
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/list' }

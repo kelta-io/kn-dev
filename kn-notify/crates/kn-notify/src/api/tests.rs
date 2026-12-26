@@ -535,6 +535,7 @@ impl Stack {
         let core_task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let mut definitions = crate::settings::definitions();
         definitions.push(public_base_url_definition());
+        definitions.extend(crate::test_smtp::egress_definitions());
         let layers = Layers {
             definitions,
             values: vec![
@@ -761,6 +762,241 @@ pub(crate) fn public_base_url_definition() -> kn_settings::Definition {
 pub(crate) fn public_body() -> Value {
     json!({"data":{"type":"email-messages","attributes":{"to":"ada@example.com","templateKey":"user.invite","variables":{"firstName":"Ada","actionUrl":"https://example.com/#SECRET-LINK"}}}})
 }
+#[sqlx::test(migrations = false)]
+async fn signed_browser_device_scope_and_disabled_enrollment(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const APP: &str = "kca_00000000000000000000000001";
+    const OTHER: &str = "kca_00000000000000000000000002";
+    const POINT: &str =
+        "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
+    let stack = Stack::new(pool, connect).await;
+    let (a, member) = (stack.core.a, stack.core.user_a);
+    let id = Uuid::now_v7();
+    let kid = vec![7u8; 16];
+    let mut envelope = b"KV\x02".to_vec();
+    envelope.extend_from_slice(&kid);
+    envelope.extend_from_slice(&[9u8; 28]);
+    let mut admin = stack.store.tdb.admin().await;
+    // A protected-row fixture intentionally has unreadable ciphertext: ownership metadata and
+    // consent withdrawal must never open the subscription. Core's vault tests exercise sealing.
+    sqlx::query("INSERT INTO notify.push_device(id,tenant_id,user_id,platform,environment,app_id,locale,web_revision,web_key_version,web_origin,web_public_key,web_endpoint_digest,web_envelope,web_kid) VALUES($1,$2,$3,'web','production',$4,'en-US',$5,'v1','https://app.example.test',$6,$7,$8,$9)")
+        .bind(id).bind(a).bind(member).bind(APP).bind(Uuid::now_v7()).bind(POINT).bind("a".repeat(43)).bind(&envelope).bind(&kid).execute(&mut admin).await.unwrap();
+    let peer = Uuid::now_v7();
+    let service = Uuid::now_v7();
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'peer@example.test','INTERNAL','ACTIVE',now()),($3,$2,NULL,'SERVICE','ACTIVE',now())")
+        .bind(peer).bind(a).bind(service).execute(&mut admin).await.unwrap();
+    let mut tx = kn_db::testing::predicate_only_tx(
+        &stack.store.db,
+        &stack.store.a,
+        kn_db::NodeBinding::root("test"),
+    )
+    .await
+    .unwrap();
+    assert!(push::store::web_member(&mut tx, peer).await.unwrap());
+    assert!(!push::store::web_member(&mut tx, service).await.unwrap());
+    assert!(
+        push::store::web_devices(&mut tx, peer, APP)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !push::store::unregister_web(&mut tx, peer, APP, id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !push::store::unregister_web(&mut tx, service, APP, id)
+            .await
+            .unwrap()
+    );
+    tx.rollback().await.unwrap();
+    let request = |method: Method, path: &str, tenant: Uuid, user: Uuid, app: &str| {
+        stack
+            .http
+            .request(method.clone(), format!("{}{}", stack.served.url, path))
+            .header("accept", "application/vnd.api+json")
+            .header("content-type", "application/vnd.api+json")
+            .header(
+                "kn-assertion",
+                stack.signer.for_request_with_app(
+                    AUDIENCE,
+                    tenant,
+                    user,
+                    method.as_str(),
+                    path,
+                    app,
+                ),
+            )
+    };
+    let list = "/alpha/api/notify/push-devices";
+    let response = request(Method::GET, list, a, member, APP)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let document = json_response(response).await;
+    assert_eq!(document["data"].as_array().unwrap().len(), 1);
+    let attributes = document["data"][0]["attributes"].as_object().unwrap();
+    assert_eq!(attributes.len(), 6);
+    assert_eq!(attributes["platform"], "web");
+    assert_eq!(attributes["appId"], APP);
+    assert_eq!(attributes["keyVersion"], "v1");
+    assert!(!document.to_string().contains(POINT));
+    for response in [
+        request(Method::GET, list, a, member, OTHER)
+            .send()
+            .await
+            .unwrap(),
+        stack
+            .request(Method::GET, list, a, member, AUDIENCE)
+            .send()
+            .await
+            .unwrap(),
+        request(
+            Method::GET,
+            "/beta/api/notify/push-devices",
+            stack.core.b,
+            stack.core.user_b,
+            APP,
+        )
+        .send()
+        .await
+        .unwrap(),
+    ] {
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_response(response).await["data"], json!([]));
+    }
+    let body = json!({"data":{"type":"push-devices","attributes":{"platform":"web","appId":APP,"keyVersion":"v1","locale":"en-US","subscription":{"endpoint":"https://push.example.test/capability-secret","p256dh":POINT,"auth":"AAAAAAAAAAAAAAAAAAAAAA"}}}});
+    let response = request(Method::POST, list, a, member, APP)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let refused = json_response(response).await;
+    assert_eq!(refused["errors"][0]["code"], "PUSH_DISABLED");
+    assert!(!refused.to_string().contains("capability-secret"));
+    let response = request(Method::POST, list, a, member, OTHER)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let response = stack
+        .request(Method::POST, list, a, member, AUDIENCE)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let guest = stack
+        .public(Method::POST, list, a)
+        .header("accept", "application/vnd.api+json")
+        .header("content-type", "application/vnd.api+json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
+    let wrong_method = stack
+        .http
+        .post(format!("{}{list}", stack.served.url))
+        .header("accept", "application/vnd.api+json")
+        .header("content-type", "application/vnd.api+json")
+        .header(
+            "kn-assertion",
+            stack
+                .signer
+                .for_request_with_app(AUDIENCE, a, member, "GET", list, APP),
+        )
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong_method.status(), StatusCode::UNAUTHORIZED);
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM notify.push_device WHERE tenant_id=$1")
+            .bind(a)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(count, 1, "disabled registration never writes");
+    let path = format!("{list}/{id}");
+    for response in [
+        request(Method::DELETE, &path, a, member, OTHER)
+            .send()
+            .await
+            .unwrap(),
+        stack
+            .request(Method::DELETE, &path, a, member, AUDIENCE)
+            .send()
+            .await
+            .unwrap(),
+        request(
+            Method::DELETE,
+            &path.replace("/alpha/", "/beta/"),
+            stack.core.b,
+            stack.core.user_b,
+            APP,
+        )
+        .send()
+        .await
+        .unwrap(),
+    ] {
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    sqlx::query("UPDATE public.platform_user SET status='INACTIVE' WHERE tenant_id=$1 AND id=$2")
+        .bind(a)
+        .bind(member)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    for response in [
+        request(Method::GET, list, a, member, APP)
+            .send()
+            .await
+            .unwrap(),
+        request(Method::DELETE, &path, a, member, APP)
+            .send()
+            .await
+            .unwrap(),
+        request(Method::POST, list, a, member, APP)
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap(),
+    ] {
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    sqlx::query("UPDATE public.platform_user SET status='ACTIVE' WHERE tenant_id=$1 AND id=$2")
+        .bind(a)
+        .bind(member)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(Method::DELETE, &path, a, member, APP)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(Method::DELETE, &path, a, member, APP)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    drop(admin);
+    stack.stop().await;
+}
+
 pub(crate) async fn json_response(response: reqwest::Response) -> Value {
     serde_json::from_str(&response.text().await.unwrap()).unwrap()
 }

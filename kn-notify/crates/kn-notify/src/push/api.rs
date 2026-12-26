@@ -82,6 +82,24 @@ fn device_resource(device: &store::Device, links: &LinkBuilder) -> Result<Value,
     }))
 }
 
+fn web_device_resource(
+    device: &store::WebDevice,
+    app_id: &str,
+    links: &LinkBuilder,
+) -> Result<Value, ApiError> {
+    let id = device.id.to_string();
+    Ok(json!({
+        "type": "push-devices",
+        "id": id,
+        "attributes": {
+            "platform": "web", "appId": app_id, "keyVersion": device.key_version,
+            "locale": device.locale, "createdAt": timestamp(device.created_us)?,
+            "updatedAt": timestamp(device.updated_us)?,
+        },
+        "links": {"self": links.path(&["notify", "push-devices", &id])},
+    }))
+}
+
 fn message_resource(message: &store::Message, links: &LinkBuilder) -> Result<Value, ApiError> {
     let id = message.id.to_string();
     let user = |id: Option<Uuid>| json!({"data": id.map(|id| json!({"type": "users", "id": id}))});
@@ -117,6 +135,93 @@ pub(crate) struct Registration {
     locale: String,
 }
 
+/// The closed browser shape. Subscription material is kept in redacted Secret wrappers.
+pub(crate) struct WebRegistration {
+    app_id: String,
+    key_version: String,
+    endpoint: Secret<String>,
+    p256dh: Secret<String>,
+    auth: Secret<String>,
+}
+
+pub(crate) enum RegistrationInput {
+    Native(Registration),
+    Web(WebRegistration),
+}
+
+fn web_registration(mut attributes: Map<String, Value>) -> Result<WebRegistration, ApiError> {
+    let app_id = text(&mut attributes, "appId")?;
+    let key_version = text(&mut attributes, "keyVersion")?;
+    let locale = text(&mut attributes, "locale")?;
+    let Some(Value::Object(mut subscription)) = attributes.remove("subscription") else {
+        return Err(invalid(
+            "subscription",
+            "type",
+            "A subscription object is required",
+        ));
+    };
+    if !attributes.is_empty() {
+        return Err(invalid(
+            "_record",
+            "unknown",
+            "Unsupported browser registration attribute",
+        ));
+    }
+    let read = |object: &mut Map<String, Value>, name: &str| match object.remove(name) {
+        Some(Value::String(value)) => Ok(Secret::new(value)),
+        _ => Err(invalid_at(
+            &format!("/data/attributes/subscription/{name}"),
+            "type",
+            "The subscription member must be a string",
+        )),
+    };
+    let endpoint = read(&mut subscription, "endpoint")?;
+    let p256dh = read(&mut subscription, "p256dh")?;
+    let auth = read(&mut subscription, "auth")?;
+    if !subscription.is_empty() {
+        return Err(invalid(
+            "subscription",
+            "unknown",
+            "Unsupported subscription member",
+        ));
+    }
+    if !core_vault::web_push::app_id(&app_id) {
+        return Err(invalid("appId", "format", "A connected app id is required"));
+    }
+    if !core_vault::web_push::version(&key_version) {
+        return Err(invalid(
+            "keyVersion",
+            "format",
+            "A valid key version is required",
+        ));
+    }
+    if !is_device_locale(&locale) {
+        return Err(invalid(
+            "locale",
+            "format",
+            "The locale must be a BCP 47 tag",
+        ));
+    }
+    if !core_vault::web_push::Subscription::valid_format(
+        endpoint.expose(),
+        p256dh.expose(),
+        auth.expose(),
+    ) {
+        return Err(invalid(
+            "subscription",
+            "format",
+            "The browser subscription is invalid",
+        ));
+    }
+    Ok(WebRegistration {
+        app_id,
+        key_version,
+        endpoint,
+        p256dh,
+        auth,
+    })
+}
+
 fn attributes(data: &mut Map<String, Value>) -> Result<Map<String, Value>, ApiError> {
     match data.remove("attributes") {
         Some(Value::Object(attributes)) => Ok(attributes),
@@ -133,7 +238,7 @@ fn text(attributes: &mut Map<String, Value>, name: &str) -> Result<String, ApiEr
     }
 }
 
-pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
+pub(crate) fn registration(bytes: &[u8]) -> Result<RegistrationInput, ApiError> {
     let mut data = body::resource_object(bytes, Target::Create("push-devices"))?;
     if let Some(name) = data
         .keys()
@@ -147,6 +252,9 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
     }
     let mut attributes = attributes(&mut data)?;
     let platform = text(&mut attributes, "platform")?;
+    if platform == "web" {
+        return web_registration(attributes).map(RegistrationInput::Web);
+    }
     let token = Secret::new(text(&mut attributes, "token")?);
     let environment = text(&mut attributes, "environment")?;
     let app_id = text(&mut attributes, "appId")?;
@@ -207,7 +315,7 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
             return Err(invalid(
                 "platform",
                 "enum",
-                "The platform must be apple or android",
+                "The platform must be apple, android or web",
             ));
         }
     }
@@ -220,13 +328,13 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<Registration, ApiError> {
             "The locale must be a BCP 47 tag",
         ));
     }
-    Ok(Registration {
+    Ok(RegistrationInput::Native(Registration {
         platform,
         token,
         environment,
         app_id,
         locale,
-    })
+    }))
 }
 
 /// `message-template.v1`'s locale: a BCP 47 tag whose language subtag is lower-case, `-` between
@@ -312,6 +420,108 @@ pub async fn web_push_key(
     response
 }
 
+fn browser_app(caller: &Caller) -> Option<&str> {
+    // The edge verifier only accepts the capp claim with amr=app.
+    caller
+        .app
+        .as_deref()
+        .filter(|app_id| core_vault::web_push::app_id(app_id))
+}
+
+async fn browser_member(tx: &mut kn_db::TenantTx<'_>, caller: &Caller) -> Result<(), ApiError> {
+    if !store::web_member(tx, caller.user)
+        .await
+        .map_err(|_| unavailable())?
+    {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "An active member is required for browser devices",
+        ));
+    }
+    Ok(())
+}
+
+fn web_enrollment_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "PUSH_DISABLED",
+        "Browser push enrollment is unavailable",
+    )
+}
+
+/// Staged signed enrollment admission. Provider resolution stays fail-closed, and even a future
+/// approved origin cannot enable writes until Core independently verifies the request-bound app
+/// assertion and audits the protected enrollment transaction.
+async fn admit_web_registration(
+    api: &Api,
+    caller: &Caller,
+    input: WebRegistration,
+) -> Result<Response, ApiError> {
+    if browser_app(caller) != Some(input.app_id.as_str()) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "PUSH_APP_UNKNOWN",
+            "The app must match the signed connected app",
+        )
+        .with_source(Source::Pointer("/data/attributes/appId".to_owned())));
+    }
+    if !caller.values.push_enabled() {
+        return Err(disabled());
+    }
+    let mut tx = tenant_tx(api, caller).await?;
+    browser_member(&mut tx, caller).await?;
+    tx.commit().await.map_err(|_| unavailable())?;
+    let policy = super::web_push::ProviderPolicy::production(
+        &api.settings
+            .platform()
+            .web_push_denied_cidrs()
+            .ok_or_else(unavailable)?,
+    )
+    .map_err(|_| unavailable())?;
+    if policy.origins().is_empty() {
+        return Err(web_enrollment_unavailable());
+    }
+    let egress = api.egress.as_deref().ok_or_else(unavailable)?;
+    policy
+        .enrollment(
+            egress,
+            input.endpoint.expose().clone(),
+            input.p256dh.expose().clone(),
+            input.auth.expose().clone(),
+        )
+        .await
+        .map_err(|error| match error {
+            super::web_push::Error::Destination => invalid(
+                "subscription",
+                "format",
+                "The Web Push destination was refused",
+            ),
+            _ => unavailable(),
+        })?;
+    let properties = api
+        .core()
+        .web_push_current(
+            caller.tenant_id.as_uuid(),
+            &input.app_id,
+            caller.values.core_timeout(),
+        )
+        .await
+        .map_err(|error| match error {
+            crate::core_client::VaultError::Unavailable => unavailable(),
+            crate::core_client::VaultError::Refused(_) => key_not_found(),
+        })?;
+    if properties.key_version != input.key_version {
+        return Err(invalid(
+            "keyVersion",
+            "format",
+            "The current key must be used to re-enroll",
+        ));
+    }
+    // Keep the protected enrollment boundary closed until the reviewed forwarding contract lands.
+    Err(web_enrollment_unavailable())
+}
+
 /// `GET /{slug}/api/notify/push-devices`: the caller's own devices.
 pub async fn list_devices(
     State(api): State<Arc<Api>>,
@@ -323,14 +533,38 @@ pub async fn list_devices(
     let result = async {
         let caller = api.caller_with(&parts, &slug, None).await?;
         let mut tx = tenant_tx(&api, &caller).await?;
-        let devices = store::devices(&mut tx, caller.user)
+        let native = store::devices(&mut tx, caller.user)
             .await
             .map_err(|_| unavailable())?;
-        tx.commit().await.map_err(|_| unavailable())?;
-        let data = devices
+        let mut entries = native
             .iter()
-            .map(|device| device_resource(device, &context.links))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|device| {
+                Ok((
+                    device.created_us,
+                    device.id,
+                    device_resource(device, &context.links)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, ApiError>>()?;
+        if let Some(app_id) = browser_app(&caller) {
+            browser_member(&mut tx, &caller).await?;
+            let web = store::web_devices(&mut tx, caller.user, app_id)
+                .await
+                .map_err(|_| unavailable())?;
+            for device in &web {
+                entries.push((
+                    device.created_us,
+                    device.id,
+                    web_device_resource(device, app_id, &context.links)?,
+                ));
+            }
+        }
+        tx.commit().await.map_err(|_| unavailable())?;
+        entries.sort_by_key(|(created, id, _)| (*created, *id));
+        let data: Vec<_> = entries
+            .into_iter()
+            .map(|(_, _, resource)| resource)
+            .collect();
         Ok::<_, ApiError>(json!({
             "data": data,
             "links": {"self": context.links.path(&["notify", "push-devices"])},
@@ -353,7 +587,12 @@ pub async fn register_device(
     let context = context(&parts, &slug);
     let result = async {
         let caller = api.caller_with(&parts, &slug, None).await?;
-        let input = registration(&bytes(body, caller.values.body_bytes()).await?)?;
+        let input = match registration(&bytes(body, caller.values.body_bytes()).await?)? {
+            RegistrationInput::Native(input) => input,
+            RegistrationInput::Web(input) => {
+                return admit_web_registration(&api, &caller, input).await;
+            }
+        };
         // Kn-dev spec p10/15 R30 b: the platform's list or the workspace's own.
         let known = caller.values.registration_app_ids(&input.platform);
         if !known.iter().any(|id| id == &input.app_id) {
@@ -419,9 +658,20 @@ pub async fn delete_device(
         let caller = api.caller_with(&parts, &slug, None).await?;
         let id = Uuid::parse_str(&id).map_err(|_| device_not_found())?;
         let mut tx = tenant_tx(&api, &caller).await?;
+        let app = browser_app(&caller);
+        if app.is_some() {
+            browser_member(&mut tx, &caller).await?;
+        }
         let deleted = store::unregister(&mut tx, caller.user, id)
             .await
             .map_err(|_| unavailable())?;
+        let deleted = if !deleted && let Some(app_id) = app {
+            store::unregister_web(&mut tx, caller.user, app_id, id)
+                .await
+                .map_err(|_| unavailable())?
+        } else {
+            deleted
+        };
         tx.commit().await.map_err(|_| unavailable())?;
         if deleted {
             Ok(())
@@ -739,11 +989,45 @@ mod tests {
     }
 
     #[test]
+    fn browser_registration_is_closed_and_validates_material() {
+        let sample = json!({"platform":"web","appId":"kca_00000000000000000000000001","keyVersion":"v1","locale":"en-US","subscription":{"endpoint":"https://push.example.test/token","p256dh":"BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU","auth":"AAAAAAAAAAAAAAAAAAAAAA"}});
+        assert!(matches!(
+            registration(&device_body(sample.clone())),
+            Ok(RegistrationInput::Web(_))
+        ));
+        for (field, bad) in [
+            ("token", json!("secret")),
+            ("environment", json!("production")),
+            ("appId", json!("not-app")),
+            ("keyVersion", json!("space value")),
+            ("locale", json!("en_US")),
+        ] {
+            let mut attributes = sample.clone();
+            attributes[field] = bad;
+            assert!(registration(&device_body(attributes)).is_err(), "{field}");
+        }
+        for (field, bad) in [
+            ("endpoint", json!("https://user@push.example.test/token")),
+            ("endpoint", json!("https://127.0.0.1/token")),
+            ("endpoint", json!("https://push.example.test:444/token")),
+            ("p256dh", json!("bad")),
+            ("auth", json!("bad")),
+            ("extra", json!(true)),
+        ] {
+            let mut attributes = sample.clone();
+            attributes["subscription"][field] = bad;
+            assert!(registration(&device_body(attributes)).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn a_registration_keeps_the_locale_as_sent() {
         for locale in ["en-US", "pt-BR", "zh-Hant-TW", "de"] {
             let mut attributes = good();
             attributes["locale"] = json!(locale);
-            let Ok(registration) = registration(&device_body(attributes)) else {
+            let Ok(RegistrationInput::Native(registration)) =
+                registration(&device_body(attributes))
+            else {
                 unreachable!("{locale} must be accepted")
             };
             assert_eq!(registration.locale, locale);
