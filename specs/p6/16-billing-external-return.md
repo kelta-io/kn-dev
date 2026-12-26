@@ -60,6 +60,21 @@ Craig approved a single exact admin-approved external return origin (choice A) w
 
 ## 4. Test map and gate
 
+The Phase 6 gate group `billing-external-return` is selected only after the independently reviewed
+kn-billing 0.6.0 (or later compatible) release is pinned. Its seven black-box cases in
+`acceptance/modules/tests/billing-external-return.spec.ts` exercise the exact installed version,
+schema, module settings audit, default shell and external member routes, permission and cross-tenant
+refusals, provider form fields, idempotent retries and profile/app retirement. The group also
+runs the 53 expected billing conformance checks against the isolated conformance twin. The gate-only runner
+capture proxy forwards billing's Stripe operations to the existing stripe-mock. It is transparent
+unless the suite arms it, then records only session return URL fields and a digest of the checkout
+idempotency key; for the test it models Stripe's same-key replay and different-parameters refusal
+in front of the stateless mock. It has no production route, upstream selection, or raw credential
+evidence. The Phase 4/5 lists count the new cases as later-phase cases and exclude them by rule.
+The Phase 5 matching-release prerequisite remains unchanged. A passing module or synthetic proxy
+test does not count as a production-rehearsal or external customer-browser gate.
+
+
 | Rules | Proposed tests |
 |---|---|
 | R1/R2/R3 | `kn_billing::routes::tests::{shell_defaults_unchanged,approved_external_profile,unknown_or_disabled_profile,invalid_origin_or_plain_path,legacy_absolute_url_rejected}` incl. port/userinfo/IP/path/encoded/authority/wildcards, unknown setting keys, no signed claim, settings change. Package settings schema tests. |

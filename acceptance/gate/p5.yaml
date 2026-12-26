@@ -64,7 +64,7 @@ suites:                                # in run order
   - { id: kn-automation, dir: acceptance/automation, cases: 516, timeout: 3600 }
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
-  - { id: kn-modules, dir: acceptance/modules, cases: 334, timeout: 3600 }
+  - { id: kn-modules, dir: acceptance/modules, cases: 341, timeout: 3600 }
   # The conformance kit against each module target (spec p4/15 C7, D3): the stub's main and
   # wasm-only versions and kn-billing, each started to trust the kit. The count is the sum of the
   # targets' expected passes (acceptance/modules/conformance/*.json): 56 + 5 + 50, plus 3 + 0 + 3 for the principal-token checks (sdk-rust v0.47.0).
