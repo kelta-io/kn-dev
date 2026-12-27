@@ -169,6 +169,7 @@ struct SignedInScreen: View {
     @State private var session: WorkspaceSession?
     /// The switcher's list, read each time the user menu opens (kn-dev spec p9/13 R21, R23).
     @State private var assignments: AssignmentMenu?
+    @State private var assignmentsReady = false
     @State private var showsAllPlaces = false
 
     var body: some View {
@@ -178,7 +179,7 @@ struct SignedInScreen: View {
             {
                 // R59: an app older than the server's minimum does nothing else.
                 UpdateRequiredScreen()
-            } else if let session, session.manifest != nil {
+            } else if let session, session.manifest != nil, assignmentsReady {
                 WorkspaceChrome(
                     session: session,
                     homeTitle: String(localized: "shell.native.home"),
@@ -210,6 +211,7 @@ struct SignedInScreen: View {
         .onChange(of: model.bindings[workspace]) { _, _ in
             // A switch in place (kn-dev spec p9/13 R20): the session restarts under the new binding.
             assignments = nil
+            assignmentsReady = false
             Task {
                 try? await session?.restart()
                 await readAssignments()
@@ -247,6 +249,8 @@ struct SignedInScreen: View {
     private func start() async {
         session?.stop()
         session = nil
+        assignments = nil
+        assignmentsReady = false
         let open = openURL
         while !Task.isCancelled {
             if let made = await model.workspaceSession(workspace, toasts: toasts, openURL: { open($0) }) {
@@ -365,23 +369,35 @@ struct SignedInScreen: View {
             }
         }
         .onAppear {
-            Task { assignments = await session.readAssignments() }
+            guard assignmentsReady else { return }
+            Task {
+                let loaded = await session.readAssignments()
+                guard self.session === session else { return }
+                assignments = loaded
+            }
         }
     }
 
     /// Reads the switcher's list when the workspace's user menu offers `shell.switch-assignment`
     /// (kn-dev spec p9/13 R21): once the session starts and after each switch, so the rows are
-    /// there when the menu opens. On macOS a `Menu` is an `NSMenu` built at the moment it opens,
-    /// so a list read only on open came too late for that open (`SignInTests.testSwitchInPlace`).
+    /// ready before the home chrome appears. macOS builds its `NSMenu` when it opens, so a list
+    /// still being read at that moment cannot supply rows to that open (`SignInTests.testSwitchInPlace`).
     /// Opening the menu reads it again.
     private func readAssignments() async {
-        guard let session, let manifest = session.manifest else { return }
-        let offered = manifest.userMenus.flatMap(\.items).contains { row in
+        guard let session else { return }
+        let offered = session.manifest?.userMenus.flatMap(\.items).contains { row in
             if case let .action(_, _, _, action) = row { return action == "shell.switch-assignment" }
             return false
+        } ?? false
+        let loaded: AssignmentMenu?
+        if offered {
+            loaded = await session.readAssignments()
+        } else {
+            loaded = nil
         }
-        guard offered else { return }
-        assignments = await session.readAssignments()
+        guard self.session === session, !Task.isCancelled else { return }
+        assignments = loaded
+        assignmentsReady = true
     }
 
     /// A switch to `id`, one the menu read from `GET /api/me/org-assignments` (p9/13 R23); a
