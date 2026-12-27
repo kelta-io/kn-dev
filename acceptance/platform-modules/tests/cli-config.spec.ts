@@ -7,6 +7,8 @@ import path from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
+import { admin, call } from '../support/api';
 import { configDir, firstError, login, run, type Run } from '../support/cli';
 import { forSlice } from '../support/slices';
 
@@ -203,11 +205,12 @@ test.describe('P5.20 kelta config commands', forSlice('p5/20'), () => {
     }
   });
 
-  test('delete shows the cascade and removes the item', async () => {
+  test('delete shows the cascade and removes the item', async ({ request }) => {
     const collection = unique('acc_cli_c');
+    const idPrefix = packagePrefix(await packagePrefixes(request, admin, call, [collection]), collection);
     try {
       expect(
-        (await kelta(['config', 'collections', 'apply', '-f', file(collection, { name: collection, displayName: collection }), '--yes'])).status,
+        (await kelta(['config', 'collections', 'apply', '-f', file(collection, { name: collection, displayName: collection, idPrefix }), '--yes'])).status,
       ).toBe(0);
       expect(
         (await kelta(['config', 'fields', 'apply', '-f', file(`${collection}-f`, { collectionId: collection, name: 'title', fieldType: 'STRING', displayName: 'title' }), '--yes']))
@@ -246,11 +249,12 @@ test.describe('P5.20 kelta config commands', forSlice('p5/20'), () => {
     }
   });
 
-  test('an admin round trip: collection, field, validation rule, a refused record, delete', async () => {
+  test('an admin round trip: collection, field, validation rule, a refused record, delete', async ({ request }) => {
     const collection = unique('acc_cli_r');
+    const idPrefix = packagePrefix(await packagePrefixes(request, admin, call, [collection]), collection);
     try {
       expect(
-        (await kelta(['config', 'collections', 'apply', '-f', file(collection, { name: collection, displayName: collection }), '--yes'])).status,
+        (await kelta(['config', 'collections', 'apply', '-f', file(collection, { name: collection, displayName: collection, idPrefix }), '--yes'])).status,
       ).toBe(0);
       expect(
         (await kelta(['config', 'fields', 'apply', '-f', file(`${collection}-f`, { collectionId: collection, name: 'title', fieldType: 'STRING', displayName: 'title' }), '--yes']))

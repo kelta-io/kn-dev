@@ -9,8 +9,9 @@
  */
 import { expect, test } from '@playwright/test';
 import { admin, call, resourcesOf } from '../support/api';
+import { forSlice } from '../support/slices';
 
-test.describe('P10.13 providers and receipts', () => {
+test.describe('P10.13 providers and receipts', forSlice('p10/13'), () => {
   test.skip(!process.env.NOTIFY_CHANNEL_STAND_INS, 'needs the Phase 10 connector stand-in (NOTIFY_CHANNEL_STAND_INS=1)');
 
   test('a failing first provider moves the next attempt to the second (R5, R7)', async ({ request }) => {
