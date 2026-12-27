@@ -587,9 +587,13 @@ impl TenantAuthorization {
         if self.snapshots.revalidate_complete(ticket, head) {
             return Ok(true);
         }
-        // A mismatch is not permission to reuse an old bundle. The existing full build
-        // captures its own ticket and publishes only complete authoritative SQL inputs.
-        self.rebuild(scope).await
+        // A mismatch is not permission to reuse an old bundle. Only the first complete value
+        // of a tenant may be reticketed, after a fresh same-head read within the same epoch.
+        if !self.snapshots.has_installed(scope.id()) {
+            self.build_candidate(scope, ticket, true).await
+        } else {
+            self.rebuild(scope).await
+        }
     }
 
     /// Loads and validates one complete bundle. An invalidation during either await or pure
@@ -607,6 +611,15 @@ impl TenantAuthorization {
     /// a closed tenant, [`Self::refresh`]'s on an open one. `false` when the ticket went stale
     /// (an invalidation or a loss since) or the tenant is not routable.
     async fn build(&self, scope: &TenantScope, ticket: crate::snapshot::BuildTicket) -> Result<bool, Refused> {
+        self.build_candidate(scope, ticket, false).await
+    }
+
+    async fn build_candidate(
+        &self,
+        scope: &TenantScope,
+        ticket: crate::snapshot::BuildTicket,
+        initial_delivery: bool,
+    ) -> Result<bool, Refused> {
         #[cfg(any(test, feature = "testing"))]
         {
             let hook = self.mid_build.lock().ok().and_then(|slot| slot.clone());
@@ -662,25 +675,61 @@ impl TenantAuthorization {
         }
         let edge = PolicyDocument::compile(&input, version)?;
         let guests = compiled.guest_enabled();
-        let published = self.snapshots.publish_complete(
-            ticket,
-            version,
-            Bundle {
-                compiled,
-                input,
-                metadata,
-                edge,
-                fields,
-                served: served
-                    .into_iter()
-                    .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
-                    .collect(),
-            },
-        );
+        let bundle = Bundle {
+            compiled,
+            input,
+            metadata,
+            edge,
+            fields,
+            served: served
+                .into_iter()
+                .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
+                .collect(),
+        };
+        let published = if initial_delivery {
+            self.publish_initial_delivery(scope, ticket, version, Arc::new(bundle))
+                .await?
+        } else {
+            self.snapshots.publish_complete(ticket, version, bundle)
+        };
         if published && let Ok(mut seen) = self.guests_seen.lock() {
             seen.insert(scope.id(), guests);
         }
         Ok(published)
+    }
+
+    /// During a tenant's first committed seed burst, local and broadcast observations can
+    /// supersede a compiled candidate at the same revision. Retry publication at most three
+    /// times, obtaining a new barrier before each authoritative head read. No initial candidate
+    /// crosses follower loss, a different durable revision, or a competing installation.
+    async fn publish_initial_delivery(
+        &self,
+        scope: &TenantScope,
+        mut ticket: crate::snapshot::BuildTicket,
+        version: MetadataVersion,
+        bundle: Arc<Bundle>,
+    ) -> Result<bool, Refused> {
+        let mut observed_head = version.generation;
+        for _ in 0..3 {
+            if self
+                .snapshots
+                .publish_initial_complete(ticket, version, observed_head, Arc::clone(&bundle))
+            {
+                return Ok(true);
+            }
+            let Some(next) = self.snapshots.begin_initial_retry(ticket, version.generation) else {
+                return Ok(false);
+            };
+            let (head, status) = crate::loader::head(&self.db, scope).await?;
+            if head != version.generation || !status.is_routable() {
+                return Ok(false);
+            }
+            ticket = next;
+            observed_head = head;
+        }
+        Ok(self
+            .snapshots
+            .publish_initial_complete(ticket, version, observed_head, bundle))
     }
 
     /// Binds the source of the reference data a bundle's formulas compile against (once, in `main()`).
