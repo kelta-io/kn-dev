@@ -13,6 +13,7 @@
  *   KEYCLOAK_ADMIN, KEYCLOAK_ADMIN_PASSWORD  Keycloak's master-realm admin (local-only literals)
  * plus the suite's OIDC_*, API_*, TENANT_B_* and ALLOW_MUTATION.
  */
+import { storedId } from '../../support/wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
@@ -399,9 +400,9 @@ export function confirmForm(page: Page): Form | null {
 // Federated identities and audit
 // ---------------------------------------------------------------------------------------------
 
-/** `GET I/federated-identities?filter[user]=<id>`. */
+/** The p5/06 identity list uses the stored user UUID. */
 export async function identitiesOf(request: APIRequestContext, userId: string, client: Client = admin(), issuer: string = env.issuer): Promise<Json[]> {
-  const listed = await api(request, 'GET', `${issuer}/federated-identities?filter[user]=${encodeURIComponent(userId)}`, undefined, { ...client, base: '' });
+  const listed = await api(request, 'GET', `${issuer}/federated-identities?filter[user]=${encodeURIComponent(storedId('usr', userId))}`, undefined, { ...client, base: '' });
   expect(listed.status, show(listed)).toBe(200);
   return rows(listed);
 }

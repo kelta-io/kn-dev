@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { GATE_DIR } from "../lib/list.mjs";
 import { probeLine } from "../lib/run.mjs";
 import { tempDir } from "./helpers.mjs";
+import { wire } from "../../support/wire.ts";
 
 const run = promisify(execFile);
 const MODULES = path.join(GATE_DIR, "..", "modules");
@@ -267,6 +268,18 @@ esac`);
       return { PATH: `${bin}:${process.env.PATH}`, COMPOSE: path.join(bin, "compose"), TENANT_ID: TENANT, TENANT_SLUG: "gate-a", log };
     }
 
+    test("decodes the gate's typed tenant ID before seeding the native kit", async () => {
+      const dir = tempDir("kn-conformance-");
+      const env = { ...kit(dir), ...twinStack(dir), TENANT_ID: wire("tnt", TENANT) };
+      const result = await probe(env, PROBE_P5);
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      for (const target of ["kn-mcp", "kn-observability"]) {
+        const seeded = path.join(dir, `seeded-kn-conformance-${target}`);
+        const fixtures = JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8"));
+        assert.deepEqual(fixtures.tenant, { id: TENANT, slug: "gate-a" });
+      }
+    });
+
     test("recreates each twin, seeds its manifest copy and fixtures with tenant A, and runs the kit natively on the kit's issuer", async () => {
       const dir = tempDir("kn-conformance-");
       const env = { ...kit(dir), ...twinStack(dir) };
@@ -295,6 +308,7 @@ esac`);
       for (const [stack, extra, why] of [
         [{ up: 1 }, {}, /kn-mcp-conformance is not ready/],
         [{}, { TENANT_ID: "" }, /set TENANT_ID/],
+        [{}, { TENANT_ID: wire("usr", TENANT) }, /TENANT_ID is not a tenant id/],
       ]) {
         const dir = tempDir("kn-conformance-");
         const result = await probe({ ...kit(dir), ...twinStack(dir, stack), ...extra, TARGETS: "kn-mcp" }, path.join(MODULES, "conformance.sh"));

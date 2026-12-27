@@ -6,6 +6,7 @@
  * as each token reaches it. One worker runs the file in order (playwright.config.ts). Each case
  * creates its own apps and deletes them.
  */
+import { storedId, wire } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import {
   api,
@@ -215,7 +216,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
 
   test('a machine app has a SERVICE principal the users API cannot change', async ({ request }) => {
     const created = await app(request);
-    const principalId = String(created.attributes.principalId);
+    const principalId = wire('usr', String(created.attributes.principalId));
     const user = await api(request, env.adminToken, 'GET', `/api/users/${principalId}`);
     expect(user.status, show(user)).toBe(200);
     expect(resourceOf(user).attributes).toMatchObject({ userType: 'SERVICE', status: 'ACTIVE' });
@@ -240,7 +241,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     expect(value).toMatch(SECRET);
     expect(resource.attributes.hint).toBe(value.slice(-4));
     expect(Date.parse(String(resource.attributes.expiresAt))).toBeGreaterThan(Date.now());
-    const list = await identity(request, env.adminToken, 'GET', `/connected-app-secrets?filter[connectedApp]=${created.id}`);
+    const list = await identity(request, env.adminToken, 'GET', `/connected-app-secrets?filter[connectedApp]=${storedId('coa', created.id)}`);
     expect(list.status, show(list)).toBe(200);
     expect(resourcesOf(list).map((r) => r.id)).toContain(resource.id);
     const one = await identity(request, env.adminToken, 'GET', `/connected-app-secrets/${resource.id}`);
@@ -337,7 +338,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     expect(Number(claims.exp) - Number(claims.iat)).toBe(600);
     const me = await api(request, String(answer.json.access_token), 'GET', '/api/me');
     expect(me.status, show(me)).toBe(200);
-    expect(resourceOf(me).id).toBe(created.attributes.principalId);
+    expect(resourceOf(me).id).toBe(wire('usr', String(created.attributes.principalId)));
   });
 
   test('client_secret_post works too', async ({ request }) => {
@@ -405,7 +406,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
         data: { type: granted.name, attributes: { label: 'by the app' } },
       });
       expect(written.status, show(written)).toBe(201);
-      expect(relatedId(resourceOf(written), 'createdBy') ?? resourceOf(written).attributes.createdBy).toBe(created.attributes.principalId);
+      expect(relatedId(resourceOf(written), 'createdBy') ?? resourceOf(written).attributes.createdBy).toBe(wire('usr', String(created.attributes.principalId)));
       expect((await api(request, token, 'GET', `/api/${granted.name}`)).status).toBe(200);
       expect((await api(request, token, 'GET', `/api/${other.name}`)).status).toBe(403);
       expect((await api(request, token, 'POST', `/api/${other.name}`, { data: { type: other.name, attributes: { label: 'x' } } })).status).toBe(403);
@@ -512,12 +513,12 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     const [grant] = await grantsOf(request, created);
     const at = (path: string) => reach(`${otherIssuer as string}${path}`, otherIssuer as string);
     const body = {
-      data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: created.id } } } },
+      data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', created.id) } } } },
     };
     expect((await jsonApi(request, at('/connected-app-secrets'), otherToken, 'POST', body)).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-secrets/${secretId}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-secrets/${secretId}`), otherToken, 'DELETE')).status).toBe(404);
-    expect((await jsonApi(request, at(`/connected-app-grants?filter[connectedApp]=${created.id}`), otherToken, 'GET')).status).toBe(404);
+    expect((await jsonApi(request, at(`/connected-app-grants?filter[connectedApp]=${storedId('coa', created.id)}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-grants/${grant.id}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-grants/${grant.id}`), otherToken, 'DELETE')).status).toBe(404);
     expect((await grantsOf(request, created, true)).map((g) => g.id), 'the grant is still live').toContain(grant.id);
@@ -532,7 +533,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     expect(await refusedSoon(request, token)).toBe(401);
     const refused = await until(() => machineTokenRequest(request, clientIdOf(created), value), (a) => a.status === 401);
     expect(refused.json.error).toBe('invalid_client');
-    const principal = await api(request, env.adminToken, 'GET', `/api/users/${String(created.attributes.principalId)}`);
+    const principal = await api(request, env.adminToken, 'GET', `/api/users/${wire('usr', String(created.attributes.principalId))}`);
     expect(principal.status, show(principal)).toBe(200);
     expect(resourceOf(principal).attributes.status).toBe('INACTIVE');
   });

@@ -5,6 +5,7 @@
  * KEYCLOAK_URL. Kelta Next only. Internal rules (each ID token check, the JWKS cache, the
  * capability's binding, discovery's checks in order) are kn-identity and kn-core integration tests.
  */
+import { storedId } from '../../support/wire';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { expectNoCode } from '../../support/no-code';
 import {
@@ -265,7 +266,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       expect(run.code, `a code; the callback answered ${run.callback.status}: ${run.callback.text.slice(0, 200)}`).not.toBeNull();
       const tokens = await redeem(request, run.code as URL, run.start.auth.verifier);
       const token = claims(String(tokens.access_token));
-      expect(token.sub).toBe(user.id);
+      expect(token.sub).toBe(storedId('usr', user.id));
       expect(token.tenant_id).toBeDefined();
       // The provider's own tokens never reach the client.
       expect(JSON.stringify(tokens)).not.toContain(keycloak.issuerOrigin);
@@ -383,7 +384,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       await kc.changeEmail(realm, account, uniqueEmail('changed'));
       const again = await signsIn(playwright, kc, p, account);
       expect(again.run.code).not.toBeNull();
-      expect(claims(String((await redeem(request, again.run.code as URL, again.run.start.auth.verifier)).access_token)).sub).toBe(user.id);
+      expect(claims(String((await redeem(request, again.run.code as URL, again.run.start.auth.verifier)).access_token)).sub).toBe(storedId('usr', user.id));
     });
 
     test('an unverified email never links', async ({ playwright, request }) => {
@@ -521,7 +522,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const { kc, p, user, account } = await linked(playwright, request);
       await signsIn(playwright, kc, p, account);
       const [link] = await identitiesOf(request, user.id);
-      const listed = await api(request, 'GET', `${env.issuer}/federated-identities?filter[user]=${user.id}`, undefined, { ...member(), base: '' });
+      const listed = await api(request, 'GET', `${env.issuer}/federated-identities?filter[user]=${storedId('usr', user.id)}`, undefined, { ...member(), base: '' });
       // A refusal of core's FEDERATED_IDENTITY admission lists nothing (kn-dev spec p9/07 R25).
       expect(listed.status, JSON.stringify(listed.body)).toBe(200);
       expect((listed.body as { data?: unknown[] }).data ?? [], 'no link of another user is listed').toEqual([]);

@@ -11,6 +11,7 @@
  * OIDC_ISSUER; the session and deactivation case needs SESSION_TOKEN, SESSION_CLIENT_ID and
  * OIDC_ISSUER. Each skips without them.
  */
+import { storedId } from '../../support/wire';
 import type { APIRequestContext } from '@playwright/test';
 
 import type { ModuleFixture } from '../../modules/support/module-fixture.mjs';
@@ -248,7 +249,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const { header, claims } = decodeJwt(token);
 
       expect(header.typ).toBe('at+jwt');
-      expect(claims).toMatchObject({ sub: callerId, act: { sub: target.principalId }, auth_method: 'delegated', client_id: 'kn-module-host' });
+      expect(claims).toMatchObject({ sub: storedId('usr', callerId), act: { sub: storedId('usr', target.principalId) }, auth_method: 'delegated', client_id: 'kn-module-host' });
       expect(Object.keys(claims.act as Json)).toEqual(['sub']);
       expect(claims).not.toHaveProperty('email');
       expect(claims).not.toHaveProperty('preferred_username');
@@ -260,7 +261,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const assertion = decodeJwt(assertionOf(received)).claims;
       expect(assertion.ath).toBe(athOf(token));
       // spec p4/02 C8: `caller` is `{sub, user_type, source}`
-      expect(isRecord(assertion.caller) && assertion.caller.sub).toBe(callerId);
+      expect(isRecord(assertion.caller) && assertion.caller.sub).toBe(storedId('usr', callerId));
       expect(isRecord(assertion.route) && assertion.route.actsFor).toBe('caller');
 
       const own = admin.token ?? '';
@@ -278,7 +279,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       target = await installActing(request, moduleFixture, 'p501-plain');
       const received = await callRoute(request, admin, target, PLAIN);
       const { claims } = decodeJwt(accessTokenOf(received));
-      expect(claims).toMatchObject({ sub: target.principalId, auth_method: 'service' });
+      expect(claims).toMatchObject({ sub: storedId('usr', target.principalId), auth_method: 'service' });
       expect(claims).not.toHaveProperty('act');
       const route = decodeJwt(assertionOf(received)).claims.route;
       expect(isRecord(route) ? (route.actsFor ?? null) : null).toBeNull();
@@ -407,7 +408,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const event = resourcesOf(events).find(throughModule);
       expect(event?.attributes.actorType).toBe('user');
       expect(event === undefined ? null : relatedId(event, 'actor')).toBe(callerId);
-      expect(JSON.stringify(event?.attributes.details ?? {})).toContain(installId);
+      expect(JSON.stringify(event?.attributes.details ?? {})).toContain(storedId('tmo', installId));
       // no entry holds the token
       expect(JSON.stringify(events.body).includes(token)).toBe(false);
     } finally {
@@ -457,7 +458,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const calls = routeCallsOf(target.space, '/feed');
       expect(calls.length).toBeGreaterThan(0);
       const { claims } = decodeJwt(accessTokenOf(calls[calls.length - 1]));
-      expect(claims).toMatchObject({ auth_method: 'delegated', act: { sub: target.principalId }, source: { type: 'pat', id: pat.id } });
+      expect(claims).toMatchObject({ auth_method: 'delegated', act: { sub: storedId('usr', target.principalId) }, source: { type: 'pat', id: storedId('pat', pat.id) } });
     } finally {
       if (patId !== null) await call(request, admin, 'DELETE', `/api/me/tokens/${patId}`);
       await uninstall(request, admin, target);
@@ -474,7 +475,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       patId = pat.id;
       const { token, client } = await delegatedFor(request, pat.client, target);
       const source = decodeJwt(token).claims.source;
-      expect(source).toMatchObject({ type: 'pat', id: pat.id });
+      expect(source).toMatchObject({ type: 'pat', id: storedId('pat', pat.id) });
       expect(await meStatus(request, client, 200, 0)).toBe(200);
 
       const revoked = await call(request, admin, 'DELETE', `/api/me/tokens/${pat.id}`);
@@ -504,7 +505,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       expect(decodeJwt(fromSession.token).claims.source).toMatchObject({ type: 'access-token' });
       const pat = await patOf(request, disposable.client);
       const fromPat = await delegatedFor(request, pat.client, target);
-      expect(decodeJwt(fromPat.token).claims.source).toMatchObject({ type: 'pat', id: pat.id });
+      expect(decodeJwt(fromPat.token).claims.source).toMatchObject({ type: 'pat', id: storedId('pat', pat.id) });
 
       // RFC 7009: revoking the session's access token revokes its grant
       const revoked = await request.post(`${issuer}/oauth2/revoke`, {

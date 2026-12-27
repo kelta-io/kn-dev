@@ -5,6 +5,7 @@
  * through KEYCLOAK_URL. Kelta Next only. Internal rules (core's route and its checks in order, the
  * receipt, the claims kn-identity sends) are kn-core and kn-identity integration tests.
  */
+import { storedId } from '../../support/wire';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { expectNoCode } from '../../support/no-code';
 import { adminForMutation, Browser, createUser, retireUser, uniqueEmail, type TestUser } from '../support/auth';
@@ -155,7 +156,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       expect(attrs(user).lastLoginAt).toBeTruthy();
       expect(profileOf(user)).toBe(await profileId(request, 'Minimum Access'));
       const token = claims(String((await redeem(request, run.code as URL, run.start.auth.verifier)).access_token));
-      expect(token.sub).toBe(String(user.id));
+      expect(token.sub).toBe(storedId('usr', String(user.id)));
       const mailpit = process.env.MAILPIT_URL;
       if (mailpit !== undefined && mailpit !== '') {
         const search = await request.get(`${mailpit.replace(/\/+$/, '')}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`, { failOnStatusCode: false });
@@ -178,7 +179,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       const first = await created(request, undo, email);
       const again = await signsIn(playwright, kc, p, account);
       expect(again.code).not.toBeNull();
-      expect(claims(String((await redeem(request, again.code as URL, again.start.auth.verifier)).access_token)).sub).toBe(String(first.id));
+      expect(claims(String((await redeem(request, again.code as URL, again.start.auth.verifier)).access_token)).sub).toBe(storedId('usr', String(first.id)));
       expect(await usersWith(request, email)).toHaveLength(1);
     });
 
@@ -348,7 +349,7 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
       expect(activated.status, show(activated)).toBe(200);
       const run = await signsIn(playwright, kc, p, account);
       expect(run.code).not.toBeNull();
-      expect(claims(String((await redeem(request, run.code as URL, run.start.auth.verifier)).access_token)).sub).toBe(String(user.id));
+      expect(claims(String((await redeem(request, run.code as URL, run.start.auth.verifier)).access_token)).sub).toBe(storedId('usr', String(user.id)));
     });
   });
 

@@ -6,6 +6,7 @@
  * Internal rules (the failure floor's interval, grant holders, MFA users, the signup cap, core's
  * signup routes, the challenge's vectors) are kn-identity and kn-core tests.
  */
+import { storedId } from '../../support/wire';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { Browser, uniqueEmail } from '../support/auth';
 import { appBody, createApp, deleteApp, clientIdOf, patchApp, postApp, refusedSoon } from '../support/connected-apps';
@@ -238,7 +239,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       expect(tokens.headers['cache-control'] ?? '').toContain('no-store');
       expect(typeof tokens.json.refresh_token).toBe('string');
       const access = decodeJwt(String(tokens.json.access_token)).claims;
-      expect(access).toMatchObject({ sub: user.id, user_type: 'PORTAL', auth_method: 'app', client_id: clientIdOf(portal) });
+      expect(access).toMatchObject({ sub: storedId('usr', user.id), user_type: 'PORTAL', auth_method: 'app', client_id: clientIdOf(portal) });
       const id = decodeJwt(String(tokens.json.id_token)).claims;
       expect(id.nonce).toBe(asked.nonce);
       expect(id.sid).toBeUndefined();
@@ -371,7 +372,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       expect(typeof before.signupPendingUntil).toBe('string');
       const tokens = await redeemCode(request, clientIdOf(portal), mail.code, asked.verifier);
       expect(tokens.status, JSON.stringify(tokens.json)).toBe(200);
-      expect(decodeJwt(String(tokens.json.access_token)).claims).toMatchObject({ sub: pendingId, user_type: 'PORTAL' });
+      expect(decodeJwt(String(tokens.json.access_token)).claims).toMatchObject({ sub: storedId('usr', pendingId), user_type: 'PORTAL' });
       const after = attrs((await userByEmail(request, email)) as Json);
       expect(after.status).toBe('ACTIVE');
       expect(typeof after.emailVerifiedAt).toBe('string');
@@ -424,7 +425,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       const { asked, mail } = await mailedCode(request, portal, user.email, true);
       const tokens = await redeemCode(request, clientIdOf(portal), mail.code, asked.verifier);
       expect(tokens.status).toBe(200);
-      expect(decodeJwt(String(tokens.json.access_token)).claims.sub, 'the same account, no second user').toBe(user.id);
+      expect(decodeJwt(String(tokens.json.access_token)).claims.sub, 'the same account, no second user').toBe(storedId('usr', user.id));
     });
 
     test('a staff address gets nothing', async ({ request }) => {

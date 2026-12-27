@@ -3,6 +3,7 @@
  * computed here from the seed the enrolment page shows (RFC 6238: SHA-1, 6 digits, 30 s), so the
  * cases need no authenticator app.
  */
+import { storedId } from '../../support/wire';
 import { createHmac } from 'node:crypto';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { credentialRequest } from '../../support/credential-results';
@@ -207,9 +208,9 @@ export async function enrolUser(
 // The rule (spec C2, C4)
 // ---------------------------------------------------------------------------------------------
 
-/** The `mfa-factors` list of `userId` on the admin's issuer (spec C11). */
+/** The p5/05 C11 factor filter still carries a stored UUID. */
 export async function factorsOf(request: APIRequestContext, api: ApiClient, issuer: string, userId: string): Promise<ApiResult> {
-  return call(request, api, 'GET', `${issuer}/mfa-factors?filter[user]=${encodeURIComponent(userId)}`);
+  return call(request, api, 'GET', `${issuer}/mfa-factors?filter[user]=${encodeURIComponent(storedId('usr', userId))}`);
 }
 
 /** The one factor resource of a `GET I/mfa-factors` answer, or null. */
