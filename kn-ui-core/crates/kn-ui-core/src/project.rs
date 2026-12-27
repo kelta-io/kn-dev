@@ -347,13 +347,25 @@ enum Value3 {
     Error,
 }
 
-/// `resolveValue`: every binding a prop schema allows, resolved.
+/// Whether `schema` names null among its values: a schema that says nothing of its type does not.
+fn takes_null(schema: &Value) -> bool {
+    ["type", "anyOf", "enum", "const"]
+        .iter()
+        .any(|keyword| schema.get(*keyword).is_some())
+        && value_problem(schema, &Value::Null).is_none()
+}
+
+/// `resolveValue`: every binding a prop schema allows, resolved. A binding that finds null where
+/// the schema has no null found nothing: it is missing (kn-dev spec p2/46 R24).
 fn resolve_value(context: &Context<'_, '_>, schema: &Value, value: &Value) -> Value3 {
     if is_token(value) {
         return Value3::Value(Some(value.clone()));
     }
     if is_binding(value) {
         return match context.controller.resolve(value, context.env) {
+            Resolved::Value(Value::Null) if value_problem(schema, &Value::Null).is_some() => {
+                Value3::Value(None)
+            }
             Resolved::Value(value) => Value3::Value(Some(value)),
             Resolved::Missing => Value3::Value(None),
             Resolved::Pending => Value3::Pending,
@@ -406,10 +418,20 @@ enum Outcome {
     Invalid,
 }
 
-/// `resolveProps`, telling a failed binding from an invalid value.
+/// `resolveProps`, telling a failed binding from an invalid value. A missing binding drops its
+/// prop; a required prop whose schema takes null is null instead, so a tile over no row shows no
+/// value and not an error (kn-dev spec p2/46 R24).
 fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outcome {
     let declared = entry.get("props").and_then(|props| props.get("properties"));
     let key = str_of(node, "type").unwrap_or_default();
+    let required: Vec<&str> = entry
+        .get("props")
+        .and_then(|props| props.get("required"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     let mut props = Map::new();
     let mut pending = false;
     for (name, value) in members(node.get("props")) {
@@ -426,7 +448,11 @@ fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outc
         match resolve_value(context, &schema, value) {
             Value3::Error => return Outcome::Binding,
             Value3::Pending => pending = true,
-            Value3::Value(None) => {}
+            Value3::Value(None) => {
+                if required.contains(&name.as_str()) && takes_null(&schema) {
+                    props.insert(name.clone(), Value::Null);
+                }
+            }
             Value3::Value(Some(resolved)) => {
                 if !is_split_state(&schema, &resolved)
                     && value_problem(&schema, &resolved).is_some()
@@ -440,16 +466,7 @@ fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outc
     if pending {
         return Outcome::Pending;
     }
-    let required = entry
-        .get("props")
-        .and_then(|props| props.get("required"))
-        .and_then(Value::as_array);
-    if required
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .all(|name| props.contains_key(name))
-    {
+    if required.iter().all(|name| props.contains_key(*name)) {
         Outcome::Props(props)
     } else {
         Outcome::Invalid

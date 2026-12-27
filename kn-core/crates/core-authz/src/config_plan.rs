@@ -1199,6 +1199,7 @@ fn checked_steps<'p>(
         .filter(|step| {
             step.node.kind == "ui-views"
                 || step.node.kind == core_model::kernel::FIELDS
+                || step.node.kind == core_model::VALIDATION_RULES
                 || step.node.kind == core_metadata::decisions::DECISION_TABLES
         })
         .filter(|step| !unwritable.iter().any(|entry| entry.node == step.node))
@@ -1211,7 +1212,7 @@ fn checked_steps<'p>(
         .collect()
 }
 
-/// Kn-dev spec p8/17 R9-R13: the save checks of every `ui-views` and `fields` item the plan writes
+/// Kn-dev spec p8/17 R9-R13: the save checks of every `ui-views`, `fields` and `validation-rules` item the plan writes
 /// (created, updated or replaced; an item equal to the stored one is not checked), against the
 /// plan's end state, as the planning caller. A step `for_caller` already found unwritable is not
 /// checked. Each problem is the apply's error, located in the request.
@@ -1241,8 +1242,8 @@ async fn save_problems(
     let registry = state.pipeline.registry();
     let tenant = tx.tenant();
     let mut problems = Vec::new();
-    let has_fields = checked.iter().any(|step| step.node.kind == core_model::kernel::FIELDS);
-    if has_fields {
+    let judged = [core_model::kernel::FIELDS, core_model::VALIDATION_RULES];
+    if checked.iter().any(|step| judged.contains(&step.node.kind.as_str())) {
         let catalog = {
             let mut write = Tx::Tenant(&mut *tx);
             fields::tenant_catalog(registry, &mut write).await?
@@ -1277,6 +1278,24 @@ async fn save_problems(
                 Err(error) => error,
             };
             problems.extend(write_problems(registry, source, &step.node, errors)?);
+        }
+        for step in checked
+            .iter()
+            .filter(|step| step.node.kind == core_model::VALIDATION_RULES)
+        {
+            let Some(content) = desired.items.get(&step.node) else {
+                continue;
+            };
+            let mut write = Tx::Tenant(&mut *tx);
+            let errors = core_metadata::rules::plan_problems(&mut write, &end_state, &inputs, content).await;
+            if !errors.is_empty() {
+                problems.extend(write_problems(
+                    registry,
+                    source,
+                    &step.node,
+                    WriteError::Validation(errors),
+                )?);
+            }
         }
     }
     // Kn-dev spec p10/05 R34: a decision table's tests run on the plan as on the save.

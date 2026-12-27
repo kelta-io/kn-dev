@@ -24,6 +24,7 @@ use crate::formulas::{CollectionFormulas, FormulaOptions};
 use crate::hooks::{
     DeleteEffect, EffectHook, HookContext, HooksBuilder, RuleHook, RuleWarning, StoredRead, Trigger, ValidatorHook,
 };
+use crate::plan_checks::{EndState, FieldInputs};
 use crate::store::{Record, Tx};
 
 pub use core_model::VALIDATION_RULES;
@@ -536,6 +537,116 @@ async fn check_limit(settings: &Settings, tx: &mut Tx<'_, '_>, parent: Uuid) -> 
     })
 }
 
+/// What a rule's save judges, read by the hook from its transaction and by a config plan from its
+/// end state (kn-dev spec p8/17 C3).
+struct Judged<'a> {
+    /// The rule's collection, with its field types.
+    user: &'a definition::UserCollection,
+    registry: &'a core_model::SystemCollectionRegistry,
+    /// `user`'s formulas.
+    formulas: &'a CollectionFormulas,
+    limits: Limits,
+    /// The rule's row.
+    after: &'a Record,
+    /// The calendars its formula names that do not exist.
+    unknown: &'a [Diagnostic],
+}
+
+/// Q2: a system collection has no definition version and guards of its own.
+fn not_a_user_collection() -> FieldError {
+    FieldError::new(
+        "collectionId",
+        VALIDATION_FAILED,
+        "Validation rules apply to user collections only",
+    )
+}
+
+/// The rule's problems: its formula, the protected fields it reads and its `errorField`.
+fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let resolved = judged.user.resolve(judged.registry).ok();
+    if !judged.unknown.is_empty() {
+        errors.push(invalid(EXPRESSION, "The rule's formula is invalid", judged.unknown));
+    }
+    let expression = text(judged.after, EXPRESSION).unwrap_or_default();
+    match compile_validation_rule(judged.formulas, expression, judged.limits) {
+        Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
+        // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
+        Ok(program) => {
+            let protected = resolved.as_ref().is_some_and(|c| {
+                judged
+                    .formulas
+                    .closure(&program)
+                    .iter()
+                    .any(|name| c.field(name).is_some_and(|f| f.spec.encrypted))
+            });
+            if protected {
+                let error = diagnostic("PROTECTED_FIELD", "A rule cannot read a protected field");
+                errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error]));
+            }
+        }
+    }
+    let served = |name: &str| {
+        resolved
+            .as_ref()
+            .is_some_and(|c| c.field(name).is_some_and(|f| !f.spec.server_only))
+    };
+    if let Some(field) = text(judged.after, "errorField").filter(|field| !field.is_empty())
+        && !served(field)
+    {
+        errors.push(FieldError::new(
+            "errorField",
+            VALIDATION_FAILED,
+            format!("Field '{field}' is not an active field of the collection"),
+        ));
+    }
+    errors
+}
+
+/// The save checks a config plan runs for the `validation-rules` item `content` it writes (kn-dev
+/// spec p8/17 R9, R10): [`judge`] over the rule's collection at the plan's end state. The limit of
+/// rules per collection counts stored rows and runs at apply only. A rule of a collection whose
+/// other formulas do not compile, or that has a field of a type the plan itself writes, is judged
+/// at apply: those are the fields' problems, or not known yet.
+pub async fn plan_problems(
+    tx: &mut Tx<'_, '_>,
+    end: &EndState<'_>,
+    inputs: &FieldInputs<'_>,
+    content: &Record,
+) -> Vec<FieldError> {
+    let name = text(content, "collectionId").unwrap_or_default();
+    let Some(mut user) = end.collection(name, inputs.stored) else {
+        // A collection the plan removes or does not know is the plan's own graph's to refuse.
+        return if end.content("collections", name).is_some() {
+            vec![not_a_user_collection()]
+        } else {
+            Vec::new()
+        };
+    };
+    if user
+        .fields
+        .iter()
+        .any(|field| end.writes("field-types", &field.type_key))
+    {
+        return Vec::new();
+    }
+    user.field_types = inputs.catalog.entries().cloned().collect();
+    let Ok(formulas) = CollectionFormulas::compile_user_with(&user, inputs.registry, stored_limits(), inputs.host)
+    else {
+        return Vec::new();
+    };
+    let expression = text(content, EXPRESSION).unwrap_or_default();
+    let unknown = crate::lookups::unknown_calendars(tx, inputs.host, expression, inputs.limits).await;
+    judge(&Judged {
+        user: &user,
+        registry: inputs.registry,
+        formulas: &formulas,
+        limits: inputs.limits,
+        after: content,
+        unknown: &unknown,
+    })
+}
+
 impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
@@ -550,11 +661,7 @@ impl ValidatorHook for Rules {
             };
             let Some(mut user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
                 // Q2: a system collection has no definition version and guards of its own.
-                return Ok(vec![FieldError::new(
-                    "collectionId",
-                    VALIDATION_FAILED,
-                    "Validation rules apply to user collections only",
-                )]);
+                return Ok(vec![not_a_user_collection()]);
             };
             if before.is_none() {
                 check_limit(&self.settings, tx, parent).await?;
@@ -569,45 +676,17 @@ impl ValidatorHook for Rules {
             let formulas =
                 CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
                     .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
-            let mut errors = Vec::new();
             let expression = text(after, EXPRESSION).unwrap_or_default();
             // Kn-dev spec p10/20 R25: a calendar a function names as a literal must exist.
             let unknown = crate::lookups::unknown_calendars(tx, host.as_ref(), expression, options.limits).await;
-            if !unknown.is_empty() {
-                errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &unknown));
-            }
-            match compile_validation_rule(&formulas, expression, options.limits) {
-                Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
-                // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
-                Ok(program) => {
-                    let protected = user.resolve(context.registry).is_ok_and(|c| {
-                        formulas
-                            .closure(&program)
-                            .iter()
-                            .any(|name| c.field(name).is_some_and(|f| f.spec.encrypted))
-                    });
-                    if protected {
-                        let error = diagnostic("PROTECTED_FIELD", "A rule cannot read a protected field");
-                        errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error]));
-                    }
-                }
-            }
-            let field = text(after, "errorField").filter(|field| !field.is_empty());
-            let served = |name: &str| {
-                user.resolve(context.registry)
-                    .ok()
-                    .is_some_and(|c| c.field(name).is_some_and(|f| !f.spec.server_only))
-            };
-            if let Some(field) = field
-                && !served(field)
-            {
-                errors.push(FieldError::new(
-                    "errorField",
-                    VALIDATION_FAILED,
-                    format!("Field '{field}' is not an active field of the collection"),
-                ));
-            }
-            Ok(errors)
+            Ok(judge(&Judged {
+                user: &user,
+                registry: context.registry,
+                formulas: &formulas,
+                limits: options.limits,
+                after,
+                unknown: &unknown,
+            }))
         }
         .boxed()
     }

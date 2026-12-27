@@ -3,7 +3,7 @@
  * §3 R9–R14, C1, §6 rows `plan-checks.spec.ts`).
  *
  * A config plan (`POST /api/admin/config/plans`, JSON:API) runs the definition-only save checks of
- * `ui-views` and `fields` (and p8/09's `metrics`) against the plan's end state: the stored items
+ * `ui-views`, `fields` and `validation-rules` (and p8/09's `metrics`) against the plan's end state: the stored items
  * with the plan's items laid over them and its deletes taken out. Any problem refuses the plan with
  * `422`, one error per problem, each with the apply's code, `meta.item` `{type, key}` and a
  * `source.pointer` into the request. A plan that passes keeps its digest; data checks still run
@@ -223,6 +223,10 @@ function formula(collection: string, name: string, expression: string): Entry {
   return field(collection, name, { fieldType: 'FORMULA', formula: { expression, returnType: 'NUMBER' } });
 }
 
+function rule(collection: string, name: string, errorConditionFormula: string): Entry {
+  return { configType: 'validation-rules', content: { collectionId: collection, name, errorConditionFormula, errorMessage: 'Not allowed' } };
+}
+
 /** A sum of a text field: `METRIC_INVALID` (spec p8/09 R3). */
 function invalidMetric(collection: string): Entry {
   return {
@@ -370,6 +374,22 @@ test.describe('P8.17 view and field checks at plan', forSlice('p8/17'), () => {
     const errors = refusedErrors(await planItems(request, [formula(name, 'bad_total', '(title')]));
     const error = errorFor(errors, 'FORMULA_INVALID', { type: 'fields', key: `${name}.bad_total` });
     expect(pointerOf(error)).toMatch(/^\/data\/attributes\/items\/0\/content\/formula(\/|$)/);
+  });
+
+  test('an invalid validation rule refuses the plan with its apply code', async ({ request }) => {
+    const name = ordersName();
+    for (const expression of ['NOPE(', 'ISBLANK(title) > 1', 'amount']) {
+      const errors = refusedErrors(await planItems(request, [rule(name, 'acc_p817_bad', expression)]));
+      expect(errors, expression).toHaveLength(1);
+      expect(errors[0]?.code, expression).toBe('FORMULA_INVALID');
+      expect(itemOf(errors[0] as ApiError)?.type).toBe('validation-rules');
+      expect(pointerOf(errors[0] as ApiError)).toBe('/data/attributes/items/0/content/errorConditionFormula');
+    }
+  });
+
+  test('a validation rule over a field the same plan adds compiles', async ({ request }) => {
+    const name = ordersName();
+    planOf(await planItems(request, [field(name, 'cap', { fieldType: 'INTEGER' }), rule(name, 'acc_p817_cap', 'cap > 10')]));
   });
 
   test('an unchanged invalid item is not checked', async ({ request }) => {

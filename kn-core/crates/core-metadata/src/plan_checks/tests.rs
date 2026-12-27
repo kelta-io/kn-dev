@@ -22,10 +22,10 @@ fn bound_validators(collection: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// R11: every validator hook bound on `ui-views` and `fields` is classified, and nothing else is.
+/// R11: every validator hook bound on `ui-views`, `fields` and `validation-rules` is classified, and nothing else is.
 #[test]
 fn every_bound_validator_is_classified() {
-    for collection in [FIELDS, UI_VIEWS] {
+    for collection in [FIELDS, UI_VIEWS, VALIDATION_RULES] {
         let bound = bound_validators(collection);
         assert!(!bound.is_empty(), "no validator bound on {collection}");
         let classified: BTreeSet<String> = CLASSIFIED

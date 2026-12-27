@@ -134,14 +134,16 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
 
 - A plan holds no write lock, reads under the export guards, and leaves no row, history, event or
   cache change. It is not stored: its id is its digest, and the client sends the tree back.
-- **The plan checks views and fields** (kn-dev spec p8/17 R9–R15). After `for_caller`,
+- **The plan checks views, fields and validation rules** (kn-dev spec p8/17 R9–R15). After `for_caller`,
   `config_plan::save_problems` runs the definition-only save checks of every created, updated or
-  replaced `ui-views` and `fields` item that is writable and differs from the stored one, against
+  replaced `ui-views`, `fields` and `validation-rules` item that is writable and differs from the stored one, against
   the plan's **end state** (`core_metadata::plan_checks::EndState`: the snapshot with the desired
   items laid over it, the deletes and their cascades taken out), as the planning caller. Each
   check is one function with two callers, the apply's hook and the plan: `views::plan_problems`
   (name, offer, size, `core_views::validate` over a `TenantCatalog` of the end state, the outlet,
-  `assigned-view`) and `plan_checks::field_problems` (the `FieldRules` row checks, formulas against
+  `assigned-view`), `rules::plan_problems` (a rule's formula over the end-state collection, its
+  protected fields, calendars and `errorField`; the limit of rules per collection stays at apply)
+  and `plan_checks::field_problems` (the `FieldRules` row checks, formulas against
   the end-state collection, picklists, rollups, auto-number, owner rules, conditions). Which hook
   runs where is the closed list `plan_checks::CLASSIFIED` (a test fails on a bound validator it
   does not name): the author limits, the DDL, required fields on stored rows, backfills, quotas
