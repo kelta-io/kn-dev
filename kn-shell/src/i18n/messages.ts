@@ -23,7 +23,6 @@ export const shellMessages = {
   'shell.nav.views': 'Views',
   'shell.nav.switcher': 'Switch app',
   'shell.new.label': 'New',
-  'shell.new.menu': 'Create a record',
   'shell.bell.label': 'Notifications',
   'shell.bell.unread': 'Notifications, {count} unread',
   'shell.menu.profile': 'My profile',

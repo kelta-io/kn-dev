@@ -334,7 +334,7 @@ export function issuerCorsHeaders(): Record<string, string> {
 /** The browser keys of the shell that name this workspace (spec Sign-in, Sign-out, Home). */
 export const KEYS = {
   session: `kelta_auth_tokens:${SLUG}`,
-  recentRecords: `kelta:recent-records:${SLUG}`,
+  legacyRecentRecords: `kelta:recent-records:${SLUG}`, // Removed by p8/27 R8.
   loggedOut: `kelta_auth_just_logged_out:${SLUG}`,
   loginAttempts: `kelta_auth_login_attempts:${SLUG}`,
   recentWorkspaces: 'kelta_recent_tenants',

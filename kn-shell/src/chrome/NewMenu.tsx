@@ -42,7 +42,7 @@ export function NewMenu(): ReactNode {
       testId="new-menu"
       items={items}
       trigger={
-        <Button variant="secondary" size="sm" testId="new-menu-button" aria-label={t('shell.new.menu')}>
+        <Button variant="secondary" size="sm" testId="new-menu-button">
           <Icon name="plus" />
           <span className="max-sm:sr-only">{t('shell.new.label')}</span>
         </Button>

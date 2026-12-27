@@ -6,7 +6,7 @@
  * a browser loads only for a route of the caller's table that needs it. These helpers watch what
  * a page requests and how much JavaScript it runs.
  */
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 
 import { sliceBuilt } from './slices';
 import { UI_BASE_URL } from './ui';
@@ -92,8 +92,22 @@ export class RequestLog {
  */
 export class ScriptBytes {
   private readonly sizes = new Map<string, Promise<number>>();
+  private readonly pending = new Set<Request>();
+  private lastActivity = Date.now();
 
   constructor(page: Page) {
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (sameOrigin(url) && (url.pathname.endsWith('.js') || url.pathname.startsWith(SETUP_PREFIX))) {
+        this.pending.add(request);
+        this.lastActivity = Date.now();
+      }
+    });
+    const finished = (request: Request) => {
+      if (this.pending.delete(request)) this.lastActivity = Date.now();
+    };
+    page.on('requestfinished', finished);
+    page.on('requestfailed', finished);
     page.on('response', (response) => {
       const url = new URL(response.url());
       if (!sameOrigin(url) || !url.pathname.endsWith('.js') || response.status() !== 200 || this.sizes.has(url.href)) {
@@ -112,6 +126,14 @@ export class ScriptBytes {
   }
 
   async settle(): Promise<void> {
+    // The page has rendered. Wait for the assets this check measures to be quiet while reading
+    // their bodies in the same document. Live API and realtime traffic can keep a page busy.
+    const start = Date.now();
+    const deadline = start + 20_000;
+    while (this.pending.size > 0 || Date.now() - Math.max(start, this.lastActivity) < 500) {
+      if (Date.now() >= deadline) throw new Error('timed out waiting for shell scripts and setup requests');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await Promise.all(this.sizes.values());
   }
 
@@ -129,14 +151,13 @@ export class ScriptBytes {
 }
 
 /** Waits until one of `locators` is visible (content or an error: the walk counts bytes only). */
-export async function waitForAny(page: Page, ...locators: Locator[]): Promise<void> {
+export async function waitForAny(...locators: Locator[]): Promise<void> {
   const [first, ...rest] = locators;
   if (first === undefined) {
     return;
   }
   const any = rest.reduce((all, next) => all.or(next), first);
   await any.first().waitFor({ state: 'visible', timeout: 20_000 });
-  await page.waitForLoadState('networkidle');
 }
 
 /** The `bundle-unavailable` notice (spec p2/09a Router integration). */

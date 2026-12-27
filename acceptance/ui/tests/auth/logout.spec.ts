@@ -10,6 +10,8 @@
 import type { Page } from '@playwright/test';
 import {
   ADMIN,
+  api,
+  isRecord,
   KEYS,
   SIGNED_OUT,
   SLUG,
@@ -63,7 +65,7 @@ test.describe('Logout', () => {
     await expect(page.getByTestId('user-menu-button')).toHaveCount(0);
   });
 
-  test("sign-out removes the workspace's session and recent records", async ({ page, data, request }) => {
+  test("sign-out removes the workspace's session and keeps server recents", async ({ page, data, request }) => {
     test.skip(!slicesBuilt('07'), runsWhen('07'));
     test.setTimeout(120_000);
     const { issuer, endSession } = await issuerOf(request);
@@ -72,7 +74,18 @@ test.describe('Logout', () => {
     await signInThroughForm(page, ADMIN);
     await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));
     await expect(page.getByTestId('field-values')).toBeVisible();
-    expect(await page.evaluate((key) => localStorage.getItem(key), KEYS.recentRecords)).not.toBeNull();
+    // P8/27 R6–R9: an opened record belongs to the member's own server setting. Sign-out
+    // removes the browser session, while the setting survives for the member's next session.
+    const recents = async () => {
+      const reply = await api(request, 'GET', '/api/me/setting-values?filter[key]=ui.recent');
+      expect(reply.status).toBe(200);
+      const rows = Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
+      const row = rows.find((item) => isRecord(item.attributes) && item.attributes.key === 'ui.recent');
+      const value = row && isRecord(row.attributes) ? row.attributes.value : null;
+      return Array.isArray(value) ? value : [];
+    };
+    await expect.poll(recents, { timeout: 15_000 }).toContainEqual({ collection: collection.name, id });
+    expect(await page.evaluate((key) => localStorage.getItem(key), KEYS.legacyRecentRecords)).toBeNull();
     // (spec 09b finding 17) Sign-out reaches end-session as a POST form: the ID token is in the
     // body, never in the URL.
     const endSessionCalls: { method: string; url: string; body: string }[] = [];
@@ -91,7 +104,7 @@ test.describe('Logout', () => {
     const left = await page.evaluate(
       (keys) => ({
         session: localStorage.getItem(keys.session),
-        recentRecords: localStorage.getItem(keys.recentRecords),
+        legacyRecentRecords: localStorage.getItem(keys.legacyRecentRecords),
         loginAttempts: sessionStorage.getItem(keys.loginAttempts),
         loggedOut: sessionStorage.getItem(keys.loggedOut),
         recentWorkspaces: localStorage.getItem(keys.recentWorkspaces) ?? '',
@@ -99,7 +112,8 @@ test.describe('Logout', () => {
       KEYS,
     );
     expect(left.session).toBeNull();
-    expect(left.recentRecords).toBeNull();
+    expect(left.legacyRecentRecords).toBeNull();
+    expect(await recents()).toContainEqual({ collection: collection.name, id });
     expect(left.loginAttempts).toBeNull();
     expect(left.loggedOut).not.toBeNull();
     // Remembered workspaces keep the slug and the email by design (spec R14); Forget removes them.

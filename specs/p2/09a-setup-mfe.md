@@ -639,6 +639,9 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
   - A slice that adds end-user code may raise it, in the same PR, to its measured figure plus 4%,
     and says why.
   - Setup code never raises it: B1 fails first.
+  - The browser walk waits for rendered content and a quiet interval for same-origin JavaScript and
+    setup requests before recording bytes and moving on. Live API and realtime activity does not
+    determine the end of that measurement.
 - **D10. The same kn-shell image serves the bundle under `/ui/setup/`**, behind one new edge route,
   which parallels Phase 4's `/ui/modules/{moduleId}/{uiSha256}/` (spec p4/08 C3, served by
   kn-core). Staging takes no new image.

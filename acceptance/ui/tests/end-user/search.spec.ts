@@ -37,7 +37,10 @@ test.describe('Search', forSlice('p2/32'), () => {
     // The palette's button and its shortcut mount together: wait for the shell before the key.
     await expect(page.getByRole('banner').getByRole('button', { name: 'Search pages' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    await page.getByRole('combobox').pressSequentially(term, { delay: 20 });
+    const input = page.getByRole('combobox');
+    await expect(input).toBeFocused();
+    await input.pressSequentially(term, { delay: 20 });
+    await expect(input).toHaveValue(term);
     await expect(page.getByRole('group', { name: collection.displayName }).getByRole('option', { name: new RegExp(term) })).toBeVisible();
     expect(searches, 'typing is debounced to one search').toBe(1);
     await expect(page.getByRole('link', { name: /all results/i })).toHaveAttribute('href', new RegExp(`/app/search\\?q=${term}`));

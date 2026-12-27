@@ -17,6 +17,7 @@
  */
 import { api, type Collection, type DataFactory, eventually, expect, isRecord, tenantPath, uniqueName } from './ui';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { wire } from '../../support/wire';
 
 export interface TreeFixture {
   readonly folders: Collection;
@@ -89,8 +90,12 @@ export async function makeTree(
     { recordAccess: options.readDocuments === false ? { canCreate: true } : { canRead: true, canCreate: true, canEdit: true } },
   );
   await field(request, documents, { name: 'folder', fieldType: 'LOOKUP', relationshipName: 'Folder' }, folders);
+  const definition = await api(request, 'GET', `/api/collections/${folders.id}`);
+  expect(definition.status).toBe(200);
+  const attributes = dataOf(definition.body).attributes;
+  const absent = wire(String(isRecord(attributes) ? attributes.idPrefix : ''), crypto.randomUUID());
   await eventually(`${folders.name} serves the tree operators`, async () =>
-    (await api(request, 'GET', `/api/${folders.name}?filter[parentFolder][descendantOf]=${crypto.randomUUID()}`)).status === 200);
+    (await api(request, 'GET', `/api/${folders.name}?filter[parentFolder][descendantOf]=${absent}`)).status === 200);
 
   const ids: Record<string, string> = {};
   const folder = async (label: string, parent: string | null, state?: string) => {
