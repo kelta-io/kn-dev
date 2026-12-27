@@ -955,6 +955,8 @@ mod tests {
         ("ui.realtime.min-refetch-ms", r#"10000"#, "P T N", "client", false),
         ("ui.favorites.max", r#"25"#, "P N", "client", false),
         ("ui.nav.menu", r#"null"#, "N R U", "client", false),
+        // Kn-dev spec p8/36 R7.
+        ("ui.nav.collapsed", r#"false"#, "R U", "client", false),
         // Spec p2/23 → User settings.
         ("ui.theme.active", r#"null"#, "N O R", "client", false),
         // Kn-dev spec p9/08 R9.

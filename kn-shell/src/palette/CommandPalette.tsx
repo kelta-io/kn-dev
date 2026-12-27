@@ -1,5 +1,5 @@
-// The command palette (spec p2/22 → Command palette): Ctrl/Cmd+K or the header's button, in both
-// chromes. WAI-ARIA combobox with a listbox; it reads no setup file, and a choice navigates by
+// The command palette (spec p2/22 → Command palette): Ctrl/Cmd+K or the frame's search button, in
+// both chromes. WAI-ARIA combobox with a listbox; it reads no setup file, and a choice navigates by
 // route name, so a setup route loads its bundle as any navigation does.
 //
 // Records (kn-dev spec p2/32 → §9.10, R15, C13): after a 300 ms pause in typing the palette
@@ -10,6 +10,7 @@
 import type { UiMenuItems } from '@kn/sdk';
 import { Button, Dialog, Icon, Input, useT } from '@kn/ui';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { useFrame, useIconOnly } from '../chrome/framePlace.ts';
 import { useShellNavigation } from '../router/navigation.ts';
 import {
   groupHits,
@@ -22,11 +23,17 @@ import {
 import { useShell } from '../shell/context.tsx';
 import { type PaletteOption, search } from './results.ts';
 
+/** The shortcut as the user's keyboard prints it. */
+const SHORTCUT = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '\u2318K' : 'Ctrl K';
+
 export function CommandPalette({ items }: { readonly items: UiMenuItems }): ReactNode {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const covered = useFrame()?.covered === true;
+  const iconOnly = useIconOnly();
 
   useEffect(() => {
+    if (covered) return undefined;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -35,19 +42,29 @@ export function CommandPalette({ items }: { readonly items: UiMenuItems }): Reac
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [covered]);
 
+  if (covered) {
+    return null;
+  }
   return (
     <>
       <Button
-        variant="ghost"
-        size="icon"
+        variant={iconOnly ? 'ghost' : 'secondary'}
+        size={iconOnly ? 'icon' : 'sm'}
         testId="command-palette-button"
-        aria-label={t('shell.palette.open')}
+        aria-keyshortcuts="Control+K Meta+K"
         title={t('shell.palette.open')}
+        className={iconOnly ? 'mx-auto flex' : 'justify-start text-muted-fg'}
         onClick={() => setOpen(true)}
       >
         <Icon name="search" />
+        <span className={iconOnly ? 'sr-only' : 'min-w-0 flex-1 truncate text-start'}>{t('shell.palette.open')}</span>
+        {iconOnly ? null : (
+          <kbd aria-hidden className="font-sans text-xs">
+            {SHORTCUT}
+          </kbd>
+        )}
       </Button>
       <Dialog open={open} onOpenChange={setOpen} title={t('shell.palette.title')} testId="command-palette">
         {open ? <PaletteBody items={items} onClose={() => setOpen(false)} /> : null}

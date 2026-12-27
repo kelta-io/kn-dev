@@ -901,6 +901,9 @@
     "props": {
       "additionalProperties": false,
       "properties": {
+        "formRoute": {
+          "type": "string"
+        },
         "id": {
           "type": "string",
           "x-kn-bindable": true
@@ -911,6 +914,9 @@
             "record",
             "draft"
           ],
+          "type": "string"
+        },
+        "pageRoute": {
           "type": "string"
         },
         "rules": {
@@ -925,7 +931,7 @@
     ],
     "slots": [],
     "surface": "authoring",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1745,7 +1751,16 @@
     "key": "kn.setup-directory",
     "props": {
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "layout": {
+          "default": "cards",
+          "enum": [
+            "cards",
+            "links"
+          ],
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "renderers": [
@@ -1753,7 +1768,7 @@
     ],
     "slots": [],
     "surface": "authoring",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1790,7 +1805,7 @@
       }
     ],
     "surface": "authoring",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1806,6 +1821,14 @@
           "enum": [
             "sidebar",
             "bar"
+          ],
+          "type": "string"
+        },
+        "openGroups": {
+          "default": "all",
+          "enum": [
+            "all",
+            "current"
           ],
           "type": "string"
         },
@@ -1829,7 +1852,7 @@
     ],
     "slots": [],
     "surface": "authoring",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

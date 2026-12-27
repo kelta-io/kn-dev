@@ -6,6 +6,7 @@ import { RecordConflictDialog } from '@kn/blocks';
 import { CoreRuntimeContext, type ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation } from '@kn/shell-api';
+import { useFullPage } from '@kn/shell-api/setup';
 import { AlertDialog, Button, ErrorMessage, LiveRegion, Skeleton, toast, useT } from '@kn/ui';
 import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { useBlocker } from 'react-router';
@@ -331,6 +332,7 @@ export function ViewBuilder({ props, slots }: ViewComponentProps): ReactNode {
   const api = useApi();
   const view = String(props.view ?? '');
   const [store] = useState(() => new BuilderStore(api, view));
+  useFullPage();
   useShortcuts(store);
   useEffect(() => {
     void store.load();

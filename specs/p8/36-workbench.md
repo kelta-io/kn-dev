@@ -1,6 +1,6 @@
 # P8.36 — Workbench: a sidebar frame, a split list, and calmer home, form and setup screens
 
-> **Status:** 🟡 Spec reviewed (2026-12-26). §5 answered by Craig, each as recommended. Not built.
+> **Status:** 🟡 PR 1 built (2026-12-26): parts A and B (R1–R20, C1, C5, C6). PR 2 (parts C, D, E) is not built. §5 answered by Craig, each as recommended.
 > **Security slice:** PR 2 touches listed paths, and PR 1 does if it extends `@kn/shell-api` (§7). Such a PR waits for Craig's review (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-shell/` (app frame, setup screens), `kn-core/` (settings, seeded views, list-view
 > mode, picklist sort), `kn-protocol/`, `kn-ui-core/`, `kn-sdk-web/`, `kn-apple/`, `kn-mcp/` (view version), `acceptance/` ·
@@ -80,10 +80,10 @@ lockout guard; p2/41's setup chrome as a view with its fallback frame; p2/28 and
 | R13 | Below 1024 px every setup page has the menu button of R5. The flow designer and layout editor, which hide the sidebar at every width, use the same button and panel, and their CSS exception is deleted. |
 | R14 | `kn.setup-directory` 1.1.0 gains `layout`: `cards` (default, today's) or `links`. With `links`: the search box, pinned and recent as one line of links each, then the categories as columns that fill the width, each a heading and its pages as plain links in `sortOrder`. No card, no description, no group tabs. The seeded `core.setup` view sets `links` and drops `kn.setup-stats`. |
 | R15 | Search still matches a page's description, and then shows that description under the link, so the reason for the match is visible. Pinning stays: the pin button of a link shows on hover and on focus, and always on a touch device. |
-| R16 | **Fields.** At 1024 px and more, `kn.field-list-editor` shows the fields at the start and an editor panel at the end. Choosing a field or **Add field** fills the panel with today's `FieldDialog` form: the same inputs, checks, privileged confirmation and server errors at their inputs. Nothing chosen shows one line of help. Below 1024 px the form opens in the dialog, as today. The collection wizard's draft mode keeps the dialog. |
+| R16 | **Fields.** At 1024 px and more, `kn.field-list-editor` shows the fields at the start and an editor panel at the end. Choosing a field or **Add field** fills the panel with today's `FieldDialog` form: the same inputs, checks, privileged confirmation and server errors at their inputs. Nothing chosen shows one line of help. A list too narrow for every column drops **Required**, then **Type**, which the panel shows. Below 1024 px the form opens in the dialog, as today. The collection wizard's draft mode keeps the dialog. |
 | R17 | Leaving a changed field (another field, Add, another tab) asks p8/28 R8's discard question. A successful save keeps the field chosen and shows the stored values. A delete closes the panel. |
 | R18 | The address holds the chosen field as `?field=<name>`. An unknown name, or an audit field, is ignored. |
-| R19 | **Reorder.** Each non-audit field has a move handle: drag, or `Space` then the arrow keys, `Space` to drop, `Escape` to cancel, announced in a live region. A drop writes `fieldOrder` for the fields whose position changed in one `POST /api/operations` (p10/02), so all or none, and reads the list again. A refusal puts the rows back and shows the server's message. A caller who may not change fields sees no handle. The order is the one forms and generated pages already use. |
+| R19 | **Reorder.** Each non-audit field has a move handle: drag, or `Space` then the arrow keys, `Space` to drop, `Escape` to cancel, announced in a live region. A drop writes `fieldOrder` with one `PATCH /api/fields/{id}` for each field whose position changed, one after another, and reads the list again. When a write is refused, the ones before it are written back, the rows go back and the server's message shows. (Not one `POST /api/operations`: that route refuses `fields` with `403`, since a `fields` write can change what the caller may do, p10/02 → Built.) A caller who may not change fields sees no handle. The order is the one forms and generated pages already use. |
 | R20 | `core.collections.detail` shows one tab row: **Fields**, **Rules**, **Record page**, **Record form**. The last two are links to today's routes (the builder's start, p2/35), drawn as links in the row and not as `role="tab"`. The two buttons they replace go. |
 
 ### C. The split list and the approval strip
@@ -187,7 +187,7 @@ New Kelta Next suites: `acceptance/ui-runtime/tests/app-frame.spec.ts` (frame) a
 | R4, R7 | `app-frame.spec.ts › a collapsed sidebar follows the user to a new session`; `chrome/Sidebar.test.tsx › the rail names every item and says its count`; kn-core setting-definition snapshot | suite, unit |
 | R5 | `app-frame.spec.ts › at 800 px the menu opens as a panel, traps focus and returns it` | suite |
 | R6 | `ui/tests/shell/a11y.spec.ts` (axe, light and dark, wide, rail and narrow); `app-frame.spec.ts › a portal page has the same frame`; `› a sticky header sits at the top of the window` | suite |
-| R8 | `ui/tests/tree/hierarchy-views.spec.ts › the home tree stays beside the page` | suite |
+| R8 | `ui/tests/tree/hierarchy-views.spec.ts › seeded hierarchy view: presets, scoped list, home tree` (the tree beside the page is checked in it) | suite |
 | R9 | `themes.spec.ts › a tenant theme colors the sidebar`; `scripts/ui_portability.py` source guard | suite, CI guard |
 | R10 | `chrome/ImpersonationBanner.test.tsx › sits above the frame` | unit |
 | R11, R13 | `ui/tests/shell/setup-mfe.spec.ts › setup draws its menu in the sidebar`, `› at 800 px every setup page opens its menu, the flow designer included`; `mfe/setup` `host.test.tsx › an edited chrome view with a header still renders` | suite, unit |

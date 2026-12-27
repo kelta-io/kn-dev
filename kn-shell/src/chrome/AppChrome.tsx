@@ -1,12 +1,12 @@
-// The end-user chrome (`chrome: app`; spec p1/11 → End-user shell, R28; spec p2/22): header with
-// the mark, the workspace name, the active `app` menu, the app switcher, the command palette and
-// the user menu. The Views button shows the sum of its links' counts (kn-dev spec p3/12 C10). The
-// active menu is the one `ui.nav.menu` names, else the first. A choice writes
-// the user's own value; a user value that names no visible menu is removed. The frame is the one
-// default (kn-dev spec ops/ui-ledger R21, C3).
+// The end-user chrome (`chrome: app`; spec p1/11 → End-user shell, R28; spec p2/22): the one frame
+// (`Frame.tsx`, kn-dev spec p8/36) around the brand and app switcher, search, New, the active `app`
+// menu, the header slot, the `bar` links and the user menu. The active menu is the one
+// `ui.nav.menu` names, else the first. A choice writes the user's own value; a user value that
+// names no visible menu is removed.
 import { useApi } from '@kn/sdk/react';
-import { Button, Icon, Menu, Popover, useT } from '@kn/ui';
+import { Button, Icon, Menu, Tooltip, useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import type { UiMenuRow } from '../boot/loads.ts';
 import { homeHierarchy } from '../pages/hierarchyMode.ts';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
@@ -15,15 +15,65 @@ import { useShell } from '../shell/context.tsx';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { removeOwnSetting, writeOwnSetting } from '../theme/settings.ts';
 import { BarMenu } from './BarMenu.tsx';
-import { MenuCountsProvider, MenuCountTotal } from './MenuCount.tsx';
-import { MenuItems, useRegionItems } from './MenuItems.tsx';
+import { Frame, FrameMenu } from './Frame.tsx';
+import { useIconOnly } from './framePlace.ts';
+import { useRegionItems } from './MenuItems.tsx';
 import { appChromeArea } from './menus.ts';
 import { NewMenu } from './NewMenu.tsx';
-import { Brand, Main, SkipLinks } from './parts.tsx';
+import { Brand, Main } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 const HierarchyFrame = lazy(() => import('../pages/HierarchyPage.tsx').then((m) => ({ default: m.HierarchyFrame })));
 const NAV_SETTING = 'ui.nav.menu';
+
+/** The app switcher: shown with more than one `app` menu. */
+function MenuSwitcher({
+  rows,
+  active,
+  choose,
+}: {
+  readonly rows: readonly UiMenuRow[];
+  readonly active: UiMenuRow | undefined;
+  readonly choose: (name: string) => void;
+}): ReactNode {
+  const t = useT();
+  const iconOnly = useIconOnly();
+  if (rows.length < 2) {
+    return null;
+  }
+  const name = active?.displayName ?? '';
+  const button = (
+    <Button
+      variant="ghost"
+      size="sm"
+      testId="menu-switcher"
+      aria-label={`${t('shell.nav.switcher')}: ${name}`}
+      className={iconOnly ? 'px-0' : 'justify-between'}
+    >
+      {iconOnly ? <Icon name="layout-grid" /> : <span className="truncate">{name}</span>}
+      {iconOnly ? null : <Icon name="chevron-down" />}
+    </Button>
+  );
+  const menu = (
+    <Menu
+      align="start"
+      items={rows.map((row) => ({
+        key: row.name,
+        label: row.displayName,
+        testId: `menu-switcher-${row.name}`,
+        onSelect: () => choose(row.name),
+      }))}
+      trigger={button}
+    />
+  );
+  return iconOnly ? (
+    <Tooltip content={name}>
+      <span className="grid">{menu}</span>
+    </Tooltip>
+  ) : (
+    menu
+  );
+}
 
 export function AppChrome(): ReactNode {
   const t = useT();
@@ -37,7 +87,6 @@ export function AppChrome(): ReactNode {
   const area = appChromeArea(useCurrentRow()?.area);
   // The home route's `hierarchy: tree` keeps its hierarchy beside every app page (spec p2/22).
   const hierarchy = area === 'app' ? homeHierarchy(parseTarget(routes.get('core.app.home')?.target)) : null;
-  const [showViews, setShowViews] = useState(false);
   const items = useRegionItems('app', area, active?.name);
   // A choice made in this page replaces the stored value: it is never removed as stale.
   const choiceMade = useRef(false);
@@ -59,64 +108,36 @@ export function AppChrome(): ReactNode {
     writeOwnSetting(api, NAV_SETTING, name).catch(() => undefined);
   };
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-fg">
-      <SkipLinks navigation />
-      <header className="kn-app-bar sticky top-0 z-20 flex min-h-14 items-center gap-1 sm:gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
-        <div className="shrink-0 max-sm:[&_a>span]:sr-only">
-          <Brand />
-        </div>
-        {rows.length > 1 ? (
-          <Menu
-            items={rows.map((row) => ({
-              key: row.name,
-              label: row.displayName,
-              testId: `menu-switcher-${row.name}`,
-              onSelect: () => choose(row.name),
-            }))}
-            trigger={
-              <Button variant="ghost" size="sm" testId="menu-switcher" aria-label={t('shell.nav.switcher')}>
-                <span className="max-w-28 truncate">{active?.displayName}</span>
-                <Icon name="chevron-down" />
-              </Button>
-            }
-          />
-        ) : null}
-        <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="kn-app-nav min-w-fit flex-1">
-          {/* The links' counts are read while the popover is closed; their sum is the button's badge
-              (kn-dev spec p3/12 C10, Craig 2026-11-23). */}
-          <MenuCountsProvider items={items}>
-            <Popover
-              open={showViews}
-              onOpenChange={setShowViews}
-              testId="nav-views-panel"
-              trigger={
-                <Button size="sm" variant="ghost" testId="nav-views">
-                  {t('shell.nav.views')} <MenuCountTotal testId="nav-views-count" /> <Icon name="chevron-down" />
-                </Button>
-              }
-            >
-              <div className="max-h-[60vh] min-w-48 max-w-[80vw] overflow-y-auto">
-                <MenuItems items={items} area={area} layout="sidebar" onSelect={() => setShowViews(false)} />
-              </div>
-            </Popover>
-          </MenuCountsProvider>
-        </nav>
-        <CommandPalette items={items} />
-        {area === 'app' ? <NewMenu /> : null}
-        <ChromeSlots slot="shell.header" area="app" />
-        <BarMenu area={area} />
-        <UserMenu area={area} />
-      </header>
-      {hierarchy ? (
-        <Suspense fallback={null}>
-          <HierarchyFrame key={workspace.slug} tree={hierarchy}>
-            <Main />
-          </HierarchyFrame>
-        </Suspense>
-      ) : (
-        <Main />
-      )}
+    <>
+      <Frame
+        area={area}
+        label={t('shell.nav.objects')}
+        items={items}
+        testId="app-frame"
+        sidebar={
+          <>
+            <Brand />
+            <MenuSwitcher rows={rows} active={active} choose={choose} />
+            <CommandPalette items={items} />
+            {area === 'app' ? <NewMenu /> : null}
+            <FrameMenu items={items} area={area} />
+            <ChromeSlots slot="shell.header" area="app" />
+            <BarMenu area={area} />
+            <UserMenu area={area} />
+          </>
+        }
+      >
+        {hierarchy ? (
+          <Suspense fallback={null}>
+            <HierarchyFrame key={workspace.slug} tree={hierarchy}>
+              <Main />
+            </HierarchyFrame>
+          </Suspense>
+        ) : (
+          <Main />
+        )}
+      </Frame>
       <ChromeSlots slot="shell.overlay" area="app" />
-    </div>
+    </>
   );
 }

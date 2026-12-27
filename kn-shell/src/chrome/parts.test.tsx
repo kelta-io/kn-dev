@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { list, renderShell, renderWithShell } from '../testing/shell.tsx';
+import { renderWithShell } from '../testing/shell.tsx';
 import { THEME } from '../testing/theme.ts';
 import { Brand } from './parts.tsx';
 
@@ -52,18 +52,5 @@ describe('chrome/parts › the brand name (kn-dev spec p9/08 R13)', () => {
     renderWithShell(<Brand />, { theme: { ...THEME, logo: LOGO }, settings: { 'ui.brand.name': null } });
     expect(screen.getByTestId('brand-logo')).toHaveAttribute('alt', 'Acme Co');
     expect(screen.getByText('Acme Co')).toBeVisible();
-  });
-});
-
-describe('chrome/parts › the app frame (kn-dev spec ops/ui-ledger R21)', () => {
-  it('the app bar draws the default frame', async () => {
-    renderShell('/app/home', {
-      api: { 'GET /api/collections': () => list([]) },
-    });
-    const bar = (await screen.findByTestId('user-menu-button')).closest('header');
-    // 56 px (min-h-14 at the 4 px unit), the brand first, the nav landmark, then the user menu.
-    expect(bar).toHaveClass('kn-app-bar', 'min-h-14', 'bg-surface');
-    expect(bar?.querySelector('nav#main-navigation')).not.toBeNull();
-    expect(bar?.closest('[data-ui-style]')).toBeNull();
   });
 });

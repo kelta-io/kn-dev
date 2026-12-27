@@ -7,9 +7,9 @@
  * suite runs on one worker).
  */
 import { api, expect, isRecord, requireSlices, tenantPath, test } from '../../support/ui';
-import { forSlice } from '../../support/slices';
+import { forSlice, sliceBuilt } from '../../support/slices';
 import { clearTreeState, dropTree, dropView, makeTree, node, storedTreeState, treeOf, treeView, viewPath, type TreeFixture, type TreeView } from '../../support/tree';
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Locator } from '@playwright/test';
 
 const LIST_ROUTES = { list: 'core.app.records', detail: 'core.app.record', new: 'core.app.record-new', edit: 'core.app.record-edit' };
 
@@ -88,6 +88,13 @@ test.describe('P2.42 trees in the app', forSlice('p2/42'), () => {
       const frame = page.getByTestId('hierarchy-frame');
       await expect(frame.getByRole('tree')).toBeVisible();
       await expect(page.getByTestId('hierarchy-select')).toBeVisible();
+      if (sliceBuilt('p8/36')) {
+        // Spec p8/36 R8: the home tree stays beside the page, inside the frame's page area.
+        const at = async (locator: Locator) => (await locator.boundingBox()) ?? { x: -1, y: -1, width: 0, height: 0 };
+        const [menu, tree, main] = [await at(page.getByTestId('nav-sidebar')), await at(frame.getByRole('tree')), await at(page.getByRole('main'))];
+        expect(tree.x, 'the tree is after the menu').toBeGreaterThanOrEqual(menu.x + menu.width);
+        expect(main.x, 'the page is after the tree').toBeGreaterThanOrEqual(tree.x + tree.width);
+      }
       await frame.getByTestId(`hierarchy-tree-toggle-folder/${ids.Projects}`).click();
       await frame.getByRole('treeitem', { name: /Alpha/ }).click();
       // Home shows the selected record beside the tree.

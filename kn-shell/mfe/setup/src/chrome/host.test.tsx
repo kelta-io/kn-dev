@@ -53,6 +53,27 @@ describe('the setup host', () => {
     expect(paths).toContain('/api/ui-views/core.chrome.setup/render');
   });
 
+  it('an edited chrome view with a header still renders', async () => {
+    // A tenant's edit of the 1.0.0 seed: everything but the menu in the header (kn-dev spec p8/36 R11).
+    const edited = chromeWith((frame) => {
+      const slots = slotsOf(frame);
+      const menu = (slots.sidebar ?? []).filter((node) => node.id === 'menu');
+      slots.header = [...(slots.sidebar ?? []).filter((node) => node.id !== 'menu'), ...(slots.header ?? [])];
+      slots.sidebar = menu;
+      frame.componentVersion = '1.0.0';
+    });
+    renderHome({
+      system: { VIEW_SETUP: true },
+      api: { ...HUB, [CHROME]: () => viewRender('core.chrome.setup', 'setup', edited) },
+    });
+    expect(await screen.findByTestId('setup-home-page')).toBeInTheDocument();
+    const frame = screen.getByTestId('setup-frame');
+    expect(within(frame).getByTestId('user-menu-button')).toBeInTheDocument();
+    expect(within(frame).getByRole('link', { name: 'Back to app' })).toBeInTheDocument();
+    expect(within(frame).getByRole('navigation', { name: 'Setup' })).toBeInTheDocument();
+    expect(screen.queryByTestId('setup-fallback-frame')).not.toBeInTheDocument();
+  });
+
   describe('setup_host_falls_back', () => {
     const cases: Readonly<Record<string, () => Response>> = {
       missing: () => apiError(404, 'VIEW_NOT_FOUND'),
@@ -142,7 +163,8 @@ describe('the setup host', () => {
           'core.chrome.setup',
           'setup',
           chromeWith((frame) => {
-            slotsOf(frame).header = [];
+            const slots = slotsOf(frame);
+            slots.sidebar = (slots.sidebar ?? []).filter((node) => node.id !== 'user-menu');
           }),
           'b',
         );

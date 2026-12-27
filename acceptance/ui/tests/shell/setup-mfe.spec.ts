@@ -32,6 +32,7 @@ import {
   WAITS,
   type Collection,
   type DataFactory,
+  api,
   expect,
   isRecord,
   requireSlices,
@@ -358,6 +359,42 @@ test.describe('Setup MFE (serving)', forSlice('p2/09a'), () => {
       expect(reply.status(), path).toBe(404);
       // Never the shell's index.html (R9, spec p1/11 C16): a module import of HTML fails obscurely.
       expect(await reply.text(), path).not.toMatch(/<script[^>]*src="\/ui\/shell\/assets\//i);
+    }
+  });
+});
+
+test.describe('Setup in the shared frame', forSlice('p8/36'), () => {
+  requireSlices();
+
+  test('setup draws its menu in the sidebar', async ({ page }) => {
+    await page.goto(tenantPath('/setup'));
+    const sidebar = page.getByTestId('nav-sidebar');
+    await expect(sidebar.getByRole('navigation', { name: 'Setup' })).toBeVisible();
+    await expect(sidebar.getByRole('link', { name: 'Back to app' })).toBeVisible();
+    await expect(sidebar.getByTestId('user-menu-button')).toBeVisible();
+    // Every group is closed on the setup home; a page opens its own.
+    const open = sidebar.locator('[data-testid^="nav-group-"][aria-expanded="true"]');
+    await expect(open).toHaveCount(0);
+    await page.goto(tenantPath('/collections'));
+    await expect(open).toHaveCount(1);
+    await expect(sidebar.getByRole('link', { name: 'Collections', exact: true })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('at 800 px every setup page opens its menu, the flow designer included', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    const flows = await api(page.request, 'GET', '/api/flows?page[size]=1');
+    const flow = Array.isArray(flows.body.data) ? flows.body.data.find(isRecord) : undefined;
+    const paths = ['/setup', '/collections', '/flows', ...(flow === undefined ? [] : [`/flows/${String(flow.id)}`])];
+    for (const path of paths) {
+      await page.goto(tenantPath(path));
+      // The page itself, not the fallback frame that stands in while the setup chrome loads.
+      await expect(page.getByRole('heading', { level: 1 }), path).toBeVisible();
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      const panel = page.getByTestId('nav-panel');
+      await expect(panel.getByRole('navigation', { name: 'Setup' }), path).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel, path).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Menu', exact: true }), path).toBeFocused();
     }
   });
 });

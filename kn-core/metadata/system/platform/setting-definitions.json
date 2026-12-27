@@ -1846,6 +1846,22 @@
       "userEditable": true
     },
     {
+      "key": "ui.nav.collapsed",
+      "label": "Collapsed menu",
+      "description": "Whether the sidebar starts as a rail of icons (spec p8/36). The sidebar's own button writes the user's value.",
+      "category": "ui",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.list.page-sizes",
       "label": "List page sizes",
       "description": "The page sizes a list's pager offers, ascending (spec p2/28). A list view's pageSize may be 1 to the largest one.",

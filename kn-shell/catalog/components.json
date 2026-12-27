@@ -7586,6 +7586,10 @@
           {
             "action": "Moves through the rows and their actions.",
             "keys": "Tab"
+          },
+          {
+            "action": "On a move handle, lifts the field; the arrows move it, Space drops it, Escape cancels.",
+            "keys": "Space"
           }
         ],
         "notes": "A labelled table; system fields are marked and read-only; delete names the field in its confirmation.",
@@ -7595,7 +7599,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "A collection's fields with add, edit and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
+      "description": "A collection's fields with add, edit, reorder and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
       "displayName": "Field list editor",
       "events": [],
       "icon": "columns",
@@ -7606,6 +7610,18 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "formRoute": {
+            "description": "Opens the collection's record form, with its `id`.",
+            "title": "Record form route",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
           "id": {
             "description": "The collection's id; a route binds it.",
             "title": "Collection",
@@ -7622,6 +7638,18 @@
             "title": "Mode",
             "type": "string",
             "x-kn-order": 1
+          },
+          "pageRoute": {
+            "description": "Opens the collection's record page, with its `id`.",
+            "title": "Record page route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
           },
           "rules": {
             "default": false,
@@ -7644,7 +7672,7 @@
             "id": "collection-detail-page"
           },
           {
-            "description": "Opens the field dialog.",
+            "description": "Starts a new field.",
             "id": "add-field-button"
           },
           {
@@ -7656,8 +7684,24 @@
             "id": "edit-field-button-{index}"
           },
           {
+            "description": "The field form: a panel beside the list, a dialog on a narrow window.",
+            "id": "field-dialog"
+          },
+          {
+            "description": "Opens the record page.",
+            "id": "field-page-link"
+          },
+          {
+            "description": "Opens the record form.",
+            "id": "field-form-link"
+          },
+          {
             "description": "A field.",
             "id": "field-row-{index}"
+          },
+          {
+            "description": "Moves a field: drag it, or Space and the arrow keys.",
+            "id": "move-field-{index}"
           },
           {
             "description": "The fields.",
@@ -7694,7 +7738,7 @@
         ],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -16227,7 +16271,19 @@
       ],
       "propsSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "layout": {
+            "default": "cards",
+            "description": "Cards with descriptions, or plain links in columns.",
+            "enum": [
+              "cards",
+              "links"
+            ],
+            "title": "Layout",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
         "type": "object"
       },
       "renderers": [
@@ -16260,7 +16316,7 @@
         ],
         "root": "setup-home-page"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -16276,7 +16332,7 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "The setup chrome: skip links, the header, the navigation sidebar and the main area.",
+      "description": "The setup chrome: the sidebar beside the page, or behind a menu button on a narrow window, and an optional header above the page.",
       "displayName": "Setup frame",
       "events": [],
       "icon": "layout",
@@ -16303,7 +16359,7 @@
       ],
       "slots": [
         {
-          "description": "The header bar: brand, links, breadcrumb, user menu.",
+          "description": "A strip above the page, e.g. the breadcrumb; empty, it draws nothing.",
           "multiple": true,
           "name": "header"
         },
@@ -16313,17 +16369,34 @@
           "name": "main"
         },
         {
-          "description": "The navigation sidebar; empty hides it.",
+          "description": "The sidebar: brand, links, search, the menu, the user menu; empty hides it.",
           "multiple": true,
           "name": "sidebar"
         }
       ],
       "surface": "authoring",
       "testIds": {
-        "parts": [],
+        "parts": [
+          {
+            "description": "Collapses the sidebar to icons, or expands it.",
+            "id": "nav-collapse"
+          },
+          {
+            "description": "Opens the menu on a narrow window.",
+            "id": "nav-menu-button"
+          },
+          {
+            "description": "The menu, opened on a narrow window.",
+            "id": "nav-panel"
+          },
+          {
+            "description": "The sidebar.",
+            "id": "nav-sidebar"
+          }
+        ],
         "root": "setup-frame"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -16359,6 +16432,17 @@
             "title": "Layout",
             "type": "string",
             "x-kn-order": 1
+          },
+          "openGroups": {
+            "default": "all",
+            "description": "Which groups start open: every one, or the one holding the current page.",
+            "enum": [
+              "all",
+              "current"
+            ],
+            "title": "Open groups",
+            "type": "string",
+            "x-kn-order": 2
           },
           "region": {
             "default": "setup",
@@ -16396,7 +16480,7 @@
         ],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -18044,13 +18128,18 @@
           "description": "The tab panels.",
           "multiple": true,
           "name": "children"
+        },
+        {
+          "description": "Links to other pages, after the tabs in the same row: not tabs.",
+          "multiple": true,
+          "name": "links"
         }
       ],
       "testIds": {
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

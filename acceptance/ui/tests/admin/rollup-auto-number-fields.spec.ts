@@ -24,7 +24,7 @@ test.describe('P2.27 rollup and auto-number fields', forSlice('p2/27'), () => {
     await dialog.getByTestId('rollup-function').selectOption('SUM');
     await dialog.getByTestId('rollup-field').selectOption('amount');
     await dialog.getByRole('button', { name: /^add field$/i }).click();
-    await expect(dialog).toHaveCount(0);
+    await expect(dialog.getByText('Field saved.')).toBeVisible();
 
     await detail.addFieldButton.click();
     dialog = page.getByTestId('field-dialog');
@@ -34,7 +34,7 @@ test.describe('P2.27 rollup and auto-number fields', forSlice('p2/27'), () => {
     await dialog.getByTestId('auto-number-prefix').fill('ORD-');
     await dialog.getByTestId('auto-number-padding').fill('3');
     await dialog.getByRole('button', { name: /^add field$/i }).click();
-    await expect(dialog).toHaveCount(0);
+    await expect(dialog.getByText('Field saved.')).toBeVisible();
 
     const id = await data.createRecord(parent, { title: 'First' });
     const line = await api(request, 'POST', `/api/${child.name}`, { data: { type: child.name, attributes: { amount: 4 },

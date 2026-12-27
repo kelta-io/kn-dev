@@ -1,7 +1,8 @@
 // `kn.setup-directory` (spec p2/41, was the setup hub's body; spec p1/11 → Setup hub; R26, C7): the
 // enabled route rows with a `setupCategory` the caller may open, grouped by the manifest's
 // categories, with search, pinned and recent entries (`localStorage`, keyed by route name) and
-// category-group tabs. The view puts the page header and the counts (`kn.setup-stats`) beside it.
+// category-group tabs. With `layout: links` (kn-dev spec p8/36 R14, R15) the categories are columns
+// of plain links, and a match in a description shows that description. The view puts the page header and the counts (`kn.setup-stats`) beside it.
 import { RouteLink } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import {
@@ -26,14 +27,18 @@ interface Category {
 
 const titleOf = (row: UiRouteRow): string => row.title ?? row.name;
 
+/** Whether the description holds the searched words: the reason for a match, so it shows (R15). */
+function describes(row: UiRouteRow, search: string): boolean {
+  const needle = search.trim().toLowerCase();
+  return needle !== '' && (row.description ?? '').toLowerCase().includes(needle);
+}
+
 function matches(row: UiRouteRow, search: string): boolean {
   const needle = search.trim().toLowerCase();
-  return (
-    needle === '' ||
-    titleOf(row).toLowerCase().includes(needle) ||
-    (row.description ?? '').toLowerCase().includes(needle)
-  );
+  return needle === '' || titleOf(row).toLowerCase().includes(needle) || describes(row, search);
 }
+
+const LINK = 'rounded-sm text-fg hover:text-primary hover:underline';
 
 function EntryLink({ row, testId }: { readonly row: UiRouteRow; readonly testId: string }): ReactNode {
   return (
@@ -87,8 +92,101 @@ function Shortcuts({
   );
 }
 
-export function SetupDirectory(_props: ViewComponentProps): ReactNode {
+/** Pinned or recent pages as one line of links. */
+function ShortcutLine({ title, names, rows, prefix }: Parameters<typeof Shortcuts>[0]): ReactNode {
+  const shown = names.flatMap((name) => rows.get(name) ?? []);
+  return shown.length === 0 ? null : (
+    <section aria-label={title} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+      <h2 className="text-muted-fg text-xs">{title}</h2>
+      {shown.map((row) => (
+        <RouteLink key={row.name} route={row.name} testId={`${prefix}${row.name}`} className={LINK}>
+          {titleOf(row)}
+        </RouteLink>
+      ))}
+    </section>
+  );
+}
+
+function PinButton({
+  row,
+  pinned,
+  onPin,
+  className,
+}: {
+  readonly row: UiRouteRow;
+  readonly pinned: boolean;
+  readonly onPin: () => void;
+  readonly className?: string;
+}): ReactNode {
   const t = useT();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      testId={`setup-pin-${row.name}`}
+      aria-pressed={pinned}
+      aria-label={t(pinned ? 'shell.setup.unpin' : 'shell.setup.pin', { title: titleOf(row) })}
+      className={className}
+      onClick={onPin}
+    >
+      <Icon name="pin" className={pinned ? 'text-primary' : 'text-muted-fg'} />
+    </Button>
+  );
+}
+
+/** The categories as columns of links that fill the width. */
+function LinkColumns({
+  categories,
+  search,
+  pinned,
+  onPin,
+}: {
+  readonly categories: readonly Category[];
+  readonly search: string;
+  readonly pinned: readonly string[];
+  readonly onPin: (name: string) => void;
+}): ReactNode {
+  return (
+    <div className="columns-[13rem] gap-8">
+      {categories.map((category) => (
+        <section
+          key={category.row.name}
+          data-testid={`setup-category-${category.row.name}`}
+          aria-labelledby={`setup-category-${category.row.name}`}
+          className="mb-6 break-inside-avoid"
+        >
+          <h2 id={`setup-category-${category.row.name}`} className="mb-1 font-semibold text-fg text-sm">
+            {category.row.displayName}
+          </h2>
+          <ul>
+            {category.entries.map((row) => (
+              <li key={row.name} className="group flex min-h-7 items-start gap-1">
+                <span className="min-w-0 py-1 text-sm">
+                  <RouteLink route={row.name} testId={`setup-item-${row.name}`} className={LINK}>
+                    {titleOf(row)}
+                  </RouteLink>
+                  {describes(row, search) ? (
+                    <span className="block text-muted-fg text-xs leading-relaxed">{row.description}</span>
+                  ) : null}
+                </span>
+                <PinButton
+                  row={row}
+                  pinned={pinned.includes(row.name)}
+                  onPin={() => onPin(row.name)}
+                  className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function SetupDirectory({ props }: ViewComponentProps): ReactNode {
+  const t = useT();
+  const links = props.layout === 'links';
   const { rows, setupCategories } = useRouteTable();
   const permissions = usePermissions();
   const localStorage = useLocalStorage();
@@ -117,6 +215,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
     .map((category) => ({ ...category, entries: category.entries.filter((row) => matches(row, search)) }))
     .filter((category) => category.entries.length > 0);
 
+  const pin = (name: string): void => setPinned(togglePinned(localStorage, name));
   const body = (
     <div className="flex flex-col gap-4">
       {groups.map((name) => {
@@ -144,16 +243,7 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
                         <div className="min-w-0 flex-1">
                           <EntryLink row={row} testId={`setup-item-${row.name}`} />
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          testId={`setup-pin-${row.name}`}
-                          aria-pressed={isPinned}
-                          aria-label={t(isPinned ? 'shell.setup.unpin' : 'shell.setup.pin', { title: titleOf(row) })}
-                          onClick={() => setPinned(togglePinned(localStorage, row.name))}
-                        >
-                          <Icon name="pin" className={isPinned ? 'text-primary' : 'text-muted-fg'} />
-                        </Button>
+                        <PinButton row={row} pinned={isPinned} onPin={() => pin(row.name)} />
                       </li>
                     );
                   })}
@@ -185,22 +275,36 @@ export function SetupDirectory(_props: ViewComponentProps): ReactNode {
           </Button>
         )}
       </div>
-      <Shortcuts title={t('shell.setup.pinned')} names={pinned} rows={byName} prefix="setup-pinned-" />
-      <Shortcuts title={t('shell.setup.recent')} names={recent} rows={byName} prefix="setup-recent-" />
-      {groups.length < 2 ? (
-        body
+      {links ? (
+        <>
+          <ShortcutLine title={t('shell.setup.pinned')} names={pinned} rows={byName} prefix="setup-pinned-" />
+          <ShortcutLine title={t('shell.setup.recent')} names={recent} rows={byName} prefix="setup-recent-" />
+          {visible.length === 0 ? (
+            <p className="text-muted-fg text-sm">{t('shell.setup.noMatches')}</p>
+          ) : (
+            <LinkColumns categories={visible} search={search} pinned={pinned} onPin={pin} />
+          )}
+        </>
       ) : (
-        <TabList
-          value={group}
-          onValueChange={setGroup}
-          label={t('shell.setup.groups')}
-          tabs={[
-            { value: ALL, label: t('shell.setup.all'), testId: 'setup-filter-all' },
-            ...groups.map((name) => ({ value: name, label: name, testId: `setup-filter-${name}` })),
-          ]}
-        >
-          <TabsPanel value={group}>{body}</TabsPanel>
-        </TabList>
+        <>
+          <Shortcuts title={t('shell.setup.pinned')} names={pinned} rows={byName} prefix="setup-pinned-" />
+          <Shortcuts title={t('shell.setup.recent')} names={recent} rows={byName} prefix="setup-recent-" />
+          {groups.length < 2 ? (
+            body
+          ) : (
+            <TabList
+              value={group}
+              onValueChange={setGroup}
+              label={t('shell.setup.groups')}
+              tabs={[
+                { value: ALL, label: t('shell.setup.all'), testId: 'setup-filter-all' },
+                ...groups.map((name) => ({ value: name, label: name, testId: `setup-filter-${name}` })),
+              ]}
+            >
+              <TabsPanel value={group}>{body}</TabsPanel>
+            </TabList>
+          )}
+        </>
       )}
     </div>
   );

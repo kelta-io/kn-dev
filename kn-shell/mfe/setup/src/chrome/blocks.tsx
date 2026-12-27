@@ -8,57 +8,41 @@ import {
   Brand,
   ChromeSlots,
   CommandPalette,
+  Frame,
+  FrameMenu,
   MenuItems,
   type MenuRegion,
   SetupOutlet,
-  SkipLinks,
   UserMenu,
   useRegionItems,
 } from '@kn/shell-api/setup';
 import { Breadcrumb, type BreadcrumbItem, useT } from '@kn/ui';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { setupHome } from './setupHome.ts';
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
 const region = (value: unknown): MenuRegion => (value === 'app' || value === 'user' ? value : 'setup');
 
-/** `kn.setup-frame`: the landmarks and skip links; slots `header`, `sidebar`, `main`. */
+/**
+ * `kn.setup-frame`: the one frame (kn-dev spec p8/36 R11) around the slots `sidebar`, `header` and
+ * `main`. Below 1024 px, and for a page that asks for the whole width, the sidebar is the panel
+ * behind the top bar's menu button (R13).
+ */
 export function SetupFrame({ props, slots }: ViewComponentProps): ReactNode {
   const t = useT();
-  const [showNav, setShowNav] = useState(false);
-  const label = text(props.navigationLabel) ?? t('shell.setup.title');
+  const items = useRegionItems('setup', 'setup');
   return (
-    <div data-testid="setup-frame" data-nav-open={showNav} className="flex min-h-screen flex-col bg-bg text-fg">
-      <SkipLinks navigation={false} />
-      <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-3 border-border border-b bg-surface px-3 py-2 sm:gap-4 sm:px-4">
-        {slots.sidebar && (
-          <button
-            type="button"
-            className="flow-nav-toggle"
-            aria-label={label}
-            aria-expanded={showNav}
-            onClick={() => setShowNav(!showNav)}
-          >
-            {'☰'}
-          </button>
-        )}
-        {slots.header}
-      </header>
-      <div className="flex min-w-0 flex-1">
-        {slots.sidebar === undefined ? null : (
-          <aside className="hidden w-56 shrink-0 border-border border-r bg-surface lg:block">
-            <nav
-              aria-label={label}
-              className="sticky top-12 flex max-h-[calc(100vh-3rem)] flex-col gap-4 overflow-y-auto p-2"
-            >
-              {slots.sidebar}
-            </nav>
-          </aside>
-        )}
-        {slots.main}
-      </div>
-    </div>
+    <Frame
+      area="setup"
+      label={text(props.navigationLabel) ?? t('shell.setup.title')}
+      items={items}
+      testId="setup-frame"
+      sidebar={slots.sidebar}
+      header={slots.header}
+    >
+      {slots.main}
+    </Frame>
   );
 }
 
@@ -96,7 +80,7 @@ export function SetupBreadcrumb({ props }: ViewComponentProps): ReactNode {
             : [{ label: row.title ?? row.name }]),
         ];
   return (
-    <div className="min-w-0 flex-1 border-border border-l pl-4">
+    <div className="min-w-0 flex-1">
       <Breadcrumb items={items} />
     </div>
   );
@@ -115,7 +99,12 @@ export function SetupUserMenu(): ReactNode {
 /** `kn.setup-menu`: one region's items, through p2/22's one renderer. */
 export function SetupMenu({ props }: ViewComponentProps): ReactNode {
   const items = useRegionItems(region(props.region), 'setup');
-  return <MenuItems items={items} area="setup" layout={props.layout === 'bar' ? 'bar' : 'sidebar'} />;
+  const openGroups = props.openGroups === 'current' ? 'current' : 'all';
+  return props.layout === 'bar' ? (
+    <MenuItems items={items} area="setup" layout="bar" openGroups={openGroups} />
+  ) : (
+    <FrameMenu items={items} area="setup" openGroups={openGroups} />
+  );
 }
 
 /** `kn.command-palette`: the search button and the palette over one region's items (p2/22). */

@@ -190,8 +190,6 @@ A row is green when gate cases map to it and every one passed in each run, red w
   - personal access tokens (this slice specifies the edge's PAT path; core's store, minting and internal routes come with the PAT slice) — Phase 2 (spec p1/10 Q1)
 - `edge.rate-limiting`:
   - three-edge fleet accuracy, real partitions and full-cardinality runs — Phase 2 (spec p2/18 §6 Build record)
-- `shell.setup-hub`:
-  - the filter tab's case (it needs a second setup group; Phase 1 seeds only `core`) — Phase 2 (spec p1/12 Q1)
 - `shell.end-user-shell`:
   - tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
 

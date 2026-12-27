@@ -741,19 +741,12 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     const shown = (count: number): string => (count > 99 ? '99+' : String(count));
     await signIn(page);
     await page.goto(uiPath('/app/home'));
-    // The app links are in the Views popover (spec p2/22 → Navigation). The closed Views button shows
-    // the sum of their counts (Craig, 2026-11-23); the seeded app menu counts only approvals.
-    const total = page.getByTestId('nav-views-count');
-    await expect(total).toHaveText(shown(before), { timeout: 15_000 });
-    await expect(page.getByTestId('nav-views-panel')).toHaveCount(0);
-
-    const made = await submitted(request, asMember, target, second.id);
-    await expect(total).toHaveText(shown(before + 1), { timeout: 15_000 });
-
-    // Open, the link shows its own count and follows it too.
-    await page.getByTestId('nav-views').click();
+    // The link is on the page with its own count (spec p8/36 R3); the button that summed them is gone.
     await expect(page.getByTestId('nav-item-approvals')).toBeVisible();
     const badge = page.getByTestId('nav-count-approvals');
+    await expect(badge).toHaveText(shown(before), { timeout: 15_000 });
+
+    const made = await submitted(request, asMember, target, second.id);
     await expect(badge).toHaveText(shown(before + 1), { timeout: 15_000 });
 
     for (const id of [made.id, first.id]) {
@@ -762,10 +755,8 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     }
     if (before === 1) {
       await expect(badge).toHaveCount(0, { timeout: 15_000 });
-      await expect(total).toHaveCount(0);
     } else {
       await expect(badge).toHaveText(shown(before - 1), { timeout: 15_000 });
-      await expect(total).toHaveText(shown(before - 1));
     }
   });
 

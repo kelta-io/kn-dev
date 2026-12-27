@@ -4,7 +4,7 @@
     {
       "name": "core.chrome.setup",
       "displayName": "Setup chrome",
-      "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+      "description": "The setup area's sidebar, breadcrumb and page outlet, around every setup screen.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -18,7 +18,7 @@
             "kind": "component",
             "id": "frame",
             "type": "kn.setup-frame",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "navigationLabel": {
                 "$message": "shell.setup.title"
@@ -26,6 +26,19 @@
             },
             "slots": {
               "header": [
+                {
+                  "kind": "component",
+                  "id": "breadcrumb",
+                  "type": "kn.setup-breadcrumb",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "homeRoute": "core.setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "sidebar": [
                 {
                   "kind": "component",
                   "id": "brand",
@@ -50,22 +63,24 @@
                 },
                 {
                   "kind": "component",
-                  "id": "breadcrumb",
-                  "type": "kn.setup-breadcrumb",
+                  "id": "palette",
+                  "type": "kn.command-palette",
                   "componentVersion": "1.0.0",
                   "props": {
-                    "homeRoute": "core.setup"
+                    "region": "setup"
                   },
                   "slots": {},
                   "events": {}
                 },
                 {
                   "kind": "component",
-                  "id": "palette",
-                  "type": "kn.command-palette",
-                  "componentVersion": "1.0.0",
+                  "id": "menu",
+                  "type": "kn.setup-menu",
+                  "componentVersion": "1.1.0",
                   "props": {
-                    "region": "setup"
+                    "region": "setup",
+                    "layout": "sidebar",
+                    "openGroups": "current"
                   },
                   "slots": {},
                   "events": {}
@@ -87,20 +102,6 @@
                   "type": "kn.user-menu",
                   "componentVersion": "1.0.0",
                   "props": {},
-                  "slots": {},
-                  "events": {}
-                }
-              ],
-              "sidebar": [
-                {
-                  "kind": "component",
-                  "id": "menu",
-                  "type": "kn.setup-menu",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "region": "setup",
-                    "layout": "sidebar"
-                  },
                   "slots": {},
                   "events": {}
                 }

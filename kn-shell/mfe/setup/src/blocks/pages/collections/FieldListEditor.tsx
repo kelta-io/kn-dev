@@ -2,10 +2,13 @@
 // values and the shared formula editor with samples; spec p1/11 → Collection detail, R19, C13). In
 // record mode (`id`, bound to the route's collection id) it lists the collection's fields, audit
 // fields marked "System" and read-only, with add, edit and delete over `POST` / `PATCH /api/fields`
-// (spec 07) and the confirmation flow, and, with `rules`, its validation rules beside them. In draft
+// (spec 07) and the confirmation flow, and, with `rules`, its validation rules beside them. On a wide
+// window the form is a panel beside the list, on a narrow one a dialog; `?field=<name>` names the
+// chosen field, and a handle reorders (kn-dev spec p8/36 R16-R20). In draft
 // mode (`mode: draft`, inside `kn.collection-wizard`) it edits the wizard draft's fields: nothing is written
 // until the wizard's submit action runs. Formula checks call p2/16's check API from the dialog, as
 // before; the block runs no second validator.
+import { RouteLink } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import {
   type ApiError,
@@ -20,11 +23,13 @@ import {
   sortParam,
 } from '@kn/sdk';
 import { recordKeys, useApi, useDeleteRecord, useFieldTypes, useRecord } from '@kn/sdk/react';
-import { Badge, Button, ErrorMessage, Icon, Section, Skeleton, TabList, TabsPanel, useT } from '@kn/ui';
+import { usePermissions } from '@kn/shell-api';
+import { Button, ErrorMessage, Icon, Section, Skeleton, TabList, TabsPanel, tabLinkClass, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { COLLECTIONS } from '../../../api.ts';
-import { FieldDialog } from '../../../core/FieldDialog.tsx';
+import { FieldDialog, FieldForm } from '../../../core/FieldDialog.tsx';
 import {
   autoNumberOf,
   conditionOf,
@@ -40,10 +45,14 @@ import {
   toDraft,
   typeLabel,
 } from '../../../core/fields.ts';
+import { useWide } from '../../../core/useWide.ts';
 import { ValidationRules } from '../../../core/ValidationRules.tsx';
 import { PrivilegedConfirm } from '../confirm.tsx';
 import { text } from '../props.ts';
 import { useWizard } from '../wizard/context.tsx';
+import { FieldsTable } from './FieldsTable.tsx';
+import { orderChanges, writeOrder } from './reorder.ts';
+import { type Discard, useDiscard } from './useDiscard.tsx';
 
 /** A `fields` attribute by the dialog input it belongs to (`fieldType` is the draft's `type`, spec p2/40). */
 const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
@@ -62,14 +71,14 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
 
 interface FieldEditor {
   readonly key: number;
-  readonly open: boolean;
-  readonly field: JsonApiResource | null;
+  /** A new field; else the address names the one being edited. */
+  readonly adding: boolean;
   readonly errors: Partial<Record<FieldDraftKey, string>>;
   readonly summary: readonly string[];
   readonly busy: boolean;
 }
 
-const CLOSED: FieldEditor = { key: 0, open: false, field: null, errors: {}, summary: [], busy: false };
+const CLOSED: FieldEditor = { key: 0, adding: false, errors: {}, summary: [], busy: false };
 
 /** A refused field write: messages at their dialog inputs, the rest in its summary. */
 export function fieldWriteErrors(error: ApiError, fallback: string): Pick<FieldEditor, 'errors' | 'summary'> {
@@ -129,22 +138,69 @@ function useCollectionFields(collectionId: string) {
   });
 }
 
+const FIELD_PARAM = 'field';
+
 function RecordFields({
   collectionId,
   collectionName,
+  discard,
 }: {
   readonly collectionId: string;
   readonly collectionName: string;
+  readonly discard: Discard;
 }): ReactNode {
   const t = useT();
   const client = useApi();
   const queries = useQueryClient();
   const types = useFieldTypes();
+  const wide = useWide();
+  const permissions = usePermissions();
+  const mayMove = permissions.objectPermissions.fields?.canEdit !== false;
   const fields = useCollectionFields(collectionId);
   const fieldDrafts = useMemo(() => (fields.data ?? []).map(toDraft), [fields.data]);
   const deleteField = useDeleteRecord('fields');
   const [editor, setEditor] = useState<FieldEditor>(CLOSED);
   const [deleting, setDeleting] = useState<JsonApiResource | null>(null);
+  const [order, setOrder] = useState<readonly JsonApiResource[] | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [said, setSaid] = useState('');
+  const [search, setSearch] = useSearchParams();
+  const panel = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const kept = useRef<FieldDraft | undefined>(undefined);
+  // A choice or a save moves focus to the panel in the commit that shows it, so it never takes focus
+  // from an input the user has already reached.
+  const focusPanel = useRef(false);
+  useLayoutEffect(() => {
+    if (focusPanel.current) {
+      focusPanel.current = false;
+      panel.current?.focus();
+    }
+  });
+
+  // The address holds the chosen field (R18); an unknown name or an audit field is ignored.
+  const named = search.get(FIELD_PARAM);
+  const chosen = editor.adding
+    ? null
+    : ((fields.data ?? []).find(
+        (field) => field.attributes.name === named && field.attributes.systemMaintained !== true,
+      ) ?? null);
+  const open = editor.adding || chosen !== null;
+  const initial = useMemo(() => (chosen === null ? EMPTY_FIELD : toDraft(chosen)), [chosen]);
+
+  const { setChanged, guard } = discard;
+  const onDraft = useCallback(
+    (draft: FieldDraft, changed: boolean) => {
+      kept.current = changed ? draft : undefined;
+      setChanged(changed);
+    },
+    [setChanged],
+  );
+  const reset = useCallback(() => {
+    kept.current = undefined;
+    setChanged(false);
+  }, [setChanged]);
+  useEffect(() => reset, [reset]);
 
   const refresh = async (): Promise<void> => {
     await Promise.all([
@@ -152,13 +208,51 @@ function RecordFields({
       queries.invalidateQueries({ queryKey: recordKeys.schema(client.slug, collectionName) }),
     ]);
   };
-  const open = (field: JsonApiResource | null): void =>
-    setEditor((current) => ({ ...CLOSED, key: current.key + 1, open: true, field }));
+  /** Shows `name` in the editor, a new field for `null`, nothing for `undefined`. */
+  const show = (name: string | null | undefined): void => {
+    reset();
+    setEditor((current) => ({ ...CLOSED, key: current.key + 1, adding: name === null }));
+    setSearch(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (typeof name === 'string') next.set(FIELD_PARAM, name);
+        else next.delete(FIELD_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const choose = (field: JsonApiResource | null): void => {
+    const from = document.activeElement;
+    guard(() => {
+      opener.current = from instanceof HTMLElement ? from : null;
+      setSaid('');
+      show(field === null ? null : toDraft(field).name);
+      focusPanel.current = wide;
+    });
+  };
+  const close = (): void => {
+    show(undefined);
+    opener.current?.focus();
+  };
+
+  const move = async (next: readonly JsonApiResource[]): Promise<void> => {
+    setOrder(next);
+    setOrderError(null);
+    try {
+      await writeOrder(client, orderChanges(fields.data ?? [], next));
+    } catch (error) {
+      setOrder(null);
+      setOrderError((isApiError(error) ? error.detail : null) ?? t('core.field.moveFailed'));
+    }
+    await refresh();
+    setOrder(null);
+  };
 
   const save = async (draft: FieldDraft): Promise<void> => {
     setEditor((current) => ({ ...current, busy: true }));
     try {
-      if (editor.field === null) {
+      if (chosen === null) {
         await client.post(
           '/api/fields',
           resourceBody('fields', {
@@ -182,7 +276,7 @@ function RecordFields({
         );
       } else {
         await client.patch(
-          recordPath('fields', editor.field.id),
+          recordPath('fields', chosen.id),
           resourceBody(
             'fields',
             {
@@ -192,16 +286,23 @@ function RecordFields({
                 ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
                 ...configurationOf(draft),
                 ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
-                ...conditionChange(draft, toDraft(editor.field), types.data),
-                ...displayChange(draft, toDraft(editor.field), types.data),
+                ...conditionChange(draft, toDraft(chosen), types.data),
+                ...displayChange(draft, toDraft(chosen), types.data),
               },
             },
-            editor.field.id,
+            chosen.id,
           ),
         );
       }
       await refresh();
-      setEditor((current) => ({ ...current, open: false, busy: false }));
+      if (wide) {
+        // The field stays chosen, with its stored values (R17).
+        show(draft.name);
+        setSaid(t('core.field.saved'));
+        focusPanel.current = true;
+      } else {
+        show(undefined);
+      }
     } catch (error) {
       const found = isApiError(error)
         ? fieldWriteErrors(error, t('core.field.failed'))
@@ -228,91 +329,46 @@ function RecordFields({
     );
   } else {
     body = (
-      <table data-testid="fields-table" className="w-full text-left text-sm">
-        <thead className="text-muted-fg">
-          <tr>
-            <th className="py-2 pr-4 font-medium">{t('core.field.name')}</th>
-            <th className="py-2 pr-4 font-medium">{t('core.field.displayName')}</th>
-            <th className="py-2 pr-4 font-medium">{t('core.field.type')}</th>
-            <th className="py-2 pr-4 font-medium">{t('core.field.required')}</th>
-            <th className="py-2 font-medium">
-              <span className="sr-only">{t('core.field.actions')}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {fields.data.map((field, index) => {
-            const draft = toDraft(field);
-            const system = field.attributes.systemMaintained === true;
-            return (
-              <tr key={field.id} data-testid={`field-row-${index}`} className="border-border border-t">
-                <td className="py-2 pr-4 font-mono">{draft.name}</td>
-                <td className="py-2 pr-4">
-                  <span className="flex items-center gap-2">
-                    {draft.displayName}
-                    {system ? <Badge>{t('core.field.system')}</Badge> : null}
-                  </span>
-                </td>
-                <td className="py-2 pr-4">{typeLabel(types.data, draft.type)}</td>
-                <td className="py-2 pr-4">{t(draft.required ? 'core.field.yes' : 'core.field.no')}</td>
-                <td className="py-2">
-                  {system ? null : (
-                    <span className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        testId={`edit-field-button-${index}`}
-                        aria-label={t('core.field.editNamed', { name: draft.name })}
-                        onClick={() => open(field)}
-                      >
-                        {t('core.field.edit')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        testId={`delete-field-button-${index}`}
-                        aria-label={t('core.field.deleteNamed', { name: draft.name })}
-                        onClick={() => setDeleting(field)}
-                      >
-                        {t('core.field.delete')}
-                      </Button>
-                    </span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <FieldsTable
+        fields={order ?? fields.data}
+        types={types.data}
+        chosen={chosen?.id ?? null}
+        mayMove={mayMove}
+        busy={order !== null}
+        onChoose={choose}
+        onDelete={setDeleting}
+        onMove={(next) => void move(next)}
+      />
     );
   }
 
-  return (
+  const form = {
+    mode: chosen === null ? ('create' as const) : ('edit' as const),
+    initial,
+    kept: kept.current,
+    types: types.data,
+    collectionId,
+    fields: fieldDrafts,
+    ...(chosen === null ? {} : { fieldId: chosen.id }),
+    errors: editor.errors,
+    summary: editor.summary,
+    busy: editor.busy,
+    onDraft,
+    onSubmit: (draft: FieldDraft) => void save(draft),
+  };
+  const formKey = `${editor.key}:${chosen?.id ?? ''}`;
+  const list = (
     <Section
       title={t('core.collection.fields')}
       actions={
-        <Button variant="secondary" size="sm" testId="add-field-button" onClick={() => open(null)}>
+        <Button variant="secondary" size="sm" testId="add-field-button" onClick={() => choose(null)}>
           <Icon name="plus" />
           {t('core.wizard.addField')}
         </Button>
       }
     >
+      {orderError === null ? null : <ErrorMessage title={t('core.field.moveFailed')} detail={orderError} />}
       {body}
-      <FieldDialog
-        key={editor.key}
-        open={editor.open}
-        onOpenChange={(isOpen) => setEditor((current) => ({ ...current, open: isOpen }))}
-        mode={editor.field === null ? 'create' : 'edit'}
-        initial={editor.field === null ? EMPTY_FIELD : toDraft(editor.field)}
-        types={types.data}
-        collectionId={collectionId}
-        fields={fieldDrafts}
-        {...(editor.field === null ? {} : { fieldId: editor.field.id })}
-        errors={editor.errors}
-        summary={editor.summary}
-        busy={editor.busy}
-        onSubmit={(draft) => void save(draft)}
-      />
       <PrivilegedConfirm
         open={deleting !== null}
         onOpenChange={(isOpen) => {
@@ -330,17 +386,63 @@ function RecordFields({
             await deleteField.mutateAsync({ id: deleting.id, confirmDestructive: force });
           }
         }}
-        onDone={() => void refresh()}
+        onDone={() => {
+          if (deleting?.id === chosen?.id) show(undefined);
+          void refresh();
+        }}
       />
     </Section>
   );
+  if (!wide) {
+    return (
+      <>
+        {list}
+        <FieldDialog key={formKey} {...form} open={open} onOpenChange={(isOpen) => (isOpen ? undefined : close())} />
+      </>
+    );
+  }
+  return (
+    <div className="grid grid-cols-[minmax(0,3fr)_minmax(20rem,2fr)] items-start gap-6">
+      {list}
+      <section
+        ref={panel}
+        tabIndex={-1}
+        aria-labelledby="field-panel-title"
+        data-testid={open ? 'field-dialog' : 'field-panel-empty'}
+        className="kn-frame-sticky sticky max-h-[calc(100dvh-var(--kn-frame-top,0px)-1.5rem)] overflow-y-auto rounded-lg border border-border bg-bg p-4 outline-none"
+      >
+        <h2 id="field-panel-title" className="mb-3 font-semibold text-sm">
+          {t(open ? (chosen === null ? 'core.field.addTitle' : 'core.field.editTitle') : 'core.field.editTitle')}
+        </h2>
+        <p role="status" className={said === '' ? 'sr-only' : 'mb-3 text-muted-fg text-xs'}>
+          {said}
+        </p>
+        {open ? (
+          <FieldForm key={formKey} {...form} onCancel={close} />
+        ) : (
+          <p className="text-muted-fg text-sm">{t('core.field.choose')}</p>
+        )}
+      </section>
+    </div>
+  );
 }
 
-/** The record mode: one saved collection's fields, and its rules when `rules` is true. */
-function RecordMode({ id, rules }: { readonly id: string; readonly rules: boolean }): ReactNode {
+/** The record mode: one saved collection's fields, its rules when `rules` is true, links to its page and form. */
+function RecordMode({
+  id,
+  rules,
+  pageRoute,
+  formRoute,
+}: {
+  readonly id: string;
+  readonly rules: boolean;
+  readonly pageRoute: string | null;
+  readonly formRoute: string | null;
+}): ReactNode {
   const t = useT();
   const collection = useRecord(COLLECTIONS, id);
   const [tab, setTab] = useState('fields');
+  const discard = useDiscard();
   if (collection.isPending) {
     return (
       <div data-testid="collection-detail-page" aria-busy="true">
@@ -367,28 +469,50 @@ function RecordMode({ id, rules }: { readonly id: string; readonly rules: boolea
     );
   }
   const name = text(collection.data.record.attributes.name) ?? id;
+  const links = [
+    { route: pageRoute, label: t('core.collection.recordPage'), testId: 'field-page-link' },
+    { route: formRoute, label: t('core.collection.recordForm'), testId: 'field-form-link' },
+  ].flatMap(({ route, ...link }) => (route === null ? [] : [{ ...link, route }]));
   return (
     <div data-testid="collection-detail-page" className="flex flex-col gap-4">
-      {rules ? (
+      {rules || links.length > 0 ? (
         <TabList
           value={tab}
-          onValueChange={setTab}
+          onValueChange={(next) => discard.guard(() => setTab(next))}
           label={t('core.collection.sections')}
           tabs={[
             { value: 'fields', label: t('core.collection.fields') },
-            { value: 'rules', label: t('core.rule.title') },
+            ...(rules ? [{ value: 'rules', label: t('core.rule.title') }] : []),
           ]}
+          links={
+            links.length === 0
+              ? undefined
+              : links.map((link) => (
+                  <RouteLink
+                    key={link.testId}
+                    route={link.route}
+                    params={{ id }}
+                    testId={link.testId}
+                    className={tabLinkClass}
+                  >
+                    {link.label}
+                  </RouteLink>
+                ))
+          }
         >
           <TabsPanel value="fields">
-            <RecordFields collectionId={id} collectionName={name} />
+            <RecordFields collectionId={id} collectionName={name} discard={discard} />
           </TabsPanel>
-          <TabsPanel value="rules">
-            <ValidationRules collectionId={id} collectionName={name} />
-          </TabsPanel>
+          {rules ? (
+            <TabsPanel value="rules">
+              <ValidationRules collectionId={id} collectionName={name} />
+            </TabsPanel>
+          ) : null}
         </TabList>
       ) : (
-        <RecordFields collectionId={id} collectionName={name} />
+        <RecordFields collectionId={id} collectionName={name} discard={discard} />
       )}
+      {discard.dialog}
     </div>
   );
 }
@@ -538,5 +662,12 @@ export function FieldListEditor({ props }: ViewComponentProps): ReactNode {
   if (props.mode === 'draft') {
     return <DraftMode />;
   }
-  return id === null ? null : <RecordMode id={id} rules={props.rules === true} />;
+  return id === null ? null : (
+    <RecordMode
+      id={id}
+      rules={props.rules === true}
+      pageRoute={text(props.pageRoute)}
+      formRoute={text(props.formRoute)}
+    />
+  );
 }
