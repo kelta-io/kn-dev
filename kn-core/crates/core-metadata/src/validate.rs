@@ -254,6 +254,25 @@ fn meets_type_rules(field: &Field, value: &Value) -> bool {
         .is_none_or(|schema| core_catalogs::json_schema::validate(schema, value, field.backtrack_limit()).is_empty())
 }
 
+/// The same R16 error for a missing reference or a target outside the writer's edit scope
+/// (spec p2/25 C24). Writes decode ids to their stored form, so echo the caller's wire id.
+pub fn missing_reference_error(collection: &Collection, field: &str, target: &str, value: &str) -> FieldError {
+    let value = collection.prefixes.wire(target, value);
+    let mut meta = Map::new();
+    meta.insert("field".into(), Value::from(field));
+    meta.insert("value".into(), Value::from(value.as_str()));
+    meta.insert("targetCollection".into(), Value::from(target));
+    FieldError::new(
+        field,
+        "reference",
+        render(
+            "reference",
+            &[("value", &value), ("collection", target), ("field", field)],
+        ),
+    )
+    .with_meta(meta)
+}
+
 async fn check_reference(
     collection: &Collection,
     field: &Field,
@@ -278,23 +297,7 @@ async fn check_reference(
         )
         .with_meta(meta)
     };
-    let missing_record = || {
-        // The id as the caller wrote it: a write is decoded to stored ids first (spec p10/09 R14).
-        let text = collection.prefixes.wire(target, &text);
-        let mut meta = Map::new();
-        meta.insert("field".into(), Value::from(name));
-        meta.insert("value".into(), Value::from(text.as_str()));
-        meta.insert("targetCollection".into(), Value::from(target));
-        FieldError::new(
-            name,
-            "reference",
-            render(
-                "reference",
-                &[("value", &text), ("collection", target), ("field", name)],
-            ),
-        )
-        .with_meta(meta)
-    };
+    let missing_record = || missing_reference_error(collection, name, target, &text);
     // A string that is not a canonical UUID names no record (R16).
     let id = match value {
         Value::String(s) if is_canonical_uuid(s) => Uuid::parse_str(s).ok(),

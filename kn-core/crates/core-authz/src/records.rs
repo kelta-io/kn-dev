@@ -2087,19 +2087,6 @@ fn cascade_clear(context: &HookContext<'_>, stored: Option<&Record>, body: Optio
     entry.is_cascade_clear(stored, body)
 }
 
-/// The answer of a reference the caller may not use: the body a missing target gets.
-fn missing_target(field: &str, target: &str, value: &str) -> WriteError {
-    let message = core_metadata::messages::render(
-        core_metadata::guards::references::REFERENCE,
-        &[("value", value), ("collection", target), ("field", field)],
-    );
-    WriteError::Validation(vec![core_metadata::FieldError::new(
-        field,
-        core_metadata::guards::references::REFERENCE,
-        message,
-    )])
-}
-
 /// The collection and the caller's authorization were resolved at different generations: a
 /// replica still converging after a change. Retry, never a denial. An apply's evidence is pinned
 /// at admission, under the locks, and its own writes move the revision: its stamp is the
@@ -2162,7 +2149,14 @@ impl CedarPermission {
             if !bound && !guest {
                 continue;
             }
-            let refused = || missing_target(field.name(), target, value);
+            let refused = || {
+                WriteError::Validation(vec![core_metadata::validate::missing_reference_error(
+                    context.collection,
+                    field.name(),
+                    target,
+                    value,
+                )])
+            };
             let decided = self
                 .0
                 .target_decision(tenant, subject, stamp, target)

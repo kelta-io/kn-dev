@@ -194,11 +194,15 @@ impl World {
     }
 
     async fn part(&self, user: Uuid, parent: &str) -> (StatusCode, Value) {
+        read(self.send_part(user, parent).await).await
+    }
+
+    async fn send_part(&self, user: Uuid, parent: &str) -> reqwest::Response {
         let body = json!({"data": {"type": CHILDREN, "attributes": {"title": "part"}, "relationships": {
             "note": {"data": {"type": COLLECTION, "id": parent}}}}});
         let path = api_path(&self.h.b, CHILDREN);
         self.h
-            .call(Method::POST, &path, &self.h.b, Some(user), Some(body))
+            .send(Method::POST, &path, &self.h.b, Some(user), Some(body))
             .await
     }
 }
@@ -488,18 +492,37 @@ async fn a_child_cannot_be_hung_on_a_foreign_parent(pool: PgPoolOptions, connect
     let foreign = w.note(w.second, "foreign").await;
     let (status, body) = w.part(w.first, &own).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let (status, answer) = w.part(w.first, &foreign).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    let prefix = crate::testing::test_prefix("notes");
-    let prefixes = core_model::Prefixes::of([("notes", prefix.as_str())]);
-    let missing_id = prefixes.wire("notes", &Uuid::now_v7().to_string());
-    let (status, missing) = w.part(w.first, &missing_id).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{missing}");
+    let prefix = crate::testing::test_prefix(COLLECTION);
+    let prefixes = core_model::Prefixes::of([(COLLECTION, prefix.as_str())]);
+    let foreign = prefixes.wire(COLLECTION, &foreign);
+    let missing_id = prefixes.wire(COLLECTION, &Uuid::now_v7().to_string());
+    // Inspect the response before the integration harness converts wire ids back to stored UUIDs.
+    let answer = w.send_part(w.first, &foreign).await;
+    assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+    let answer: Value = serde_json::from_slice(&answer.bytes().await.unwrap()).unwrap();
+    let missing = w.send_part(w.first, &missing_id).await;
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+    let missing: Value = serde_json::from_slice(&missing.bytes().await.unwrap()).unwrap();
     assert_eq!(code(&answer), code(&missing));
     assert_eq!(
         answer["errors"][0]["source"], missing["errors"][0]["source"],
         "a foreign parent answers as a missing one"
     );
+    assert_eq!(
+        detail(&answer),
+        format!("Referenced record '{foreign}' does not exist in collection '{COLLECTION}' (field note)")
+    );
+    assert_eq!(
+        detail(&missing),
+        format!("Referenced record '{missing_id}' does not exist in collection '{COLLECTION}' (field note)")
+    );
+    for (body, id) in [(&answer, &foreign), (&missing, &missing_id)] {
+        let error = &body["errors"][0];
+        assert_eq!(body["errors"].as_array().map(Vec::len), Some(1), "{body}");
+        assert_eq!(error["meta"]["field"], "note", "{body}");
+        assert_eq!(error["meta"]["targetCollection"], COLLECTION, "{body}");
+        assert_eq!(error["meta"]["value"], id.as_str(), "{body}");
+    }
 }
 
 /// C16: a narrowed delete with a foreign child is refused whole, naming only the root.
