@@ -359,6 +359,10 @@ case "$suite" in
     probe_common
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    # The member's browser: who reads an approval strip without a say in it (spec p8/36 R32).
+    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
+    # Who decides in that case: neither the submitter (the admin) nor the reader.
+    export SECOND_ADMIN_USERNAME="$GATE_SECOND_USERNAME"
     admin_a; member; platform; tenant_b
     export GIT_TENANT_BASE_URL="$ORIGIN/$GATE_TENANT_GIT"
     mint GIT_TENANT_TOKEN "$GATE_GIT_ISSUER" "$GATE_GIT_USERNAME" GATE_GIT_PASSWORD

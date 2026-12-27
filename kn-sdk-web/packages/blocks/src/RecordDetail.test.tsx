@@ -272,7 +272,7 @@ describe('RecordDetail', () => {
       server: served(pending),
     });
     const badge = await screen.findByTestId('record-approval-badge');
-    expect(badge).toHaveTextContent('Pending approval');
+    expect(badge).toHaveTextContent('Waiting for approval');
     expect(badge).toHaveTextContent('(locked while pending)');
     expect(badge.querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('edit-button')).not.toBeInTheDocument();
@@ -295,7 +295,7 @@ describe('RecordDetail', () => {
       server: served({ ...pending, locked: { update: false, delete: false } }),
     });
     const plain = await screen.findByTestId('record-approval-badge');
-    expect(plain).toHaveTextContent('Pending approval');
+    expect(plain).toHaveTextContent('Waiting for approval');
     expect(plain).not.toHaveTextContent('locked');
     expect(plain.querySelector('svg')).toBeNull();
     expect(screen.getByTestId('edit-button')).toBeInTheDocument();

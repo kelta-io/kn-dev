@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.13.0',
+  version: '1.14.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -219,7 +219,7 @@ export const recordListDescriptor: ComponentDescriptor = {
         type: 'boolean',
         title: 'Saved views and modes',
         description:
-          'Turns on saved views, the filter builder (in place of `filters`), multi-sort, the column chooser, grouping and the board, calendar and gallery modes, with the state in the URL; default false.',
+          'Turns on saved views, the filter builder (in place of `filters`), multi-sort, the column chooser, grouping and the split, board, calendar and gallery modes, with the state in the URL; default false.',
         default: false,
         'x-kn-order': 9,
       },
@@ -562,6 +562,12 @@ export const recordListDescriptor: ComponentDescriptor = {
         id: 'select-row-{index}',
         description: 'With `selectable`: the checkbox of a row.',
       },
+      {
+        id: 'split-list',
+        description: 'With `views`: the rows of the split mode, beside the chosen record (kn-dev spec p8/36 R23).',
+      },
+      { id: 'split-row-badge-{index}', description: "A split row's stage." },
+      { id: 'split-row-{index}', description: 'A row of the split mode; it shows its record in the pane.' },
       {
         id: 'view-actions',
         description: "With `views`: the current view's menu, when the caller may change it.",

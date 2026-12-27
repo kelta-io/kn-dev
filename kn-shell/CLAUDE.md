@@ -394,6 +394,9 @@ adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
   `error.*`. Boot's step 6 reads the app catalog (`GET /api/ui/messages`, or safe mode's) beside the
   manifest; a failed read is not fatal, and `Workspace` replaces the catalog once per mount. The
   setup host still re-reads it on its own.
+- **The strip** (kn-dev spec p8/36 R31–R33): a pending record's page draws the core's approval strip, whose
+  buttons run these same actions; an action it holds is not in the menu too. A split list's pane has it as well,
+  so `ApprovalEvents` also follows the record the pane publishes.
 - **Approval events** (C4, `ApprovalEvents` in the record page): while the record carries
   `meta.approval`, a frame naming the pending request or assignment reloads it at once; with
   nothing pending, a `CREATED` request (or a `resync`) reloads through the refetch bound.

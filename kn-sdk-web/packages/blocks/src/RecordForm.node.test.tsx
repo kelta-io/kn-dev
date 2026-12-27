@@ -110,6 +110,37 @@ function requests(harness: Awaited<ReturnType<typeof renderCoreView>>, method: s
 }
 
 describe('RecordFormNode', () => {
+  // Kn-dev spec p8/36 R42: measured once the form is drawn, not while it loads.
+  it.each([
+    [1100, 'expanded', true],
+    [700, 'medium', false],
+  ])('at %i px the summary is laid out as %s', async (width, size, beside) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.#callback = callback;
+        }
+        observe(): void {
+          this.#callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      },
+    );
+    try {
+      await renderForm({ collection: 'tasks', summaryFields: ['title'] });
+      const columns = (await screen.findByTestId('form-rail')).closest('[data-size]');
+      expect(columns).toHaveAttribute('data-size', size);
+      expect(columns?.className.includes('grid-cols-')).toBe(beside);
+      await userEvent.type(screen.getByTestId('field-title'), 'Paint');
+      expect(screen.getByTestId('form-summary-title')).toHaveTextContent('Paint');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('renders one labelled control per editable field', async () => {
     await renderForm({ collection: 'tasks' });
     const fields = await screen.findByTestId('form-fields');

@@ -1,6 +1,6 @@
 //! `kn.record-detail` (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46; the port of
 //! `RecordDetail.tsx`): one record read with `include` for its readable references (a refused
-//! include reads it plain), its display value as the title, the approval badge, Edit, More
+//! include reads it plain), its display value as the title, the approval strip (`approval_strip`), Edit, More
 //! actions with Delete and the route's record actions, every readable field with inline edit
 //! (`If-Match`), the related lists of the definition while the `body` slot is empty, the tabs
 //! (`model.groups`: the `tabs` slot's sections, then History) and whether the rail shows. The
@@ -28,7 +28,9 @@ use crate::models::record_list::{
     deleting_model, error_of, link, read_reference_targets, route_name,
 };
 use crate::models::record_write::{self, SaveError};
-use crate::models::{defined_values, record_actions, record_form, record_page, related_record};
+use crate::models::{
+    approval_strip, defined_values, record_actions, record_form, record_page, related_record,
+};
 
 pub(crate) const KEY: &str = "kn.record-detail";
 const RECORD_STEP: &str = "record";
@@ -154,6 +156,7 @@ pub(crate) fn start(
         "conflict",
         "deleting",
         "definedSets",
+        "approvalRequest",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -397,6 +400,7 @@ pub(crate) fn answered(
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
             crate::models::record_links::visited(controller, io, env, node, &props, &document);
             crate::models::activity::record_read(controller, io, node);
+            approval_strip::record_read(controller, io, node);
             crate::models::signature::context_ready(controller, io, env, node);
             let Some(schema) = collection_of(&props)
                 .and_then(|name| controller.schema_of(name))
@@ -414,6 +418,9 @@ pub(crate) fn answered(
             // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
             record_actions::start(controller, io, env, node);
             related_record::settle(controller, io, env, node);
+        }
+        _ if approval_strip::owns(step) => {
+            approval_strip::answered(controller, io, node, step, reply);
         }
         _ if step.starts_with("peek:") => {
             related_record::answered(controller, io, node, step, reply);
@@ -932,7 +939,9 @@ fn delete_answered(
     };
     if reply.ok_body().is_some() {
         controller.set_local(io, node, "deleting", Value::Null);
-        if let Some(list) = route_name(props, "list") {
+        // In the split list (kn-dev spec p8/36 R22) the list is already beside it.
+        let split = controller.split_deleted(io, node);
+        if let Some(list) = route_name(props, "list").filter(|_| !split) {
             let collection = collection_of(props).unwrap_or_default();
             io.navigate(
                 env.manifest,
@@ -1305,20 +1314,8 @@ pub(crate) fn model(
     let collection = collection_of(props).unwrap_or_default();
     let id = str_of(record, "id").unwrap_or_default();
     model["title"] = Value::from(display_value(record, Some(schema)));
-    if let Some(pending) = approval_pending(record) {
-        let locked = pending["locked"]["update"] == Value::Bool(true);
-        model["approval"] = object([
-            ("label", text("blocks.detail.approvalPending")),
-            ("locked", Value::Bool(locked)),
-            (
-                "lockedLabel",
-                if locked {
-                    text("blocks.detail.approvalLocked")
-                } else {
-                    Value::Null
-                },
-            ),
-        ]);
+    if let Some(strip) = approval_strip::model(controller, env, node, props, record) {
+        model["approval"] = strip;
     }
     let params = Map::from_iter([
         ("collection".to_owned(), Value::from(collection)),
@@ -1332,7 +1329,8 @@ pub(crate) fn model(
     };
     // Kn-dev spec p8/23 R16: the code-registered actions, then the data-defined ones that are not
     // header buttons, then Delete last.
-    let actions = record_actions(env, props);
+    // The approval strip holds its own (kn-dev spec p8/36 R32).
+    let actions = approval_strip::other_actions(env, props, Some(record));
     let mut menu = actions.clone();
     let data = record_actions::items(controller, env, node);
     menu.extend(record_actions::menu_models(controller, node, &data));

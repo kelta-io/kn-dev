@@ -211,6 +211,14 @@ struct RecordPagerNode: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("kn-record-pager-position")
             button("next", icon: "chevron.down")
+            if let link = model["fullPage"]?["link"], link.object != nil {
+                // Kn-dev spec p8/36 R25: a split list's record on its own page.
+                Button(model["fullPage"]?["label"]?.string ?? "") { session.dispatch(node.id, "open") }
+                    .buttonStyle(.borderless)
+                    .accessibilityAddTraits(.isLink)
+                    .accessibilityRemoveTraits(.isButton)
+                    .accessibilityIdentifier("kn-record-pager-full-page")
+            }
             if model["busy"]?.bool == true { ProgressView().controlSize(.small).accessibilityHidden(true) }
         }
         // R13: what a step reached is announced; focus stays where it is.

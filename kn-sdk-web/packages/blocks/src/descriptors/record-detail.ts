@@ -8,7 +8,7 @@ export const recordDetailDescriptor: ComponentDescriptor = {
     "One record's fields with inline edit, Edit and Delete, and the record actions a route offers. Its own h1 is the record's display value.",
   category: 'data',
   icon: 'file',
-  version: '1.6.0',
+  version: '1.7.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -175,8 +175,17 @@ export const recordDetailDescriptor: ComponentDescriptor = {
         description: "The record's activity timeline, in the rail.",
       },
       {
+        id: 'record-approval',
+        description:
+          'The approval strip under the header while a request is pending: the step, who asked, when and why.',
+      },
+      {
+        id: 'record-approval-action',
+        description: "A decision's button; `data-key` names its record action.",
+      },
+      {
         id: 'record-approval-badge',
-        description: 'Pending approval, with a lock icon while the approval locks updates.',
+        description: "Outside a view, the pending approval's badge in place of the strip.",
       },
       {
         id: 'record-rail',

@@ -871,4 +871,18 @@ mod tests {
         assert_eq!(lists[0]["visibleWhen"], "qty > 0");
         assert!(create_page_node(&json!({"relatedLists": []}), form, &catalog).is_none());
     }
+
+    /// Kn-dev spec p8/36 R46: a collection's key fields do not fill the summary by themselves.
+    #[test]
+    fn generated_form_has_no_summary() {
+        let catalog: BTreeMap<String, Value> =
+            [("kn.related-list".to_owned(), json!({"version": "1.3.0"}))].into();
+        let form = json!({"id": "page", "type": "kn.record-form", "slots": {}});
+        let schema = json!({"keyFields": ["number", "total"], "relatedLists": [
+            {"collection": "lines", "field": "order", "onCreate": true, "edit": {"create": true}}
+        ]});
+        let node = create_page_node(&schema, form, &catalog).expect("marked");
+        assert!(node["props"].get("summaryFields").is_none());
+        assert!(node["slots"].get("rail").is_none());
+    }
 }

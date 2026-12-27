@@ -1,7 +1,8 @@
 /**
  * `kn.chart`, the web renderer (kn-dev spec p2/43 R13–R22, p2/46 R25): the core's model (the
  * series, the x values with their texts, the summary, the tick choices, the hidden series) drawn
- * as inline SVG with no chart library (C8) through the pure geometry of `layout.ts`. Every text is
+ * as inline SVG with no chart library (C8) through the pure geometry of `layout.ts`, or as
+ * horizontal bars (`HorizontalBars.tsx`). Every text is
  * a text node of a formatted value (R21); no data reaches an attribute that loads a URL. The
  * legend sends `toggleSeries {id}`, a chosen bar or point `select {key}`.
  */
@@ -10,6 +11,7 @@ import type { RenderModelChart } from '@kn/protocol';
 import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { type KeyboardEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { HorizontalBars } from './HorizontalBars.tsx';
 import { type ChartKind, chartGeometry, type ReadyChart } from './layout.ts';
 
 export type ChartHeight = 'sm' | 'md' | 'lg';
@@ -175,12 +177,15 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
     dispatch('select', { key: value.key ?? null });
   }
 
-  function onKeyDown(event: KeyboardEvent<SVGSVGElement>): void {
+  const horizontal = model.orientation === 'horizontal';
+
+  function onKeyDown(event: KeyboardEvent<Element>): void {
     const last = model.xValues.length - 1;
     const at = cursor ?? -1;
     const moves: Readonly<Record<string, number>> = {
       ArrowRight: Math.min(last, at + 1),
       ArrowLeft: Math.max(0, at <= 0 ? 0 : at - 1),
+      ...(horizontal ? { ArrowDown: Math.min(last, at + 1), ArrowUp: Math.max(0, at - 1) } : {}),
       Home: 0,
       End: last,
     };
@@ -234,119 +239,143 @@ function ChartFigure({ model, title, height, kind, stacked, dispatch, testId }: 
           ))}
         </ul>
       ) : null}
-      <div ref={ref} className={`${HEIGHT_CLASS[height]} relative w-full`}>
-        <svg
+      {horizontal ? (
+        <div
           role="img"
           aria-label={name}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: the chart is one tab stop with a keyboard cursor (R18)
           tabIndex={0}
-          width={width}
-          height={pixels}
           onKeyDown={onKeyDown}
           onBlur={() => setCursor(null)}
-          className="overflow-visible text-muted-fg focus-visible:outline-2 focus-visible:outline-primary"
+          className="focus-visible:outline-2 focus-visible:outline-primary"
         >
-          {layout.yTicks.map((tick) => (
-            <g key={`y${tick.value}`}>
-              <line
-                x1={layout.plot.left}
-                x2={layout.plot.left + layout.plot.width}
-                y1={tick.y}
-                y2={tick.y}
-                className="stroke-border"
-              />
+          <HorizontalBars
+            model={model}
+            stacked={stacked}
+            testId={testId}
+            fills={FILL}
+            text={(xIndex) => xText(model.xValues[xIndex])}
+            valueText={valueText}
+            cursor={cursor}
+            onCursor={setCursor}
+            onChoose={choose}
+          />
+        </div>
+      ) : (
+        <div ref={ref} className={`${HEIGHT_CLASS[height]} relative w-full`}>
+          <svg
+            role="img"
+            aria-label={name}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: the chart is one tab stop with a keyboard cursor (R18)
+            tabIndex={0}
+            width={width}
+            height={pixels}
+            onKeyDown={onKeyDown}
+            onBlur={() => setCursor(null)}
+            className="overflow-visible text-muted-fg focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            {layout.yTicks.map((tick) => (
+              <g key={`y${tick.value}`}>
+                <line
+                  x1={layout.plot.left}
+                  x2={layout.plot.left + layout.plot.width}
+                  y1={tick.y}
+                  y2={tick.y}
+                  className="stroke-border"
+                />
+                <text
+                  x={layout.plot.left - 6}
+                  y={tick.y}
+                  dy="0.32em"
+                  textAnchor="end"
+                  className="fill-current text-[10px]"
+                >
+                  {tick.label}
+                </text>
+              </g>
+            ))}
+            {layout.xTicks.map((tick) => (
               <text
-                x={layout.plot.left - 6}
-                y={tick.y}
-                dy="0.32em"
-                textAnchor="end"
+                key={`x${tick.xIndex}`}
+                x={tick.x}
+                y={layout.plot.top + layout.plot.height + 16}
+                textAnchor="middle"
                 className="fill-current text-[10px]"
               >
-                {tick.label}
+                {tick.label ?? empty}
               </text>
-            </g>
-          ))}
-          {layout.xTicks.map((tick) => (
-            <text
-              key={`x${tick.xIndex}`}
-              x={tick.x}
-              y={layout.plot.top + layout.plot.height + 16}
-              textAnchor="middle"
-              className="fill-current text-[10px]"
-            >
-              {tick.label ?? empty}
-            </text>
-          ))}
-          <line
-            x1={layout.plot.left}
-            x2={layout.plot.left + layout.plot.width}
-            y1={layout.baseline}
-            y2={layout.baseline}
-            className="stroke-muted-fg"
-          />
-          {layout.series.map((series) =>
-            series.bars !== undefined ? (
-              <g key={series.id} data-testid={`${testId}-series`} className={FILL[slot(series.index)]}>
-                {series.bars.map((bar) => (
+            ))}
+            <line
+              x1={layout.plot.left}
+              x2={layout.plot.left + layout.plot.width}
+              y1={layout.baseline}
+              y2={layout.baseline}
+              className="stroke-muted-fg"
+            />
+            {layout.series.map((series) =>
+              series.bars !== undefined ? (
+                <g key={series.id} data-testid={`${testId}-series`} className={FILL[slot(series.index)]}>
+                  {series.bars.map((bar) => (
+                    // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
+                    <rect
+                      key={bar.xIndex}
+                      data-testid={`${testId}-mark`}
+                      data-x={keyText(model.xValues[bar.xIndex])}
+                      x={bar.x}
+                      y={bar.y}
+                      width={bar.width}
+                      height={bar.height}
+                      onClick={() => choose(bar.xIndex)}
+                      onPointerEnter={() => setCursor(bar.xIndex)}
+                      className="cursor-pointer"
+                    />
+                  ))}
+                </g>
+              ) : (
+                <path
+                  key={series.id}
+                  data-testid={`${testId}-series`}
+                  d={series.path ?? ''}
+                  fill={kind === 'area' ? undefined : 'none'}
+                  fillOpacity={kind === 'area' ? 0.25 : undefined}
+                  strokeWidth="2"
+                  strokeDasharray={kind === 'line' ? DASHES[slot(series.index)] : undefined}
+                  className={`${STROKE[slot(series.index)]} ${kind === 'area' ? FILL[slot(series.index)] : ''}`}
+                />
+              ),
+            )}
+            {kind === 'bar'
+              ? null
+              : layout.targets.map((mark) => (
                   // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
                   <rect
-                    key={bar.xIndex}
+                    key={mark.xIndex}
                     data-testid={`${testId}-mark`}
-                    data-x={keyText(model.xValues[bar.xIndex])}
-                    x={bar.x}
-                    y={bar.y}
-                    width={bar.width}
-                    height={bar.height}
-                    onClick={() => choose(bar.xIndex)}
-                    onPointerEnter={() => setCursor(bar.xIndex)}
+                    data-x={keyText(model.xValues[mark.xIndex])}
+                    x={mark.x - step / 2}
+                    y={layout.plot.top}
+                    width={step}
+                    height={layout.plot.height}
+                    fill="transparent"
+                    onClick={() => choose(mark.xIndex)}
+                    onPointerEnter={() => setCursor(mark.xIndex)}
                     className="cursor-pointer"
                   />
                 ))}
-              </g>
-            ) : (
-              <path
-                key={series.id}
-                data-testid={`${testId}-series`}
-                d={series.path ?? ''}
-                fill={kind === 'area' ? undefined : 'none'}
-                fillOpacity={kind === 'area' ? 0.25 : undefined}
-                strokeWidth="2"
-                strokeDasharray={kind === 'line' ? DASHES[slot(series.index)] : undefined}
-                className={`${STROKE[slot(series.index)]} ${kind === 'area' ? FILL[slot(series.index)] : ''}`}
+            {target === undefined ? null : (
+              <line
+                data-testid={`${testId}-cursor`}
+                x1={target.x}
+                x2={target.x}
+                y1={layout.plot.top}
+                y2={layout.plot.top + layout.plot.height}
+                className="stroke-fg"
+                strokeDasharray="2 2"
               />
-            ),
-          )}
-          {kind === 'bar'
-            ? null
-            : layout.targets.map((mark) => (
-                // biome-ignore lint/a11y/noStaticElementInteractions: the pointer twin of the chart's keyboard cursor (R18, R20)
-                <rect
-                  key={mark.xIndex}
-                  data-testid={`${testId}-mark`}
-                  data-x={keyText(model.xValues[mark.xIndex])}
-                  x={mark.x - step / 2}
-                  y={layout.plot.top}
-                  width={step}
-                  height={layout.plot.height}
-                  fill="transparent"
-                  onClick={() => choose(mark.xIndex)}
-                  onPointerEnter={() => setCursor(mark.xIndex)}
-                  className="cursor-pointer"
-                />
-              ))}
-          {target === undefined ? null : (
-            <line
-              data-testid={`${testId}-cursor`}
-              x1={target.x}
-              x2={target.x}
-              y1={layout.plot.top}
-              y2={layout.plot.top + layout.plot.height}
-              className="stroke-fg"
-              strokeDasharray="2 2"
-            />
-          )}
-        </svg>
-      </div>
+            )}
+          </svg>
+        </div>
+      )}
       <div aria-live="polite" data-testid={`${testId}-readout`} className="min-h-4 text-muted-fg text-xs">
         {cursorText}
       </div>

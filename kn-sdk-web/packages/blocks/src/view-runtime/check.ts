@@ -1484,8 +1484,8 @@ const DATE_RANGE_ENTRIES = ['fromState', 'toState', 'previousFromState', 'previo
  * What a props schema cannot say (kn-dev spec p2/43), as Core's `component_rules` reports it: a
  * `date-range` initializer's entries are written by no earlier initializer of the view
  * (`VIEW_STATE_ASSIGNMENT`, R31) and its `defaultPreset` is one of its `presets` (R29);
- * `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13). `initialized`
- * holds the entries claimed so far, in node order.
+ * `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13) and only its bars
+ * are `horizontal` (kn-dev spec p8/36 R39). `initialized` holds the entries claimed so far, in node order.
  */
 export function componentRuleProblems(
   node: Readonly<Record<string, unknown>>,
@@ -1522,6 +1522,14 @@ export function componentRuleProblems(
     props.measures.length > 1
   ) {
     problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/seriesBy` });
+  }
+  if (
+    contract.key === 'kn.chart' &&
+    props.orientation === 'horizontal' &&
+    typeof props.kind === 'string' &&
+    props.kind !== 'bar'
+  ) {
+    problems.push({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/orientation` });
   }
   problems.push(...mediaRuleProblems(contract.key, props, pointer));
   return problems;

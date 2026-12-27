@@ -997,6 +997,10 @@
                       "value": "table"
                     },
                     {
+                      "label": "blocks.mode.split",
+                      "value": "split"
+                    },
+                    {
                       "label": "Board",
                       "value": "kanban"
                     },

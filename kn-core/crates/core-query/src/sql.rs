@@ -403,6 +403,17 @@ pub fn tie_direction(sort: &[SortKey]) -> Order {
     }
 }
 
+/// `array_position($options, value)` (kn-dev spec p8/36 R41): a picklist value's place in its
+/// options. A value outside them and a null have none, so they come after every option, ascending,
+/// and the value itself, the next order term, puts null last. Descending is the reverse; a related
+/// key keeps null last in both directions, as before.
+fn option_place(value: Expr, options: &[String]) -> Expr {
+    Func::cust(Alias::new("array_position"))
+        .arg(Expr::val(options.to_vec()).cast_as(Alias::new("text[]")))
+        .arg(value.cast_as(Alias::new("text")))
+        .into()
+}
+
 /// The order: the sort keys then `id` (C9), or `createdAt` then `id` (R11).
 fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]) {
     if sort.is_empty() {
@@ -413,8 +424,16 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
         for key in sort {
             let direction = if key.descending { Order::Desc } else { Order::Asc };
             if let Some(related) = &key.related {
+                if !key.options.is_empty() {
+                    let place = option_place(related_sort(related), &key.options);
+                    select.order_by_expr_with_nulls(place, direction.clone(), NullOrdering::Last);
+                }
                 select.order_by_expr_with_nulls(related_sort(related), direction, NullOrdering::Last);
             } else {
+                if !key.options.is_empty() {
+                    let place = option_place(field_expr(&key.field), &key.options);
+                    select.order_by_expr(place, direction.clone());
+                }
                 select.order_by_expr(field_expr(&key.field), direction);
             }
         }

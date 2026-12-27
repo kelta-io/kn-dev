@@ -41,7 +41,7 @@ SV = `.claude/docs/specs/_archive/app-surfacing/5-saved-views.md`.
 | `sort` | `JSON` | default `[]`: `{ "field", "direction": "asc" \| "desc" }`, at most 5 |
 | `pageSize` | `INTEGER` | optional, 1 to the largest `ui.list.page-sizes` value |
 | `groupBy` | `STRING` | optional, a field name |
-| `mode` | `STRING` | `table` (default), `kanban`, `calendar`, `gallery` |
+| `mode` | `STRING` | `table` (default), `split` ([p8/36](../p8/36-workbench.md) R21, no field needed), `kanban`, `calendar`, `gallery` |
 | `modeConfig` | `JSON`, schema `list-view-modes.v1` | optional; every section present is checked, only the one for `mode` is read |
 
 ```json
@@ -142,6 +142,8 @@ hierarchy presentation is the `hierarchy` prop, spec p2/22 → Hierarchy, deprec
   grid on the list's query and pager. The image is `imageField`'s value when it starts `https://`;
   anything else, or a load failure such as a CSP block, shows the title's initial. Title:
   `titleField`, then the chip title (R21). Up to 4 `cardFields`, default the visible columns.
+- **Split** (`split-list`; [p8/36](../p8/36-workbench.md) R21–R30): two-line rows beside the chosen record;
+  `modeConfig.split.lineFields` names up to three fields for the second line.
 - **Chip title** (R21): a kanban card, calendar chip or gallery card is named by the record's
   display value; when the collection has no display field, by the record id, so each chip differs.
   A display field whose value is empty still shows the collection's label, as every other place

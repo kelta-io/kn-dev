@@ -168,6 +168,20 @@ fn path_of(value: Option<&Value>) -> Option<&[Value]> {
     value.and_then(Value::as_array).map(Vec::as_slice)
 }
 
+/// The field of a group-key path `["key", <field>]`.
+fn key_field(path: Option<&[Value]>) -> Option<&str> {
+    match path? {
+        [first, field] if first == "key" => field.as_str(),
+        _ => None,
+    }
+}
+
+/// Kn-dev spec p8/36 R38: a chart that names no label path reads the runtime's own label of a
+/// group key, `["label", <field>]`; a row without one shows its key.
+fn default_label(path: Option<&[Value]>) -> Option<Vec<Value>> {
+    key_field(path).map(|field| vec![Value::from("label"), Value::from(field)])
+}
+
 fn text_member(value: &Value, name: &str) -> Value {
     value
         .get(name)
@@ -179,20 +193,32 @@ fn text_member(value: &Value, name: &str) -> Value {
 /// order on a category axis and ascending on a time axis, at most `maxSeries` series and
 /// `maxPoints` x values (the first ones). The first value of a series at an x wins. `zone` places a
 /// `DATE` key on a time axis; an unknown zone is UTC.
-pub(crate) fn chart_series(result: &Value, props: &Value, zone: &str) -> Value {
+///
+/// `options` is the option order of the picklist `x` names (kn-dev spec p8/36 R40): with
+/// `xOrder: "options"` the x values follow it, then the unknown ones, then null, before
+/// `maxPoints` cuts. `None` when `x` is no picklist's key: the source order stays.
+pub(crate) fn chart_series(
+    result: &Value,
+    props: &Value,
+    zone: &str,
+    options: Option<&[String]>,
+) -> Value {
     let rows: &[Value] = path_of(props.get("rows"))
         .and_then(|path| path_value(result, path))
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice);
     let measures: &[Value] = path_of(props.get("measures")).unwrap_or(&[]);
+    let x = path_of(props.get("x"));
+    let own_x_label = default_label(x);
+    let own_series_label = default_label(path_of(props.get("seriesBy")));
     let mut axis = Axis {
-        x: path_of(props.get("x")).unwrap_or(&[]),
-        x_label: path_of(props.get("xLabel")),
+        x: x.unwrap_or(&[]),
+        x_label: path_of(props.get("xLabel")).or(own_x_label.as_deref()),
         time: props.get("xType").and_then(Value::as_str) == Some("time"),
         zone: crate::daterange::time_zone(zone).unwrap_or(jiff::tz::TimeZone::UTC),
         xs: BTreeMap::new(),
     };
-    let series_label = path_of(props.get("seriesLabel"));
+    let series_label = path_of(props.get("seriesLabel")).or(own_series_label.as_deref());
     let mut all: Vec<SeriesEntry> = Vec::new();
 
     if let Some(points_path) = path_of(props.get("points")) {
@@ -280,7 +306,17 @@ pub(crate) fn chart_series(result: &Value, props: &Value, zone: &str) -> Value {
                 .then(a.1.order.cmp(&b.1.order))
         });
     } else {
-        ordered.sort_by_key(|entry| entry.1.order);
+        let options = options.filter(|_| props["xOrder"] == "options");
+        ordered.sort_by_key(|(_, entry)| {
+            let place = options.map_or(0, |options| match &entry.key {
+                Value::Null => options.len() + 1,
+                key => options
+                    .iter()
+                    .position(|option| *key == option.as_str())
+                    .unwrap_or(options.len()),
+            });
+            (place, entry.order)
+        });
     }
     let max_series = limit(props.get("maxSeries"), DEFAULT_MAX_SERIES, LIMIT_MAX_SERIES);
     let max_points = limit(props.get("maxPoints"), DEFAULT_MAX_POINTS, LIMIT_MAX_POINTS);
@@ -371,6 +407,28 @@ pub(crate) fn chart_summary(model: &Value, kind: &str) -> Value {
     })
 }
 
+/// The option order of the picklist whose key `x` is (kn-dev spec p8/36 R40), from the definition
+/// the aggregate's labels were read with; `None` for any other x.
+pub(crate) fn x_options(props: &Map<String, Value>, schema: Option<&Value>) -> Option<Vec<String>> {
+    let field = crate::fields::field_named(schema?, key_field(path_of(props.get("x")))?)?;
+    let values = field["picklist"]["values"].as_array()?;
+    Some(
+        values
+            .iter()
+            .filter_map(|option| option["value"].as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
+/// Whether the chart draws horizontal bars (kn-dev spec p8/36 R39).
+pub(crate) fn is_horizontal(props: &Map<String, Value>) -> bool {
+    props.get("orientation").and_then(Value::as_str) == Some("horizontal")
+        && props
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_none_or(|kind| kind == "bar")
+}
+
 /// Where a block's own source stands (R25): its model says it, so a renderer draws a skeleton,
 /// the failure with a retry, or the data.
 pub(crate) enum SourceData<'a> {
@@ -386,6 +444,7 @@ pub(crate) enum SourceData<'a> {
 pub(crate) fn chart_model(
     props: &Map<String, Value>,
     data: SourceData,
+    options: Option<&[String]>,
     time_zone: &str,
     locale: &dyn Locale,
 ) -> Value {
@@ -395,7 +454,7 @@ pub(crate) fn chart_model(
         SourceData::Ready(result) => result,
     };
     let props = Value::Object(props.clone());
-    let mut model = chart_series(result, &props, time_zone);
+    let mut model = chart_series(result, &props, time_zone, options);
     let empty = chart_is_empty(&model);
     let kind = props.get("kind").and_then(Value::as_str).unwrap_or("bar");
     let summary = chart_summary(&model, kind);
@@ -450,7 +509,7 @@ mod tests {
     fn series_vectors() {
         for case in vectors("chart/series.json") {
             let zone = case["timeZone"].as_str().unwrap_or("UTC");
-            let model = chart_series(&case["result"], &case["props"], zone);
+            let model = chart_series(&case["result"], &case["props"], zone, None);
             assert!(
                 same_json(&model, &case["expected"]),
                 "{}\n got: {model}\nwant: {}",
@@ -472,7 +531,7 @@ mod tests {
         let result = serde_json::json!({"rows": [{"day": "2026-11-01", "v": 3}]});
         let zone = "America/Denver";
         let locale = crate::format::FixtureLocale;
-        let mut model = chart_model(&props, SourceData::Ready(&result), zone, &locale);
+        let mut model = chart_model(&props, SourceData::Ready(&result), None, zone, &locale);
         assert_eq!(model["empty"], false);
         assert_eq!(model["xValues"][0]["time"], 1_793_512_800_000_i64);
         crate::models::chart_axes::with_axes(&mut model, &props, Some("month"), &[], zone, &locale);
@@ -489,10 +548,89 @@ mod tests {
             &serde_json::json!({"rows": [{"k": "a", "v": null}]}),
             &serde_json::json!({"rows": ["rows"], "x": ["k"], "measures": [{"value": ["v"], "label": "V"}], "nulls": "zero"}),
             "UTC",
+            None,
         );
         assert!(chart_is_empty(&model));
         let summary = chart_summary(&model, "bar");
         assert_eq!(summary["pointCount"], 1);
         assert_eq!(summary["series"], serde_json::json!(["V"]));
+    }
+
+    fn staged() -> Value {
+        serde_json::json!({"groups": [
+            {"key": {"state": "closed"}, "label": {"state": "Closed"}, "count": 9},
+            {"key": {"state": null}, "label": {"state": "(empty)"}, "count": 5},
+            {"key": {"state": "odd"}, "label": {"state": "odd"}, "count": 4},
+            {"key": {"state": "open"}, "label": {"state": "Open"}, "count": 2}
+        ]})
+    }
+
+    fn keys(model: &Value) -> Vec<Value> {
+        let xs = model["xValues"].as_array().unwrap();
+        xs.iter().map(|x| x["key"].clone()).collect()
+    }
+
+    /// Kn-dev spec p8/36 R38, R40: x values in option order, then unknown, then null, before
+    /// `maxPoints` cuts; the label is the group's own with no `xLabel`; source order without the
+    /// prop or on a field that is no picklist.
+    #[test]
+    fn options_order() {
+        let options = ["open".to_owned(), "closed".to_owned()];
+        let mut props = serde_json::json!({"rows": ["groups"], "x": ["key", "state"],
+            "xOrder": "options", "measures": [{"value": ["count"], "label": "Count"}]});
+        let model = chart_series(&staged(), &props, "UTC", Some(&options));
+        assert_eq!(
+            keys(&model),
+            [
+                Value::from("open"),
+                "closed".into(),
+                "odd".into(),
+                Value::Null
+            ]
+        );
+        assert_eq!(model["xValues"][0]["label"], "Open");
+        props["maxPoints"] = Value::from(2);
+        let cut = chart_series(&staged(), &props, "UTC", Some(&options));
+        assert_eq!(keys(&cut), [Value::from("open"), "closed".into()]);
+        let source = [
+            Value::from("closed"),
+            Value::Null,
+            "odd".into(),
+            "open".into(),
+        ];
+        props["maxPoints"] = Value::from(9);
+        assert_eq!(keys(&chart_series(&staged(), &props, "UTC", None)), source);
+        props["xOrder"] = Value::from("source");
+        assert_eq!(
+            keys(&chart_series(&staged(), &props, "UTC", Some(&options))),
+            source
+        );
+    }
+
+    /// Kn-dev spec p8/36 R39: a horizontal bar chart's model says so and holds the domain its bars
+    /// are measured in (0 always in it), since it draws no value axis; a vertical one has neither.
+    #[test]
+    fn horizontal_layout() {
+        let mut props: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "rows": ["groups"], "x": ["key", "state"], "orientation": "horizontal",
+            "measures": [{"value": ["count"], "label": "Count"}]
+        }))
+        .unwrap();
+        let locale = crate::format::FixtureLocale;
+        let draw = |props: &Map<String, Value>| {
+            let result = staged();
+            let mut model = chart_model(props, SourceData::Ready(&result), None, "UTC", &locale);
+            crate::models::chart_axes::with_axes(&mut model, props, None, &[], "UTC", &locale);
+            model
+        };
+        let model = draw(&props);
+        assert_eq!(model["orientation"], "horizontal");
+        assert_eq!(model["domain"], serde_json::json!({"min": 0, "max": 9}));
+        assert_eq!(model["xAxis"]["labels"][0], "Closed");
+        props.remove("orientation");
+        assert!(draw(&props).get("orientation").is_none());
+        props.insert("orientation".into(), "horizontal".into());
+        props.insert("kind".into(), "line".into());
+        assert!(draw(&props).get("domain").is_none());
     }
 }

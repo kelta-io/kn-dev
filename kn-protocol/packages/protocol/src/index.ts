@@ -341,7 +341,7 @@ export type ListViewSort = ({
 /**
  * List view modes v1 (the modeConfig of a list-views row)
  *
- * Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `endDateField` (kn-dev spec p8/31 R12) of the same type as `dateField` and another field, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.
+ * Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `endDateField` (kn-dev spec p8/31 R12) of the same type as `dateField` and another field, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type. `split` (kn-dev spec p8/36) needs no field.
  *
  * Source: `schemas/ui/list-view-modes.v1.schema.json`.
  */
@@ -359,6 +359,10 @@ export type ListViewModes = {
     imageField?: string;
     titleField?: string;
     cardFields?: string[];
+  };
+  split?: {
+    /** Kn-dev spec p8/36 R23: the fields on a row's second line, in order. Without it, the first visible columns that are neither the display field nor the stage field. */
+    lineFields?: string[];
   };
 };
 
@@ -1926,6 +1930,13 @@ export type RenderModelChart = Record<string, unknown> & ({
       label: string;
     }[];
   }[];
+  /** Present for horizontal bars only (kn-dev spec p8/36 R39): each bar has its label at the start and its value at its end, and there is no value axis. */
+  orientation?: "horizontal";
+  /** With `orientation`: the exact domain the bars are measured in, 0 always in it (a stacked chart's by its positive and negative sums). */
+  domain?: {
+    min: number;
+    max: number;
+  };
 });
 
 /**
@@ -2560,7 +2571,7 @@ export type RenderModelRecordControl = ({
 /**
  * kn.record-detail render model v1
  *
- * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the pending approval badge; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
+ * The `model` of a `kn.record-detail` node (kn-dev spec p1/11 → Record detail, p2/34, p2/46 R25, R27, R46): one record read with `include` for its readable references. `title` is its display value; `approval` the approval strip; `edit` the edit route; `menu` Delete (when the caller may and a list route is set) and the view's record actions, labelled `recordActions.<key>`, which the renderer sends as `delete` or `action {key}` (a listed key becomes the host effect `recordAction` with the record). With no `routes` or `actions` of its own, a detail takes its record page's: the manifest's `kn.record-detail` row of the collection (its literal `collection`, else the first of the area bound to the route). Without a `body` slot, `fields` are every readable field (audit fields last) and `relatedLists` the definition's, each without what the other slots place themselves (a `kn.record-field` or `kn.record-control` field, a `kn.related-list` pair, at any depth: kn-dev spec ops/ui-ledger R23). `groups` are the tabs (Details, the `tabs` slot's sections by node id, History) with the shown `tab` (`tab {name}`); `rail` whether the rail slot has anything to show. `conflict` after a stale save (`keepEditing`, `reloadRecord`), `deleting` the delete confirmation (`confirmDelete`, `cancelDelete`).
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json`.
  */
@@ -2569,10 +2580,23 @@ export type RenderModelRecordDetail = {
   loadingText?: string;
   error?: RenderModelRecordListError;
   title?: string;
+  /** The approval strip under the header (kn-dev spec p8/36 R31–R33), while a request is pending. */
   approval?: {
     label: string;
     locked: boolean;
     lockedLabel: string | null;
+    /** The current step's name. */
+    step: string | null;
+    /** Who asked and when; null while the request is read, or when the caller may not read it. */
+    asked: string | null;
+    /** The submit comment. */
+    comment: string | null;
+    /** The strip's buttons, the primary one last: record actions the menu does not repeat. A renderer sends `action {key}`, or runs its host's own; one whose host has no such action draws none. */
+    actions: ({
+      key: string;
+      label: string;
+      tone: "primary" | "neutral";
+    })[];
   };
   edit?: ({
     label: string;
@@ -2732,6 +2756,27 @@ export type RenderModelRecordForm = {
     field: string;
     text: string;
   }[];
+  /** The side column's summary (kn-dev spec p8/36 R43): the `summaryFields` with their live values as the record page shows them, then each draft grid's totals. Never a live region. */
+  summaryCard?: {
+    title: string;
+    fields: {
+      field: string;
+      label: string;
+      value: RenderModelRecordListDisplay;
+    }[];
+    totals?: {
+      title: string;
+      count?: string;
+      items: {
+        label: string;
+        value: RenderModelRecordListDisplay;
+      }[];
+    }[];
+  };
+  /** The `rail` slot has something to show. */
+  rail?: true;
+  /** The side column's accessible name, with `summaryCard` or `rail`. */
+  railLabel?: string;
 };
 
 /**
@@ -2894,7 +2939,7 @@ export type RenderModelRecordList = {
     toolbarLabel: string;
   };
   mode?: {
-    value: "table" | "kanban" | "calendar" | "gallery";
+    value: "table" | "split" | "kanban" | "calendar" | "gallery";
     options: RenderModelRecordListOption[];
   };
   group?: RenderModelRecordListChoice;
@@ -3081,7 +3126,7 @@ export type RenderModelRecordList = {
       reason: string;
     });
   };
-  /** Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`). */
+  /** Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `split` (kn-dev spec p8/36: the list beside its record; `open {key}` chooses, `groups` as the table's), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`). */
   body?: ({
     kind: "busy";
     text: string;
@@ -3133,16 +3178,7 @@ export type RenderModelRecordList = {
     })[];
     actionsLabel?: string;
     groupNotice?: string;
-    groups?: ({
-      key: string | null;
-      label: string;
-      rows: string[];
-      count: number | null;
-      sums: ({
-        label: string;
-        value: string;
-      }[] | null);
-    })[];
+    groups?: RenderModelRecordListGroups;
   } | {
     kind: "kanban";
     fetching: boolean;
@@ -3196,13 +3232,28 @@ export type RenderModelRecordList = {
       more: string | null;
     })[])[];
     truncated: string | null;
+  } | {
+    kind: "split";
+    fetching: boolean;
+    pagination?: {
+      page: number | null;
+      pages: number | null;
+      total: number | null;
+      clampedSize: number | null;
+      size?: number | null;
+      sizes?: number[];
+    };
+    label: string;
+    cards: RenderModelRecordListSplitRow[];
+    groupNotice?: string;
+    groups?: RenderModelRecordListGroups;
   });
 };
 
 /**
  * kn.record-pager render model v1
  *
- * The `model` of a `kn.record-pager` node (kn-dev spec p8/30): Previous, the position and Next over the list whose `selectState` is the node's `selectionState`, in that list's own order. `position` is "12 of 57", or "— of 57" when the chosen record left the list or nothing is chosen; absent while no list is mounted or the list has no single order (`reason` says why: kanban, calendar or hierarchy). `busy` while the list turns a page for a step. `announce` is the text a polite live region says after a step. `keys` names the keys a renderer maps to the two events, only with focus in the split view that holds the pager (or in the pager), outside text entry and with no modifier. Events: `next`, `previous`.
+ * The `model` of a `kn.record-pager` node (kn-dev spec p8/30): Previous, the position and Next over the list whose `selectState` is the node's `selectionState`, in that list's own order. `position` is "12 of 57", or "— of 57" when the chosen record left the list or nothing is chosen; absent while no list is mounted or the list has no single order (`reason` says why: kanban, calendar or hierarchy). `busy` while the list turns a page for a step. `announce` is the text a polite live region says after a step. `keys` names the keys a renderer maps to the two events, only with focus in the split view that holds the pager (or in the pager), outside text entry and with no modifier. Events: `next`, `previous`, `open`.
  *
  * Source: `schemas/ui/render-models/kn.record-pager.v1.schema.json`.
  */
@@ -3217,6 +3268,11 @@ export type RenderModelRecordPager = {
   };
   reason?: string;
   announce?: string;
+  /** In a split list (kn-dev spec p8/36 R25): the record's own page, drawn as a link; a plain click sends `open`. */
+  fullPage?: {
+    label: string;
+    link: RenderModelRecordListLink;
+  };
 };
 
 /**
@@ -3466,11 +3522,15 @@ export type RenderModelStagePath = ({
 /**
  * kn.stat render model v1
  *
- * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages.
+ * The `model` of a `kn.stat` node (kn-dev spec p2/43 R23–R26, p2/46 R24, R25, R33): the value with its text from the host's format of the core's spec, where the comparison stands, and the exact delta (`stat/delta.json`) with its formatted absolute. The words around them (`blocks.stat.delta`, `blocks.stat.percent`, the compare label) are the renderer's messages. `link` stands beside them when the node has a `route` (kn-dev spec p8/36 R36): the label is the one link, or null when the caller may not open the route; a click sends `open`.
  *
  * Source: `schemas/ui/render-models/kn.stat.v1.schema.json`.
  */
 export type RenderModelStat = {
+  link?: (null | {
+    route: string;
+    params: { [key: string]: string };
+  });
   value: {
     /** The resolved `value` prop as written. */
     raw: number | string | null;
@@ -4852,7 +4912,7 @@ export type RenderTreeSessionId = string;
 export type RenderTreeGeneration = string;
 
 /**
- * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides.
+ * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`) or of spec p8/36 R22 (`$split` and its `$split-…` parts), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides.
  *
  * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/nodeId`.
  */
@@ -9675,6 +9735,35 @@ export type RenderModelRecordListCard = {
   movable?: boolean;
   busy?: true;
   image?: string | null;
+  fields: {
+    label: string;
+    value: RenderModelRecordListDisplay;
+  }[];
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/groups`. */
+export type RenderModelRecordListGroups = ({
+  key: string | null;
+  label: string;
+  rows: string[];
+  count: number | null;
+  sums: ({
+    label: string;
+    value: string;
+  }[] | null);
+})[];
+
+/**
+ * A split list's row (kn-dev spec p8/36 R23): the display value with the stage field's `badge` at the end, then up to three more fields.
+ *
+ * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/splitRow`.
+ */
+export type RenderModelRecordListSplitRow = {
+  key: string;
+  title: string;
+  link: null;
+  selected: boolean;
+  badge?: RenderModelRecordListDisplay;
   fields: {
     label: string;
     value: RenderModelRecordListDisplay;

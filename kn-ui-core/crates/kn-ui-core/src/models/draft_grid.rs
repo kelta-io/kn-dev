@@ -1448,6 +1448,50 @@ fn totals_model(controller: &Controller, env: &Env<'_>, grid: &Grid, rows: &[Val
     out
 }
 
+/// Each shown grid's totals as the form's summary repeats them (kn-dev spec p8/36 R43): its title,
+/// then the count and each total under its column's label.
+pub(crate) fn summaries(controller: &Controller, env: &Env<'_>, form: &str) -> Vec<Value> {
+    if edits(controller, form) {
+        return Vec::new();
+    }
+    placed(controller, env, form)
+        .into_iter()
+        .filter(|placed| placed.shown)
+        .filter_map(|placed| {
+            let grid = grid_of(controller, env, form, &placed.list)?;
+            if grid.related.grid.totals.is_empty() || !grid.offered(env) {
+                return None;
+            }
+            let totals = totals_model(
+                controller,
+                env,
+                &grid,
+                &rows_of(controller, form, &placed.list),
+            );
+            let items: Vec<Value> = grid
+                .columns
+                .iter()
+                .zip(totals["cells"].as_array().into_iter().flatten())
+                .filter(|(_, cell)| !cell.is_null())
+                .map(|(column, cell)| {
+                    object([
+                        ("label", Value::from(field_label(column))),
+                        ("value", cell.clone()),
+                    ])
+                })
+                .collect();
+            let mut out = object([
+                ("title", Value::from(grid.title())),
+                ("items", Value::Array(items)),
+            ]);
+            if totals["count"].is_object() {
+                out["count"] = totals["count"]["text"].clone();
+            }
+            Some(out)
+        })
+        .collect()
+}
+
 // ---- the model ----
 
 /// A draft row's display cells.

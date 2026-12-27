@@ -12,4 +12,4 @@ export const CONDITION: ComponentDescriptorProp = {
   additionalProperties: false,
 };
 
-export const MODES: ComponentDescriptorProp = { enum: ['calendar', 'gallery', 'kanban', 'table'] };
+export const MODES: ComponentDescriptorProp = { enum: ['calendar', 'gallery', 'kanban', 'split', 'table'] };

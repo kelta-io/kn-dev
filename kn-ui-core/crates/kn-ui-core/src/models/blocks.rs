@@ -50,6 +50,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.accordion-item"
             | "kn.alert"
             | "kn.card"
+            // Kn-dev spec p8/36 R36: a stat's label may be a link.
+            | "kn.stat"
             | "kn.stage-path"
             | "kn.timeline"
             // Kn-dev spec p8/25: the record page's composer.
@@ -159,6 +161,18 @@ pub(crate) fn restarts_on(
     before: &Map<String, Value>,
     after: &Map<String, Value>,
 ) -> bool {
+    // Kn-dev spec p8/36 R22: joining or leaving the split changes only the list's `selectState`.
+    let split = |props: &Map<String, Value>| {
+        props.get("selectState").and_then(Value::as_str) == Some(crate::controller::split::SPLIT)
+    };
+    if key == "kn.record-list" && split(before) != split(after) {
+        let plain = |props: &Map<String, Value>| {
+            let mut props = props.clone();
+            props.remove("selectState");
+            props
+        };
+        return plain(before) != plain(after);
+    }
     restarts(key)
         && before != after
         && (key != record_form::KEY
@@ -424,6 +438,7 @@ pub(crate) fn event(
                             result,
                             &Value::Object(props.clone()),
                             env.time_zone,
+                            None,
                         )["series"]
                             .as_array()
                             .into_iter()

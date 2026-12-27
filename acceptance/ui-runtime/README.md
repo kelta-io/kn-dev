@@ -113,6 +113,12 @@ The `P8.30` cases ([`kn.record-pager`](../../specs/p8/30-record-queue-pager.md))
 takes a record out of the queue and Next shows the one that moved up; Keep leaves an unsaved edit; compact steps in the detail
 pane and Back returns to the row). Typechecked and listed, not yet run (no stack).
 
+The `P8.36` cases ([the Workbench's split list](../../specs/p8/36-workbench.md)) are in `tests/split-list.spec.ts` (filter, group and
+page beside the record; `row=` in the address; an unreadable id; the unsaved question; a record that leaves the list), with one
+case each in `tests/list-views.spec.ts` (groups in option order), `tests/charts.spec.ts` (option labels) and
+`tests/nested-create.spec.ts` (the summary's line totals). They passed with the other
+`list-views`, `charts`, `record-pager`, `nested-create`, `drawer`, `list-selection` and `record-pages` cases on 2026-12-27 (81 of 81).
+
 The `P8.31` cases ([drag to schedule](../../specs/p8/31-drag-to-schedule.md)) are in `tests/drag-schedule.spec.ts` (a
 lifecycle board offers no move; an overlapping drop snaps back with the range key's message; Undo; a calendar drop moves
 start and end; a long press drags while a swipe scrolls; compact offers Move… only). Typechecked and listed, not yet run
@@ -206,6 +212,7 @@ local run used its own (spec §9).
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
+| `tests/split-list.spec.ts` | `shell.list-view-modes`, `core.ui-meta.list-views`, `shell.split-view` | @p8-36 |
 | `tests/drag-schedule.spec.ts` | `shell.list-view-modes`, `shell.record-pages` | @p8-31 |
 | `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |

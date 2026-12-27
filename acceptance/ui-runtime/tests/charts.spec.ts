@@ -219,3 +219,46 @@ test.describe('P2.43 charts, stats and date ranges', forSlice('p2/43'), () => {
     await expect.poll(() => reads.length).toBe(9);
   });
 });
+
+test.describe('P8.36 chart labels and order', forSlice('p8/36'), () => {
+  // R37–R40: no label path is written; the options' labels show, in option order, on horizontal bars.
+  test('bars show option labels and a choice still writes the key', async ({ page, request }) => {
+    const values = [['new', 'New deal'], ['agreed', 'Agreed terms'], ['closed', 'Closed out']].map(([value, label]) => ({ value, label, active: true }));
+    const own = await createCollection(request, [
+      { name: 'title', type: 'STRING' }, { name: 'stage', type: 'PICKLIST', picklist: { values } },
+    ], access);
+    let made: { id: string; name: string } | null = null;
+    try {
+      for (const [title, stage] of [['First', 'closed'], ['Second', 'agreed'], ['Third', 'new'], ['Fourth', 'agreed']] as const) {
+        await createRecord(request, own.name, { title, stage });
+      }
+      made = await createView(request, {
+        ...definition([
+          node('byStage', 'kn.chart', {
+            title: 'By stage', kind: 'bar', orientation: 'horizontal', xOrder: 'options', source: 'stages',
+            rows: ['data', 'attributes', 'groups'], x: ['key', 'stage'], measures: [{ value: ['count'], label: 'Deals' }], selectState: 'picked',
+          }),
+          node('list', 'kn.record-list', {
+            collection: own.name, routes: { list: 'core.app.records', detail: 'core.app.record' },
+            fixedFilters: [{ field: 'stage', op: 'eq', value: { $state: 'picked' } }],
+          }),
+        ]),
+        state: { picked: { schema: { type: ['string', 'null'], maxLength: 40 }, default: 'new' } },
+        sources: { stages: { kind: 'aggregate', collection: own.name, groupBy: ['stage'] } },
+      });
+      await signIn(page);
+      await page.goto(path(made.name));
+      const chart = page.getByTestId('view-node-byStage');
+      await expect(chart.getByTestId('kn-chart-table').getByRole('rowheader')).toHaveText(['New deal', 'Agreed terms', 'Closed out']);
+      const list = page.getByTestId('view-node-list');
+      await expect(list).toContainText('Third');
+      await chart.locator('[data-testid="kn-chart-mark"][data-x="agreed"]').click();
+      await expect(list).toContainText('Second');
+      await expect(list).toContainText('Fourth');
+      await expect(list).not.toContainText('Third');
+    } finally {
+      if (made !== null) await dropView(request, made.id);
+      await dropCollection(request, own);
+    }
+  });
+});

@@ -253,3 +253,58 @@ async fn a_field_write_checks_its_own_collection(pool: PgPoolOptions, connect: P
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
+
+/// Kn-dev spec p8/36 R41, C3: a list sorted by a picklist follows the option order, then the values
+/// outside the options by value, then null; descending is the reverse. A global list's order is its
+/// own, and a related sort follows the target's options.
+#[sqlx::test(migrations = false)]
+async fn picklist_sorts_by_position(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.create(
+        "global-picklists",
+        json!({"name":"severity","values":[{"value":"minor"},{"value":"major"},{"value":"critical"}]}),
+    )
+    .await;
+    h.define(
+        "tickets",
+        None,
+        json!([
+            {"name":"state","type":"PICKLIST","picklist":{"restricted":false,"values":[
+                {"value":"open"},{"value":"in_review"},{"value":"closed"}]}},
+            {"name":"severity","type":"PICKLIST","picklist":{"global":"severity"}}
+        ]),
+        true,
+    )
+    .await;
+    for (state, severity) in [
+        (json!("closed"), "critical"),
+        (json!("zeta"), "minor"),
+        (json!(null), "major"),
+        (json!("open"), "major"),
+        (json!("alpha"), "critical"),
+        (json!("in_review"), "minor"),
+    ] {
+        h.create("tickets", json!({"state": state, "severity": severity})).await;
+    }
+    let read = async |sort: &str, field: &str| -> Vec<Value> {
+        let (status, body) = h.call(Method::GET, &format!("tickets?sort={sort}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let rows = body["data"].as_array().unwrap();
+        rows.iter().map(|row| row["attributes"][field].clone()).collect()
+    };
+    let mut ordered = vec![
+        json!("open"),
+        json!("in_review"),
+        json!("closed"),
+        json!("alpha"),
+        json!("zeta"),
+        json!(null),
+    ];
+    assert_eq!(read("state", "state").await, ordered);
+    ordered.reverse();
+    assert_eq!(read("-state", "state").await, ordered);
+    assert_eq!(
+        read("severity", "severity").await,
+        ["minor", "minor", "major", "major", "critical", "critical"].map(|v| json!(v))
+    );
+}

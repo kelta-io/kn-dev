@@ -624,7 +624,7 @@ struct OptionPicker: View {
     }
 }
 
-/// The mode's body: busy, a notice, an error, or the table, board, gallery or calendar.
+/// The mode's body: busy, a notice, an error, or the table, split rows, board, gallery or calendar.
 struct ViewsBody: View {
     let model: JSONValue
     let session: RenderSession
@@ -662,6 +662,9 @@ struct ViewsBody: View {
                 node: node
             )
             ListPager(pagination: shown["pagination"], session: session, node: node)
+        case "split":
+            SplitRows(data: shown, session: session, node: node)
+            ListPager(pagination: shown["pagination"], session: session, node: node)
         case "kanban":
             KanbanBoard(data: shown, moveLabel: model["moveLabel"]?.string, session: session, node: node)
             ListPager(pagination: shown["pagination"], session: session, node: node)
@@ -678,7 +681,106 @@ struct ViewsBody: View {
     }
 }
 
-/// A card's title and its fields; the card opens its link.
+/// A split list's rows (kn-dev spec p8/36 R23, R24): the display value with the stage badge at its
+/// end, then up to three values; under collapsible group headers with their true counts. A row
+/// sends `open {key}`, and the record shows in the pane beside the list.
+struct SplitRows: View {
+    let data: JSONValue
+    let session: RenderSession
+    let node: String
+    @State private var collapsed: Set<String> = []
+
+    var body: some View {
+        let rows = (data["cards"]?.array ?? []).enumerated().map { ListRow(value: $1, at: $0) }
+        let groups = data["groups"]?.array
+        VStack(alignment: .leading, spacing: 4) {
+            if let notice = data["groupNotice"]?.string {
+                Text(notice).font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("group-totals-unavailable")
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let groups {
+                    let byKey = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    ForEach(groups.indices, id: \.self) { index in
+                        let key = groups[index]["key"]?.string ?? ""
+                        header(groups[index], key: key)
+                        if !collapsed.contains(key) {
+                            ForEach((groups[index]["rows"]?.array ?? []).compactMap(\.string), id: \.self) { id in
+                                if let row = byKey[id] { line(row) }
+                            }
+                        }
+                    }
+                } else {
+                    ForEach(rows) { line($0) }
+                }
+            }
+        }
+        .opacity(data["fetching"]?.bool == true ? 0.6 : 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(data["label"]?.string ?? "")
+        .accessibilityIdentifier("split-list")
+    }
+
+    private func header(_ group: JSONValue, key: String) -> some View {
+        Button {
+            if collapsed.remove(key) == nil { collapsed.insert(key) }
+        } label: {
+            HStack {
+                Image(systemName: collapsed.contains(key) ? "chevron.right" : "chevron.down").font(.caption).accessibilityHidden(true)
+                Text(group["label"]?.string ?? "").font(.headline)
+                if let count = group["count"]?.number {
+                    Text(session.copy.format("blocks.list.groupCount", ["count": String(Int(count))]))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(Array((group["sums"]?.array ?? []).enumerated()), id: \.offset) { _, sum in
+                    Text(verbatim: "\(sum["label"]?.string ?? ""): \(sum["value"]?.string ?? "")")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("group-\(key)")
+    }
+
+    private func line(_ row: ListRow) -> some View {
+        let selected = row.value["selected"]?.bool == true
+        let fields = row.value["fields"]?.array ?? []
+        return Button { session.dispatch(node, "open", ["key": .string(row.id)]) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.value["title"]?.string ?? "").font(.body.weight(.medium)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let badge = row.value["badge"], badge.object != nil {
+                        DisplayValue(value: badge, session: session, linked: false)
+                    }
+                }
+                if !fields.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(fields.indices, id: \.self) { index in
+                            DisplayValue(value: fields[index]["value"], session: session, linked: false)
+                                .lineLimit(1)
+                                .accessibilityLabel("\(fields[index]["label"]?.string ?? "") \(fields[index]["value"]?["text"]?.string ?? "")")
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("split-row-\(row.at)")
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Divider() }
+        .modifier(ChosenRecord(key: row.id, selected: selected))
+    }
+}
+
 /// The applied filters as chips (kn-dev spec p8/34 R5), each with its remove button.
 struct FilterChips: View {
     let chips: [JSONValue]
@@ -717,6 +819,7 @@ struct FilterChips: View {
     }
 }
 
+/// A card's title and its fields; the card opens its link.
 struct ListCard: View {
     let card: JSONValue
     let session: RenderSession

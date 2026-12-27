@@ -331,6 +331,20 @@ pub enum Reach {
     },
 }
 
+/// The machine values of `name`'s options in option order, retired ones included (kn-dev spec p8/36
+/// R41); empty for a field that is not a single-valued picklist. The resolved definition holds a
+/// global list's options, so a dependent or global picklist uses its own list's order.
+pub fn option_order(collection: &Collection, name: &str) -> Vec<String> {
+    collection
+        .field(name)
+        .filter(|field| field.spec.type_key == "PICKLIST")
+        .and_then(|field| field.spec.picklist.as_ref()?.get("values")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|option| option.get("value")?.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// A resolved to-one sort target, read through its own tenant and row scope.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RelatedSort {
@@ -342,6 +356,8 @@ pub struct RelatedSort {
     pub conditions: Vec<Condition>,
     /// The related field to sort by.
     pub field: QueryField,
+    /// The related field's options, as [`SortKey::options`].
+    pub options: Vec<String>,
 }
 
 /// A sort key.
@@ -353,6 +369,9 @@ pub struct SortKey {
     pub descending: bool,
     /// The related read, when this key names a to-one field.
     pub related: Option<RelatedSort>,
+    /// A `PICKLIST` field's machine values in option order (kn-dev spec p8/36 R41): the key orders
+    /// by the option's position, then by value. Empty for any other field.
+    pub options: Vec<String>,
 }
 
 /// A parsed list query (the page is [`crate::pagination::Page`]).
@@ -441,6 +460,7 @@ fn sort_keys(
                 field: related.field.clone(),
                 descending,
                 related: Some(related.clone()),
+                options: related.options.clone(),
             });
             continue;
         }
@@ -465,6 +485,7 @@ fn sort_keys(
                     field,
                     descending,
                     related: None,
+                    options: Vec::new(),
                 });
             }
             continue;
@@ -482,10 +503,12 @@ fn sort_keys(
         if field.name == core_model::tree::ORG_NODE_FIELD {
             return Err(QueryError::new("sort", "orgNode cannot be sorted").at(name));
         }
+        let options = option_order(collection, &field.name);
         keys.push(SortKey {
             field,
             descending,
             related: None,
+            options,
         });
     }
     Ok(keys)

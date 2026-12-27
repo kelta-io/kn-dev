@@ -13,12 +13,15 @@
 //!   single line: both buttons are off with the reason.
 //! - **Keys** (R11, R12) are named here; the renderers map them.
 //!
+//! - **Open full page** (kn-dev spec p8/36 R25): the split list's bar has `fullPage {link, label}`,
+//!   which a renderer draws as a link; a plain click sends `open`.
+//!
 //! Events: `next`, `previous` (a key press is the same event). A step that would drop unsaved work
 //! asks first (p8/28's guard, R14).
 
 use serde_json::{Map, Value};
 
-use crate::controller::{Controller, Env};
+use crate::controller::{Controller, Env, split};
 use crate::display::message;
 use crate::fields::display_value;
 use crate::io::Io;
@@ -245,6 +248,19 @@ pub(crate) fn model(
             object([("next", Value::from("j")), ("previous", Value::from("k"))]),
         ),
     ]);
+    // Kn-dev spec p8/36 R25: the split list's bar also opens the record's own page.
+    if node == split::PAGER {
+        let page = controller.split_full_page(env);
+        if !page.is_null() {
+            model["fullPage"] = object([
+                ("link", page),
+                (
+                    "label",
+                    Value::from(message(env, "blocks.recordPager.fullPage", &[])),
+                ),
+            ]);
+        }
+    }
     let Some(facts) = facts else {
         return model;
     };
@@ -421,6 +437,14 @@ pub(crate) fn event(
     props: &Map<String, Value>,
     name: &str,
 ) -> bool {
+    if name == "open" && node == split::PAGER {
+        let page = controller.split_full_page(env);
+        if let Some(route) = str_of(&page, "route") {
+            let params = page["params"].as_object().cloned().unwrap_or_default();
+            io.navigate(env.manifest, route, params, false);
+        }
+        return true;
+    }
     if !matches!(name, "next" | "previous") {
         return false;
     }

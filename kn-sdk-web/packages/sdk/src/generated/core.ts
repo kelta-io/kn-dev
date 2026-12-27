@@ -28,7 +28,7 @@
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
  * lifecycles: 25dcea61ead71f6f9224e53f12df7dedd904c95d79c551fb3aed9bb03207a602
- * list-views: 238c239f2f1977f1affef6bc331d41a0eb4dee93ce6dca6f9752c85cf29b6739
+ * list-views: ecc671d29e7c9b262d711fd31fc4c91aab51525579084c68bc077073a197eef8
  * llm-models: dc95e7b7ec5ef1545ce6f01a267a628e738330dcb70ee0a142baea37a11889b4
  * llm-prompts: 75dfc11e40f42de2ccb23f7106706a8033104041ed7c11f638c34c472a31bde6
  * llm-protocols: 85ba14269935c67a8e593f217bc55547d5b007b6a0659d9093f8db53850d11c4
@@ -5952,7 +5952,7 @@ export interface ListViewsAttributes {
    * The renderer a user starts in. A user's switch is their own ui.list.mode-choices value.
    * @default "table"
    */
-  readonly mode: "table" | "kanban" | "calendar" | "gallery" | null;
+  readonly mode: "table" | "kanban" | "calendar" | "gallery" | "split" | null;
   /**
    * modeConfig
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.
@@ -6041,7 +6041,7 @@ export interface ListViewsCreate {
    * The renderer a user starts in. A user's switch is their own ui.list.mode-choices value.
    * @default "table"
    */
-    readonly mode?: "table" | "kanban" | "calendar" | "gallery" | null;
+    readonly mode?: "table" | "kanban" | "calendar" | "gallery" | "split" | null;
   /**
    * modeConfig
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.
@@ -6124,7 +6124,7 @@ export interface ListViewsUpdate {
    * The renderer a user starts in. A user's switch is their own ui.list.mode-choices value.
    * @default "table"
    */
-    readonly mode?: "table" | "kanban" | "calendar" | "gallery" | null;
+    readonly mode?: "table" | "kanban" | "calendar" | "gallery" | "split" | null;
   /**
    * modeConfig
    * Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.

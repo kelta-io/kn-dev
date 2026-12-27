@@ -82,6 +82,11 @@ enum Waiting {
         pager: String,
         position: u64,
     },
+    /// A change of the split list's state that would drop its record pane's input (p8/36 R29).
+    Leave {
+        list: String,
+        leaving: crate::models::record_list_views::Leaving,
+    },
 }
 
 impl Controller {
@@ -331,6 +336,25 @@ impl Controller {
         );
     }
 
+    /// A change of the split list's state held behind the question.
+    pub(crate) fn ask_leaving(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        list: &str,
+        leaving: crate::models::record_list_views::Leaving,
+    ) {
+        let name = self.title_of(super::split::SPLIT, env);
+        self.ask_named(
+            io,
+            name,
+            Waiting::Leave {
+                list: list.to_owned(),
+                leaving,
+            },
+        );
+    }
+
     /// A node's title as the question names it: its `title` or `detailLabel` prop.
     fn title_of(&self, node: &str, env: &Env<'_>) -> String {
         let props = self.node(node).and_then(|node| node.get("props"));
@@ -407,6 +431,9 @@ impl Controller {
             }
             Waiting::Step { pager, position } => {
                 crate::models::record_pager::go(self, io, env, &pager, position);
+            }
+            Waiting::Leave { list, leaving } => {
+                crate::models::record_list_views::left(self, io, env, &list, leaving);
             }
         }
     }

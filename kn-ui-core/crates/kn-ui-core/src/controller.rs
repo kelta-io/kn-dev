@@ -146,6 +146,8 @@ const FIRST_PARTY: [&str; 3] = ["kn", "shell", "core"];
 
 /// The shared catalog key of the caller's launchable flows.
 const LAUNCHABLE_FLOWS: &str = "launchable-flows";
+/// The prefix of a label read's catalog key (`controller/labels.rs`).
+const LABELS: &str = "labels:";
 const FILTER_OPERATORS: [&str; 19] = [
     "eq",
     "neq",
@@ -198,6 +200,8 @@ struct Read {
     http: Option<u64>,
     /// Read again with the value kept (a timeline's move, kn-dev spec p8/31 R5).
     refreshing: bool,
+    /// An aggregate's answer waiting for its key labels (`controller/labels.rs`).
+    held: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,6 +306,8 @@ pub(crate) struct Controller {
     dialog_targets: BTreeSet<String>,
     /// Kn-dev spec p8/28: the drawers (`controller/drawer.rs`).
     pub(crate) drawers: drawer::Drawers,
+    /// Kn-dev spec p8/36: the split list (`controller/split.rs`).
+    split: split::Split,
     /// A record write of this view succeeded since the last reconcile: a pager's list reads again
     /// (kn-dev spec p8/30 R16).
     written: bool,
@@ -480,6 +486,7 @@ impl Controller {
             framed: false,
             dialog_targets,
             drawers: drawer::Drawers::default(),
+            split: split::Split::default(),
             written: false,
             addressed: false,
             running: BTreeSet::new(),
@@ -1160,6 +1167,7 @@ impl Controller {
         }
         self.sync_drawers(io, env);
         self.sync_queue(io, env);
+        self.sync_split(io, env);
         let needed = self.needed();
         let mut moved = false;
         for name in self.order.clone() {
@@ -1197,6 +1205,7 @@ impl Controller {
             }
         }
         self.pump(io, env);
+        self.sync_labels(io, env);
         if moved {
             self.revision += 1;
         }
@@ -1221,6 +1230,7 @@ impl Controller {
             slot: false,
             http: None,
             refreshing: false,
+            held: None,
         });
         self.queue.push(self.next_serial);
     }
@@ -1342,6 +1352,7 @@ impl Controller {
                     if let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) {
                         read.http = Some(http);
                     }
+                    self.label_definition(io, &spec);
                 }
                 None => io.jobs.push_back(Job::ReadFailed {
                     controller: self.id,
@@ -1410,6 +1421,15 @@ impl Controller {
         let mut outcome = read_outcome(&spec, reply, locale);
         if let ReadOutcome::Ready { value, .. } = &mut outcome {
             self.label_rows(&spec, reply, value);
+            // Kn-dev spec p8/36 R37: the answer waits for its key labels.
+            if !labels::fields_of(&spec).is_empty()
+                && let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial)
+            {
+                read.http = None;
+                read.held = Some(std::mem::take(value));
+                self.changed(io);
+                return;
+            }
         }
         self.settle_read(io, serial, outcome);
     }
@@ -2366,7 +2386,7 @@ impl Controller {
             }
             // Kn-dev spec p8/23 R15: the caller's launchable flows, one page (the first 200); a flow
             // beyond it is not known to be launchable, so its action stays hidden.
-            Some(document) if key == LAUNCHABLE_FLOWS => {
+            Some(document) if key == LAUNCHABLE_FLOWS || key.starts_with(LABELS) => {
                 read.status = Catalog::Ready(document["data"].clone());
             }
             Some(document) => {
@@ -4124,6 +4144,8 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
 }
 
 mod drawer;
+mod labels;
+pub(crate) mod split;
 pub(crate) use drawer::{PANEL, PANEL_FORM, Panel, PanelSpec};
 #[cfg(test)]
 mod tests;

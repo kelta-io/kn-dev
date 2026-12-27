@@ -169,6 +169,7 @@ struct DialogNode: View {
                         NodeBody(box: session.store.box(node.id), session: session).contentOnly
                             .padding()
                     }
+                    .modifier(PinsFormActions(session: session))
                     .navigationTitle(title ?? session.copy.text("blocks.view.dialog"))
                     #if !os(watchOS)
                     .toolbar {
@@ -261,7 +262,42 @@ struct DrawerNode: View {
     }
 }
 
+/// The ready forms under a scroll view (kn-dev spec p8/36 R45).
+struct PinnedForms: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) { value += nextValue() }
+}
+
+/// Keeps the one form's Save and Cancel at the bottom of the scroll view it is in: an inset, so a
+/// focused field scrolls clear of the bar. Two forms on one page keep theirs in place.
+struct PinsFormActions: ViewModifier {
+    let session: RenderSession
+    @State private var form: String?
+
+    func body(content: Content) -> some View {
+        #if os(watchOS)
+        content
+        #else
+        content
+            .environment(\.pinnedForm, form)
+            .onPreferenceChange(PinnedForms.self) { ids in form = ids.count == 1 ? ids[0] : nil }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let form, let node = session.store.box(form).record {
+                    FormActions(node: node, session: session)
+                        .padding(.horizontal)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.bar)
+                        .overlay(alignment: .top) { Divider() }
+                }
+            }
+        #endif
+    }
+}
+
 extension EnvironmentValues {
+    /// The form whose actions its scroll view draws (kn-dev spec p8/36 R45).
+    @Entry var pinnedForm: String?
     /// The dialog node a view is drawn in, so a form's Cancel can close it (kn-dev spec p8/28 R20).
     @Entry var dialogNode: String?
     /// The workspace session whose `confirm` question a sheet asks itself (kn-dev spec p8/28 R8). Declared

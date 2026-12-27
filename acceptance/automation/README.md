@@ -67,7 +67,8 @@ they require (they fail without it, never skip), and the optional `MAIL_TIMEOUT_
 The browser cases of the flow designer (spec p3/13) and of approvals in the app (spec p3/12, which
 also need `MEMBER_TOKEN`) also read, as [`support/browser.ts`](support/browser.ts)
 documents, `UI_BASE_URL` (the edge's origin), `UI_TENANT_SLUG` (tenant A's slug), `UI_USERNAME` and
-`UI_PASSWORD` (the `API_TOKEN` user, signing in through the shell) and, as `acceptance/ui-runtime/`
+`UI_PASSWORD` (the `API_TOKEN` user, signing in through the shell), `UI_MEMBER_USERNAME` and
+`UI_MEMBER_PASSWORD` (the `MEMBER_TOKEN` user, and `SECOND_ADMIN_USERNAME`, an approver who is neither, for the approval strip's reader case) and, as `acceptance/ui-runtime/`
 does, `UI_SECURE_ORIGINS`. They run with traces and screenshots off, so no sign-in is recorded, and take
 `test` from `support/browser.ts`, whose browser context registers every authentication secret it
 sends or receives (the authorization code, the access, ID and refresh tokens, the session cookies),

@@ -379,6 +379,90 @@
         }
       },
       "description": "On an edit, each field that no longer applies (its `applicableWhen` is false or blank on the form's values, kn-dev spec p8/13 R19) while the stored record holds a value for it, in form order: `text` is `blocks.form.notApplicable` (`{field} no longer applies and will be cleared`). The save sends `null` for each. Present only when not empty."
+    },
+    "summaryCard": {
+      "type": "object",
+      "description": "The side column's summary (kn-dev spec p8/36 R43): the `summaryFields` with their live values as the record page shows them, then each draft grid's totals. Never a live region.",
+      "required": [
+        "title",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+              }
+            }
+          }
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "count": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/display"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rail": {
+      "const": true,
+      "description": "The `rail` slot has something to show."
+    },
+    "railLabel": {
+      "type": "string",
+      "description": "The side column's accessible name, with `summaryCard` or `rail`."
     }
   }
 }

@@ -95,6 +95,18 @@ export function RecordPageProvider({
   return <RecordPage.Provider value={value}>{children}</RecordPage.Provider>;
 }
 
+/** `children` with `current` as the page's record: a record action's dialog reloads through it. */
+export function RecordPageCurrent({
+  current,
+  children,
+}: {
+  readonly current: RecordPageRecord;
+  readonly children: ReactNode;
+}): ReactNode {
+  const page = useRecordPage();
+  return <RecordPage.Provider value={{ ...page, current }}>{children}</RecordPage.Provider>;
+}
+
 export function useRecordPage(): RecordPageValue {
   return useContext(RecordPage);
 }

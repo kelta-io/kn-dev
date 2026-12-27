@@ -347,6 +347,10 @@ treegrid closed, with a row open and with the delete confirmation (R24). Not yet
 
 ## P8/13 conditional fields UI cases
 
+Spec p8/36 E ([the form summary](../../specs/p8/36-workbench.md), `forSlice('p8/36')`) adds one case each to
+`derived-values.spec.ts` (the summary follows the form), `conditional-fields.spec.ts` (an alert in the rail) and
+`record-crud.spec.ts` (Save stays in view and never covers the focused input).
+
 `tests/end-user/conditional-fields.spec.ts` covers spec p8/13 R17–R19 (`forSlice('p8/13')`, tag
 `@p8-13`): a field shows and hides as its controller changes, is left out of a create, and is
 cleared on an update's save after a notice. **Run (2026-12-05, slice p8/13 built):** `KN_PHASE=8
