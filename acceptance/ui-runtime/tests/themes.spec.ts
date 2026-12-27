@@ -158,6 +158,15 @@ test.describe('P2.23 theme in the shell', forSlice('p2/23'), () => {
     } finally { await cleanup(); }
   });
 
+  test('a tenant theme colors the sidebar', forSlice('p8/36'), async ({ page, request }) => {
+    const cleanup = await active(request, theme({ defaultMode: 'light', tokens: { light: { ...light, bg: '#f4f0ff', surface: '#ffffff' }, dark } }));
+    try {
+      await signIn(page, true);
+      await expect(page.getByTestId('nav-sidebar')).toHaveCSS('background-color', 'rgb(244, 240, 255)');
+      await expect(page.getByTestId('app-frame')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    } finally { await cleanup(); }
+  });
+
   test('the mode applies at once and follows the user to another browser', async ({ browser, request }) => {
     const first = await browser.newContext();
     const second = await browser.newContext();

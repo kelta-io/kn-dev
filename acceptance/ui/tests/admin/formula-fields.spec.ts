@@ -135,7 +135,7 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     const save = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/api/fields'));
     await dialog.getByRole('button', { name: /^add field$/i }).click();
     expect((await save).status()).toBe(201);
-    await expect(dialog).toHaveCount(0);
+    await expect(dialog.getByText('Field saved.')).toBeVisible();
     await page.reload();
     await waitForContentReady(page, detail.title);
     const names = await detail.fieldNames();
@@ -147,7 +147,7 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     const update = page.waitForResponse(r => r.request().method() === 'PATCH' && /\/api\/fields\/[^/]+$/.test(new URL(r.url()).pathname));
     await editing.getByRole('button', { name: /^save$/i }).click();
     expect((await update).status()).toBe(200);
-    await expect(editing).toHaveCount(0);
+    await expect(editing.getByText('Field saved.')).toBeVisible();
     await page.reload();
     const stored = await fields(request, collection);
     const total = stored.find(f => isRecord(f.attributes) && f.attributes.name === 'total');

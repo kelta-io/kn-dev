@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useShellNavigation } from '../router/navigation.ts';
 import { useCollections } from '../shell/collections.ts';
 import { useShell } from '../shell/context.tsx';
+import { useIconOnly } from './framePlace.ts';
 
 const NEW_ROUTE = 'core.app.record-new';
 
@@ -28,6 +29,7 @@ export function NewMenu(): ReactNode {
   const t = useT();
   const navigation = useShellNavigation();
   const entries = useNewMenuEntries();
+  const iconOnly = useIconOnly();
   if (entries.length === 0) {
     return null;
   }
@@ -41,10 +43,17 @@ export function NewMenu(): ReactNode {
     <Menu
       testId="new-menu"
       items={items}
+      align="start"
       trigger={
-        <Button variant="secondary" size="sm" testId="new-menu-button">
+        <Button
+          variant="secondary"
+          size="sm"
+          testId="new-menu-button"
+          title={t('shell.new.label')}
+          className={iconOnly ? 'px-0' : undefined}
+        >
           <Icon name="plus" />
-          <span className="max-sm:sr-only">{t('shell.new.label')}</span>
+          <span className={iconOnly ? 'sr-only' : undefined}>{t('shell.new.label')}</span>
         </Button>
       }
     />

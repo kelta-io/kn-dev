@@ -1,11 +1,12 @@
 // The root of the route tree: what every page gets from the shell (the blocks' navigation,
 // permissions, record actions, fallbacks, the signed-in user and the realtime registry; the menus'
-// count slots), the route announcer, and the error page of a failed lazy page (C16).
+// count slots, the frame's state), the route announcer, and the error page of a failed lazy page (C16).
 import { type BlocksDensity, type BlocksFallbacks, BlocksProvider, type RecordAction, webFiles } from '@kn/blocks';
 import { ErrorMessage, LiveRegion, Page, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
+import { FrameStateProvider } from '../chrome/frameState.tsx';
 import { MenuCountContext, MenuCountSlots, maxMenuCounts } from '../chrome/MenuCount.tsx';
 import { useWorkHere } from '../org/workHere.tsx';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
@@ -63,7 +64,9 @@ export function ShellRoot({
     >
       <CoreRuntimeProvider>
         <MenuCountContext.Provider value={countSlots}>
-          <Outlet />
+          <FrameStateProvider>
+            <Outlet />
+          </FrameStateProvider>
         </MenuCountContext.Provider>
       </CoreRuntimeProvider>
       <LiveRegion message={announcement} testId="route-announcer" />

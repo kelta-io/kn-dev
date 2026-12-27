@@ -29,7 +29,7 @@ suites:                                # in run order (spec "Order")
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
   - { id: kn-platform, dir: acceptance/platform, cases: 140, timeout: 1200 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 223, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 232, timeout: 3300 }   # its globalTimeout is 50 min
   - id: kn-probes
     dir: acceptance/platform
     probes:
@@ -45,8 +45,6 @@ suites:                                # in run order (spec "Order")
 
 exclude:
   # Kelta Next cases that cannot run on a topology (spec "Not gate cases").
-  - case: "acceptance/ui/tests/shell/setup-hub.spec.ts › Setup Home › filter tab narrows the visible groups"
-    why: "needs two setup groups; Phase 1 seeds only core (deferred to Phase 2)"
   - case: "acceptance/ui/tests/shell/security.spec.ts › * › sign-in works with the issuer on its own origin"
     topologies: [all-in-one]
     why: "needs the issuer on its own origin; the all-in-one stack serves it under /auth of the app origin"

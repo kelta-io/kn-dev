@@ -37,7 +37,7 @@ describe('bar region', () => {
     expect(await screen.findByTestId('nav-count-bell')).toHaveTextContent('99+');
     const read = view.requests.find((request) => request.path === '/api/notifications/_aggregate');
     expect([...(read?.query ?? [])]).toEqual([['filter[readAt][isnull]', 'true']]);
-    expect(screen.getByTestId('bar-item-bell')).toHaveAccessibleName('Inbox');
+    expect(screen.getByTestId('bar-item-bell')).toHaveAccessibleName('Inbox 99+');
   });
 
   it('hides the badge at 0 and on 403 or 404, keeping the button', async () => {

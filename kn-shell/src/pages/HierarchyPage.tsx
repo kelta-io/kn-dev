@@ -69,7 +69,7 @@ export function HierarchyFrame({ tree, children }: { readonly tree: HierarchyRef
       <div className="grid min-w-0 flex-1 content-start gap-4 p-3 md:grid-cols-[minmax(14rem,19rem)_minmax(0,1fr)]">
         <nav
           aria-label={title}
-          className="min-w-0 rounded-md border border-border p-3 md:sticky md:top-16 md:self-start"
+          className="min-w-0 rounded-md border border-border p-3 kn-frame-sticky md:sticky md:self-start"
           data-testid="hierarchy-frame"
         >
           <h2 className="mb-2 font-semibold">{title}</h2>

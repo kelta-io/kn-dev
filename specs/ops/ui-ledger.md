@@ -87,7 +87,7 @@ What already exists and is reused, not rebuilt:
 | # | Rule |
 |---|---|
 | R20 | Density values stay `compact` 32 / `normal` 40 / `comfortable` 48 px rows. The built-in theme's `density` default is `normal` (today `compact`). Coarse pointers keep the 44 px floor. |
-| R21 | The app bar is 56 px: brand, app switcher, nav with the current item on a `primary` 8% fill, global search (`⌘K`) on the right. Slate's frame rules (`slate.css`) become the default frame; see C3. |
+| R21 | **Replaced by [p8/36](../p8/36-workbench.md) R1–R6** (2026-12-26): the frame is a sidebar, and a 56 px bar only below 1024 px. As first built: the app bar is 56 px: brand, app switcher, nav with the current item on a `primary` 8% fill, global search (`⌘K`) on the right. Slate's frame rules (`slate.css`) become the default frame; see C3. |
 
 ### F. Record and list pages (metadata, not markup)
 
@@ -151,7 +151,7 @@ free `color` as a dot only (C5); Q5 a dark artboard is approved before coding (R
 | R18 | `FieldValue.test.tsx › empty is a dash`, `› JSON draws key/value rows and toggles raw`, `› email has a copy button` | kn-sdk-web unit |
 | R19 | `kn-ui-core` `render::field::tests::json_value_is_key_value_rows`, `::empty_value_is_empty_node`; kn-apple `FieldValueTests` | kn-ui-core unit; kn-apple unit |
 | R20 | `density.test.ts › built-in default is normal`; `themes.spec.ts › density follows the user value over the theme` (exists) | unit; black-box |
-| R21, C3 | `kn-shell` `chrome/parts.test.tsx › the app bar draws the default frame`; kn-core `settings::tests::slate_is_accepted_and_ignored` (N), `::slate_is_cleared` (N+1) | kn-shell unit; kn-core unit |
+| R21, C3 | `kn-shell` (until p8/36, whose §6 names the frame's tests) `chrome/parts.test.tsx › the app bar draws the default frame`; kn-core `settings::tests::slate_is_accepted_and_ignored` (N), `::slate_is_cleared` (N+1) | kn-shell unit; kn-core unit |
 | R22, C4 | `RecordHeader.test.tsx › statusField draws a badge`, `› highlightFields draw a labelled strip`, `› old props unchanged`; `kn-shell/scripts/check-catalog.test.mjs` | kn-sdk-web unit; catalog check |
 | R23, R24 | kn-ui-core `record_view::tests::default_view_has_stage_path_tabs_with_counts_and_the_side_column`; `acceptance/ui/tests/record-page.spec.ts › default record page shows status and highlights`, `› side column wraps on a phone` | unit; black-box |
 | R25 | `acceptance/ui/tests/list-view.spec.ts › default list has view picker, filters and density` | black-box |

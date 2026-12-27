@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ApiHandler, apiError, jsonApi, list } from '../../../../../../src/testing/shell.tsx';
 import { renderPart } from '../../../testing.tsx';
 import { CollectionHeader } from './CollectionHeader.tsx';
@@ -39,7 +39,15 @@ function SeededDetail({ id }: { readonly id: string }): ReactNode {
   return (
     <>
       <CollectionHeader {...NODE} props={{ id }} />
-      <FieldListEditor {...NODE} props={{ id, rules: true }} />
+      <FieldListEditor
+        {...NODE}
+        props={{
+          id,
+          rules: true,
+          pageRoute: 'core.collections.record-page',
+          formRoute: 'core.collections.record-form',
+        }}
+      />
     </>
   );
 }
@@ -98,13 +106,13 @@ describe('collection detail', () => {
       }),
     });
     await user.click(await screen.findByTestId('add-field-button'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByTestId('field-dialog');
     await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'amount');
     await user.type(within(dialog).getByLabelText('Display name'), 'Amount');
     await within(dialog).findByRole('option', { name: 'String' });
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'STRING');
     await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Field saved.')).toBeVisible();
     expect(created).toEqual({
       data: {
         type: 'fields',
@@ -121,7 +129,7 @@ describe('collection detail', () => {
       }),
     });
     await user.click(await screen.findByTestId('add-field-button'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByTestId('field-dialog');
     await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'id');
     await user.type(within(dialog).getByLabelText('Display name'), 'Id');
     await within(dialog).findByRole('option', { name: 'String' });
@@ -139,7 +147,7 @@ describe('collection detail', () => {
       }),
     });
     await user.click(await screen.findByTestId('add-field-button'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByTestId('field-dialog');
     await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'amount');
     await user.type(within(dialog).getByLabelText('Display name'), 'Amount');
     await within(dialog).findByRole('option', { name: 'String' });
@@ -180,11 +188,11 @@ describe('collection detail', () => {
       }),
     });
     await user.click(await screen.findByTestId('edit-field-button-2'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByTestId('field-dialog');
     await user.clear(within(dialog).getByLabelText('Display name'));
     await user.type(within(dialog).getByLabelText('Display name'), 'Notes');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Field saved.')).toBeVisible();
     expect(patched).toEqual({
       data: { type: 'fields', id: 'f2', attributes: { displayName: 'Notes', required: false } },
     });
@@ -226,7 +234,7 @@ it('preserves picklist dependencies and inactive options in a field PATCH', asyn
     }),
   });
   await user.click(await screen.findByTestId('edit-field-button-0'));
-  const dialog = screen.getByRole('dialog');
+  const dialog = screen.getByTestId('field-dialog');
   const display = within(dialog).getByLabelText('Display name');
   await user.clear(display);
   await user.type(display, 'Status');
@@ -257,7 +265,7 @@ it('creates a shared-source picklist through the normal field save flow', async 
     }),
   });
   await user.click(await screen.findByTestId('add-field-button'));
-  const dialog = screen.getByRole('dialog');
+  const dialog = screen.getByTestId('field-dialog');
   await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'state');
   await user.type(within(dialog).getByLabelText('Display name'), 'State');
   await within(dialog).findByRole('option', { name: 'Picklist' });
@@ -305,7 +313,7 @@ describe('collection detail, p2/26 and p2/27', () => {
       }),
     });
     await user.click(await screen.findByTestId('add-field-button'));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByTestId('field-dialog');
     await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'code');
     await user.type(within(dialog).getByLabelText('Display name'), 'Code');
     await within(dialog).findByRole('option', { name: 'Auto Number' });
@@ -365,7 +373,7 @@ it('sends a field condition only when it changes, a cleared one as null (kn-dev 
     }),
   });
   await user.click(await screen.findByTestId('edit-field-button-0'));
-  const dialog = screen.getByRole('dialog');
+  const dialog = screen.getByTestId('field-dialog');
   const condition = within(within(dialog).getByTestId('field-dialog-condition')).getByRole('textbox', {
     name: /expression/i,
   });
@@ -379,8 +387,147 @@ it('sends a field condition only when it changes, a cleared one as null (kn-dev 
   });
   await user.clear(condition);
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await screen.findByText('Field saved.')).toBeVisible();
   expect(bodies[1]).toEqual({
     data: { type: 'fields', id: 'f2', attributes: { displayName: 'reason', required: false, applicableWhen: null } },
+  });
+});
+
+describe('the fields workbench (kn-dev spec p8/36 R16-R20)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const ordered = () =>
+    list([
+      fieldRow('f0', 'createdAt', 'DATETIME', { systemMaintained: true, fieldOrder: 0 }),
+      fieldRow('f1', 'title', 'STRING', { fieldOrder: 4 }),
+      fieldRow('f2', 'note', 'STRING', { fieldOrder: 5 }),
+      fieldRow('f3', 'size', 'STRING', { fieldOrder: 9 }),
+    ]);
+  const names = () => screen.getAllByTestId(/^field-row-/).map((row) => row.querySelector('td')?.textContent);
+
+  it('nothing chosen shows one line of help beside the list', async () => {
+    renderShell(`/collections/${ID}`, { api: api() });
+    expect(await screen.findByTestId('field-panel-empty')).toHaveTextContent('Choose a field to edit it here');
+  });
+
+  it('a server error lands on its input in the panel', async () => {
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'PATCH /api/fields/f1': () => apiError(400, 'VALIDATION_FAILED', 'Too long', '/data/attributes/displayName'),
+      }),
+    });
+    await user.click(await screen.findByTestId('edit-field-button-1'));
+    const panel = screen.getByRole('region', { name: 'Edit field' });
+    await user.type(within(panel).getByLabelText('Display name'), 'x');
+    await user.click(within(panel).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(panel).getByLabelText('Display name')).toHaveAccessibleDescription('Too long'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('fields-table')).toBeVisible();
+  });
+
+  it('a changed field asks before another one opens, and an unchanged one does not', async () => {
+    const { user } = renderShell(`/collections/${ID}`, { api: api() });
+    await user.click(await screen.findByTestId('edit-field-button-1'));
+    await user.click(screen.getByTestId('edit-field-button-2'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const display = () => within(screen.getByTestId('field-dialog')).getByLabelText('Display name');
+    expect(display()).toHaveValue('note');
+    await user.type(display(), 's');
+    await user.click(screen.getByTestId('edit-field-button-1'));
+    const question = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(question).getByRole('button', { name: 'Keep editing' }));
+    expect(display()).toHaveValue('notes');
+    await user.click(screen.getByRole('tab', { name: 'Validation rules' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByTestId('add-rule-button')).toBeVisible();
+  });
+
+  it('a narrow window opens the form in the dialog', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query) =>
+        ({
+          media: query,
+          matches: query.includes('max-width'),
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    const { user } = renderShell(`/collections/${ID}`, { api: api() });
+    await user.click(await screen.findByTestId('edit-field-button-1'));
+    expect(await screen.findByRole('dialog', { name: 'Edit field' })).toHaveAttribute('data-testid', 'field-dialog');
+    await user.click(screen.getByTestId('field-dialog-cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the keyboard moves a field and writes only the numbers that changed', async () => {
+    const written: unknown[] = [];
+    const patch = (id: string) => (request: { readonly body: unknown }) => {
+      written.push(request.body);
+      return jsonApi(200, { data: { type: 'fields', id, attributes: {} } });
+    };
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'GET /api/fields': ordered,
+        'PATCH /api/fields/f2': patch('f2'),
+        'PATCH /api/fields/f3': patch('f3'),
+      }),
+    });
+    const handle = await screen.findByRole('button', { name: 'Move size' });
+    expect(screen.queryByRole('button', { name: 'Move createdAt' })).toBeNull();
+    handle.focus();
+    await user.keyboard(' ');
+    expect(await screen.findByText('size lifted, position 3 of 3.')).toBeInTheDocument();
+    await user.keyboard('{ArrowUp}');
+    expect(names()).toEqual(['createdAt', 'title', 'size', 'note']);
+    await user.keyboard('{Escape}');
+    expect(names()).toEqual(['createdAt', 'title', 'note', 'size']);
+    expect(written).toEqual([]);
+    await user.keyboard(' {ArrowUp} ');
+    await waitFor(() =>
+      expect(written).toEqual([
+        { data: { type: 'fields', id: 'f3', attributes: { fieldOrder: 5 } } },
+        { data: { type: 'fields', id: 'f2', attributes: { fieldOrder: 9 } } },
+      ]),
+    );
+  });
+
+  it('a refused reorder restores the rows', async () => {
+    const written: unknown[] = [];
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'GET /api/fields': ordered,
+        'PATCH /api/fields/f3': (request) => {
+          written.push(request.body);
+          return jsonApi(200, { data: { type: 'fields', id: 'f3', attributes: {} } });
+        },
+        'PATCH /api/fields/f2': () => apiError(403, 'FORBIDDEN', 'You may not change fields'),
+      }),
+    });
+    (await screen.findByRole('button', { name: 'Move size' })).focus();
+    await user.keyboard(' {ArrowUp} ');
+    expect(await screen.findByText('You may not change fields')).toBeVisible();
+    expect(names()).toEqual(['createdAt', 'title', 'note', 'size']);
+    // The write before the refused one is put back.
+    expect(written).toEqual([
+      { data: { type: 'fields', id: 'f3', attributes: { fieldOrder: 5 } } },
+      { data: { type: 'fields', id: 'f3', attributes: { fieldOrder: 9 } } },
+    ]);
+  });
+
+  it('a caller who may not change fields sees no handle', async () => {
+    renderShell(`/collections/${ID}`, {
+      api: api(),
+      objectPermissions: { fields: { canCreate: false, canRead: true, canEdit: false, canDelete: false } },
+    } as Parameters<typeof renderPart>[1]);
+    await screen.findByTestId('fields-table');
+    expect(screen.queryByRole('button', { name: /^Move/ })).toBeNull();
+  });
+
+  it('record page and record form are links in the tab row, not tabs', async () => {
+    renderShell(`/collections/${ID}`, { api: api() });
+    expect(await screen.findByRole('link', { name: 'Record page' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Record form' })).toBeVisible();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Fields', 'Validation rules']);
   });
 });

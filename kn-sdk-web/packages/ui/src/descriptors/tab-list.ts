@@ -7,7 +7,7 @@ export const tabListDescriptor: ComponentDescriptor = {
   description: 'A tab list that switches between panels.',
   category: 'layout',
   icon: 'folder',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: [],
   codeExport: {
     module: '@kn/ui',
@@ -69,6 +69,11 @@ export const tabListDescriptor: ComponentDescriptor = {
     {
       name: 'children',
       description: 'The tab panels.',
+      multiple: true,
+    },
+    {
+      name: 'links',
+      description: 'Links to other pages, after the tabs in the same row: not tabs.',
       multiple: true,
     },
   ],

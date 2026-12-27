@@ -1,23 +1,4 @@
 /* The flow editor uses the full setup workspace. Its tools float over a stable viewport. */
-.flow-nav-toggle {
-  display: none;
-}
-[data-testid="setup-frame"]:has([data-testid="flow-designer"], [data-layout-editor]) .flow-nav-toggle {
-  display: inline-flex;
-  padding: 0.4rem;
-}
-[data-testid="setup-frame"]:has([data-testid="flow-designer"], [data-layout-editor]) > div > aside:first-child {
-  display: none;
-}
-[data-testid="setup-frame"][data-nav-open="true"]:has([data-testid="flow-designer"], [data-layout-editor])
-  > div
-  > aside:first-child {
-  display: block;
-  position: absolute;
-  z-index: 19;
-  width: 16rem;
-  max-width: 85vw;
-}
 .flow-workspace {
   position: relative;
   min-width: 0;

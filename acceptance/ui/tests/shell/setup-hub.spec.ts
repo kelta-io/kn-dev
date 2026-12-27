@@ -1,12 +1,13 @@
 /**
  * Kelta Next suite for `acceptance/ui/shell/` (spec 11 R26, C7; inventory row
- * `shell.setup-hub`). Ports the nine cases of kn-acceptance
+ * `shell.setup-hub`). Ports seven of the nine cases of kn-acceptance
  * `ui/tests/admin/setup/setup-home.spec.ts` with the same titles. Entries, pins and recents are
- * keyed by route name (`setup-item-core.collections`), not by sanitized path (spec C7).
+ * keyed by route name (`setup-item-core.collections`), not by sanitized path (spec C7). The seeded hub is
+ * columns of links (spec p8/36 R14): the counts and the group tabs are gone with their two cases.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { WAITS, api, expect, isRecord, requireSlices, test } from '../../support/ui';
-import { sliceBuilt } from '../../support/slices';
+import { api, expect, isRecord, requireSlices, test } from '../../support/ui';
+import { forSlice } from '../../support/slices';
 import { SetupHubPage } from '../../support/pages';
 
 test.describe('Setup Home', () => {
@@ -52,50 +53,29 @@ test.describe('Setup Home', () => {
     await expect(page).toHaveURL(/\/collections$/);
   });
 
-  test('shows quick stats section', async ({ page }) => {
+  test('every page is a link under its category', forSlice('p8/36'), async ({ page }) => {
     const hub = new SetupHubPage(page);
     await hub.goto();
-    await expect(hub.stats).toBeVisible();
-    // The seeded stats: collections and users (spec Seeded routes, core.setup params).
-    await expect(hub.stats.locator('> *')).toHaveCount(2);
+    const model = page.getByTestId('setup-category-dataModel');
+    await expect(model.getByRole('heading', { level: 2 })).toBeVisible();
+    await expect(model.getByRole('link', { name: 'Collections', exact: true })).toBeVisible();
+    // No count, card or group tab; a link holds its title only.
+    await expect(page.getByTestId('setup-stats')).toHaveCount(0);
+    await expect(hub.container.getByRole('tab')).toHaveCount(0);
+    await expect(hub.item('core.collections')).toHaveText('Collections');
   });
 
-  test('filter tab narrows the visible groups', async ({ page }) => {
-    const categories = await api(page.request, 'GET', '/api/ui-setup-categories?page[size]=200');
-    const rows = (Array.isArray(categories.body.data) ? categories.body.data : []).filter(isRecord);
-    const groupOf = (row: Record<string, unknown>) => (isRecord(row.attributes) ? String(row.attributes.group) : '');
-    const groups = new Set(rows.map(groupOf));
-    // The package seeds one group (`core`); a module adds its own. From p2/41 the categories are
-    // tenant rows (spec p2/41 C8), so the case moves one into a group of its own and puts it back.
-    const moved = groups.size < 2 && sliceBuilt('p2/41') ? rows.at(-1) : undefined;
-    test.skip(groups.size < 2 && moved === undefined, WAITS.secondGroup);
-    const regroup = async (row: Record<string, unknown>, group: string): Promise<void> => {
-      const path = `/api/ui-setup-categories/${String(row.id)}`;
-      const current = await api(page.request, 'GET', path);
-      const reply = await api(page.request, 'PATCH', path,
-        { data: { type: 'ui-setup-categories', id: String(row.id), attributes: { group } } },
-        { 'If-Match': current.headers.etag ?? '' });
-      expect(reply.status, `regroup ${String(row.id)}`).toBe(200);
-    };
-    if (moved !== undefined) {
-      await regroup(moved, 'acc-second');
-      groups.add('acc-second');
-    }
-    try {
-      const [first, ...others] = [...groups] as [string, ...string[]];
-      const hub = new SetupHubPage(page);
-      await hub.goto();
-      for (const group of groups) {
-        await expect(hub.group(group)).toBeVisible();
-      }
-      await hub.filterTab(first).click();
-      await expect(hub.group(first)).toBeVisible();
-      for (const group of others) {
-        await expect(hub.group(group)).toBeHidden();
-      }
-    } finally {
-      if (moved !== undefined) await regroup(moved, groupOf(moved));
-    }
+  test('a description match shows the description', forSlice('p8/36'), async ({ page }) => {
+    const found = await api(page.request, 'GET', '/api/ui-routes?filter[name][eq]=core.collections');
+    const row = Array.isArray(found.body.data) ? found.body.data.find(isRecord) : undefined;
+    const description = isRecord(row?.attributes) ? String(row.attributes.description ?? '') : '';
+    expect(description, 'the seeded route has a description').not.toBe('');
+    const hub = new SetupHubPage(page);
+    await hub.goto();
+    await expect(hub.container.getByText(description)).toHaveCount(0);
+    await hub.searchInput.fill(description);
+    await expect(hub.item('core.collections')).toBeVisible();
+    await expect(hub.container.getByText(description)).toBeVisible();
   });
 
   test('pinning an item persists across reload', async ({ page }) => {
@@ -104,7 +84,7 @@ test.describe('Setup Home', () => {
     await hub.clearLocalShortcuts();
     await page.reload();
 
-    await page.getByTestId('setup-category-dataModel').hover();
+    await hub.item('core.collections').hover();
     await hub.pin('core.collections').click();
     await expect(hub.pinned('core.collections')).toBeVisible();
 

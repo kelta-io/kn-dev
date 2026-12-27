@@ -14,6 +14,7 @@ import { RecordList, type RecordListProps } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useNavigation, useWorkspace } from '@kn/shell-api';
+import { useFullPage } from '@kn/shell-api/setup';
 import {
   AlertDialog,
   Badge,
@@ -861,6 +862,7 @@ function JsonTab({
 }
 
 export function FlowDesigner({ props }: ViewComponentProps): ReactNode {
+  useFullPage();
   const t = useT();
   const api = useApi();
   const flowId = text(props.flow);

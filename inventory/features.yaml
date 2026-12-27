@@ -7409,7 +7409,7 @@
     finding: 8 setup routes have no hub entry (ai-settings, dashboards, email-settings, map-settings, reports, system-health, tenant-dashboard, setup itself).
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the setup hub generated from route rows with a `setupCategory` (no hand-kept list; the package check refuses an unlisted setup route without a hub entry). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
     Menus and menu groups: slice p2/22 (the `setup` row of `ui-menus` drives the sidebar).
-    deferred: the filter tab's case (it needs a second setup group; Phase 1 seeds only `core`) — Phase 2 (spec p1/12 Q1)
+    slice p8/36 PR 1 (spec specs/p8/36-workbench.md B): setup draws the app's frame; the seeded home is columns of links with no counts or group tabs; fields are edited beside their list and reordered.
 
 - id: shell.end-user-shell
   name: "End-user app shell: home, nav, header, overlays"
@@ -7440,6 +7440,7 @@
     deferred: tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
     built: slice p2/23 (kn-core `ui-themes` and the manifest's `theme`; kn-shell theme provider, roaming mode and density, the brand logo).
     slice p8/35: the workspace root, the brand and the not-found link open the manifest's `home`; the seeded home draws each title once inside a `kn.page`.
+    slice p8/36 PR 1 (spec specs/p8/36-workbench.md A): the app chrome is a sidebar with each link's own count, a 56 px rail the user chooses (`ui.nav.collapsed`), and below 1024 px a bar whose button opens the same menu as a panel; one frame for `app`, `portal` and setup.
 
 - id: shell.record-pages
   name: "End-user record pages (list, detail, form)"

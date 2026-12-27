@@ -7,6 +7,7 @@ import type { Messages } from '@kn/ui';
 import type { ReactNode } from 'react';
 import {
   type ChromeSlotsProps,
+  type FrameProps,
   type Issuer,
   type MenuArea,
   type MenuItemsProps,
@@ -20,6 +21,7 @@ import {
 export type {
   ChromeParts,
   ChromeSlotsProps,
+  FrameProps,
   Issuer,
   IssuerAnswer,
   MenuArea,
@@ -91,6 +93,23 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
 export function MenuItems(props: MenuItemsProps): ReactNode {
   const { MenuItems: Part } = useShellApi('MenuItems').parts;
   return <Part {...props} />;
+}
+
+/** The one frame of every area: a sidebar beside the page, a top bar and a panel when narrow. */
+export function Frame(props: FrameProps): ReactNode {
+  const { Frame: Part } = useShellApi('Frame').parts;
+  return <Part {...props} />;
+}
+
+/** The menu of a frame's sidebar, in its navigation landmark. */
+export function FrameMenu(props: Omit<MenuItemsProps, 'layout'>): ReactNode {
+  const { FrameMenu: Part } = useShellApi('FrameMenu').parts;
+  return <Part {...props} />;
+}
+
+/** Asks the frame for the whole width while the calling page is mounted (a designer's canvas). */
+export function useFullPage(): void {
+  useShellApi('useFullPage').useFullPage();
 }
 
 /** The search button and the palette (spec p2/22 → Command palette). */

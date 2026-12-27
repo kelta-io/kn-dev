@@ -29,9 +29,8 @@ import type { BootState } from '../boot/machine.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
 import { workspaceRoot } from '../boot/tenant.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
-import { ImpersonationBanner } from '../chrome/ImpersonationBanner.tsx';
+import { Banners } from '../chrome/Banners.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
-import { SafeModeBanner } from '../chrome/safeMode.tsx';
 import { type createMessageCatalog, messageResolver } from '../i18n/messages.ts';
 import { realtimeUrl } from '../realtime/client.ts';
 import { RealtimeProvider } from '../realtime/provider.tsx';
@@ -256,8 +255,7 @@ export function Workspace({
                 manifest={watcher}
               >
                 <ManifestContext.Provider value={watcher}>
-                  <ImpersonationBanner />
-                  {shell.safeMode ? <SafeModeBanner /> : null}
+                  <Banners />
                   <RouterProvider router={router} />
                 </ManifestContext.Provider>
               </RealtimeProvider>

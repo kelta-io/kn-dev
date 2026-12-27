@@ -2255,13 +2255,18 @@
         "description": "The tab panels.",
         "multiple": true,
         "name": "children"
+      },
+      {
+        "description": "Links to other pages, after the tabs in the same row: not tabs.",
+        "multiple": true,
+        "name": "links"
       }
     ],
     "testIds": {
       "parts": [],
       "root": null
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

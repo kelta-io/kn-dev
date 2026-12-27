@@ -29,8 +29,10 @@ const REGION: ComponentDescriptor['propsSchema']['properties'][string] = {
 export const setupFrameDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.setup-frame',
+  version: '1.1.0',
   displayName: 'Setup frame',
-  description: 'The setup chrome: skip links, the header, the navigation sidebar and the main area.',
+  description:
+    'The setup chrome: the sidebar beside the page, or behind a menu button on a narrow window, and an optional header above the page.',
   icon: 'layout',
   propsSchema: {
     type: 'object',
@@ -47,11 +49,27 @@ export const setupFrameDescriptor: ComponentDescriptor = {
     additionalProperties: false,
   },
   slots: [
-    { name: 'header', description: 'The header bar: brand, links, breadcrumb, user menu.', multiple: true },
+    {
+      name: 'header',
+      description: 'A strip above the page, e.g. the breadcrumb; empty, it draws nothing.',
+      multiple: true,
+    },
     { name: 'main', description: 'The main area: it holds the outlet.', multiple: true },
-    { name: 'sidebar', description: 'The navigation sidebar; empty hides it.', multiple: true },
+    {
+      name: 'sidebar',
+      description: 'The sidebar: brand, links, search, the menu, the user menu; empty hides it.',
+      multiple: true,
+    },
   ],
-  testIds: { root: 'setup-frame', parts: [] },
+  testIds: {
+    root: 'setup-frame',
+    parts: [
+      { id: 'nav-collapse', description: 'Collapses the sidebar to icons, or expands it.' },
+      { id: 'nav-menu-button', description: 'Opens the menu on a narrow window.' },
+      { id: 'nav-panel', description: 'The menu, opened on a narrow window.' },
+      { id: 'nav-sidebar', description: 'The sidebar.' },
+    ],
+  },
   a11y: {
     pattern: 'region',
     keyboard: [{ keys: 'Tab', action: 'The first stop is "Skip to content".' }],
@@ -172,6 +190,7 @@ export const userMenuDescriptor: ComponentDescriptor = {
 export const menuDescriptor: ComponentDescriptor = {
   ...COMMON,
   key: 'kn.setup-menu',
+  version: '1.1.0',
   displayName: 'Menu',
   description: "A menu region's items as links and groups, or its last-resort item.",
   icon: 'menu',
@@ -185,6 +204,14 @@ export const menuDescriptor: ComponentDescriptor = {
         enum: ['sidebar', 'bar'],
         default: 'sidebar',
         'x-kn-order': 1,
+      },
+      openGroups: {
+        type: 'string',
+        title: 'Open groups',
+        description: 'Which groups start open: every one, or the one holding the current page.',
+        enum: ['all', 'current'],
+        default: 'all',
+        'x-kn-order': 2,
       },
     },
     required: ['region'],

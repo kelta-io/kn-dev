@@ -7,6 +7,8 @@ const FIRST_PARTY = [
   'Brand',
   'ChromeSlots',
   'CommandPalette',
+  'Frame',
+  'FrameMenu',
   'Main',
   'MenuItems',
   'SetupHost',
@@ -15,6 +17,7 @@ const FIRST_PARTY = [
   'SkipLinks',
   'UserMenu',
   'ViewBlocks',
+  'useFullPage',
   'useIssuer',
   'useLocalStorage',
   'useMessages',
@@ -40,6 +43,7 @@ describe('every hook throws outside a ShellApiProvider', () => {
     ['useIssuer', () => setup.useIssuer()],
     ['useMessages', () => setup.useMessages({})],
     ['useLocalStorage', () => setup.useLocalStorage()],
+    ['useFullPage', () => setup.useFullPage()],
     ['useRegionItems', () => setup.useRegionItems('app', 'app')],
   ])('%s', (name, hook) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -52,6 +56,8 @@ describe('every hook throws outside a ShellApiProvider', () => {
     ['SkipLinks', () => <setup.SkipLinks navigation />],
     ['UserMenu', () => <setup.UserMenu area="app" />],
     ['MenuItems', () => <setup.MenuItems items={[]} area="app" layout="bar" />],
+    ['Frame', () => <setup.Frame area="app" label="Menu" items={[]} />],
+    ['FrameMenu', () => <setup.FrameMenu items={[]} area="app" />],
     ['CommandPalette', () => <setup.CommandPalette items={[]} />],
     ['ChromeSlots', () => <setup.ChromeSlots slot="shell.header" area="app" />],
     ['SetupHost', () => <setup.SetupHost />],
