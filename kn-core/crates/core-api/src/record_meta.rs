@@ -8,6 +8,7 @@
 //! whether the member applies (one indexed lookup in the read's transaction); only then does the
 //! read ask the gate what [`MetaCaller`] holds and call [`RecordMeta::finish`].
 
+use core_model::Prefixes;
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
 use serde_json::Value;
@@ -19,6 +20,8 @@ use crate::error::ApiError;
 pub struct MetaCaller<'a> {
     /// The signed-in user.
     pub user: Uuid,
+    /// The tenant's id prefixes: a member serves every id in its wire form (kn-dev spec p10/09 R14).
+    pub prefixes: &'a Prefixes,
     /// Whether the caller holds a system permission now.
     pub holds: &'a (dyn Fn(&str) -> bool + Send + Sync),
     /// The caller passes the record's update gate: the collection's `edit` decision admits this

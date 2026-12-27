@@ -779,6 +779,22 @@ async fn approval_meta_serves_each_readers_state(pool: PgPoolOptions, connect: P
         pending(Some(&assignment), false, false, true),
         "a reader who cannot update still sees the lock"
     );
+    // The harness reads a body's wire ids as UUIDs, so the literal document is checked here: the ids
+    // are the ones the approvals' own routes take (kn-dev spec p10/09 R14).
+    let prefixes = h.registry.prefixes();
+    let path = crate::testing::rewire(&api_path(&h.b, &format!("widgets/{record}")));
+    let (status, body) = read_exact(h.send_exact(Method::GET, &path, &h.b, Some(first), None).await).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let served = &body["data"]["meta"]["approval"]["pending"];
+    for (member, collection, stored) in [
+        ("request", "approval-requests", &request),
+        ("assignment", "approval-assignments", &assignment),
+        ("submittedBy", "users", &editor.to_string()),
+    ] {
+        let wire = prefixes.wire(collection, stored);
+        assert_ne!(&wire, stored, "{collection} has a prefix");
+        assert_eq!(served[member], json!(wire), "{member}: {body}");
+    }
     assert_eq!(
         approval_of(&h, h.b.admin, &record).await,
         pending(None, true, true, false),

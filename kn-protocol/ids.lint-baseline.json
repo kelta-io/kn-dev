@@ -31,7 +31,6 @@
   "schemas/analytics/contract.v1.schema.json": 1,
   "schemas/approvals/approval-assignment.v1.schema.json": 2,
   "schemas/approvals/approval-request.v1.schema.json": 3,
-  "schemas/approvals/approval-state.v1.schema.json": 3,
   "schemas/config/config-git-push.v1.schema.json": 2,
   "schemas/config/config-item-reset.v1.schema.json": 1,
   "schemas/config/config-plan.v1.schema.json": 4,

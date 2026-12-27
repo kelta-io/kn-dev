@@ -16,6 +16,7 @@
 use core_api::error::ApiError;
 use core_api::record_meta::{MetaCaller, RecordMeta};
 use core_metadata::lock::Editability;
+use core_model::Prefixes;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
@@ -26,6 +27,10 @@ use crate::MANAGE_APPROVALS;
 
 /// The member's name under the resource's `meta`.
 pub const MEMBER: &str = "approval";
+/// The collections the served ids name, for their prefixes (kn-dev spec p10/09 R14).
+const REQUESTS: &str = "approval-requests";
+const ASSIGNMENTS: &str = "approval-assignments";
+const USERS: &str = "users";
 /// The permission an approver needs to stay available (spec p3/11 C6).
 const API_ACCESS: &str = "API_ACCESS";
 
@@ -78,23 +83,30 @@ pub fn locked(editability: Editability, edit_exempt: bool, delete_exempt: bool) 
 }
 
 /// The member's value, or `None` (absent) when the collection has no active process and the
-/// record no pending request. `assignment` is the caller's own `PENDING` assignment, if any.
-pub fn state(active: bool, pending: Option<&Pending>, assignment: Option<Uuid>, caller: &Caller) -> Option<Value> {
+/// record no pending request. `assignment` is the caller's own `PENDING` assignment, if any. Every
+/// id is served in its wire form, as the approvals' own routes serve and take it.
+pub fn state(
+    prefixes: &Prefixes,
+    active: bool,
+    pending: Option<&Pending>,
+    assignment: Option<Uuid>,
+    caller: &Caller,
+) -> Option<Value> {
     let Some(pending) = pending else {
         return active.then(|| json!({"submittable": caller.may_update, "pending": null}));
     };
     let (update, delete) = locked(pending.editability, caller.edit_exempt, caller.delete_exempt);
     let submitter = pending.submitted_by == caller.user;
     let mut value = json!({
-        "request": pending.request,
-        "submittedBy": pending.submitted_by,
+        "request": prefixes.wire(REQUESTS, &pending.request.to_string()),
+        "submittedBy": prefixes.wire(USERS, &pending.submitted_by.to_string()),
         "currentStep": pending.current_step,
         "recallable": may_recall(caller.admin, submitter, pending.allow_recall),
         "cancellable": caller.admin,
         "locked": {"update": update, "delete": delete},
     });
     if let Some(assignment) = assignment.filter(|_| caller.available) {
-        value["assignment"] = json!(assignment);
+        value["assignment"] = json!(prefixes.wire(ASSIGNMENTS, &assignment.to_string()));
     }
     Some(json!({"submittable": false, "pending": value}))
 }
@@ -218,7 +230,7 @@ impl RecordMeta for ApprovalMeta {
                     .map_err(failed("assignment"))?,
                 _ => None,
             };
-            Ok(state(found.active, pending.as_ref(), assignment, &facts).unwrap_or(Value::Null))
+            Ok(state(caller.prefixes, found.active, pending.as_ref(), assignment, &facts).unwrap_or(Value::Null))
         }
         .boxed()
     }
@@ -232,6 +244,10 @@ mod tests {
 
     fn user(n: u128) -> Uuid {
         Uuid::from_u128(n)
+    }
+
+    fn prefixes() -> Prefixes {
+        Prefixes::of([(REQUESTS, "apr"), (ASSIGNMENTS, "aas"), (USERS, "usr")])
     }
 
     fn pending(editability: Editability, allow_recall: bool) -> Pending {
@@ -256,7 +272,7 @@ mod tests {
     /// No active process and nothing pending: the member is absent.
     #[test]
     fn absent_without_process_or_request() {
-        assert_eq!(state(false, None, None, &caller(1)), None);
+        assert_eq!(state(&prefixes(), false, None, None, &caller(1)), None);
         let found = Found {
             active: false,
             request: None,
@@ -266,8 +282,17 @@ mod tests {
             allow_recall: None,
         };
         assert_eq!(found.pending(), None);
-        assert!(state(true, None, None, &caller(1)).is_some());
-        assert!(state(false, Some(&pending(Editability::Locked, false)), None, &caller(1)).is_some());
+        assert!(state(&prefixes(), true, None, None, &caller(1)).is_some());
+        assert!(
+            state(
+                &prefixes(),
+                false,
+                Some(&pending(Editability::Locked, false)),
+                None,
+                &caller(1)
+            )
+            .is_some()
+        );
     }
 
     /// Submittable needs an active process, nothing pending and the record's update gate.
@@ -278,14 +303,14 @@ mod tests {
                 may_update,
                 ..caller(1)
             };
-            state(active, pending, None, &caller).unwrap()["submittable"].clone()
+            state(&prefixes(), active, pending, None, &caller).unwrap()["submittable"].clone()
         };
         assert_eq!(state_of(true, None, true), json!(true));
         assert_eq!(state_of(true, None, false), json!(false));
         let pending = pending(Editability::Locked, false);
         assert_eq!(state_of(true, Some(&pending), true), json!(false));
         assert_eq!(
-            state(true, None, None, &caller(1)),
+            state(&prefixes(), true, None, None, &caller(1)),
             Some(json!({"submittable": true, "pending": null}))
         );
     }
@@ -294,16 +319,16 @@ mod tests {
     #[test]
     fn pending_serves_only_the_callers_assignment() {
         let pending = pending(Editability::Locked, false);
-        let served = state(true, Some(&pending), Some(user(20)), &caller(2)).unwrap();
+        let served = state(&prefixes(), true, Some(&pending), Some(user(20)), &caller(2)).unwrap();
         assert_eq!(
             served["pending"],
             json!({
-                "request": user(10), "submittedBy": user(1), "currentStep": "Review",
-                "assignment": user(20), "recallable": false, "cancellable": false,
+                "request": "apr_000000000000000000000A", "submittedBy": "usr_0000000000000000000001", "currentStep": "Review",
+                "assignment": "aas_000000000000000000000K", "recallable": false, "cancellable": false,
                 "locked": {"update": true, "delete": true},
             })
         );
-        let reader = state(true, Some(&pending), None, &caller(3)).unwrap();
+        let reader = state(&prefixes(), true, Some(&pending), None, &caller(3)).unwrap();
         assert!(reader["pending"].get("assignment").is_none(), "{reader}");
     }
 
@@ -311,7 +336,14 @@ mod tests {
     #[test]
     fn recallable_follows_the_pinned_process_and_admins() {
         let flags = |allow, who: Caller| {
-            let served = state(true, Some(&pending(Editability::Locked, allow)), None, &who).unwrap();
+            let served = state(
+                &prefixes(),
+                true,
+                Some(&pending(Editability::Locked, allow)),
+                None,
+                &who,
+            )
+            .unwrap();
             (
                 served["pending"]["recallable"].clone(),
                 served["pending"]["cancellable"].clone(),
@@ -341,7 +373,14 @@ mod tests {
             delete_exempt: true,
             ..caller(2)
         };
-        let served = state(true, Some(&pending(Editability::AdminOnly, false)), None, &exempt).unwrap();
+        let served = state(
+            &prefixes(),
+            true,
+            Some(&pending(Editability::AdminOnly, false)),
+            None,
+            &exempt,
+        )
+        .unwrap();
         assert_eq!(served["pending"]["locked"], json!({"update": false, "delete": false}));
     }
 
@@ -352,7 +391,14 @@ mod tests {
             may_update: false,
             ..caller(3)
         };
-        let served = state(true, Some(&pending(Editability::AdminOnly, false)), None, &reader).unwrap();
+        let served = state(
+            &prefixes(),
+            true,
+            Some(&pending(Editability::AdminOnly, false)),
+            None,
+            &reader,
+        )
+        .unwrap();
         assert_eq!(served["pending"]["locked"], json!({"update": true, "delete": true}));
     }
 
@@ -363,7 +409,14 @@ mod tests {
             available: false,
             ..caller(2)
         };
-        let served = state(true, Some(&pending(Editability::Locked, false)), Some(user(20)), &gone).unwrap();
+        let served = state(
+            &prefixes(),
+            true,
+            Some(&pending(Editability::Locked, false)),
+            Some(user(20)),
+            &gone,
+        )
+        .unwrap();
         assert!(served["pending"].get("assignment").is_none(), "{served}");
     }
 }

@@ -2249,6 +2249,7 @@ async fn record_metas<G: Gate>(
     let holds = move |permission: &str| gate.permission_result(caller, permission).unwrap_or(false);
     let facts = crate::record_meta::MetaCaller {
         user: user_id,
+        prefixes: &collection.prefixes,
         holds: &holds,
         may_update,
         edit_exempt: owner.is_some_and(|owner| owner.edit_exempt),
