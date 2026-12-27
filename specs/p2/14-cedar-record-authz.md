@@ -331,6 +331,24 @@ users never bypass read-only, protected-record or other metadata guards.
     blocked primary, revocation and observed-loss refusal). The
     existing no-event/no-publication and lost-follower tests retain their refusal behavior.
 
+- **Initial tenant seed-burst publication (Craig approved 2026-12-27, Phase 5).** A cold
+  tenant creation committed its package normally but its response took 59–64 seconds. Local and
+  broadcast delivery of the same committed seed burst could repeatedly supersede the first full
+  authorization build. The ordinary delivery path for a tenant with no installed bundle may
+  retry publication of its compiled complete candidate at most three times. Every observed
+  event continues to close admission and every receipt is echoed. An obsolete ticket is never
+  used to publish. A retry captures a new ticket in the same ready follower epoch and reads the
+  authoritative durable generation and routable status after taking it. The candidate is
+  eligible only at exactly its compiled generation. Publication atomically checks the current
+  ticket, all watermarks and that no competing bundle has been installed. A different head,
+  loss of readiness, competing installation or exhausted retry discards the candidate and
+  admission remains governed by the ordinary follower. Refresh, recovery and established
+  tenants retain their existing publication lifecycle and request deadlines.
+  The state-machine tests cover newer generations, superseded tickets, competing publication
+  and loss; `authz_it::lifecycle_builds::committed_seed_event_storm_loads_and_compiles_once_per_head`
+  supersedes the real initial seed build and asserts a single full compilation at the matching
+  committed head.
+
 ### Read/write integration and partial evaluation
 
 `core-authz::read_scope` remains the sole production maker of `ReadScope`. The gate and the

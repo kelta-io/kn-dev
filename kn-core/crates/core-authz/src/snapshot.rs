@@ -63,6 +63,13 @@ impl BuildTicket {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Publication {
+    Partial,
+    Complete,
+    InitialComplete,
+}
+
 #[derive(Debug)]
 struct Installed<T> {
     metadata: MetadataVersion,
@@ -274,6 +281,30 @@ impl<T> Snapshots<T> {
         })
     }
 
+    /// Retickets only an obsolete initial build in the same ready follower epoch. The candidate's
+    /// generation must still meet the observed minimum; the caller must freshly read the durable
+    /// head and routable status after receiving this ticket before trying to publish it.
+    pub(crate) fn begin_initial_retry(&self, previous: BuildTicket, generation: Generation) -> Option<BuildTicket> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready || state.epoch != previous.epoch {
+            return None;
+        }
+        let tenant = state.tenants.get(&previous.tenant)?;
+        if tenant.installed.is_some()
+            || tenant.build_epoch <= previous.build_epoch
+            || tenant.build_epoch == u64::MAX
+            || generation < tenant.watermark
+        {
+            return None;
+        }
+        Some(BuildTicket {
+            tenant: previous.tenant,
+            epoch: state.epoch,
+            watermark: tenant.watermark,
+            build_epoch: tenant.build_epoch,
+        })
+    }
+
     /// Records the actual served registry pair. A change immediately closes authorization
     /// until the matching complete snapshot is published.
     pub fn metadata_served(&self, tenant: TenantId, metadata: MetadataVersion) {
@@ -289,16 +320,37 @@ impl<T> Snapshots<T> {
     /// Atomically publishes a complete schema/entities/policy value only when its snapshot
     /// revision meets every current barrier. Refusal leaves admission closed.
     pub fn publish(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
-        self.publish_inner(ticket, metadata, value, false)
+        self.publish_inner(ticket, metadata, Arc::new(value), Publication::Partial)
     }
 
     /// Publishes metadata and policies together when the served registry is contained in the
     /// value itself. An obsolete build cannot replace either half of a newer usable bundle.
     pub fn publish_complete(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
-        self.publish_inner(ticket, metadata, value, true)
+        self.publish_inner(ticket, metadata, Arc::new(value), Publication::Complete)
     }
 
-    fn publish_inner(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T, complete: bool) -> bool {
+    /// Publish the complete initial candidate only after the durable generation is verified and
+    /// only if no competing bundle has been installed. The usual epoch and watermark gates still
+    /// apply, atomically with the competing-installation check.
+    pub(crate) fn publish_initial_complete(
+        &self,
+        ticket: BuildTicket,
+        metadata: MetadataVersion,
+        observed_head: Generation,
+        value: Arc<T>,
+    ) -> bool {
+        observed_head == metadata.generation
+            && self.publish_inner(ticket, metadata, value, Publication::InitialComplete)
+    }
+
+    fn publish_inner(
+        &self,
+        ticket: BuildTicket,
+        metadata: MetadataVersion,
+        value: Arc<T>,
+        publication: Publication,
+    ) -> bool {
+        let complete = publication != Publication::Partial;
         let Ok(mut state) = self.state.write() else {
             return false;
         };
@@ -312,6 +364,7 @@ impl<T> Snapshots<T> {
             || metadata.generation < ticket.watermark
             || metadata.generation < tenant.watermark
             || (!complete && tenant.served_metadata != Some(metadata))
+            || (publication == Publication::InitialComplete && tenant.installed.is_some())
             || tenant
                 .installed
                 .as_ref()
@@ -324,7 +377,7 @@ impl<T> Snapshots<T> {
         }
         tenant.installed = Some(Installed {
             metadata,
-            value: Arc::new(value),
+            value,
             epoch: ticket.epoch,
             complete,
         });
@@ -691,6 +744,57 @@ mod tests {
         assert!(!snapshots.revalidate_complete(pending, pair.generation));
         let current = snapshots.begin_build(tenant).unwrap();
         assert!(!snapshots.revalidate_complete(current, pair.generation));
+    }
+
+    #[test]
+    fn initial_retry_checks_head_epoch_and_competing_installation() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let initial = metadata(4, 1);
+        let newer = metadata(5, 2);
+        snapshots.invalidate(tenant, initial.generation);
+        let first = snapshots.begin_build(tenant).unwrap();
+        let candidate = Arc::new("initial");
+
+        // An obsolete ticket cannot publish. A refreshed ticket is still closed while SQL is read.
+        snapshots.invalidate(tenant, initial.generation);
+        assert!(!snapshots.publish_initial_complete(first, initial, initial.generation, candidate.clone()));
+        let reticket = snapshots.begin_initial_retry(first, initial.generation).unwrap();
+        assert_eq!(snapshots.with_current(tenant, initial, |_| ()), None);
+        assert!(!snapshots.publish_initial_complete(reticket, initial, newer.generation, candidate.clone()));
+
+        // A later observation invalidates the new ticket and the newer watermark rejects the
+        // older candidate, even if an authoritative read returned the old generation earlier.
+        snapshots.invalidate(tenant, newer.generation);
+        assert!(!snapshots.publish_initial_complete(reticket, initial, initial.generation, candidate.clone()));
+        assert!(snapshots.begin_initial_retry(reticket, initial.generation).is_none());
+        let current = snapshots.begin_build(tenant).unwrap();
+        snapshots.invalidate(tenant, newer.generation);
+        let fresh = snapshots.begin_initial_retry(current, newer.generation).unwrap();
+        assert!(snapshots.publish_initial_complete(fresh, newer, newer.generation, Arc::new("matching")));
+        assert_eq!(snapshots.with_current(tenant, newer, |value| *value), Some("matching"));
+
+        // Initial-only publication cannot replace a complete bundle, even at the same head.
+        assert!(!snapshots.publish_initial_complete(fresh, newer, newer.generation, Arc::new("competing")));
+        assert!(snapshots.begin_initial_retry(current, newer.generation).is_none());
+        assert_eq!(snapshots.with_current(tenant, newer, |value| *value), Some("matching"));
+
+        let uninstalled = TenantId::generate();
+        snapshots.invalidate(uninstalled, initial.generation);
+        let before_loss = snapshots.begin_build(uninstalled).unwrap();
+        snapshots.invalidate(uninstalled, initial.generation);
+        let before_loss_retry = snapshots.begin_initial_retry(before_loss, initial.generation).unwrap();
+        snapshots.follower_lost();
+        assert!(!snapshots.publish_initial_complete(before_loss_retry, initial, initial.generation, candidate.clone()));
+        let recovery = snapshots.recovery_ticket().unwrap();
+        assert!(snapshots.resume(recovery));
+        assert!(
+            snapshots
+                .begin_initial_retry(before_loss_retry, initial.generation)
+                .is_none()
+        );
+        assert!(!snapshots.publish_initial_complete(before_loss_retry, initial, initial.generation, candidate));
     }
 
     #[test]

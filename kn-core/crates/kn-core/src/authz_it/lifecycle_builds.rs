@@ -445,7 +445,11 @@ async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
 #[sqlx::test(migrations = false)]
 async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let replica = TenantAuthorization::new(h.db.clone(), (*h.registry).clone(), h.nats.clone());
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
     replica.load_all().await.unwrap();
     let settings = crate::settings::over(&h.db, &TenantRegistry::new(h.db.clone()));
     settings.load().await.unwrap();
@@ -474,6 +478,19 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
         .unwrap();
     let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
     let receipts = h.emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    let superseded = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (weak, superseded) = (Arc::downgrade(&replica), Arc::clone(&superseded));
+        replica.on_build(move |built| {
+            // The other delivery path observes the same committed seed while the first build
+            // is in flight. The original publication ticket is obsolete, with no newer head.
+            if built == tenant && !superseded.swap(true, Ordering::SeqCst) {
+                weak.upgrade()
+                    .unwrap()
+                    .invalidate(tenant, core_authz::snapshot::Generation::default());
+            }
+        });
+    }
     let mut relevant = 0;
     for receipt in &receipts {
         if let Some(delivery) = core_events::local_echo(receipt)
@@ -490,10 +507,14 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
         relevant > 100,
         "real seed must exercise a large committed input event burst"
     );
+    assert!(
+        superseded.load(Ordering::SeqCst),
+        "the initial build ticket was superseded"
+    );
     assert_eq!(
         replica.full_build_count(tenant),
         1,
-        "same committed head must not reload or compile per seed row"
+        "the same-head retry and subsequent seed rows must reuse the complete compilation"
     );
     let before = replica.snapshot(tenant).unwrap().version;
     replica.load_all().await.unwrap();
