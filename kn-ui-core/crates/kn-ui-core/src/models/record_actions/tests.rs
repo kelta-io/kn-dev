@@ -924,4 +924,22 @@ fn inline_edit_in_a_drawer_is_unsaved_work() {
     );
     let output = send(&mut page, "side", "$close", json!({}));
     assert!(effects(&output, "confirm").is_empty(), "{output}");
+    // R8a: while the edit saves, the close waits for the answer.
+    let mut page = wrapped();
+    send(&mut page, "f-name", "editField", json!({}));
+    send(
+        &mut page,
+        "f-name",
+        "fieldChange",
+        json!({"value": "Alpha 2"}),
+    );
+    let output = send(&mut page, "f-name", "commitField", json!({}));
+    let id = effects(&output, "http")[0]["id"].clone();
+    let output = send(&mut page, "side", "$close", json!({}));
+    assert!(effects(&output, "confirm").is_empty(), "{output}");
+    assert!(find_node(&page.tree()["root"], "side").is_some());
+    let answer = json!({"kind": "answer", "id": id, "result": {"status": 200, "headers": {},
+        "body": {"data": {"type": "items", "id": "r1", "attributes": {}}}}});
+    page.core.handle(&answer, Some(&page.now));
+    assert!(find_node(&page.tree()["root"], "side").is_none());
 }

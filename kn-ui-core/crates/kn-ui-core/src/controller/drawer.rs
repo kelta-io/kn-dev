@@ -39,6 +39,8 @@ pub(crate) struct Drawers {
     panel: Option<Panel>,
     /// What waits on the user's answer to the unsaved question.
     pending: Option<Waiting>,
+    /// What waits for an inline edit's save to answer, before any question.
+    held: Option<Held>,
     /// A `panel=action:<name>` address waiting for its record page (R18): `(name, record id)`.
     wanted: Option<(String, String)>,
 }
@@ -68,6 +70,25 @@ enum Opening {
     Panel(Box<PanelSpec>),
 }
 
+/// The blocks a move would close or restart.
+#[derive(Debug, Clone)]
+pub(crate) enum Scope {
+    /// Those inside a drawer.
+    Drawer(String),
+    /// Those bound to a selection entry.
+    Selection(String),
+    /// Those in a split view's detail slot, or bound to its selection.
+    Detail(String),
+}
+
+/// A move held while an inline edit saves (p8/28 R8a): the answer decides whether it goes on.
+#[derive(Debug, Clone)]
+struct Held {
+    scope: Scope,
+    name: String,
+    waiting: Waiting,
+}
+
 #[derive(Debug, Clone)]
 enum Waiting {
     Close(String),
@@ -81,6 +102,8 @@ enum Waiting {
     Step {
         pager: String,
         position: u64,
+        /// The row at `position` when the user stepped, when the page held it.
+        row: Option<String>,
     },
     /// A change of the split list's state that would drop its record pane's input (p8/36 R29).
     Leave {
@@ -195,23 +218,107 @@ impl Controller {
 
     /// The same, over the mounted blocks `includes` names.
     fn unsaved_where(&self, includes: impl Fn(&str) -> bool) -> bool {
-        self.block_nodes().iter().any(|node| {
-            includes(node)
-                && (self.local_len(node, "dirty") > 0
-                    || self.local_len(node, "dirtyLines") > 0
+        self.block_nodes()
+            .iter()
+            .any(|node| includes(node) && (self.edit_unsaved(node) || self.input_unsaved(node)))
+    }
+
+    /// An inline edit whose value differs from the record's.
+    fn edit_unsaved(&self, node: &str) -> bool {
+        self.local(node, "editing")
+            .filter(|editing| editing.is_object())
+            .is_some_and(|editing| editing["value"] != editing["original"])
+    }
+
+    /// A form's changed fields or lines, or a grid row draft's.
+    fn input_unsaved(&self, node: &str) -> bool {
+        self.local_len(node, "dirty") > 0
+            || self.local_len(node, "dirtyLines") > 0
+            || self
+                .local(node, "draft")
+                .filter(|draft| draft.is_object())
+                .is_some_and(|draft| {
+                    draft["dirty"]
+                        .as_array()
+                        .is_some_and(|dirty| !dirty.is_empty())
+                })
+    }
+
+    // ---- p8/28 R8a: an inline edit that is being saved ----
+
+    fn in_scope(&self, scope: &Scope, node: &str) -> bool {
+        match scope {
+            Scope::Drawer(drawer) => self.within(node, drawer),
+            Scope::Selection(state) => self
+                .bound_to(state)
+                .iter()
+                .any(|each| each == node || self.within(node, each)),
+            Scope::Detail(split) => {
+                self.in_detail(split, node)
                     || self
-                        .local(node, "editing")
-                        .filter(|editing| editing.is_object())
-                        .is_some_and(|editing| editing["value"] != editing["original"])
-                    || self
-                        .local(node, "draft")
-                        .filter(|draft| draft.is_object())
-                        .is_some_and(|draft| {
-                            draft["dirty"]
-                                .as_array()
-                                .is_some_and(|dirty| !dirty.is_empty())
-                        }))
-        })
+                        .block_props(split)
+                        .and_then(|props| props.get("selectionState")?.as_str())
+                        .is_some_and(|state| {
+                            self.in_scope(&Scope::Selection(state.to_owned()), node)
+                        })
+            }
+        }
+    }
+
+    /// Whether every unsaved input in `scope` is an inline edit whose save is in flight.
+    fn only_saving(&self, scope: &Scope) -> bool {
+        let mut saving = false;
+        for node in self.block_nodes() {
+            if !self.in_scope(scope, &node) {
+                continue;
+            }
+            if self.input_unsaved(&node) {
+                return false;
+            }
+            if self.edit_unsaved(&node) {
+                if !crate::models::record_detail::is_saving(self, &node) {
+                    return false;
+                }
+                saving = true;
+            }
+        }
+        saving
+    }
+
+    /// An inline save starts: a move held by an earlier one that never answered is dropped.
+    pub(crate) fn inline_save_starts(&mut self) {
+        if let Some(held) = self.drawers.held.take()
+            && self.only_saving(&held.scope)
+        {
+            self.drawers.held = Some(held);
+        }
+    }
+
+    /// An inline save of `node` was answered. The move it held goes on, waits for another save, or
+    /// asks when input is still unsaved; `shown` (the refusal is at the field or in the conflict
+    /// dialog) drops it, since the user is needed there.
+    pub(crate) fn inline_save_answered(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        node: &str,
+        shown: bool,
+    ) {
+        let Some(held) = self.drawers.held.take() else {
+            return;
+        };
+        if !self.in_scope(&held.scope, node) {
+            self.drawers.held = Some(held);
+            return;
+        }
+        if shown {
+            return;
+        }
+        if self.unsaved_where(|each| self.in_scope(&held.scope, each)) {
+            self.ask_named(io, held.name, held.scope, held.waiting);
+        } else {
+            self.carry_out(io, env, held.waiting);
+        }
     }
 
     // ---- p8/30 R14: a change of selection ----
@@ -261,21 +368,23 @@ impl Controller {
         })
     }
 
+    /// Whether `each` is in the detail slot of the split view `split`.
+    fn in_detail(&self, split: &str, each: &str) -> bool {
+        let mut current = each;
+        for _ in 0..crate::check::MAX_WALK_DEPTH {
+            match self.parent_of(current) {
+                Some((parent, slot)) if parent == split => return slot == "detail",
+                Some((parent, _)) => current = parent,
+                None => return false,
+            }
+        }
+        false
+    }
+
     /// Whether the detail slot of the split view `node` holds unsaved input, or a block bound to
     /// its selection does: Back would drop it (R14a).
     pub(crate) fn detail_unsaved(&self, node: &str, props: &Map<String, Value>) -> bool {
-        let in_detail = |each: &str| {
-            let mut current = each;
-            for _ in 0..crate::check::MAX_WALK_DEPTH {
-                match self.parent_of(current) {
-                    Some((parent, slot)) if parent == node => return slot == "detail",
-                    Some((parent, _)) => current = parent,
-                    None => return false,
-                }
-            }
-            false
-        };
-        self.unsaved_where(in_detail)
+        self.unsaved_where(|each| self.in_detail(node, each))
             || props
                 .get("selectionState")
                 .and_then(Value::as_str)
@@ -299,6 +408,7 @@ impl Controller {
         self.ask_named(
             io,
             name,
+            Scope::Selection(state.to_owned()),
             Waiting::Select {
                 state: state.to_owned(),
                 value,
@@ -317,6 +427,7 @@ impl Controller {
         self.ask_named(
             io,
             name,
+            Scope::Detail(split.to_owned()),
             Waiting::Select {
                 state: state.to_owned(),
                 value: Value::Null,
@@ -325,13 +436,22 @@ impl Controller {
     }
 
     /// A pager's step held behind the question.
-    pub(crate) fn ask_step(&mut self, io: &mut Io, name: String, pager: &str, position: u64) {
+    pub(crate) fn ask_step(
+        &mut self,
+        io: &mut Io,
+        name: String,
+        state: &str,
+        pager: &str,
+        (position, row): (u64, Option<String>),
+    ) {
         self.ask_named(
             io,
             name,
+            Scope::Selection(state.to_owned()),
             Waiting::Step {
                 pager: pager.to_owned(),
                 position,
+                row,
             },
         );
     }
@@ -348,6 +468,7 @@ impl Controller {
         self.ask_named(
             io,
             name,
+            Scope::Detail(super::split::SPLIT.to_owned()),
             Waiting::Leave {
                 list: list.to_owned(),
                 leaving,
@@ -388,10 +509,22 @@ impl Controller {
 
     fn ask(&mut self, io: &mut Io, env: &Env<'_>, drawer: &str, waiting: Waiting) {
         let title = self.title_of(drawer, env);
-        self.ask_named(io, title, waiting);
+        self.ask_named(io, title, Scope::Drawer(drawer.to_owned()), waiting);
     }
 
-    fn ask_named(&mut self, io: &mut Io, title: String, waiting: Waiting) {
+    /// Asks before `waiting` drops the unsaved input in `scope`; while that input is only an
+    /// inline edit being saved, `waiting` is held for the save's answer instead (p8/28 R8a). A
+    /// later move takes the place of a held one.
+    fn ask_named(&mut self, io: &mut Io, title: String, scope: Scope, waiting: Waiting) {
+        self.drawers.held = None;
+        if self.only_saving(&scope) {
+            self.drawers.held = Some(Held {
+                scope,
+                name: title,
+                waiting,
+            });
+            return;
+        }
         let prompt = object([
             ("testId", Value::from("unsaved")),
             ("title", Value::from("blocks.unsaved.title")),
@@ -415,9 +548,12 @@ impl Controller {
         let Some(waiting) = self.drawers.pending.take() else {
             return;
         };
-        if !yes {
-            return;
+        if yes {
+            self.carry_out(io, env, waiting);
         }
+    }
+
+    fn carry_out(&mut self, io: &mut Io, env: &Env<'_>, waiting: Waiting) {
         match waiting {
             Waiting::Close(id) => self.shut(io, &id),
             Waiting::Open(opening) => {
@@ -429,8 +565,12 @@ impl Controller {
             Waiting::Select { state, value } => {
                 self.write_state(io, &state, value);
             }
-            Waiting::Step { pager, position } => {
-                crate::models::record_pager::go(self, io, env, &pager, position);
+            Waiting::Step {
+                pager,
+                position,
+                row,
+            } => {
+                crate::models::record_pager::go(self, io, env, &pager, position, row.as_deref());
             }
             Waiting::Leave { list, leaving } => {
                 crate::models::record_list_views::left(self, io, env, &list, leaving);

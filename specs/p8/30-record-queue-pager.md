@@ -74,7 +74,7 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 
 | # | Rule |
 |---|---|
-| R14 | p8/28's guard (its R8: what counts as unsaved, the question, its texts) also covers a change of selection that would restart a block holding unsaved input (E7): a pager step, a list row choice, and the split view's Back, with or without a pager. Discard goes on; Keep leaves the record, the page and the edit. |
+| R14 | p8/28's guard (its R8: what counts as unsaved, the question, its texts) also covers a change of selection that would restart a block holding unsaved input (E7): a pager step, a list row choice, and the split view's Back, with or without a pager. Discard goes on; Keep leaves the record, the page and the edit. While the only such input is an inline edit being saved, the move waits for the answer (p8/28 R8a). A step that waited, for the save or the question, goes to the row it was aimed at, wherever the page holds it now; a row that left the page gives its position. |
 | R14a | The browser's Back at compact removes the split view's history entry before the core can ask. The split view's model carries `unsaved`; when true the web renderer restores its entry before sending `back`, and drops it if the pane then leaves the detail. |
 
 ### E. Working the queue
@@ -120,6 +120,7 @@ Decided 2026-12-21 on Craig's delegation.
 - **Q2.** No auto-advance after an action: the user presses `j` and sees the action's result first. A pager prop later, if asked.
 - **Q3.** Keys `j` and `k`, fixed: conventional and scoped to focus.
 - **Q4.** The unsaved question also covers a plain list click and split-view Back (R14).
+- **Q6** (2026-12-27). A step waits for an inline save (p8/28 R8a) and aims at a row, not a position: the save itself may take the record out of the list.
 - **Q5.** The guard is p8/28's, not a second one.
 
 ## 6. Test map
@@ -130,7 +131,7 @@ Decided 2026-12-21 on Craig's delegation.
 | R4–R9 | `position`, `step_in_page`, `page_turn`, `ends`, `record_left_list`, `empty`, `read_failure` in new `kn-ui-core/src/models/record_pager/tests.rs`; fixture `ui/conformance/render/models/kn.record-pager.json` | unit, conformance |
 | R10 | `disabled_in_unordered_modes` in `record_pager/tests.rs` | unit |
 | R11–R13 | `@kn/blocks` `RecordPager.test.tsx › keys only with focus in the pane, not in inputs, announces` | unit |
-| R14, R14a | `dirty_detail_asks_first` (step, row choice, back) in `models/record_pager/tests.rs`; `SplitView.test.tsx › browser back with unsaved work keeps the entry`; `acceptance/ui-runtime/tests/record-pager.spec.ts › keep leaves the edit` | unit, suite |
+| R14, R14a | `dirty_detail_asks_first` (step, row choice, back) in `models/record_pager/tests.rs`; p8/28 R8a's tests; `SplitView.test.tsx › browser back with unsaved work keeps the entry`; `acceptance/ui-runtime/tests/record-pager.spec.ts › keep leaves the edit` | unit, suite |
 | R15, R16 | `record-pager.spec.ts › mark one done, it leaves the queue, Next shows the one that moved up` | Kelta Next suite |
 | R17 | `record-pager.spec.ts › compact: step in the detail pane, Back to the list` | Kelta Next suite |
 | R18 | `kn-apple` render fixtures of `kn.split-view` and `kn.record-pager` (`RenderSnapshotTests`); `SplitViewTests` compact collapse and keys | unit |

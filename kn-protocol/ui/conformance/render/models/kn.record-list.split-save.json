@@ -1,0 +1,4910 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "multiple": {
+            "default": false,
+            "type": "boolean"
+          },
+          "persist": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "accepts": [
+            "kn.accordion-item"
+          ],
+          "multiple": true,
+          "name": "items",
+          "x-kn-design": "expand-all"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "accordion"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.accordion-item",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultOpen": {
+            "default": false,
+            "type": "boolean"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "region"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.card",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emphasis": {
+            "default": "outline",
+            "enum": [
+              "outline",
+              "filled"
+            ],
+            "type": "string"
+          },
+          "headingLevel": {
+            "default": 3,
+            "maximum": 6,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "type": "object"
+          },
+          "route": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "actions"
+        },
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        }
+      ],
+      "surface": "runtime",
+      "version": "2.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-composer",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "record": {
+            "type": "string",
+            "x-kn-bindable": true
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "framesPage": true,
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.7.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "additionalProperties": false,
+            "properties": {
+              "align": {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              "format": {
+                "additionalProperties": false,
+                "properties": {
+                  "accounting": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "age": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "currencyDisplay": {
+                    "enum": [
+                      "symbol",
+                      "narrowSymbol",
+                      "code",
+                      "name"
+                    ],
+                    "type": "string"
+                  },
+                  "dateForm": {
+                    "enum": [
+                      "medium",
+                      "full",
+                      "time",
+                      "monthDay",
+                      "monthYear",
+                      "year",
+                      "weekday"
+                    ],
+                    "type": "string"
+                  },
+                  "digits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "grouping": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "enum": [
+                      "number",
+                      "integer",
+                      "percent",
+                      "duration",
+                      "bytes",
+                      "currency",
+                      "unit",
+                      "datetime",
+                      "date",
+                      "text"
+                    ],
+                    "type": "string"
+                  },
+                  "minDigits": {
+                    "maximum": 6,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "notation": {
+                    "enum": [
+                      "standard",
+                      "compact"
+                    ],
+                    "type": "string"
+                  },
+                  "scale": {
+                    "default": "fraction",
+                    "enum": [
+                      "fraction",
+                      "points"
+                    ],
+                    "type": "string"
+                  },
+                  "signDisplay": {
+                    "enum": [
+                      "auto",
+                      "always",
+                      "exceptZero",
+                      "negative"
+                    ],
+                    "type": "string"
+                  },
+                  "unit": {
+                    "maxLength": 40,
+                    "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                    "type": "string"
+                  },
+                  "unitDisplay": {
+                    "enum": [
+                      "short",
+                      "narrow",
+                      "long"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "type": "object",
+                "x-kn-value-format": true
+              },
+              "icon": {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string",
+                "x-kn-icon": true
+              },
+              "rules": {
+                "items": {
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "icon"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "tone"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "icon": {
+                      "maxLength": 50,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-kn-icon": true
+                    },
+                    "tone": {
+                      "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger",
+                        "neutral"
+                      ],
+                      "type": "string"
+                    },
+                    "when": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "when"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "valueIcon": {
+                "enum": [
+                  "flag"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "avatarField": {
+            "type": "string"
+          },
+          "highlightFields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "metaFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "statusField": {
+            "type": "string"
+          },
+          "titleFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "framesPage": true,
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultSort": {
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {},
+                "label": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {},
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {}
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fixedFilters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hierarchy": {
+            "enum": [
+              "tree",
+              "scoped"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "rowActions": {
+            "items": {
+              "enum": [
+                "delete",
+                "edit"
+              ]
+            },
+            "type": "array"
+          },
+          "rowParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "selectable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "slots": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "tree": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "view": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "views": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.14.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-pager",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "selectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "count": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-kn-bindable": true
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "grid"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "create": {
+            "default": false,
+            "type": "boolean"
+          },
+          "delete": {
+            "default": false,
+            "type": "boolean"
+          },
+          "edit": {
+            "default": false,
+            "type": "boolean"
+          },
+          "field": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxDepth": {
+            "default": 3,
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "minRows": {
+            "default": 0,
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "orderField": {
+            "type": "string"
+          },
+          "parentField": {
+            "type": "string"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "totals": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "measure": {
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max",
+                    "count"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "measure"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "totalsOf": {
+            "default": "all",
+            "enum": [
+              "all",
+              "roots"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.3.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.split-view",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "detailLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "emptyTitle": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "primaryLabel": {
+            "maxLength": 200,
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "ratio": {
+            "default": 0.35,
+            "maximum": 0.6,
+            "minimum": 0.2,
+            "type": "number"
+          },
+          "resizable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "selectionState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        },
+        "required": [
+          "selectionState"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "detail"
+        },
+        {
+          "multiple": true,
+          "name": "primary"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "navigation"
+      },
+      "bundle": null,
+      "events": [
+        "change"
+      ],
+      "key": "kn.stage-path",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "editable": {
+            "default": true,
+            "type": "boolean"
+          },
+          "field": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "guidance": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "stageFilter": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "x-kn-bindable": true
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "stageSort": {
+            "maxLength": 100,
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "terminal": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.2.0"
+    },
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.timeline",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "boolean"
+          },
+          "actor": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "detail": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "groupByDay": {
+            "default": true,
+            "type": "boolean"
+          },
+          "icon": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "key": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "order": {
+            "default": "desc",
+            "enum": [
+              "desc",
+              "asc"
+            ],
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "selectState": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-state": "string"
+          },
+          "source": {
+            "maxLength": 64,
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "type": "string",
+            "x-kn-source": true
+          },
+          "step": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "time": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "title": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "tone": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "Next while an inline edit saves (kn-dev spec p8/28 R8a): no question; the pane keeps its record until the save is answered, then shows the next one.",
+  "manifest": {
+    "messages": {
+      "blocks.detail.approvalAskedBy": "Asked by {name}, {time}",
+      "blocks.detail.approvalLocked": "(locked while pending)",
+      "blocks.detail.approvalPending": "Waiting for approval",
+      "blocks.mode.split": "Split",
+      "blocks.recordPager.fullPage": "Open full page",
+      "blocks.recordPager.position": "{number} of {total}",
+      "recordActions.core.approvals.approve": "Approve",
+      "recordActions.core.approvals.cancel": "Cancel approval",
+      "recordActions.core.approvals.recall": "Recall",
+      "recordActions.core.approvals.reject": "Reject"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "items.list",
+        "path": "/items",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.detail",
+        "path": "/items/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "actions": [
+              "core.approvals.submit",
+              "core.approvals.approve",
+              "core.approvals.reject",
+              "core.approvals.recall",
+              "core.approvals.cancel"
+            ],
+            "collection": "items",
+            "id": {
+              "$route": "id"
+            },
+            "routes": {
+              "detail": "items.detail",
+              "edit": "items.edit",
+              "list": "items.list"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.edit",
+        "path": "/items/:id/edit",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-form"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "page",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.list.loading",
+                          "status": "loading",
+                          "title": ""
+                        },
+                        "props": {
+                          "collection": "items",
+                          "routes": {
+                            "detail": "items.detail",
+                            "list": "items.list"
+                          },
+                          "views": true
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-page",
+                        "version": "1.14.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "component": {
+            "key": "kn.record-list",
+            "props": {
+              "collection": "items",
+              "routes": {
+                "detail": "items.detail",
+                "list": "items.list"
+              },
+              "views": true
+            }
+          },
+          "params": {},
+          "query": {
+            "mode": "split",
+            "row": "r1"
+          }
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Items"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "title",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "displayName": "Title",
+                    "name": "title",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Stage",
+                    "name": "stage",
+                    "picklist": {
+                      "stage": true,
+                      "values": [
+                        {
+                          "label": "New",
+                          "value": "new"
+                        },
+                        {
+                          "label": "Won",
+                          "value": "won"
+                        }
+                      ]
+                    },
+                    "type": "PICKLIST"
+                  },
+                  {
+                    "displayName": "Amount",
+                    "name": "amount",
+                    "type": "INTEGER"
+                  },
+                  {
+                    "displayName": "Due",
+                    "name": "due",
+                    "type": "DATE"
+                  },
+                  {
+                    "displayName": "City",
+                    "name": "city",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Note",
+                    "name": "note",
+                    "type": "STRING"
+                  }
+                ],
+                "name": "items",
+                "trackHistory": false
+              },
+              "id": "items",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/collection-definitions/items"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e7",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/body",
+                "value": {
+                  "kind": "busy",
+                  "text": "blocks.list.loading"
+                }
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/chips",
+                "value": []
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/create",
+                "value": null
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items"
+                  },
+                  "route": "items.list"
+                }
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/filterBuilder",
+                "value": {
+                  "fields": [
+                    {
+                      "boolean": false,
+                      "label": "Title",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "value": "title"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "Stage",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [
+                        {
+                          "label": "New",
+                          "value": "new"
+                        },
+                        {
+                          "label": "Won",
+                          "value": "won"
+                        }
+                      ],
+                      "value": "stage"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "Amount",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "value": "amount"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "Due",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "relative": "date",
+                      "value": "due"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "City",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "value": "city"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "Note",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "value": "note"
+                    }
+                  ],
+                  "label": "blocks.filterBuilder.label",
+                  "rows": []
+                }
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/group",
+                "value": {
+                  "label": "blocks.list.groupBy",
+                  "options": [
+                    {
+                      "label": "blocks.list.noGroup",
+                      "value": ""
+                    },
+                    {
+                      "label": "Title",
+                      "value": "title"
+                    },
+                    {
+                      "label": "Stage",
+                      "value": "stage"
+                    },
+                    {
+                      "label": "Amount",
+                      "value": "amount"
+                    },
+                    {
+                      "label": "Due",
+                      "value": "due"
+                    },
+                    {
+                      "label": "City",
+                      "value": "city"
+                    },
+                    {
+                      "label": "Note",
+                      "value": "note"
+                    }
+                  ],
+                  "value": ""
+                }
+              },
+              {
+                "id": "page",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/mode",
+                "value": {
+                  "options": [
+                    {
+                      "label": "blocks.mode.table",
+                      "value": "table"
+                    },
+                    {
+                      "label": "Split",
+                      "value": "split"
+                    },
+                    {
+                      "label": "blocks.mode.kanban",
+                      "value": "kanban"
+                    },
+                    {
+                      "label": "blocks.mode.calendar",
+                      "value": "calendar"
+                    },
+                    {
+                      "label": "blocks.mode.gallery",
+                      "value": "gallery"
+                    }
+                  ],
+                  "value": "split"
+                }
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/search",
+                "value": {
+                  "label": "blocks.list.search",
+                  "placeholder": "blocks.list.searchPlaceholder",
+                  "text": ""
+                }
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/views",
+                "value": {
+                  "actions": [],
+                  "current": null,
+                  "error": null,
+                  "personal": [],
+                  "publish": null,
+                  "save": null,
+                  "shared": [],
+                  "status": "loading",
+                  "toolbarLabel": "blocks.views.toolbar"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "STRING",
+                  "renderer": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "INTEGER",
+                  "renderer": "number"
+                },
+                "id": "INTEGER",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "DATE",
+                  "renderer": "date"
+                },
+                "id": "DATE",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "PICKLIST",
+                  "renderer": "picklist"
+                },
+                "id": "PICKLIST",
+                "type": "field-types"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 4,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/field-types"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 0,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/list-views"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e9",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "remove"
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "$split",
+                  "key": "kn.split-view",
+                  "kind": "component",
+                  "model": {
+                    "collapsed": false,
+                    "compact": {
+                      "pane": "detail"
+                    },
+                    "expanded": {
+                      "ratio": 0.35,
+                      "resizable": true
+                    },
+                    "max": 60,
+                    "medium": {
+                      "ratio": 0.4,
+                      "resizable": false
+                    },
+                    "min": 20,
+                    "percent": 35,
+                    "selected": true,
+                    "unsaved": false
+                  },
+                  "props": {
+                    "detailLabel": "Items",
+                    "primaryLabel": "Items",
+                    "selectionState": "$split"
+                  },
+                  "slots": {
+                    "detail": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "$split-pager",
+                        "key": "kn.record-pager",
+                        "kind": "component",
+                        "model": {
+                          "busy": false,
+                          "fullPage": {
+                            "label": "Open full page",
+                            "link": {
+                              "params": {
+                                "collection": "items",
+                                "id": "r1"
+                              },
+                              "route": "items.detail"
+                            }
+                          },
+                          "keys": {
+                            "next": "j",
+                            "previous": "k"
+                          },
+                          "next": {
+                            "disabled": true,
+                            "label": "blocks.recordPager.next"
+                          },
+                          "position": "blocks.recordPager.positionGone",
+                          "previous": {
+                            "disabled": true,
+                            "label": "blocks.recordPager.previous"
+                          }
+                        },
+                        "props": {
+                          "selectionState": "$split"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-$split-pager",
+                        "version": "1.1.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "$split-record",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.detail.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1"
+                        },
+                        "slots": {
+                          "header": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "$split-header",
+                              "key": "kn.record-header",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "statusField": "stage"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-$split-header",
+                              "version": "1.3.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "navigation",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "$split-stage",
+                              "key": "kn.stage-path",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "stage"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-$split-stage",
+                              "version": "1.2.0"
+                            }
+                          ],
+                          "tabs": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-$split-record",
+                        "version": "1.7.0"
+                      }
+                    ],
+                    "primary": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "page",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "body": {
+                            "kind": "busy",
+                            "text": "blocks.list.loading"
+                          },
+                          "chips": [],
+                          "create": null,
+                          "favorite": {
+                            "params": {
+                              "collection": "items"
+                            },
+                            "route": "items.list"
+                          },
+                          "filterBuilder": {
+                            "fields": [
+                              {
+                                "boolean": false,
+                                "label": "Title",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [],
+                                "value": "title"
+                              },
+                              {
+                                "boolean": false,
+                                "label": "Stage",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [
+                                  {
+                                    "label": "New",
+                                    "value": "new"
+                                  },
+                                  {
+                                    "label": "Won",
+                                    "value": "won"
+                                  }
+                                ],
+                                "value": "stage"
+                              },
+                              {
+                                "boolean": false,
+                                "label": "Amount",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [],
+                                "value": "amount"
+                              },
+                              {
+                                "boolean": false,
+                                "label": "Due",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [],
+                                "relative": "date",
+                                "value": "due"
+                              },
+                              {
+                                "boolean": false,
+                                "label": "City",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [],
+                                "value": "city"
+                              },
+                              {
+                                "boolean": false,
+                                "label": "Note",
+                                "operators": [
+                                  {
+                                    "label": "blocks.filterBuilder.op.eq",
+                                    "value": "eq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.neq",
+                                    "value": "neq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gt",
+                                    "value": "gt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.gte",
+                                    "value": "gte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lt",
+                                    "value": "lt"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.lte",
+                                    "value": "lte"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.isnull",
+                                    "value": "isnull"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.contains",
+                                    "value": "contains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAny",
+                                    "value": "containsAny"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.containsAll",
+                                    "value": "containsAll"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.starts",
+                                    "value": "starts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ends",
+                                    "value": "ends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.icontains",
+                                    "value": "icontains"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.istarts",
+                                    "value": "istarts"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.iends",
+                                    "value": "iends"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ieq",
+                                    "value": "ieq"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.in",
+                                    "value": "in"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.ancestorsOf",
+                                    "value": "ancestorsOf"
+                                  },
+                                  {
+                                    "label": "blocks.filterBuilder.op.descendantOf",
+                                    "value": "descendantOf"
+                                  }
+                                ],
+                                "options": [],
+                                "value": "note"
+                              }
+                            ],
+                            "label": "blocks.filterBuilder.label",
+                            "rows": []
+                          },
+                          "group": {
+                            "label": "blocks.list.groupBy",
+                            "options": [
+                              {
+                                "label": "blocks.list.noGroup",
+                                "value": ""
+                              },
+                              {
+                                "label": "Title",
+                                "value": "title"
+                              },
+                              {
+                                "label": "Stage",
+                                "value": "stage"
+                              },
+                              {
+                                "label": "Amount",
+                                "value": "amount"
+                              },
+                              {
+                                "label": "Due",
+                                "value": "due"
+                              },
+                              {
+                                "label": "City",
+                                "value": "city"
+                              },
+                              {
+                                "label": "Note",
+                                "value": "note"
+                              }
+                            ],
+                            "value": ""
+                          },
+                          "mode": {
+                            "options": [
+                              {
+                                "label": "blocks.mode.table",
+                                "value": "table"
+                              },
+                              {
+                                "label": "Split",
+                                "value": "split"
+                              },
+                              {
+                                "label": "blocks.mode.kanban",
+                                "value": "kanban"
+                              },
+                              {
+                                "label": "blocks.mode.calendar",
+                                "value": "calendar"
+                              },
+                              {
+                                "label": "blocks.mode.gallery",
+                                "value": "gallery"
+                              }
+                            ],
+                            "value": "split"
+                          },
+                          "search": {
+                            "label": "blocks.list.search",
+                            "placeholder": "blocks.list.searchPlaceholder",
+                            "text": ""
+                          },
+                          "status": "ready",
+                          "title": "Items",
+                          "views": {
+                            "actions": [],
+                            "current": null,
+                            "error": null,
+                            "personal": [],
+                            "publish": "blocks.views.publish",
+                            "save": "blocks.views.saveAs",
+                            "shared": [],
+                            "status": "ready",
+                            "toolbarLabel": "blocks.views.toolbar"
+                          }
+                        },
+                        "props": {
+                          "collection": "items",
+                          "routes": {
+                            "detail": "items.detail",
+                            "list": "items.list"
+                          },
+                          "selectState": "$split",
+                          "views": true
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-page",
+                        "version": "1.14.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-$split",
+                  "version": "1.1.0"
+                },
+                "op": "insert",
+                "parent": "$root",
+                "slot": "children"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/me/list-views"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split-pager",
+                "op": "replace",
+                "path": "/model/next/disabled",
+                "value": false
+              },
+              {
+                "id": "$split-pager",
+                "op": "replace",
+                "path": "/model/position",
+                "value": "1 of 3"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/body/cards",
+                "value": [
+                  {
+                    "badge": {
+                      "badges": [
+                        {
+                          "text": "New",
+                          "tone": "neutral"
+                        }
+                      ],
+                      "text": "New"
+                    },
+                    "fields": [
+                      {
+                        "label": "Amount",
+                        "value": {
+                          "numeric": true,
+                          "text": "⟦number:7|digits=3⟧"
+                        }
+                      },
+                      {
+                        "label": "Due",
+                        "value": {
+                          "text": "⟦date:2026-04-02⟧"
+                        }
+                      },
+                      {
+                        "label": "City",
+                        "value": {
+                          "text": "Lund"
+                        }
+                      }
+                    ],
+                    "key": "r1",
+                    "link": null,
+                    "selected": true,
+                    "title": "Item r1"
+                  },
+                  {
+                    "badge": {
+                      "badges": [
+                        {
+                          "text": "New",
+                          "tone": "neutral"
+                        }
+                      ],
+                      "text": "New"
+                    },
+                    "fields": [
+                      {
+                        "label": "Amount",
+                        "value": {
+                          "numeric": true,
+                          "text": "⟦number:7|digits=3⟧"
+                        }
+                      },
+                      {
+                        "label": "Due",
+                        "value": {
+                          "text": "⟦date:2026-04-02⟧"
+                        }
+                      },
+                      {
+                        "label": "City",
+                        "value": {
+                          "text": "Lund"
+                        }
+                      }
+                    ],
+                    "key": "r2",
+                    "link": null,
+                    "selected": false,
+                    "title": "Item r2"
+                  },
+                  {
+                    "badge": {
+                      "badges": [
+                        {
+                          "text": "New",
+                          "tone": "neutral"
+                        }
+                      ],
+                      "text": "New"
+                    },
+                    "fields": [
+                      {
+                        "label": "Amount",
+                        "value": {
+                          "numeric": true,
+                          "text": "⟦number:7|digits=3⟧"
+                        }
+                      },
+                      {
+                        "label": "Due",
+                        "value": {
+                          "text": "⟦date:2026-04-02⟧"
+                        }
+                      },
+                      {
+                        "label": "City",
+                        "value": {
+                          "text": "Lund"
+                        }
+                      }
+                    ],
+                    "key": "r3",
+                    "link": null,
+                    "selected": false,
+                    "title": "Item r3"
+                  }
+                ]
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/body/fetching",
+                "value": false
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/body/kind",
+                "value": "split"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/body/label",
+                "value": "blocks.mode.split.label"
+              },
+              {
+                "id": "page",
+                "op": "add",
+                "path": "/model/body/pagination",
+                "value": {
+                  "clampedSize": null,
+                  "page": 1,
+                  "pages": 1,
+                  "size": 25,
+                  "sizes": [
+                    10,
+                    25,
+                    50,
+                    100
+                  ],
+                  "total": 3
+                }
+              },
+              {
+                "id": "page",
+                "op": "remove",
+                "path": "/model/body/text"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r1",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r1",
+                "relationships": {},
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r2",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r2",
+                "relationships": {},
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r3",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r3",
+                "relationships": {},
+                "type": "items"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 3,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/actions",
+                "value": [
+                  {
+                    "key": "core.approvals.submit",
+                    "label": "recordActions.core.approvals.submit"
+                  },
+                  {
+                    "key": "core.approvals.approve",
+                    "label": "Approve"
+                  },
+                  {
+                    "key": "core.approvals.reject",
+                    "label": "Reject"
+                  },
+                  {
+                    "key": "core.approvals.recall",
+                    "label": "Recall"
+                  },
+                  {
+                    "key": "core.approvals.cancel",
+                    "label": "Cancel approval"
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/edit",
+                "value": {
+                  "label": "blocks.detail.edit",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r1"
+                    },
+                    "route": "items.edit"
+                  }
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/etag",
+                "value": null
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items",
+                    "id": "r1"
+                  },
+                  "route": "items.detail"
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "title",
+                    "label": "Title",
+                    "value": {
+                      "text": "Item r1"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "stage",
+                    "label": "Stage",
+                    "value": {
+                      "badges": [
+                        {
+                          "text": "New",
+                          "tone": "neutral"
+                        }
+                      ],
+                      "text": "New"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "amount",
+                    "label": "Amount",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:7|digits=3⟧"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "due",
+                    "label": "Due",
+                    "value": {
+                      "text": "⟦date:2026-04-02⟧"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "city",
+                    "label": "City",
+                    "value": {
+                      "text": "Lund"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "note",
+                    "label": "Note",
+                    "value": {
+                      "text": "Call"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/menu",
+                "value": [
+                  {
+                    "key": "core.approvals.submit",
+                    "label": "recordActions.core.approvals.submit"
+                  },
+                  {
+                    "key": "core.approvals.approve",
+                    "label": "Approve"
+                  },
+                  {
+                    "key": "core.approvals.reject",
+                    "label": "Reject"
+                  },
+                  {
+                    "key": "core.approvals.recall",
+                    "label": "Recall"
+                  },
+                  {
+                    "key": "core.approvals.cancel",
+                    "label": "Cancel approval"
+                  },
+                  {
+                    "key": "delete",
+                    "label": "blocks.detail.delete",
+                    "tone": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "blocks.detail.moreActions"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/rail",
+                "value": false
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "blocks.detail.rail"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 7,
+                    "city": "Lund",
+                    "due": "2026-04-02",
+                    "note": "Call",
+                    "stage": "new",
+                    "title": "Item r1",
+                    "updatedAt": "2026-03-01T08:00:00Z"
+                  },
+                  "id": "r1",
+                  "relationships": {},
+                  "type": "items"
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/relatedLists",
+                "value": []
+              },
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Item r1"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/avatar",
+                "value": null
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/badge",
+                "value": {
+                  "field": "stage",
+                  "label": "Stage",
+                  "value": {
+                    "badges": [
+                      {
+                        "text": "New",
+                        "tone": "neutral"
+                      }
+                    ],
+                    "text": "New"
+                  }
+                }
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/meta",
+                "value": []
+              },
+              {
+                "id": "$split-header",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Item r1"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/announcement",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/currentIndex",
+                "value": 0
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/editable",
+                "value": true
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/errors",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/guidance",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/label",
+                "value": "blocks.stagePath.label"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/selected",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/statusTexts",
+                "value": {
+                  "complete": "blocks.stagePath.status.complete",
+                  "current": "blocks.stagePath.status.current",
+                  "terminal": "blocks.stagePath.status.upcoming",
+                  "upcoming": "blocks.stagePath.status.upcoming"
+                }
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/stepOf",
+                "value": "blocks.stagePath.stepOf"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/steps",
+                "value": [
+                  {
+                    "key": "new",
+                    "label": "New",
+                    "status": "current"
+                  },
+                  {
+                    "key": "won",
+                    "label": "Won",
+                    "status": "upcoming"
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 7,
+                "city": "Lund",
+                "due": "2026-04-02",
+                "note": "Call",
+                "stage": "new",
+                "title": "Item r1",
+                "updatedAt": "2026-03-01T08:00:00Z"
+              },
+              "id": "r1",
+              "relationships": {},
+              "type": "items"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items/r1"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/fields/5/editing",
+                "value": {
+                  "busy": false,
+                  "error": null,
+                  "multiline": false,
+                  "renderer": "text",
+                  "value": "Call"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "editField",
+        "node": "$split-record",
+        "payload": {
+          "field": "note"
+        },
+        "session": "s1"
+      },
+      "note": "editField"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split",
+                "op": "replace",
+                "path": "/model/unsaved",
+                "value": true
+              },
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/model/fields/5/editing/value",
+                "value": "Changed"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "fieldChange",
+        "node": "$split-record",
+        "payload": {
+          "field": "note",
+          "value": "Changed"
+        },
+        "session": "s1"
+      },
+      "note": "fieldChange"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "note": "Changed"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            },
+            "headers": {},
+            "id": "e13",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e14",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/model/fields/5/editing/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "commitField",
+        "node": "$split-record",
+        "payload": {
+          "field": "note"
+        },
+        "session": "s1"
+      },
+      "note": "commitField"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "next",
+        "node": "$split-pager",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "next"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e15",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e16",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e17",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e18",
+            "kind": "timer"
+          },
+          {
+            "kind": "routeQuery",
+            "query": {
+              "mode": "split",
+              "row": "r2"
+            },
+            "session": "s1"
+          },
+          {
+            "id": "e15",
+            "kind": "cancel"
+          },
+          {
+            "headers": {},
+            "id": "e19",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e20",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split",
+                "op": "replace",
+                "path": "/model/unsaved",
+                "value": false
+              },
+              {
+                "id": "$split-pager",
+                "op": "add",
+                "path": "/model/announce",
+                "value": "blocks.recordPager.announce"
+              },
+              {
+                "id": "$split-pager",
+                "op": "replace",
+                "path": "/model/fullPage/link/params/id",
+                "value": "r2"
+              },
+              {
+                "id": "$split-pager",
+                "op": "replace",
+                "path": "/model/position",
+                "value": "2 of 3"
+              },
+              {
+                "id": "$split-pager",
+                "op": "replace",
+                "path": "/model/previous/disabled",
+                "value": false
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/actions"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/collection"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/edit"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/etag"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/favorite"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/fields"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/loadingText",
+                "value": "blocks.detail.loading"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/menu"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/menuLabel"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/rail"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/railLabel"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/record"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/relatedLists"
+              },
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/systemCollection"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/title"
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/trackHistory"
+              },
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/props/id",
+                "value": "r2"
+              },
+              {
+                "id": "$split-header",
+                "op": "remove",
+                "path": "/model/avatar"
+              },
+              {
+                "id": "$split-header",
+                "op": "remove",
+                "path": "/model/badge"
+              },
+              {
+                "id": "$split-header",
+                "op": "remove",
+                "path": "/model/meta"
+              },
+              {
+                "id": "$split-header",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              },
+              {
+                "id": "$split-header",
+                "op": "remove",
+                "path": "/model/title"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/announcement"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/busy"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/currentIndex"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/editable"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/errors"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/guidance"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/label"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/moveLabel"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/selected"
+              },
+              {
+                "id": "$split-stage",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "loading"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/statusTexts"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/stepOf"
+              },
+              {
+                "id": "$split-stage",
+                "op": "remove",
+                "path": "/model/steps"
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/body/cards/0/selected",
+                "value": false
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/body/cards/1/selected",
+                "value": true
+              },
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e13",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 7,
+                "city": "Lund",
+                "due": "2026-04-02",
+                "note": "Call",
+                "stage": "new",
+                "title": "Item r1",
+                "updatedAt": "2026-03-01T08:00:00Z"
+              },
+              "id": "r1",
+              "relationships": {},
+              "type": "items"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the save is answered"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e15",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 7,
+                "city": "Lund",
+                "due": "2026-04-02",
+                "note": "Call",
+                "stage": "new",
+                "title": "Item r1",
+                "updatedAt": "2026-03-01T08:00:00Z"
+              },
+              "id": "r1",
+              "relationships": {},
+              "type": "items"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items/r1"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "page",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e17",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r1",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r1",
+                "relationships": {},
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r2",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r2",
+                "relationships": {},
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 7,
+                  "city": "Lund",
+                  "due": "2026-04-02",
+                  "note": "Call",
+                  "stage": "new",
+                  "title": "Item r3",
+                  "updatedAt": "2026-03-01T08:00:00Z"
+                },
+                "id": "r3",
+                "relationships": {},
+                "type": "items"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 3,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/actions",
+                "value": [
+                  {
+                    "key": "core.approvals.submit",
+                    "label": "recordActions.core.approvals.submit"
+                  },
+                  {
+                    "key": "core.approvals.approve",
+                    "label": "Approve"
+                  },
+                  {
+                    "key": "core.approvals.reject",
+                    "label": "Reject"
+                  },
+                  {
+                    "key": "core.approvals.recall",
+                    "label": "Recall"
+                  },
+                  {
+                    "key": "core.approvals.cancel",
+                    "label": "Cancel approval"
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/edit",
+                "value": {
+                  "label": "blocks.detail.edit",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.edit"
+                  }
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/etag",
+                "value": null
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items",
+                    "id": "r2"
+                  },
+                  "route": "items.detail"
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "title",
+                    "label": "Title",
+                    "value": {
+                      "text": "Item r2"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "stage",
+                    "label": "Stage",
+                    "value": {
+                      "badges": [
+                        {
+                          "text": "New",
+                          "tone": "neutral"
+                        }
+                      ],
+                      "text": "New"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "amount",
+                    "label": "Amount",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:7|digits=3⟧"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "due",
+                    "label": "Due",
+                    "value": {
+                      "text": "⟦date:2026-04-02⟧"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "city",
+                    "label": "City",
+                    "value": {
+                      "text": "Lund"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "note",
+                    "label": "Note",
+                    "value": {
+                      "text": "Call"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/menu",
+                "value": [
+                  {
+                    "key": "core.approvals.submit",
+                    "label": "recordActions.core.approvals.submit"
+                  },
+                  {
+                    "key": "core.approvals.approve",
+                    "label": "Approve"
+                  },
+                  {
+                    "key": "core.approvals.reject",
+                    "label": "Reject"
+                  },
+                  {
+                    "key": "core.approvals.recall",
+                    "label": "Recall"
+                  },
+                  {
+                    "key": "core.approvals.cancel",
+                    "label": "Cancel approval"
+                  },
+                  {
+                    "key": "delete",
+                    "label": "blocks.detail.delete",
+                    "tone": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "blocks.detail.moreActions"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/rail",
+                "value": false
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "blocks.detail.rail"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 7,
+                    "city": "Lund",
+                    "due": "2026-04-02",
+                    "note": "Call",
+                    "stage": "new",
+                    "title": "Item r2",
+                    "updatedAt": "2026-03-01T08:00:00Z"
+                  },
+                  "id": "r2",
+                  "relationships": {},
+                  "type": "items"
+                }
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/relatedLists",
+                "value": []
+              },
+              {
+                "id": "$split-record",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Item r2"
+              },
+              {
+                "id": "$split-record",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/avatar",
+                "value": null
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/badge",
+                "value": {
+                  "field": "stage",
+                  "label": "Stage",
+                  "value": {
+                    "badges": [
+                      {
+                        "text": "New",
+                        "tone": "neutral"
+                      }
+                    ],
+                    "text": "New"
+                  }
+                }
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/meta",
+                "value": []
+              },
+              {
+                "id": "$split-header",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-header",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Item r2"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/announcement",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/busy",
+                "value": false
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/currentIndex",
+                "value": 0
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/editable",
+                "value": true
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/errors",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/guidance",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/label",
+                "value": "blocks.stagePath.label"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/selected",
+                "value": null
+              },
+              {
+                "id": "$split-stage",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/statusTexts",
+                "value": {
+                  "complete": "blocks.stagePath.status.complete",
+                  "current": "blocks.stagePath.status.current",
+                  "terminal": "blocks.stagePath.status.upcoming",
+                  "upcoming": "blocks.stagePath.status.upcoming"
+                }
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/stepOf",
+                "value": "blocks.stagePath.stepOf"
+              },
+              {
+                "id": "$split-stage",
+                "op": "add",
+                "path": "/model/steps",
+                "value": [
+                  {
+                    "key": "new",
+                    "label": "New",
+                    "status": "current"
+                  },
+                  {
+                    "key": "won",
+                    "label": "Won",
+                    "status": "upcoming"
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e19",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 7,
+                "city": "Lund",
+                "due": "2026-04-02",
+                "note": "Call",
+                "stage": "new",
+                "title": "Item r2",
+                "updatedAt": "2026-03-01T08:00:00Z"
+              },
+              "id": "r2",
+              "relationships": {},
+              "type": "items"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items/r2"
+    }
+  ]
+}

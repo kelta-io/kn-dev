@@ -848,7 +848,12 @@ pub(crate) fn field_event(
             if let Some(etag) = controller.local(detail, "etag").and_then(Value::as_str) {
                 request.headers.insert("If-Match".into(), Value::from(etag));
             }
-            if !controller.block_http(io, detail, SAVE_STEP, request) {
+            controller.inline_save_starts();
+            if controller.block_http(io, detail, SAVE_STEP, request) {
+                // What is being saved, for the unsaved-work guard (kn-dev spec p8/28 R8a).
+                editing["sent"] = editing["value"].clone();
+                controller.set_local(io, detail, "editing", editing);
+            } else {
                 editing["error"] = Value::from(message(env, "blocks.error.title", &[]));
                 controller.set_local(io, detail, "editing", editing);
             }
@@ -864,6 +869,15 @@ fn toast(io: &mut Io, severity: &str, text: String) {
         ("severity", Value::from(severity)),
         ("text", Value::from(text)),
     ]));
+}
+
+/// Whether the open inline edit of `node` is the one its save in flight carries (kn-dev spec p8/28
+/// R8a).
+pub(crate) fn is_saving(controller: &Controller, node: &str) -> bool {
+    controller.block_busy(node, SAVE_STEP)
+        && controller
+            .local(node, "editing")
+            .is_some_and(|editing| editing.get("sent") == editing.get("value"))
 }
 
 fn save_answered(
@@ -889,10 +903,14 @@ fn save_answered(
         if let (Some(collection), Some(id)) = (collection_of(props), id_of(props)) {
             crate::models::activity::refresh_record(controller, io, collection, id);
         }
+        controller.inline_save_answered(io, env, node, false);
         return;
     }
     let field = str_of(&editing, "field").unwrap_or_default().to_owned();
-    match record_write::save_error(reply) {
+    let error = record_write::save_error(reply);
+    // Shown at the field or as the conflict dialog: a held move is dropped (p8/28 R8a).
+    let shown = matches!(error, SaveError::Stale | SaveError::Fields { .. });
+    match error {
         SaveError::Stale => controller.set_local(io, node, "conflict", Value::Bool(true)),
         SaveError::Fields { fields, summary } => {
             let mut messages: Vec<String> = fields[&field]
@@ -920,6 +938,7 @@ fn save_answered(
             toast(io, "danger", detail);
         }
     }
+    controller.inline_save_answered(io, env, node, shown);
 }
 
 fn delete_answered(
