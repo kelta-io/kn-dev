@@ -1,4 +1,4 @@
-//! A config plan runs the save checks of `ui-views` and `fields` against its end state (kn-dev spec
+//! A config plan runs the save checks of `ui-views`, `fields` and `validation-rules` against its end state (kn-dev spec
 //! p8/17 R9-R13), through the real Core router and a real PostgreSQL.
 use core_model::canonical::to_canonical_pretty;
 
@@ -332,4 +332,65 @@ async fn a_plan_runs_a_decision_tables_tests(pool: PgPoolOptions, connect: PgCon
     let (status, plan) = h.plan_of(items(vec![decision_table(9)])).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{plan}");
     assert!(codes(&plan).iter().any(|c| c == "DECISION_TEST_FAILED"), "{plan}");
+}
+
+fn rule(name: &str, formula: &str, extra: Value) -> Value {
+    let mut content = json!({"collectionId": "orders", "name": name, "errorConditionFormula": formula,
+        "errorMessage": "Not allowed"});
+    content
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    json!({"configType": "validation-rules", "content": content})
+}
+
+/// R9, R10: a rule's formula is compiled at plan, over the fields the same plan adds; each problem
+/// is the apply's, at the rule's attribute.
+#[sqlx::test(migrations = false)]
+async fn a_bad_validation_rule_refuses_the_plan(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let with = |rules: Vec<Value>| {
+        let mut entries = vec![
+            collection(),
+            field("title", "STRING", json!({})),
+            field("amount", "DOUBLE", json!({})),
+        ];
+        entries.extend(rules);
+        items(entries)
+    };
+    let good = rule("small", "amount > 1000", json!({"errorField": "amount"}));
+    let (status, plan) = h.plan_of(with(vec![good.clone()])).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+
+    // A field no one has is the plan's graph's to refuse (`REFERENCE_UNRESOLVED`), before this check.
+    for formula in ["NOPE(", "ISBLANK(title) > 1", "amount"] {
+        let (status, refused) = h
+            .plan_of(with(vec![good.clone(), rule("bad", formula, json!({}))]))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{formula}: {refused}");
+        assert_eq!(codes(&refused), ["FORMULA_INVALID"], "{formula}: {refused}");
+        let error = &refused["errors"][0];
+        assert_eq!(error["meta"]["item"]["type"], "validation-rules", "{refused}");
+        assert_eq!(
+            error["source"]["pointer"], "/data/attributes/items/4/content/errorConditionFormula",
+            "{formula}: {refused}"
+        );
+    }
+
+    // The same rule once stored: the plan reads the stored fields, and one the plan deletes is gone.
+    let setup = with(vec![good]);
+    let mut apply = setup.clone();
+    apply["data"]["type"] = json!("config-applies");
+    apply["data"]["attributes"]["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    apply["data"]["attributes"]["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    let path = format!("/{}/api/admin/config/applies", h.a.slug);
+    let (status, applied) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(apply)).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let titled = rule("titled", "ISBLANK(title)", json!({}));
+    let (status, plan) = h.plan_of(items(vec![titled.clone()])).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut body = items(vec![titled]);
+    body["data"]["attributes"]["deletes"] = json!([{"type": "fields", "key": "orders.title"}]);
+    let (status, refused) = h.plan_of(body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
 }

@@ -1,7 +1,7 @@
-//! Kn-dev spec p8/17 R9–R11: the save checks of `ui-views` and `fields` a config plan runs, and
-//! the plan's end state they read.
+//! Kn-dev spec p8/17 R9–R11: the save checks of `ui-views`, `fields` and `validation-rules` a
+//! config plan runs, and the plan's end state they read.
 //!
-//! [`CLASSIFIED`] names every validator hook bound on the two types as run by the plan or at apply
+//! [`CLASSIFIED`] names every validator hook bound on these types as run by the plan or at apply
 //! only, with a reason; a test fails on a bound hook it does not name. [`EndState`] is the stored
 //! items with the plan's desired items laid over them and its deletes taken out (R10).
 //! [`field_problems`] runs, for one `fields` item the plan writes, the judges each `fields` hook
@@ -29,6 +29,7 @@ use crate::store::Record;
 pub const FIELDS: &str = "fields";
 /// `ui-views`.
 pub const UI_VIEWS: &str = "ui-views";
+pub use core_model::VALIDATION_RULES;
 const COLLECTIONS: &str = "collections";
 const GLOBAL_PICKLISTS: &str = "global-picklists";
 
@@ -69,7 +70,7 @@ const fn apply_only(collection: &'static str, hook: &'static str, why: &'static 
     }
 }
 
-/// Every validator hook bound on `ui-views` and `fields` (R11). The apply-only checks besides
+/// Every validator hook bound on `ui-views`, `fields` and `validation-rules` (R11). The apply-only checks besides
 /// these hooks (the DDL and its lock timeout, a required field on a collection with rows, the
 /// unique and rollup backfills, `conditionViolations`, quotas) are effects or later stages, which
 /// no plan runs.
@@ -182,6 +183,17 @@ pub const CLASSIFIED: &[Classified] = &[
          decides writability by grants (R13)",
     ),
     plan(UI_VIEWS, "reference-guard", "the plan's own graph (spec p2/31: G1–G5)"),
+    plan(
+        VALIDATION_RULES,
+        "validation-rules",
+        "rules::plan_problems over the end-state collection; the limit of rules per collection counts \
+         stored rows and runs at apply only",
+    ),
+    plan(
+        VALIDATION_RULES,
+        "reference-guard",
+        "the plan's own graph (spec p2/31: G1–G5)",
+    ),
 ];
 
 /// The plan's end state (R10): the stored items with the desired items laid over them, and the
@@ -211,6 +223,11 @@ impl<'a> EndState<'a> {
     /// Whether the plan removes the item.
     pub fn removed(&self, kind: &str, key: &str) -> bool {
         self.removed.contains(&NodeId::new(kind, key))
+    }
+
+    /// Whether the plan writes the item.
+    pub fn writes(&self, kind: &str, key: &str) -> bool {
+        self.desired.contains_key(&NodeId::new(kind, key))
     }
 
     /// The names (`name`) the end state holds of `kind`, and those of its stored items the plan
@@ -426,7 +443,7 @@ fn derived_relationship(catalog: &FieldTypeCatalog, after: &Record) -> Record {
     row
 }
 
-/// What [`field_problems`] reads besides the end state.
+/// What [`field_problems`] and `rules::plan_problems` read besides the end state.
 pub struct FieldInputs<'a> {
     /// The system collections.
     pub registry: &'a SystemCollectionRegistry,
@@ -459,7 +476,7 @@ pub fn field_problems(
     let before = before.map(|item| &item.record);
     let collection = content.get("collectionId").and_then(Value::as_str).unwrap_or_default();
     let type_key = text(&after, "fieldType").unwrap_or_default();
-    if end.desired.contains_key(&NodeId::new("field-types", type_key)) {
+    if end.writes("field-types", type_key) {
         return Ok(Vec::new());
     }
     // A field of no user collection item (a system collection's, or one the plan removes) is

@@ -61,8 +61,8 @@ cascade) and `unwritable`: the steps the apply would refuse, each `{type, key, r
 An unwritable step makes the apply `422 ITEM_NOT_WRITABLE`: change the request, do not ask for an
 approval.
 
-**The plan checks views and fields.** Before it answers, the plan runs the save checks of every
-`ui-views`, `fields` and `metrics` item it writes, against its end state (the stored items with
+**The plan checks views, fields and validation rules.** Before it answers, the plan runs the save checks of every
+`ui-views`, `fields`, `validation-rules` and `metrics` item it writes, against its end state (the stored items with
 the plan's items laid over them and its deletes taken out), so a view over a collection the same
 plan creates passes. Any problem refuses the plan `422`, every problem at once, each with the code
 the apply would give (`VIEW_INVALID` with `meta.diagnostic`, `FORMULA_INVALID`, …), `meta.item`
