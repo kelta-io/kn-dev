@@ -453,6 +453,8 @@ kn-service's assertion verifier is unchanged: it already accepts `cexp`/`cjti` w
 
 ## P4/05 module events
 
+Module record and catalog deliveries decode the platform’s typed `evt_`, `usr_` and `org_` IDs into the SDK’s existing UUID fields (spec p10/09 R35). The decoder checks the exact prefix in each position and also accepts UUIDs from earlier signed deliveries and conformance fixtures. `EventRecord.id` retains the collection’s record wire ID for `PlatformClient` reads and writes.
+
 Source version 0.31.0 (kn-dev spec p4/05 C9, C10, C13, C18): `kn_nats::work` gains
 `OwnedSubscription` and `Work::owned` (a consumer group named at run time: one durable per module
 install), `WorkSettings::max_ack_pending` (the broker's in-flight cap, shared by every process of
