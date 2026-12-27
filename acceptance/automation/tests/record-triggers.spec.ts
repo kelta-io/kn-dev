@@ -354,7 +354,7 @@ test.describe('P3.07 record triggers', forSlice('p3/07'), () => {
 
     const missing = await create(request, admin, '/api/flow-runs', 'flow-runs', { input: {} }, {
       flow: { data: { type: 'flows', id: flow.id } },
-      ...named(target.name, wire('rec', '01900000-0000-7000-8000-000000000000')),
+      ...named(target.name, wire(record.id.slice(0, 3), '01900000-0000-7000-8000-000000000000')),
     });
     expect(missing.status, show(missing)).toBe(404);
     const wrongCollection = await create(request, admin, '/api/flow-runs', 'flow-runs', { input: {} }, {

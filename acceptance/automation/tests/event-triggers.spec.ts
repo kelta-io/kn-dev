@@ -33,6 +33,7 @@ import {
 import { createFlow, finishedRun, launch, postFlow, relatedId } from '../support/flows';
 import { forSlice } from '../support/slices';
 import { createCredential, deleteCredential } from '../support/vault';
+import { storedId } from '../../support/wire';
 
 /** The event every case causes (spec C2's triggerable set). */
 const CREATED = 'vault-credential.created';
@@ -79,7 +80,9 @@ function targetIdOf(run: Resource): unknown {
 async function runsFor(request: APIRequestContext, client: Client, flowId: string, credentialId: string): Promise<Resource[]> {
   const listed = await call(request, client, 'GET', `/api/flow-runs?filter[flow]=${flowId}&page[size]=100`);
   expect(listed.status, show(listed)).toBe(200);
-  return resourcesOf(listed).filter((run) => targetIdOf(run) === credentialId);
+  // C7 preserves the event payload and p10/09 R35 retains stored UUIDs in the internal envelope.
+  const targetId = storedId('ced', credentialId);
+  return resourcesOf(listed).filter((run) => targetIdOf(run) === targetId);
 }
 
 /** Waits for the one run of `flowId` started by the event of `credentialId`, and returns it final. */
@@ -180,7 +183,7 @@ test.describe('P3.09 event triggers', forSlice('p3/09'), () => {
     expect(String(trigger.eventId)).toMatch(UUID);
     expect(Number.isNaN(Date.parse(String(trigger.occurredAt))), 'occurredAt is a time').toBe(false);
     const input = run.attributes.input as Record<string, unknown>;
-    expect(isRecord(input.target) && input.target.id).toBe(credential.id);
+    expect(isRecord(input.target) && input.target.id).toBe(storedId('ced', credential.id));
     expect(isRecord(input.details), 'the payload keeps its details').toBe(true);
     expect(run.attributes.actorSource).toBe('RUN_AS');
     expect(relatedId(run, 'actor')).toBe(await ownId(request, admin));
