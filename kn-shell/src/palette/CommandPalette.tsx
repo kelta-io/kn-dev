@@ -115,6 +115,8 @@ function PaletteBody({ items, onClose }: { readonly items: UiMenuItems; readonly
   return (
     <>
       <Input
+        // Focus the combobox when the user opens the palette, before typing or using arrow keys.
+        autoFocus
         testId="palette-input"
         role="combobox"
         aria-label={t('shell.palette.input')}

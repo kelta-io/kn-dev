@@ -11,7 +11,10 @@ describe('command palette', () => {
     const view = renderShell('/app/home', { api: API });
     await screen.findByTestId('user-menu-button');
     await view.user.keyboard('{Control>}k{/Control}');
-    await view.user.type(await screen.findByTestId('palette-input'), 'setup');
+    const input = await screen.findByTestId('palette-input');
+    await waitFor(() => expect(input).toHaveFocus());
+    await view.user.keyboard('setup');
+    expect(input).toHaveValue('setup');
     await screen.findByTestId('palette-option-core.setup');
     await view.user.keyboard('{Enter}');
     await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/setup'));
@@ -21,6 +24,7 @@ describe('command palette', () => {
     const view = renderShell('/app/home', { api: API });
     await view.user.click(await screen.findByTestId('command-palette-button'));
     const input = await screen.findByTestId('palette-input');
+    await waitFor(() => expect(input).toHaveFocus());
     expect(input).toHaveAttribute('role', 'combobox');
     expect(screen.getByRole('listbox')).toBeInTheDocument();
     await view.user.keyboard('{ArrowDown}');
