@@ -249,7 +249,8 @@ has.
 instructions, `kn-core/CLAUDE.md` (the index read), `kn-sdk-rust`'s `kn-module` docs (the authority
 digest) and `kn-nats` docs (`with_discarded`), `kn-ui-core/CLAUDE.md` (the pattern
 bounds), the new paths in `.github/security-paths.yaml` where a listed directory does not already
-hold them (`kn-ui-core`'s `values.rs` and `kn-nats`' `broadcast.rs` among them), a pointer here from p5/14 C8 and C11, p5/16 C10, p8/08 R16a and p8/21 R6, R7 and C2,
+hold them (`kn-ui-core`'s `values.rs` and `kn-nats`' `broadcast.rs` among them), a pointer here from
+p5/14 C8 and C11, p5/16 C10, p8/08 R16a and p8/21 R6, R7 and C2,
 `specs/p8/README.md`, `inventory/features.yaml` (the §1 rows' notes), and this status line.
 
 ## 9. As built
