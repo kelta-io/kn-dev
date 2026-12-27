@@ -17,6 +17,8 @@
  */
 import { createHmac } from 'node:crypto';
 
+import { storedId } from '../../support/wire';
+
 import type { APIRequestContext } from '@playwright/test';
 
 import { admin, call, create, isRecord, resourceOf, show, uniqueName } from '../support/api';
@@ -97,7 +99,7 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
     expect(install.attributes.moduleId).toBe(STUB_ID);
     const notices = await awaitStubCalls(request, admin, 'lifecycle', 'installed');
     expect(notices).toHaveLength(1);
-    expect(notices[0].detail.installId).toBe(installed().installId);
+    expect(notices[0].detail.installId).toBe(storedId('tmo', installed().installId));
   });
 
   test('a call the platform did not sign is refused by the stub with 401', async ({ request }) => {
@@ -122,7 +124,7 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
     expect(isRecord(result) && result.echo).toEqual({ word: 'salut' });
     expect(isRecord(result) && isRecord(result.settings) && result.settings.greeting).toBe('bonjour');
     const calls = await awaitStubCalls(request, admin, 'action', 'echo');
-    expect(calls.at(-1)?.detail.runId).toBe(run.id);
+    expect(calls.at(-1)?.detail.runId).toBe(storedId('frn', run.id));
   });
 
   test("the stub's business error is caught by its name", async ({ request }) => {
@@ -136,7 +138,7 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     expect(outputMember(run, 'result')).toEqual({ done: true });
     const heartbeats = await awaitStubCalls(request, admin, 'task', 'slow', (calls) => calls.some((c) => c.detail.heartbeat === true));
-    expect(heartbeats.some((c) => c.detail.runId === run.id)).toBe(true);
+    expect(heartbeats.some((c) => c.detail.runId === storedId('frn', run.id))).toBe(true);
   });
 
   test("a run of the stub's job type reaches its job handler", async ({ request }) => {
@@ -147,7 +149,7 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
       const calls = await awaitStubCalls(request, admin, 'job', 'tick', (found) =>
         found.some((c) => isRecord(c.detail.parameters) && c.detail.parameters.n === 7),
       );
-      expect(calls.at(-1)?.idempotencyKey).toBe(ran.id);
+      expect(calls.at(-1)?.idempotencyKey).toBe(storedId('jru', ran.id));
     } finally {
       await deleteSchedule(request, admin, job.id);
     }
@@ -173,8 +175,8 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
       const run = await runTask(request, admin, tool('publish'), { parameters: {} });
       expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
       const started = await awaitRuns(request, admin, flow.id, 1);
-      const published = await awaitStubCalls(request, admin, 'action', 'publish', (calls) => calls.some((c) => c.detail.runId === run.id));
-      const mine = published.filter((c) => c.detail.runId === run.id);
+      const published = await awaitStubCalls(request, admin, 'action', 'publish', (calls) => calls.some((c) => c.detail.runId === storedId('frn', run.id)));
+      const mine = published.filter((c) => c.detail.runId === storedId('frn', run.id));
       expect(mine).toHaveLength(1);
       // The flow started on the event the stub published, and the SDK sent the action's run as the
       // publish's `run` relationship (spec C24, p4/05 C23): the event's correlation is the launched
