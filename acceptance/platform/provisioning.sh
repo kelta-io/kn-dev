@@ -36,7 +36,7 @@
 #   KN_SLICES           optional. Comma-separated Phase 1 slices the stack has built (as in
 #   KN_PHASE            ../api/support/tenancy.ts). Unset, or KN_PHASE 2 or later, means every slice.
 #
-# Needs bash 4.4+, psql 15+, curl, jq, GNU coreutils.
+# Needs bash 4.4+, psql 15+, curl, jq, Python 3, GNU coreutils.
 set -euo pipefail
 
 CASES=(
@@ -116,10 +116,12 @@ if [[ "$status" != 201 ]]; then
   fail "create a tenant" "POST /api/admin/tenants answered $status: $body"
   finish
 fi
-created_id="$(jq -r '.data.id' <<<"$body")"
+created_id="$(jq -er '.data.id' <<<"$body")"
 created_ids+=("$created_id")
-admin_user_id="$(jq -r '.meta.adminUserId // empty' <<<"$body")"
-id_sql="$(sql_lit "$created_id")::uuid"
+# Public resource IDs stay typed for HTTP; decode them only for catalog queries (p10/09).
+admin_user_id="$(stored_wire_id usr "$(jq -er '.meta.adminUserId' <<<"$body")")"
+created_uuid="$(stored_wire_id tnt "$created_id")"
+id_sql="$(sql_lit "$created_uuid")::uuid"
 
 # --- a created tenant is ACTIVE with its data schema name -------------------------------------
 # Provisioning writes the name only; slice 07's DDL engine creates the schema on first use (spec
@@ -153,7 +155,7 @@ case_name="a created tenant has one admin on the admin profile"
 setting="$(api GET /api/admin/settings/tenancy.admin-profile)"
 admin_profile="$(jq -r '.data.attributes.value // empty' <<<"${setting#*$'\n'}" 2>/dev/null || true)"
 admin_profile="${admin_profile:-System Administrator}"
-row="$(admin_sql "SELECT count(*), count(*) FILTER (WHERE u.id = $(sql_lit "${admin_user_id:-00000000-0000-0000-0000-000000000000}")::uuid
+row="$(admin_sql "SELECT count(*), count(*) FILTER (WHERE u.id = $(sql_lit "$admin_user_id")::uuid
                                    AND u.status = 'ACTIVE' AND u.user_type = 'INTERNAL' AND u.username IS NULL
                                    AND p.name = $(sql_lit "$admin_profile"))
                   FROM platform_user u LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id
