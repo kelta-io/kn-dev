@@ -24,6 +24,7 @@ import {
 } from '../support/mcp';
 import { dropParent, grant, parentRecord } from '../support/files';
 import { forSlice } from '../support/slices';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 const CONFIG_TOOLS = [
   'apply_config',
@@ -275,8 +276,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test('plan_config of a collection, a field and a picklist writes nothing, and apply_config of its digest creates them via kn-mcp', async ({ request }) => {
     const collection = uniqueName('acc_mcp_c');
     const pl = uniqueName('acc_mcp_pl');
+    const idPrefix = packagePrefix(await packagePrefixes(request, admin, call, [collection]), collection);
     const items: Entry[] = [
-      { configType: 'collections', content: { name: collection, displayName: `Acc ${collection}` } },
+      { configType: 'collections', content: { name: collection, displayName: `Acc ${collection}`, idPrefix } },
       { configType: 'fields', content: { collectionId: collection, name: 'title', displayName: 'Title', fieldType: 'TEXT' } },
       picklist(pl),
     ];

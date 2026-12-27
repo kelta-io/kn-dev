@@ -10,7 +10,7 @@
  * removed at the end. Environment: support/api.ts and support/cli.ts; the platform case also reads
  * PLATFORM_BASE_URL and PLATFORM_TOKEN (support/observability.ts documents them).
  */
-import { withCollectionPrefix } from '../../support/wire';
+import { storedId, withCollectionPrefix } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -538,7 +538,7 @@ test.describe('P5.21 kn-cli: platform commands', forSlice('p5/21'), () => {
       // action inside it, so `--tenant` (filter[targetTenantId]) never lists it: filter by type.
       await expect
         .poll(async () => rows(json<Doc>(await as(['audit', 'platform', '--type', 'tenant.created', '--output', 'json'])))
-          .some((event) => event.attributes.targetId === tenant.id), { timeout: 30_000, intervals: [1_000] })
+          .some((event) => event.attributes.targetId === storedId('tnt', tenant.id)), { timeout: 30_000, intervals: [1_000] })
         .toBe(true);
     } finally {
       await as(['tenants', 'update', slug, '--status', 'DECOMMISSIONED', '--yes']);
