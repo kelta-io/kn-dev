@@ -477,8 +477,11 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     expect(json(outputOf(run).seen).title).toBe('claim');
 
     // Spec p3/07 C9's one rule: unknown or unreadable 404, another collection reference, no collection recordNotAllowed.
-    const missing = await launchOn(request, admin, made.id, { type: target.name, id: wire('rec', '01900000-0000-7000-8000-000000000000') });
+    // An id with another collection's prefix is refused before any lookup (spec p10/09 R22).
+    const unknown = wire(record.id.slice(0, 3), '01900000-0000-7000-8000-000000000000');
+    const missing = await launchOn(request, admin, made.id, { type: target.name, id: unknown });
     expect(missing.status, show(missing)).toBe(404);
+    expectError(await launchOn(request, admin, made.id, { type: target.name, id: stranger.id }), 400, 'INVALID_ID', '/data/relationships/record/data/id');
     expectError(await launchOn(request, admin, made.id, { type: elsewhere.name, id: stranger.id }), 400, 'reference', '/data/relationships/record');
     expectError(await launchOn(request, admin, made.id, { type: `${target.name}_absent`, id: record.id }), 400, 'reference', '/data/relationships/record');
     const plain = await flow(request, {});

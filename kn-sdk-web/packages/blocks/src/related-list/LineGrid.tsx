@@ -504,7 +504,12 @@ function CellValue({
   }
   if (position === 0 && row.link !== null && row.draft !== true) {
     return (
-      <RouteLink route={row.link.route} params={row.link.params} className="text-primary underline">
+      // A 24px target of its own: the cell around it is a target too (WCAG 2.5.8).
+      <RouteLink
+        route={row.link.route}
+        params={row.link.params}
+        className="inline-flex min-h-6 min-w-6 items-center text-primary underline"
+      >
         <ModelValue value={value} linked={false} />
       </RouteLink>
     );
