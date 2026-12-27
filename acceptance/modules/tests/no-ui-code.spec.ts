@@ -10,6 +10,7 @@
  * seed it); it skips without one. `uninstalling a module removes its views and routes` (R3) is
  * spec p4/03's case in install-consent.spec.ts, kept as it is.
  */
+import { wire } from '../../support/wire';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
@@ -121,7 +122,8 @@ test.describe('P4.16 no module UI code', forSlice('p4/16'), () => {
   test('a stored retired version plans MODULE_UI_RETIRED at /ui', async ({ request }) => {
     const versionId = process.env.RETIRED_MODULE_VERSION_ID?.trim() ?? '';
     test.skip(versionId === '', 'needs RETIRED_MODULE_VERSION_ID: a stored version with a ui member, from before the slice');
-    const plan = await planOf(request, admin, { operation: 'install', versionId });
+    // The retired fixture is inserted in SQL and exports its stored UUID.
+    const plan = await planOf(request, admin, { operation: 'install', versionId: wire('mvr', versionId) });
     expectFinding(blockersOf(plan), 'MODULE_UI_RETIRED', { pointer: '/ui' });
   });
 

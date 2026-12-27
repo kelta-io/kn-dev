@@ -355,7 +355,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       await openTab(page, 'Available');
       await page.getByTestId('module-versions-url').fill(published.url);
       await page.getByTestId('module-versions-fetch').click();
-      await expect(page).toHaveURL(/\/modules\/install\/[0-9a-f-]+$/, { timeout: 30_000 });
+      await expect(page).toHaveURL(/\/modules\/install\/mvr_[0-9A-Za-z]{22}$/, { timeout: 30_000 });
       const [stored] = await versionsOf(request, admin, id);
       expect(stored?.attributes.manifestSha256).toBe(published.manifestSha256);
       expect(page.url()).toContain(`/setup/modules/install/${stored?.id}`);
@@ -499,7 +499,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
         if (sent.method() === 'POST' && new URL(sent.url()).pathname.endsWith(APPLIES)) applies.push(sent.postData() ?? '');
       });
       await consent(page);
-      await expect(page).toHaveURL(/\/modules\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+      await expect(page).toHaveURL(/\/modules\/tmo_[0-9A-Za-z]{22}$/, { timeout: 30_000 });
       const [install] = await installsOf(request, id);
       expect(install, 'one install').toBeDefined();
       expect(page.url()).toContain(`/setup/modules/${install?.id}`);

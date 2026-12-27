@@ -88,7 +88,7 @@ import { callPort, installPorts, outcomeOf, principalFor } from '../support/port
 import { dropScratch, scratchCollection, type Scratch } from '../support/principals';
 import { forSlice, sliceBuilt } from '../support/slices';
 import { expect, test } from '../support/test';
-import { wire } from '../../support/wire';
+import { storedId } from '../../support/wire';
 
 const BUILT = ['p4/01', 'p4/02', 'p4/03', 'p4/04', 'p4/05', 'p4/13'];
 
@@ -688,15 +688,18 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
       requirer = await installPorts(request, admin, moduleFixture, { space, requires: [{ port: ENTITLEMENTS_PORT, version: 1 }] });
       await buyPass(request, pass);
       const principal = await principalFor(admin, space);
-      const resolved = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: buyer } }));
+      // Port v1 explicitly uses UUIDs (kn-billing.entitlements.v1 schema).
+      const portUser = storedId('usr', buyer);
+      const resolved = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: portUser } }));
       expect(resolved.provider, 'a registered kn- module is served by the tenant install (spec C8)').toBe('kn-billing');
       expect(resolved.outcome).toBe('output');
       const output = resolved.output as Record<string, unknown>;
-      expect(output).toMatchObject({ user: buyer, source: 'subscription', planCode: sub.attributes.code, subscriptionStatus: 'active' });
+      expect(output).toMatchObject({ user: portUser, source: 'subscription', planCode: sub.attributes.code, subscriptionStatus: 'active' });
       expect((output.values as Record<string, unknown>)[key]).toBe(4);
       expect(JSON.stringify(output.passes)).toContain(String(pass.attributes.code));
       // An id that is no member answers like a member with nothing (spec C18).
-      const unknown = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: wire('usr', '00000000-0000-7000-8000-000000000000') } }));
+      const missingUser = '00000000-0000-7000-8000-000000000000'; // internal port v1 UUID
+      const unknown = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: missingUser } }));
       expect(unknown.outcome).toBe('output');
       expect(unknown.output).toMatchObject({ source: 'default', planCode: theDefault().attributes.code, values: defaultValues });
     } finally {

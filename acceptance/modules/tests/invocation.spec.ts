@@ -12,6 +12,7 @@
  * Tokens and secrets are never printed: a principal token is used only as a client's bearer, and a
  * credential's secret is a registered run secret compared by equality.
  */
+import { storedId, wire } from '../../support/wire';
 import type { APIRequestContext } from '@playwright/test';
 
 import { admin, call, create, expectError, isRecord, need, resourceOf, show, tenantB, uniqueName, type Client } from '../support/api';
@@ -228,11 +229,11 @@ test.describe('P4.04 actions', forSlice('p4/04'), () => {
       const calls = actionCallsOf(space, 'ping');
       expect(calls).toHaveLength(1);
       const claims = await claimsOf(request, moduleFixture, space, calls[0]);
-      expect(claims.sub).toBe(install.installId);
+      expect(claims.sub).toBe(storedId('tmo', install.installId));
       expect(isRecord(claims.caller) && claims.caller.source).toBe('initiator');
       expect(principalTokenOf(calls[0])).not.toBeNull();
       const body = bodyOf(calls[0]);
-      expect(body).toMatchObject({ action: 'ping', runId: run.id, step: 'Call', attempt: 1, parameters: { greeting: 'hi' }, settings: { region: 'eu' } });
+      expect(body).toMatchObject({ action: 'ping', runId: storedId('frn', run.id), step: 'Call', attempt: 1, parameters: { greeting: 'hi' }, settings: { region: 'eu' } });
       expect(calls[0].headers['idempotency-key']).toBe(body.callId);
       expect(body.task, 'a sync action carries no task').toBeUndefined();
       expect(body.tenantId, 'the tenant is in the assertion, not in the body').toBeUndefined();
@@ -384,7 +385,7 @@ test.describe('P4.04 async actions', forSlice('p4/04'), () => {
       expect(waiting.attributes.waiting).toMatchObject({ step: expect.anything(), moduleTask: { id: made.task.id } });
       expect(Date.parse(made.task.expiresAt)).toBeGreaterThan(Date.now() + 500_000);
 
-      const read = await call(request, admin, 'GET', `${TASKS}/${made.task.id}`);
+      const read = await call(request, admin, 'GET', `${TASKS}/${wire('mta', made.task.id)}`);
       expect(read.status, show(read)).toBe(200);
       expect(resourceOf(read).attributes).toMatchObject({ action: 'ingest', status: 'PENDING' });
 
@@ -510,8 +511,8 @@ test.describe('P4.04 jobs', forSlice('p4/04'), () => {
       expect(calls).toHaveLength(1);
       const claims = await claimsOf(request, moduleFixture, space, calls[0]);
       expect(claims.caller, 'a job run names no caller').toBeUndefined();
-      expect(calls[0].headers['idempotency-key']).toBe(run.id);
-      expect(bodyOf(calls[0])).toMatchObject({ runId: run.id, job: 'nightly', parameters: { depth: 2 } });
+      expect(calls[0].headers['idempotency-key']).toBe(storedId('jru', run.id));
+      expect(bodyOf(calls[0])).toMatchObject({ runId: storedId('jru', run.id), job: 'nightly', parameters: { depth: 2 } });
     } finally {
       await deleteSchedule(request, admin, scheduleId);
       await uninstallModule(request, admin, install);
