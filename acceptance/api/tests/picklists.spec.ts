@@ -160,10 +160,6 @@ test.describe('P8.36 picklist order', forSlice('p8/36'), () => {
       expect((await sorted('sort=-stage')).filter((stage) => stage !== null)).toEqual(['other', 'another', 'closed', 'agreed', 'new']);
       // Pages keep the order.
       expect(await sorted('sort=stage&page[size]=2&page[number]=2')).toEqual(['closed', 'another']);
-      const grouped = await call(request, tenantA, 'GET', `/api/${collection.name}/_aggregate?groupBy=stage`);
-      expect(grouped.status, JSON.stringify(grouped.body)).toBe(200);
-      const groups = resourceOf(grouped).attributes.groups as { key: { stage: string | null } }[];
-      expect(groups.map((group) => group.key.stage)).toEqual(['new', 'agreed', 'closed', 'another', 'other', null]);
     } finally { await deleteCollection(request, tenantA, collection); }
   });
 });

@@ -17,7 +17,7 @@ test.describe('P8.36 list views', forSlice('p8/36'), () => {
       ['title', 'owner', 'region', 'notes'].map((name) => ({ name, type: 'STRING' })), { name: uniqueName('acc_p836_lv') });
     collection = own;
     const save = (extra: Record<string, unknown>) => call(request, tenantA, 'POST', '/api/list-views', { data: { type: 'list-views',
-      attributes: { name: uniqueName('split'), displayName: 'Split', columns: ['title', 'owner'], mode: 'split', ...extra },
+      attributes: { name: uniqueName('split').replaceAll('_', '-'), displayName: 'Split', columns: ['title', 'owner'], mode: 'split', ...extra },
       relationships: { collectionId: { data: { type: 'collections', id: own.id } } } } });
 
     const plain = await save({});

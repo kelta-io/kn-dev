@@ -23,6 +23,8 @@ const RECORD_HEADER: &str = "kn.record-header";
 const RELATED_LIST: &str = "kn.related-list";
 /// The form's slot of draft line grids (kn-dev spec p8/32 R1a).
 const LINES: &str = "lines";
+/// A form's slot beside its fields (kn-dev spec p8/36 R42).
+const RAIL: &str = "rail";
 const RELATED_RECORD: &str = "kn.related-record";
 // The value inputs that are a form's field controls when they name a `field` (kn-dev spec p2/45 R5).
 const TOGGLE_INPUT: &str = "kn.toggle-input";
@@ -458,10 +460,13 @@ fn block<'a>(node: &'a Value, at: &str, form: bool, walk: &mut Walk<'a>) {
     };
     let inner = children(node, at);
     // A form with no layout renders the generated one, which holds every field (spec p2/41: the
-    // seeded setup forms place none). Its `lines` are drawn under the fields, so they are no
-    // layout (kn-dev spec p8/32 R1a).
-    let lines = format!("{}/", child(&child(at, "slots"), LINES));
-    let laid_out = inner.iter().any(|(_, pointer)| !pointer.starts_with(&lines));
+    // seeded setup forms place none). Its `lines` are drawn under the fields and its `rail` beside
+    // them, so neither is a layout (kn-dev specs p8/32 R1a, p8/36 R42).
+    let slots = child(at, "slots");
+    let beside = [LINES, RAIL].map(|slot| format!("{}/", child(&slots, slot)));
+    let laid_out = inner
+        .iter()
+        .any(|(_, pointer)| !beside.iter().any(|slot| pointer.starts_with(slot)));
     for (inner, pointer) in inner {
         tree(inner, &pointer, None, Some(collection), &mut page, walk);
     }

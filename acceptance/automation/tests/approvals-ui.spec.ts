@@ -73,6 +73,8 @@ const RECORD_ACTIONS = [
 ];
 
 /** The run attributes a record's reader may see (C6). */
+/** An approver who is neither the admin nor the member. */
+const SECOND_ADMIN = process.env.SECOND_ADMIN_USERNAME ?? '';
 const PROJECTED = ['status', 'flowName', 'flowDisplayName', 'trigger', 'queuedAt', 'startedAt', 'finishedAt'];
 
 /** A flow that returns the launched record's title as `$.seen.title`. */
@@ -236,7 +238,7 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
    */
   async function setUp(
     request: APIRequestContext,
-    approver: 'member' | 'admin',
+    approver: 'member' | 'admin' | { user: string },
     crud: Crud = {},
     processAttributes: Json = {},
   ): Promise<{ target: Scratch; record: Resource; memberId: string; adminId: string }> {
@@ -245,7 +247,7 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     await grantMember(request, target, crud);
     const memberUser = await me(request, asMember);
     const adminUser = await me(request, admin);
-    const email = String((approver === 'member' ? memberUser : adminUser).attributes.email);
+    const email = typeof approver === 'object' ? approver.user : String((approver === 'member' ? memberUser : adminUser).attributes.email);
     await process(request, target, { steps: [step('Review', [{ user: email }])], ...processAttributes });
     const record = await postRecord(request, admin, target, { title: 'claim', amount: 500 });
     return { target, record, memberId: memberUser.id, adminId: adminUser.id };
@@ -689,7 +691,8 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
   });
 
   test('a reader sees the strip with no buttons', async ({ browser, request }) => {
-    const { target, record } = await setUp(request, 'admin');
+    test.skip(SECOND_ADMIN === '', 'SECOND_ADMIN_USERNAME is not set');
+    const { target, record } = await setUp(request, { user: SECOND_ADMIN });
     await submitted(request, admin, target, record.id, { comment: 'Please review' });
     const context = await browser.newContext();
     try {

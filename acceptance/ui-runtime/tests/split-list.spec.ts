@@ -15,7 +15,7 @@ import { Owned, displaySubject, makeSlot, makeView } from '../support/routing';
 const access = { canRead: true, canCreate: true, canEdit: true, canDelete: true };
 const option = (value: string, label: string) => ({ value, label, active: true });
 const fields: Json[] = [
-  { name: 'title', type: 'STRING' },
+  { name: 'title', type: 'STRING', required: true },
   { name: 'stage', type: 'PICKLIST', picklist: { values: [option('open', 'Open'), option('won', 'Won'), option('lost', 'Lost')] } },
   { name: 'amount', type: 'INTEGER' },
 ];
@@ -64,8 +64,10 @@ test.describe('P8.36 split list', forSlice('p8/36'), () => {
       await page.goto(listPath(`?view=${view}&sort=amount`));
       await page.getByTestId('select-row-0').click();
       await expect(page.getByTestId('bulk-bar')).toBeVisible();
+      const kept = page.waitForResponse((reply) => reply.request().method() === 'POST' && reply.url().endsWith('/api/me/setting-values'));
       await toMode(page, 'split');
       await expect(list(page)).toBeVisible();
+      expect((await kept).status()).toBe(201);
       await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
       await expect(page.getByRole('checkbox')).toHaveCount(0);
       await expect(page.getByTestId('kn-split-view-empty')).toBeVisible();
@@ -160,21 +162,22 @@ test.describe('P8.36 split list', forSlice('p8/36'), () => {
     await expect(pane(page).getByTestId('record-detail')).toContainText('Alpha');
   });
 
-  // R29.
+  // R29. Leaving an inline field saves it, so what stays unsaved is an edit that is refused.
   test('unsaved work asks before the next record and before a mode change', async ({ page }) => {
     await signIn(page);
     await page.goto(listPath(`?mode=split&sort=amount&row=${ids.Alpha}`));
     await pane(page).getByTestId('inline-field-title').first().click();
     const input = pane(page).getByRole('textbox', { name: 'title' });
-    await input.fill('Changed');
+    await input.fill('');
+    await input.press('Enter');
     await next(page).click();
     await question(page).getByRole('button', { name: 'Keep editing' }).click();
-    await expect(input).toHaveValue('Changed');
+    await expect(input).toHaveValue('');
     await expect(position(page)).toHaveText('1 of 6');
     await toMode(page, 'table');
     await question(page).getByRole('button', { name: 'Keep editing' }).click();
     await expect(list(page)).toBeVisible();
-    await expect(input).toHaveValue('Changed');
+    await expect(input).toHaveValue('');
     await next(page).click();
     await question(page).getByRole('button', { name: 'Discard' }).click();
     await expect(position(page)).toHaveText('2 of 6');

@@ -6,7 +6,7 @@
  * `previous`, and `open` for the link to the record's own page in a split list (kn-dev spec p8/36 R25).
  */
 import type { RenderModelRecordPager } from '@kn/protocol';
-import { Button, Icon } from '@kn/ui';
+import { Button, cn, Icon } from '@kn/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useBlocks } from '../context.tsx';
 import { plainClick } from '../plain-click.ts';
@@ -92,7 +92,7 @@ export function RecordPagerNode({ model = EMPTY, dispatch }: ViewComponentProps<
       data-testid="kn-record-pager"
       tabIndex={-1}
       aria-busy={model.busy || undefined}
-      className="flex flex-wrap items-center gap-2 outline-none"
+      className={cn('flex flex-wrap items-center gap-2 outline-none', model.fullPage !== undefined && 'kn-record-bar')}
     >
       {button('previous')}
       <span data-testid="kn-record-pager-position" className="text-muted-fg text-sm tabular-nums">

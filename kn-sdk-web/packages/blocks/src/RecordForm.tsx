@@ -858,6 +858,24 @@ function RecordFormBody({
 }
 
 /**
+ * The form's fields and, beside them when the form itself is wide, its side column (kn-dev spec
+ * p8/36 R42). A component of its own: the size is measured from its first commit, and the form's
+ * first commits are its loading state.
+ */
+function FormColumns({ side, children }: { readonly side: boolean; readonly children: ReactNode }): ReactNode {
+  const [measured, size] = useSizeClass<HTMLDivElement>();
+  return (
+    <div
+      ref={measured}
+      data-size={size}
+      className={cn('grid min-w-0 gap-4', side && size === 'expanded' && 'grid-cols-[minmax(0,1fr)_20rem] items-start')}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
  * `kn.record-form` in a view (kn-dev spec p2/46 R46): the form drawn from the shared core's model.
  * The core holds the values, runs the checks and the client rules, saves, maps the server's
  * errors, opens the conflict and names the first invalid field (the `focus` effect, which the
@@ -868,7 +886,6 @@ function RecordFormBody({
  */
 export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<RenderModelRecordForm>): ReactNode {
   const closeDrawer = useContext(DrawerCloseContext);
-  const [measured, size] = useSizeClass<HTMLDivElement>();
   const page = useRecordPage();
   const { fallbacks } = useBlocks();
   const root = useRef<HTMLDivElement>(null);
@@ -938,13 +955,7 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
         }}
         className="kn-record-form flex flex-col gap-4"
       >
-        <div
-          ref={measured}
-          className={cn(
-            'grid min-w-0 gap-4',
-            side && size === 'expanded' && 'grid-cols-[minmax(0,1fr)_20rem] items-start',
-          )}
-        >
+        <FormColumns side={side}>
           <div ref={root} className="contents">
             <RecordPageChildren>
               <div className="flex min-w-0 flex-col gap-4">
@@ -972,7 +983,7 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
               ) : null}
             </RecordPageChildren>
           </div>
-        </div>
+        </FormColumns>
         {model.blocked === undefined ? null : (
           <p role="status" data-testid="form-blocked" className="m-0 text-muted-fg text-sm">
             {model.blocked}

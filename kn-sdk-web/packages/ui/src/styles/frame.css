@@ -293,29 +293,35 @@
     inset-block-end: 0;
     z-index: 1;
     padding-block-end: 0.75rem;
-    background: var(--kn-color-bg);
+    background: var(--kn-color-surface);
   }
 
   & .kn-record-form > :not(.kn-form-actions) :is(input, select, textarea, button, a, [tabindex]) {
     scroll-margin-block-end: 5rem;
   }
 
+  /* The bar over a list's split pane (kn-dev spec p8/36 R25): in line with the record page under it. */
+  & .kn-record-bar {
+    padding: 0.75rem var(--kn-frame-gutter) 0;
+  }
+
   /* A row of plain stats (kn-dev spec p8/36 R35): each line starts half a gap before its stat, so
-     the one before a line's first stat falls outside the grid and is clipped. */
-  & .kn-grid:has(> .kn-stat-plain):not(:has(> :not(.kn-stat-plain))) {
+     the one before a line's first stat falls outside the grid and is clipped. A block's parent is
+     its node's own box (`display: contents`), so the grid's stats are its grandchildren. */
+  & .kn-grid:has(> * > .kn-stat-plain):not(:has(> * > :not(.kn-stat-plain))) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     column-gap: 2rem;
   }
 
-  & .kn-grid:has(> .kn-stat-plain + .kn-stat-plain) {
+  & .kn-grid:has(> * > .kn-stat-plain) {
     clip-path: inset(-0.25rem);
   }
 
-  & .kn-grid > .kn-stat-plain + .kn-stat-plain {
+  & .kn-grid > :has(> .kn-stat-plain) + * > .kn-stat-plain {
     position: relative;
   }
 
-  & .kn-grid > .kn-stat-plain + .kn-stat-plain::before {
+  & .kn-grid > :has(> .kn-stat-plain) + * > .kn-stat-plain::before {
     content: "";
     position: absolute;
     inset-block: 0;

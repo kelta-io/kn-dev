@@ -256,10 +256,11 @@ agent files. No change to what a caller may read or write.
   also do stays in the actions menu.
 - **R31, the standalone `RecordDetail`** (a host's own page, not a core-drawn view) keeps the badge.
 - **R39.** A stacked horizontal bar ends with its series' values joined by " · ".
-- **R42.** `summaryFields` and `rail` work in views and routes only; the standalone `RecordForm` has no side column. The card's test id is
+- **R29.** Leaving an inline field saves it, so in the generated page an edit is unsaved while its save is refused or still in flight.
+- **R42.** A block in `rail`, like one in `lines`, is not a form layout, so the generated fields stay (`core-views` `record.rs`). `summaryFields` and `rail` work in views and routes only; the standalone `RecordForm` has no side column. The card's test id is
   `form-summary-card`, since `form-summary` is the error summary.
 - **R45.** On the web Save and Cancel are a sticky bar; on Apple they are pinned in the screen's bottom safe area.
 - **R41, measured** (Postgres 15, 50 rows, median of 7; machine-value order, then option order). The largest seeded collection,
   `ui-messages` (1,848 rows): 0.12 ms, then 0.24 ms. 100,000 generated rows: 9.4 ms, then 18.8 ms. An index on the field and `id` served the
   old order in under 0.1 ms and cannot serve the new one (18.6 ms), so a large list sorted by a picklist now always sorts.
-- **Core WASM:** 4,083,967 bytes raw, under the 4,194,304 budget.
+- **Core WASM:** 4,084,311 bytes raw, under the 4,194,304 budget.
