@@ -323,9 +323,11 @@ core-query or core-authz, and the hook has the body and the transaction. For eac
 decision for `edit` on the target collection. `All` passes. `Conditions` tests the target row. `Deny`
 refuses on an owner-scoped target and passes on any other, so a read-only reader can still comment
 under a shared parent. A guest counts as outside every owner-scoped target. A refusal has the body a
-missing target gets. It returns alone, not collected with other field errors, which tells a foreign parent from a
-missing one only to a caller who also sends another invalid field: `LOOKUP` existence is already an
-accepted disclosure.
+missing target gets, including the `reference` detail and `meta.field`, `meta.targetCollection`, and
+`meta.value` from the same validator (p1/03 R16). The detail and `meta.value` echo the caller's wire
+id using the resolved collection's prefix table (p10/09 R14). It returns alone, which tells a foreign
+parent from a missing one only to a caller who also sends another invalid field: `LOOKUP` existence
+is already an accepted disclosure.
 
 A guest create stamps nothing. An owner `LOOKUP` targets `users`, so it is `HIDDEN` for Guest (C25) and
 the name pass decides first: a supplied owner answers as an unknown name, so an anonymous caller cannot
