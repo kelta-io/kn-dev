@@ -85,6 +85,10 @@ struct Harness {
     request_status: u16,
     /// The collection's shared list views.
     views: Vec<Value>,
+    /// Rows of a list page.
+    page_size: usize,
+    /// Whether a `PATCH` stays unanswered until `reply`.
+    hold_saves: bool,
     effects: Vec<Value>,
     steps: Vec<Value>,
 }
@@ -112,6 +116,8 @@ impl Harness {
             approval: None,
             request_status: 200,
             views: Vec::new(),
+            page_size: 25,
+            hold_saves: false,
             effects: Vec::new(),
             steps: Vec::new(),
         }
@@ -143,7 +149,27 @@ impl Harness {
         };
         match path {
             "/api/items" if effect["method"] == "GET" => {
-                rows(self.ids.iter().map(|id| record(id)).collect())
+                let number: usize = effect["query"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|pair| pair[0] == "page[number]")
+                    .and_then(|pair| pair[1].as_str()?.parse().ok())
+                    .unwrap_or(1);
+                let total = self.ids.len();
+                let shown: Vec<Value> = self
+                    .ids
+                    .iter()
+                    .skip((number - 1) * self.page_size)
+                    .take(self.page_size)
+                    .map(|id| record(id))
+                    .collect();
+                Some((
+                    200,
+                    json!({"data": shown, "meta": {"page": {"number": number,
+                        "size": self.page_size, "total": total,
+                        "totalPages": total.div_ceil(self.page_size)}}}),
+                ))
             }
             "/api/collection-definitions/items" => Some((200, definition())),
             "/api/field-types" => rows(
@@ -208,7 +234,7 @@ impl Harness {
         while !queue.is_empty() {
             let effect = queue.remove(0);
             self.effects.push(effect.clone());
-            if effect["kind"] != "http" {
+            if effect["kind"] != "http" || (self.hold_saves && effect["method"] == "PATCH") {
                 continue;
             }
             let Some((status, body)) = self.answer_of(&effect) else {
@@ -248,6 +274,29 @@ impl Harness {
         self.send(
             "the user answers",
             json!({"kind": "answer", "id": id, "result": {"confirmed": confirmed}}),
+        )
+    }
+
+    /// Types in the pane's editor of `field` and leaves it, which saves; the save stays in flight.
+    fn save(&mut self, field: &str, text: &str) -> String {
+        self.hold_saves = true;
+        self.edit(field, text);
+        let effects = self.event("$split-record", "commitField", json!({"field": field}));
+        effects
+            .iter()
+            .find(|effect| effect["method"] == "PATCH")
+            .unwrap_or_else(|| panic!("no save in {effects:?}"))["id"]
+            .as_str()
+            .expect("an id")
+            .to_owned()
+    }
+
+    /// The server's answer to the save in flight.
+    fn reply(&mut self, id: &str, status: u16, body: Value) -> Vec<Value> {
+        self.send(
+            "the save is answered",
+            json!({"kind": "answer", "id": id, "result": {"status": status, "body": body,
+                "headers": {"Content-Type": "application/vnd.api+json"}}}),
         )
     }
 
@@ -514,6 +563,140 @@ fn split_asks_before_unsaved_work_is_lost() {
     assert_eq!(page.list()["mode"]["value"], "table");
 }
 
+fn asks(effects: &[Value]) -> bool {
+    effects.iter().any(|effect| effect["kind"] == "confirm")
+}
+
+fn saved(id: &str) -> Value {
+    json!({"data": record(id)})
+}
+
+fn refused() -> Value {
+    json!({"errors": [{"status": "422", "code": "VALIDATION_FAILED", "detail": "Too long",
+        "source": {"pointer": "/data/attributes/note"}}]})
+}
+
+/// P8/28 R8a: a move made while an inline edit saves waits for the answer and asks nothing when
+/// the save succeeds, whichever way the user moves.
+#[test]
+fn split_move_waits_for_the_save() {
+    let open = || Harness::route(json!({"mode": "split", "row": "r1"}));
+    let shown = |page: &Harness| page.model("$split-record")["title"].clone();
+    // Next.
+    let mut page = open();
+    let id = page.save("note", "Changed");
+    let effects = page.event("$split-pager", "next", json!({}));
+    assert!(!asks(&effects), "{effects:?}");
+    assert_eq!(shown(&page), "Item r1");
+    let effects = page.reply(&id, 200, saved("r1"));
+    assert!(!asks(&effects), "{effects:?}");
+    assert_eq!(shown(&page), "Item r2");
+    // It moved once: a later save moves nothing.
+    let id = page.save("note", "Again");
+    page.reply(&id, 200, saved("r2"));
+    assert_eq!(shown(&page), "Item r2");
+    // The last of two moves counts.
+    let id = page.save("note", "More");
+    page.event("$split-pager", "previous", json!({}));
+    page.event("page", "open", json!({"key": "r3"}));
+    page.reply(&id, 200, saved("r2"));
+    assert_eq!(shown(&page), "Item r3");
+    // The mode, and the address.
+    let mut page = open();
+    let id = page.save("note", "Changed");
+    let effects = page.event("page", "mode", json!({"mode": "table"}));
+    assert!(!asks(&effects) && page.find("$split").is_some());
+    page.reply(&id, 200, saved("r1"));
+    assert!(page.find("$split").is_none());
+    let mut page = open();
+    let id = page.save("note", "Changed");
+    let effects = page.address(json!({"mode": "split", "row": "r3"}));
+    assert!(!asks(&effects), "{effects:?}");
+    assert_eq!(queries(&effects), [json!({"mode": "split", "row": "r1"})]);
+    page.address(json!({"mode": "split", "row": "r1"}));
+    let effects = page.reply(&id, 200, saved("r1"));
+    assert_eq!(queries(&effects), [json!({"mode": "split", "row": "r3"})]);
+    assert_eq!(shown(&page), "Item r3");
+}
+
+/// P8/28 R8a, p8/30 R14: the step reaches the row the user stepped to, though the write took the
+/// saved record out of the list before its answer, and it turns the page after the save.
+#[test]
+fn split_step_after_a_save_finds_its_row() {
+    let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+    let id = page.save("note", "Changed");
+    page.event("$split-pager", "next", json!({}));
+    page.ids.remove(0);
+    let effects = page.send(
+        "the write is announced before it is answered",
+        json!({"kind": "realtime", "frame": {"type": "record.changed", "collection": "items",
+            "recordId": "r1"}}),
+    );
+    assert_eq!(reads(&effects, "/api/items").len(), 1, "{effects:?}");
+    assert_eq!(
+        page.model("$split-pager")["position"],
+        "blocks.recordPager.positionGone"
+    );
+    page.reply(&id, 200, saved("r1"));
+    assert_eq!(page.model("$split-record")["title"], "Item r2");
+    let mut page = Harness::new();
+    page.page_size = 2;
+    page.open(route_target(json!({"mode": "split", "row": "r2"})));
+    let id = page.save("note", "Changed");
+    page.event("$split-pager", "next", json!({}));
+    assert_eq!(page.model("$split-record")["title"], "Item r2");
+    page.reply(&id, 200, saved("r2"));
+    assert_eq!(page.model("$split-record")["title"], "Item r3");
+    assert_eq!(page.model("$split-pager")["position"], "3 of 3");
+    assert_eq!(page.model("$split-pager")["busy"], false);
+}
+
+/// P8/28 R8a: a refused save keeps the record. The field's error or the conflict dialog takes the
+/// place of the question; a refusal shown only as a toast asks.
+#[test]
+fn split_move_stops_at_a_refused_save() {
+    let start = |status: u16, body: Value| {
+        let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+        let id = page.save("note", "Changed");
+        page.event("$split-pager", "next", json!({}));
+        let effects = page.reply(&id, status, body);
+        assert_eq!(page.model("$split-record")["title"], "Item r1");
+        (page, effects)
+    };
+    let (mut page, effects) = start(422, refused());
+    assert!(!asks(&effects), "{effects:?}");
+    // The move is gone: a corrected save stays, and a new move asks about the refused edit.
+    let id = confirm_of(&page.event("$split-pager", "next", json!({})));
+    page.answer(&id, false);
+    let id = page.save("note", "Short");
+    page.reply(&id, 200, saved("r1"));
+    assert_eq!(page.model("$split-record")["title"], "Item r1");
+    let (_, effects) = start(
+        409,
+        json!({"errors": [{"status": "409", "code": "STALE_WRITE"}]}),
+    );
+    assert!(!asks(&effects), "{effects:?}");
+    let (mut page, effects) = start(
+        500,
+        json!({"errors": [{"status": "500", "code": "INTERNAL"}]}),
+    );
+    page.answer(&confirm_of(&effects), true);
+    assert_eq!(page.model("$split-record")["title"], "Item r2");
+}
+
+/// P8/28 R8a: only the value being saved waits; what is typed after it asks.
+#[test]
+fn split_typing_during_a_save_asks() {
+    let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+    page.save("note", "Changed");
+    page.event(
+        "$split-record",
+        "fieldChange",
+        json!({"field": "note", "value": "Changed more"}),
+    );
+    assert!(asks(&page.event("$split-pager", "next", json!({}))));
+}
+
 fn pending(extra: Value) -> Value {
     let mut pending = json!({"request": "apr_1", "submittedBy": "usr_2",
         "currentStep": "Manager review", "recallable": false, "cancellable": false,
@@ -615,6 +798,28 @@ fn write_fixtures() {
     write(
         "kn.record-list.split-route.json",
         "A split list's address (kn-dev spec p8/36 R26, R29): it opens with its record, another row in it is shown without a list read, unsaved work asks and holds the old address until the answer, an unreadable id is not found, and no row is nothing chosen.",
+        page,
+    );
+    let saving = || {
+        let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+        let id = page.save("note", "Changed");
+        page.event("$split-pager", "next", json!({}));
+        (page, id)
+    };
+    let (mut page, id) = saving();
+    page.reply(&id, 200, saved("r1"));
+    write(
+        "kn.record-list.split-save.json",
+        "Next while an inline edit saves (kn-dev spec p8/28 R8a): no question; the pane keeps its record until the save is answered, then shows the next one.",
+        page,
+    );
+    let (mut page, id) = saving();
+    page.reply(&id, 422, refused());
+    let id = confirm_of(&page.event("$split-pager", "next", json!({})));
+    page.answer(&id, true);
+    write(
+        "kn.record-list.split-save-refused.json",
+        "Next while an inline edit saves, and the save is refused (kn-dev spec p8/28 R8a): the pane stays and the field shows the error; Next again asks, and Discard goes on.",
         page,
     );
     let mut page = Harness::new();

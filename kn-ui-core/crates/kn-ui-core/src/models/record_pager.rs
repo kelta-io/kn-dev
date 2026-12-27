@@ -17,7 +17,7 @@
 //!   which a renderer draws as a link; a plain click sends `open`.
 //!
 //! Events: `next`, `previous` (a key press is the same event). A step that would drop unsaved work
-//! asks first (p8/28's guard, R14).
+//! asks first, or waits for the inline edit being saved (p8/28's guard, R8a; R14).
 
 use serde_json::{Map, Value};
 
@@ -323,13 +323,15 @@ fn select_row(controller: &mut Controller, io: &mut Io, node: &str, state: &str,
     controller.write_state(io, state, Value::from(id));
 }
 
-/// Goes to `position` in the list's order: a write within the page, else a page turn (R6, R7).
+/// Goes to `row` when the page holds it (the list may have been read again since the user stepped,
+/// R14), else to `position` in the list's order: a write within the page, else a page turn (R6, R7).
 pub(crate) fn go(
     controller: &mut Controller,
     io: &mut Io,
     env: &Env<'_>,
     node: &str,
     position: u64,
+    row: Option<&str>,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
     let Some(state) = entry_of(&props).map(str::to_owned) else {
@@ -338,6 +340,10 @@ pub(crate) fn go(
     let Some(list) = list_of(controller, &state) else {
         return;
     };
+    if let Some(index) = row.and_then(|row| list.find(row)) {
+        select_row(controller, io, node, &state, index);
+        return;
+    }
     let page = position / list.size + 1;
     #[allow(clippy::cast_possible_truncation)]
     let index = (position % list.size) as usize;
@@ -468,9 +474,12 @@ pub(crate) fn event(
         .map(|id| name_of_record(controller, &facts.list, id))
         .unwrap_or_default();
     if controller.selection_unsaved(state) {
-        controller.ask_step(io, asked, node, position);
+        let row = (0..facts.list.rows.len())
+            .find(|index| facts.list.global(*index) == position)
+            .map(|index| facts.list.rows[index].clone());
+        controller.ask_step(io, asked, state, node, (position, row));
     } else {
-        go(controller, io, env, node, position);
+        go(controller, io, env, node, position, None);
     }
     true
 }

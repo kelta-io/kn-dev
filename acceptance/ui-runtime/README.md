@@ -114,7 +114,7 @@ takes a record out of the queue and Next shows the one that moved up; Keep leave
 pane and Back returns to the row). Typechecked and listed, not yet run (no stack).
 
 The `P8.36` cases ([the Workbench's split list](../../specs/p8/36-workbench.md)) are in `tests/split-list.spec.ts` (filter, group and
-page beside the record; `row=` in the address; an unreadable id; the unsaved question; a record that leaves the list), with one
+page beside the record; `row=` in the address; an unreadable id; the unsaved question; an edit still being saved; a record that leaves the list), with one
 case each in `tests/list-views.spec.ts` (groups in option order), `tests/charts.spec.ts` (option labels) and
 `tests/nested-create.spec.ts` (the summary's line totals). They passed with the other
 `list-views`, `charts`, `record-pager`, `nested-create`, `drawer`, `list-selection` and `record-pages` cases on 2026-12-27 (81 of 81).

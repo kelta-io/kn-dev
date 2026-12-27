@@ -203,7 +203,7 @@ New Kelta Next suites: `acceptance/ui-runtime/tests/app-frame.spec.ts` (frame) a
 | R26 | `split-list.spec.ts › a link opens the list with its record`, `› an unreadable id shows not found`; fixture `kn.record-list.split-route.json` | suite, conformance |
 | R27 | kn-ui-core `split_is_not_offered_inside_a_split_or_drawer` | unit |
 | R28 | kn-ui-core `split_has_no_selection_column` | unit |
-| R29, R30 | `split-list.spec.ts › unsaved work asks before the next record and before a mode change`, `› a record that leaves the list stays until Next` | suite |
+| R29, R30 | `split-list.spec.ts › unsaved work asks before the next record and before a mode change`, `› a valid edit is saved and Next goes on`, `› a record that leaves the list stays until Next` | suite |
 | R31–R33, C7 | `approvals-ui.spec.ts › the strip shows who asked and why, and approves` (rewrites the badge case), `› a reader sees the strip with no buttons`; fixture `kn.record-detail.approval-strip.json`; `actions.test.tsx › a strip action is not in the menu too` | suite, conformance, unit |
 | R34–R36 | `Stat.test.tsx › plain has a caption and no frame`, `› the label is the one link`; fixture `kn.stat.caption.json`; browser baseline of a stat row | unit, conformance |
 | R37, R38, C4 | kn-ui-core `normalize::tests::labels_picklist_reference_boolean_and_null`; `charts.spec.ts › bars show option labels and a choice still writes the key` | unit, suite |
@@ -256,7 +256,8 @@ agent files. No change to what a caller may read or write.
   also do stays in the actions menu.
 - **R31, the standalone `RecordDetail`** (a host's own page, not a core-drawn view) keeps the badge.
 - **R39.** A stacked horizontal bar ends with its series' values joined by " · ".
-- **R29.** Leaving an inline field saves it, so in the generated page an edit is unsaved while its save is refused or still in flight.
+- **R29.** Leaving an inline field saves it, so in the generated page an edit is unsaved only once its save is refused. A move made while the save is in
+  flight waits for the answer and asks nothing when it succeeds (p8/28 R8a, added after PR 2).
 - **R42.** A block in `rail`, like one in `lines`, is not a form layout, so the generated fields stay (`core-views` `record.rs`). `summaryFields` and `rail` work in views and routes only; the standalone `RecordForm` has no side column. The card's test id is
   `form-summary-card`, since `form-summary` is the error summary.
 - **R45.** On the web Save and Cancel are a sticky bar; on Apple they are pinned in the screen's bottom safe area.

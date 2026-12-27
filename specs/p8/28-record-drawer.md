@@ -65,6 +65,7 @@ R21–R25 (`saved`).
 | R6 | A drawer closes by its close button, `Escape`, a click or tap outside it, the host's back gesture (R10) and, on a phone sheet, swipe down. All send `$close`. `Escape` goes to the innermost layer first (a menu, a picker, a peek, an inline editor), then the drawer. |
 | R7 | It is a modal dialog (WAI-ARIA dialog, `aria-modal`), named by `title`. Focus moves in on open and is trapped. Closing returns focus to the element that had it at open, or to the page heading when there is none (a deep link). |
 | R8 | **Unsaved work.** The core has one guard: input is unsaved when a form inside has a non-empty `dirty` set, an inline edit's value differs from the record's, or a line-grid row draft has changed fields. A user close (R6, R10) or R5's replacement then asks with the `confirm` effect (`blocks.unsaved.title` "Discard unsaved changes?", `.discard`, `.keep`; test id `unsaved`); Keep leaves the drawer and its values. A save, or a write or `closeDialog` by an authored action, never asks. |
+| R8a | **An edit that is being saved.** Leaving an inline field saves it, so the click that leaves the page's record also starts the save. While the only unsaved input a move would drop is an inline edit whose save is in flight, the move waits for the answer and nothing is asked. Success: the move goes on. A refusal shown at the field or as the conflict dialog: the move is dropped and the user stays there. Any other refusal (a toast): R8's question. A form's or grid row's changes, and text typed after the save started, ask at once. A later move takes the place of one that waits. |
 | R9 | At expanded and medium it slides from the inline end at `size`; at compact it is a full-height sheet with its own title bar and close button. The size class is the viewport's, since the drawer is above the page. |
 
 ### C. Address and Back
@@ -129,6 +130,7 @@ Decided 2026-12-21 on Craig's delegation.
 - **Q5.** Outside click closes, guarded by R8.
 - **Q6.** One unsaved-work guard in the core, introduced here and extended by p8/30 to selection changes.
 - **Q7.** History goes through the core's `routeQuery` (R13, R14), not renderer `pushState`: the router's location would go stale and the next list write would drop `panel`.
+- **Q9** (2026-12-27). A move waits for an inline save instead of asking (R8a); a refused save drops the move, since moving on would hide the error.
 - **Q8.** Drawers in slot-assigned views have no address: two sessions cannot share `panel`.
 
 ## 6. Test map
@@ -140,6 +142,7 @@ Decided 2026-12-21 on Craig's delegation.
 | R4, R4a | `acceptance/ui-runtime/tests/drawer.spec.ts › a row choice in a views list opens the record in a drawer`; fixture `render/models/kn.record-list.views-select.json` | suite, conformance |
 | R6, R7, R9 | `@kn/blocks` `Drawer.test.tsx › traps focus, returns it, escape and outside click close`; `drawer.spec.ts › compact draws a sheet` | unit, suite |
 | R8 | `dirty_drawer_asks_before_close` (form, inline edit, grid draft; save and action writes do not ask) in `controller/tests.rs` | unit |
+| R8a | `split_move_waits_for_the_save`, `split_step_after_a_save_finds_its_row`, `split_move_stops_at_a_refused_save`, `split_typing_during_a_save_asks` in `models/record_list_views/split_tests.rs`; `inline_edit_in_a_drawer_is_unsaved_work` in `models/record_actions/tests.rs`; fixtures `render/models/kn.record-list.split-save.json`, `kn.record-list.split-save-refused.json`; `split-list.spec.ts › a valid edit is saved and Next goes on` | unit, conformance, suite |
 | R10, R11, R13, R14, R14a | `drawer.spec.ts › back closes before leaving, deep link opens, bad panel ignored, list sort keeps panel, back with unsaved work asks`; `kn-shell` `router/effects.test.tsx › a panel change is the same page`; fixture `dialogs/drawer-route-query.json`; `ui-core` `host.test.ts` (push, pop, replace) | suite, unit, conformance |
 | R12 | `drawer.spec.ts › a deep link to an unreadable record shows not found` | suite |
 | R15–R19 | `create_related_opens_panel`, `assigned_form_stays_a_link`, `read_only_inert` in `models/record_actions/tests.rs`; `acceptance/ui-runtime/tests/record-actions.spec.ts › create related stays on the page and the list updates` | unit, suite |

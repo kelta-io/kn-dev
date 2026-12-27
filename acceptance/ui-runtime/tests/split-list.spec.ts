@@ -186,6 +186,35 @@ test.describe('P8.36 split list', forSlice('p8/36'), () => {
     expect(param(page, 'row'), 'the row goes with the mode').toBeNull();
   });
 
+  // R29, p8/28 R8a: the click that leaves the field saves it; the step waits for the answer, unasked.
+  test('a valid edit is saved and Next goes on', async ({ page, request }) => {
+    await signIn(page);
+    await page.goto(listPath(`?mode=split&sort=amount&row=${ids.Alpha}`));
+    // Hold the save on its way out, so Next always meets it in flight.
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`**/api/${collection.name}/${ids.Alpha}`, async (route) => {
+      if (route.request().method() === 'PATCH') await held;
+      await route.continue();
+    });
+    const sent = page.waitForRequest((call) => call.method() === 'PATCH');
+    const saved = page.waitForResponse((reply) => reply.request().method() === 'PATCH');
+    await pane(page).getByTestId('inline-field-title').first().click();
+    await pane(page).getByRole('textbox', { name: 'title' }).fill('Alpha 2');
+    await next(page).click();
+    await sent;
+    await expect(question(page)).toHaveCount(0);
+    await expect(position(page), 'the step waits').toHaveText('1 of 6');
+    release();
+    expect((await saved).status()).toBe(200);
+    await expect(position(page)).toHaveText('2 of 6');
+    await expect(pane(page).getByTestId('record-detail')).toContainText('Beta');
+    await expect(question(page)).toHaveCount(0);
+    await expect(row(page, 'Alpha 2')).toBeVisible();
+    const read = await api(request, 'GET', `/api/${collection.name}/${ids.Alpha}`);
+    expect(((read.body.data as Json).attributes as Json).title).toBe('Alpha 2');
+  });
+
   // R30: the record a write takes out of the filter stays shown until the user moves.
   test('a record that leaves the list stays until Next', async ({ page, request }) => {
     const filter = encodeURIComponent(JSON.stringify([{ field: 'stage', op: 'eq', value: 'open' }]));
