@@ -2,7 +2,7 @@
 //! through kn-identity's audit queue. The target is the app (`oauth-client`), `user` the user,
 //! the actor the user. None holds a token, a code or the request id.
 //!
-//! - `consent.granted`: an approval that adds a scope is written at once; one that adds nothing
+//! - `consent.granted`: an approval that adds a scope or a resource is written at once; one that adds nothing
 //!   is coalesced per (app, user) over `identity.connected-apps.audit-window-seconds`, with
 //!   `repeats`, so a `prompt=consent` loop cannot flood the log.
 //! - `consent.denied`: coalesced per (app, user) the same way.
@@ -117,12 +117,22 @@ pub struct Granted {
     pub user: Uuid,
     /// The stored scopes after the approval.
     pub scope: Vec<String>,
-    /// The scopes it added.
+    /// The scopes it added; never a resource (kn-dev spec p8/07 C15).
     pub added: Vec<String>,
     /// `prompt=consent` asked.
     pub prompted: bool,
     /// The resource approved (kn-dev spec p8/07 C15).
     pub resource: Option<String>,
+    /// Whether the approval added [`Self::resource`] to the stored consent: the entry is then
+    /// individual, which is how a reader tells it from a repeat.
+    pub resource_added: bool,
+}
+
+impl Granted {
+    /// Whether the approval added a scope or a resource, so it is never coalesced.
+    fn adds(&self) -> bool {
+        !self.added.is_empty() || self.resource_added
+    }
 }
 
 /// One denial.
@@ -216,8 +226,8 @@ pub fn subject_window_key(tenant: Uuid, event_type: &str, subject: &Subject, cli
     window_key(tenant, event_type, &[subject.key_part(client_id), user.as_bytes()])
 }
 
-/// Writes one approval in `tx`: at once when it added a scope, else as a repeat of the (app,
-/// user) window or its first event.
+/// Writes one approval in `tx`: at once when it added a scope or a resource, else as a repeat of
+/// the (app, user) window or its first event.
 ///
 /// # Errors
 ///
@@ -230,7 +240,7 @@ pub async fn observe_granted(
     granted: &Granted,
     window: Duration,
 ) -> kn_audit::Result<()> {
-    if !granted.added.is_empty() {
+    if granted.adds() {
         let event = granted_event(granted, None, None).client(client_of(ctx)).build()?;
         return staged.enqueue(queue, tx, event).await;
     }
@@ -390,6 +400,7 @@ pub fn closed(
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false),
                 resource,
+                resource_added: false,
             },
             Some(coalescing),
             Some(repeats),
@@ -427,7 +438,49 @@ mod tests {
             added: added.iter().map(|s| (*s).to_owned()).collect(),
             prompted: false,
             resource: None,
+            resource_added: false,
         }
+    }
+
+    /// The details of `event`, checked as core's audit writer checks them: against the catalog's
+    /// `detailsSchema`, values included.
+    fn stored_details(event_type: &str, event: AuditEventBuilder) -> serde_json::Value {
+        let schemas = kn_core::audit::DetailsSchemas::load().unwrap();
+        let event = event.build().unwrap();
+        let details = serde_json::from_str(event.payload().details.get()).unwrap();
+        assert!(schemas.accepts(event_type, &details), "{event_type} {details}");
+        details
+    }
+
+    /// Kn-dev spec p8/07 C15: the audit writer stores a resource approval. The resource is in
+    /// `resource`, never in `added`, and an approval that adds only a resource is an addition.
+    /// Every other consent decision fits its entry too.
+    #[test]
+    fn a_resource_approval_fits_the_catalog_schema() {
+        let (repeat, denied) = url_entries();
+        let first = Granted {
+            resource_added: true,
+            ..repeat.clone()
+        };
+        assert!(first.adds(), "a resource alone is an addition: never coalesced");
+        assert!(!repeat.adds(), "an approval that adds nothing is coalesced");
+        let details = stored_details(GRANTED, granted_event(&first, None, None));
+        assert_eq!(details["added"], serde_json::json!([]));
+        assert_eq!(details["resource"], RESOURCE);
+
+        let window = || {
+            Some(Coalescing::first(
+                Uuid::now_v7(),
+                "2026-12-27T00:00:00Z".to_owned(),
+                false,
+            ))
+        };
+        stored_details(GRANTED, granted_event(&repeat, window(), None));
+        stored_details(DENIED, denied_event(&denied, window(), None));
+
+        let scopes = granted(&["api"]);
+        assert!(scopes.adds());
+        stored_details(GRANTED, granted_event(&scopes, None, None));
     }
 
     /// C13: no entry holds a token, a code or a request id: only the app, the scopes and the
@@ -492,6 +545,7 @@ mod tests {
                 added: Vec::new(),
                 prompted: false,
                 resource: Some(RESOURCE.into()),
+                resource_added: false,
             },
             Denied {
                 subject,

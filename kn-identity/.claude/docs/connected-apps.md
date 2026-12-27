@@ -157,7 +157,9 @@ Metadata Document. Paths relative to `crates/kn-identity/src/`.
 | `metrics` | `kn_identity_client_documents_total{outcome}` (`ok`, `cached`, `fetch-failed`, `invalid`, `not-allowed`, `disabled`, `busy`), `kn_identity_client_document_fetch_seconds` | C16 |
 
 Audit: `consent.granted`, `.denied` and `.withdrawn` of a URL client carry `appId` null,
-`clientName`, `clientHost` and `resource` (`consent::audit::Subject::Url`). A URL client's token
+`clientName`, `clientHost` and `resource` (`consent::audit::Subject::Url`). A resource is never in
+`consent.granted`'s `added` (scopes only); an approval that adds one is never coalesced, so an entry with `resource` and
+no `coalescing` is the approval that added it. A URL client's token
 issue is not audited as `connected-app.token-issued`, whose details still require a `kca_` id.
 
 Operations:

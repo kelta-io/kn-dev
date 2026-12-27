@@ -187,9 +187,10 @@ function auditEventProblems(event, entry) {
   }
   const window = details?.coalescing
   const wrongPassword = details?.reason === 'wrong-password'
-  // kn-dev spec p5/09 C13: an approval that adds a scope is individual; one that adds none is
-  // coalesced per (app, user).
-  const repeatApproval = event.eventType === 'consent.granted' && (details?.added ?? []).length === 0
+  // kn-dev spec p5/09 C13, p8/07 C15: an approval that adds a scope or a resource is individual;
+  // one that adds nothing is coalesced per (app, user). `added` lists scopes only, so an individual
+  // approval with `resource` is one that added the resource.
+  const repeatApproval = event.eventType === 'consent.granted' && (details?.added ?? []).length === 0 && !(details?.resource && !window)
   const coalesced = (COALESCED.has(event.eventType) && !wrongPassword) || repeatApproval
   if (coalesced && !window) problems.push('a coalesced entry has details.coalescing')
   if (!coalesced && window) problems.push('this outcome is individual, never coalesced')

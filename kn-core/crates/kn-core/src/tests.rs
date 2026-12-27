@@ -399,4 +399,9 @@ fn consent_event_types_take_a_url_client() {
             assert!(!schemas.accepts(event, &details), "{event} {bad}");
         }
     }
+    // An approved resource is `resource`; `added` lists scopes only.
+    let granted = with(&url_client, json!({"added": [], "prompted": false}));
+    assert!(schemas.accepts("consent.granted", &granted));
+    let listed = with(&granted, json!({"added": [url_client["resource"]]}));
+    assert!(!schemas.accepts("consent.granted", &listed));
 }

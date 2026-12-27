@@ -22,6 +22,7 @@
 > - The page shows the publisher's host and the resource.
 > - `I/app-consents` 1.1.0 lists URL clients, with `clientName` and `resources`.
 > - The revoke reasons gain `client-not-allowed` and `resource-gone` (C12, C13).
+> - `consent.granted` (C13) gains `resource`. `added` stays scopes only, and an approval that adds a resource is never coalesced (p8/07 C15).
 
 Reference prefixes: A = `kelta-auth/src/main/java/io/kelta/auth`, AT =
 `kelta-auth/src/main/resources/templates`, M = `kelta-worker/src/main/resources/db/migration`.
