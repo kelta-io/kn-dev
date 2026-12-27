@@ -105,7 +105,7 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
       data: {
         type: 'list-views',
         attributes: {
-          name: `acc_p814_${Date.now()}`,
+          name: `acc-p814-${Date.now()}`,
           displayName: 'Compact',
           isDefault: true,
           columns: ['title', 'amount'],

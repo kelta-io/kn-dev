@@ -284,4 +284,66 @@ describe('RecordFormPage', () => {
     expect(screen.getByTestId('view-node-page')).toBeInTheDocument();
     expect(requests.filter((request) => request.path === '/api/lines')).toEqual([]);
   });
+
+  it.each([
+    ['create', '/x/new', '/x/new', {}, '0'],
+    ['edit', '/x/:id/edit', '/x/e1/edit', { id: { $route: 'id' } }, '6'],
+  ])('a derived field follows the live values on %s (kn-dev spec p8/16 R19)', async (_mode, path, at, id, start) => {
+    const formRow = {
+      ...row('x.form', path, {}),
+      target: {
+        kind: 'component' as const,
+        ref: 'kn.record-form',
+        params: { collection: 'events', routes: ROUTES, ...id },
+      },
+    };
+    const allowed = { canCreate: true, canRead: true, canEdit: true, canDelete: true };
+    renderShell(at, {
+      rows: [formRow],
+      objectPermissions: { events: allowed },
+      api: {
+        ...API,
+        'GET /api/field-types': () =>
+          list(
+            [
+              {
+                type: 'field-types',
+                id: 'DOUBLE',
+                attributes: { key: 'DOUBLE', renderer: 'number', storageType: 'float', companions: [] },
+                links: { self: `/${SLUG}/api/field-types/DOUBLE` },
+              },
+            ],
+            '/api/field-types',
+          ),
+        'GET /api/collection-definitions/events': () =>
+          jsonApi(200, {
+            data: {
+              type: 'collection-definitions',
+              id: 'events',
+              attributes: {
+                ...SCHEMA,
+                formulaTimeZone: 'UTC',
+                fields: [
+                  ...SCHEMA.fields,
+                  { name: 'quantity', type: 'DOUBLE' },
+                  { name: 'total', type: 'DOUBLE', readOnly: true, derive: { expression: 'quantity * 3' } },
+                ],
+              },
+              links: { self: `/${SLUG}/api/collection-definitions/events` },
+            },
+          }),
+        'GET /api/events/e1': () =>
+          jsonApi(200, {
+            data: { type: 'events', id: 'e1', attributes: { kind: 'one', quantity: 2, total: 6 } },
+          }),
+      },
+    });
+    const total = await screen.findByTestId('field-total');
+    expect(total).toHaveValue(start);
+    const quantity = screen.getByTestId('field-quantity');
+    const user = userEvent.setup();
+    await user.clear(quantity);
+    await user.type(quantity, '5');
+    await waitFor(() => expect(screen.getByTestId('field-total')).toHaveValue('15'));
+  });
 });

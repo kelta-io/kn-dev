@@ -166,18 +166,21 @@ export function RecordFormPage(props: PageProps): ReactNode {
   const [query] = useSearchParams();
   const id = text(props.id);
   const view = slots.page('form.page');
-  // Kn-dev spec p8/32 R4c: a create of a collection with `onCreate` related lists is the core's
-  // page, which draws their rows as drafts; the definition says which. A failed read falls to the
-  // standard form, which shows it.
-  const creates = collection !== null && routes !== null && id === null && view === null;
-  const definition = useCollectionDefinition(collection ?? '', { enabled: creates });
+  // The definition says when the form is the core's: a create of a collection with `onCreate`
+  // related lists, whose rows it draws as drafts (kn-dev spec p8/32 R4c), and a create or an edit of
+  // one with a derived field, whose live preview only the core has (p8/16 R19). A failed read falls
+  // to the standard form, which shows it.
+  const standalone = collection !== null && routes !== null && view === null;
+  const definition = useCollectionDefinition(collection ?? '', { enabled: standalone });
   if (collection === null || routes === null) {
     return <Misconfigured route={route} />;
   }
-  if (creates && definition.isPending) {
+  if (standalone && definition.isPending) {
     return <Loading />;
   }
-  const lines = creates && (definition.data?.relatedLists ?? []).some((entry) => entry.onCreate === true);
+  const lines = id === null && (definition.data?.relatedLists ?? []).some((entry) => entry.onCreate === true);
+  // A caller who may not read a source is served no expression (p8/16 R18): nothing to preview.
+  const derives = (definition.data?.fields ?? []).some((field) => typeof field.derive?.expression === 'string');
   // Kn-dev spec p8/23 R12: what a `create-related` link names, for a create.
   const startValues = id === null ? urlValues(query.get('values')) : undefined;
   const returnTo = id === null ? returnRecord(query.get('returnTo')) : undefined;
@@ -193,23 +196,23 @@ export function RecordFormPage(props: PageProps): ReactNode {
   );
   return (
     <RecordPageProvider routes={routes} sections={slots.sections}>
-      {lines ? (
-        <CreateWithLines />
-      ) : view === null ? (
-        standard
-      ) : (
+      {view !== null ? (
         <AssignedView name={view.name} area={view.area} notFound={standard} addressed />
+      ) : lines || derives ? (
+        <CoreRecordForm />
+      ) : (
+        standard
       )}
     </RecordPageProvider>
   );
 }
 
 /**
- * The create page with draft lines (kn-dev spec p8/32 R4c): the core's `kn.record-form` component
+ * The form page the core draws (kn-dev specs p8/32 R4c, p8/16 R19): its `kn.record-form` component
  * target with the row's `params` as props, the path's parameters and the address's query
  * (`values`, `returnTo`), as the apple renderer opens it.
  */
-function CreateWithLines(): ReactNode {
+function CoreRecordForm(): ReactNode {
   const route = useRouteName();
   const row = useCurrentRow();
   const pathParams = useParams();

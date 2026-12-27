@@ -573,6 +573,13 @@ fn money_digits_from_the_value() {
         show(formatted, json!({"amount": "12.50", "currency": "USD"}))["text"],
         json!("⟦currency:12.5|currency=USD|digits=2⟧")
     );
+    // Compact rounds as the host's compact form does (spec p8/14 R14): no digits are forced on it.
+    let compact = json!({"name": "price", "type": "MONEY",
+        "display": {"format": {"kind": "currency", "notation": "compact"}}});
+    assert_eq!(
+        show(compact, json!({"amount": "1234567.00", "currency": "EUR"}))["text"],
+        json!("⟦currency:1234567|currency=EUR|notation=compact⟧")
+    );
     // A number kind shows the amount alone, at its own digits.
     let number = json!({"name": "price", "type": "MONEY",
         "display": {"format": {"kind": "number", "currency": "EUR"}}});
@@ -727,6 +734,36 @@ fn rule_compiles_once_per_session() {
     assert_eq!(shown[3]["tone"], json!("success"));
     // `align: start` takes the number's alignment away.
     assert_eq!(shown[0].get("numeric"), None);
+}
+
+/// R22, R23 and spec p10/03 R16: a rule reads a money field as money, whose amount is `AMOUNT()`.
+#[test]
+fn a_rule_reads_a_money_amount() {
+    let schema = json!({"name": "deals", "fields": [{"name": "amount", "type": "MONEY"}]});
+    let field = json!({"name": "amount", "type": "MONEY", "display": {
+        "format": {"kind": "currency", "accounting": true},
+        "rules": [{"when": "AMOUNT(amount) < 0", "icon": "arrow-down", "tone": "danger"}]
+    }});
+    let cells = CellMemo::default();
+    let ruled = |amount: Value| {
+        let shown = displayed(
+            &field,
+            json!({"amount": amount}),
+            Some(&schema),
+            json!({}),
+            &cells,
+        );
+        (shown.get("icon").cloned(), shown.get("tone").cloned())
+    };
+    assert_eq!(
+        ruled(json!({"amount": "-10.00", "currency": "EUR"})),
+        (Some(json!("arrow-down")), Some(json!("danger")))
+    );
+    assert_eq!(
+        ruled(json!({"amount": "10.00", "currency": "EUR"})),
+        (None, None)
+    );
+    assert_eq!(ruled(Value::Null), (None, None));
 }
 
 /// R24: a narrower display replaces the field's member by member, `rules` whole.

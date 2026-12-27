@@ -48,5 +48,18 @@ test.describe('P8.16 derived values in forms', forSlice('p8/16'), () => {
     const id = String(((await response.json()) as { data: { id: string } }).data.id);
     const stored = await api(page.request, 'GET', `/api/${lines.name}/${id}`);
     expect((stored.body.data as { attributes: Record<string, unknown> }).attributes).toMatchObject({ listPrice: 12.5, netTotal: 37.5 });
+
+    // R19: an edit previews too, and leaves the derived fields to the server.
+    await form.gotoEdit(lines.name, id);
+    await expect(net).toHaveValue('37.5');
+    await form.fill('quantity', '4');
+    await expect(net).toHaveValue('50');
+    const patched = page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith(`/api/${lines.name}/${id}`));
+    await form.saveButton.click();
+    const patch = await patched;
+    expect(patch.status()).toBe(200);
+    expect((patch.request().postDataJSON() as { data: { attributes: Record<string, unknown> } }).data.attributes).toEqual({ quantity: 4 });
+    const edited = await api(page.request, 'GET', `/api/${lines.name}/${id}`);
+    expect((edited.body.data as { attributes: Record<string, unknown> }).attributes).toMatchObject({ listPrice: 12.5, netTotal: 50 });
   });
 });
