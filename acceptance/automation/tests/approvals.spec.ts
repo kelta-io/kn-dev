@@ -58,6 +58,7 @@ import {
   recall,
 } from '../support/approvals';
 import { forSlice } from '../support/slices';
+import { storedId, wire } from '../../support/wire';
 
 test.describe('P3.11 approvals', forSlice('p3/11'), () => {
   const scratches: Scratch[] = [];
@@ -603,8 +604,14 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
       expect(record.status, show(record)).toBe(201);
       const ours = await scratch(request);
       await process(request, ours, { steps: [step('Review', [{ user: await emailOf(request, admin) }])] });
-      expect((await submit(request, admin, ours, resourceOf(record).id)).status).toBe(404);
-      expect((await submit(request, admin, theirs, resourceOf(record).id)).status).toBe(404);
+      const foreignId = resourceOf(record).id;
+      const ownId = (await postRecord(request, admin, ours, { title: 'tenant A' })).id;
+      // The foreign collection prefix is invalid for ours. The same stored identity
+      // with our valid prefix must still be absent in tenant A.
+      expectError(await submit(request, admin, ours, foreignId), 400, 'INVALID_ID', '/data/relationships/record/data/id');
+      const foreignInOurs = wire(ownId.slice(0, 3), storedId(foreignId.slice(0, 3), foreignId));
+      expect((await submit(request, admin, ours, foreignInOurs)).status).toBe(404);
+      expect((await submit(request, admin, theirs, foreignId)).status).toBe(404);
     } finally {
       await dropScratch(request, other, theirs);
     }

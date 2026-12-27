@@ -151,8 +151,8 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await page.getByLabel(/^Display name/).fill('Acceptance designer flow');
       await page.getByLabel(/^Trigger/).selectOption('manual');
       await page.getByTestId('flow-new-create').click();
-      await expect(page).toHaveURL(/\/flows\/[0-9a-f-]{36}$/);
-      id = /\/flows\/([0-9a-f-]{36})$/.exec(page.url())?.[1] ?? null;
+      await expect(page).toHaveURL(/\/flows\/flw_[0-9A-Za-z]{22}$/);
+      id = /\/flows\/(flw_[0-9A-Za-z]{22})$/.exec(page.url())?.[1] ?? null;
       expect(id).not.toBeNull();
       await expect(page.getByTestId('flow-node-Done')).toHaveAttribute('data-start', 'true');
       const flow = await readFlow(request, id as string);

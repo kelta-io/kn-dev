@@ -43,6 +43,7 @@ import {
 import { removeTenantSetting, writeTenantSetting } from '../support/retention';
 import { forSlice, sliceBuilt } from '../support/slices';
 import { stepOf } from '../support/waits';
+import { storedId } from '../../support/wire';
 
 /** The pointer of a parameter of the task `Mail` in a flow save's body. */
 const MAIL_PARAMETERS = '/data/attributes/definition/states/Mail/parameters';
@@ -172,8 +173,9 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
 
     const logged = await messageIn(request, admin, id, ['SENT']);
     expect(logged.attributes).toMatchObject({ to, templateKey: key, source: 'flow', subject: 'Hi Ada' });
-    expect(relatedId(logged, 'flowRun'), 'the run that sent it').toBe(runId);
-    expect(relatedId(logged, 'sentBy'), "the run's actor").toBe(await ownId(request));
+    // The notify log still serves stored UUID linkage (p10/09 status); its filters take wire IDs.
+    expect(relatedId(logged, 'flowRun'), 'the run that sent it').toBe(storedId('frn', runId));
+    expect(relatedId(logged, 'sentBy'), "the run's actor").toBe(storedId('usr', await ownId(request)));
 
     const listed = await call(request, admin, 'GET', `${MESSAGES}?filter[flowRun]=${runId}`);
     expect(listed.status, show(listed)).toBe(200);
@@ -222,7 +224,7 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
     const output = outputOf(run) as { linked: { id: string }; unlinked: { id: string } };
 
     const linked = await message(request, admin, output.linked.id);
-    expect(linked.relationships?.record?.data).toEqual({ type: target.name, id: recordId });
+    expect(linked.relationships?.record?.data).toEqual({ type: target.name, id: storedId(recordId.slice(0, 3), recordId) });
     const unlinked = await message(request, admin, output.unlinked.id);
     expect(unlinked.relationships?.record?.data ?? null).toBeNull();
 
@@ -271,7 +273,7 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
       expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
 
       const logged = await message(request, admin, String(mailOutput(run).id));
-      expect(logged.relationships?.record?.data).toEqual({ type: target.name, id: recordId });
+      expect(logged.relationships?.record?.data).toEqual({ type: target.name, id: storedId(recordId.slice(0, 3), recordId) });
       expect((await waitForMail(request, to)).subject).toBe('Opened');
     });
   });
