@@ -7,7 +7,7 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { promisify } from "node:util";
-import { GATE_DIR } from "../lib/list.mjs";
+import { GATE_DIR, loadList } from "../lib/list.mjs";
 import { probeLine } from "../lib/run.mjs";
 import { tempDir } from "./helpers.mjs";
 import { wire } from "../../support/wire.ts";
@@ -80,6 +80,11 @@ describe("conformance.sh", () => {
     const parsed = result.stdout.split("\n").map(probeLine).filter(Boolean);
     assert.equal(parsed.filter((p) => p.outcome === "passed").length, want);
     assert.equal(parsed.length, want, "an INFO line is no case, and no SKIP line is printed");
+    for (const name of ["p4.yaml", "p5.yaml"]) {
+      const { list } = loadList(path.join(GATE_DIR, name));
+      const suite = list.suites.find((entry) => entry.id === "kn-conformance");
+      assert.equal(suite?.probes["conformance.sh"], want, `${name} must count the declared passes of all three targets`);
+    }
     assert.ok(!words(result.stdout).includes("SKIP"));
     assert.match(result.stdout, /^PASS {3}conformance-stub › auth\.valid$/m);
     assert.match(result.stdout, /^PASS {3}conformance-stub › version\.no-ui$/m);
