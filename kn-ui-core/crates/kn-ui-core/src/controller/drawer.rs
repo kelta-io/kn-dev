@@ -110,6 +110,12 @@ enum Waiting {
         list: String,
         leaving: crate::models::record_list_views::Leaving,
     },
+    /// Another inline edit of the detail block `detail`, whose open one holds unsaved text (p8/28
+    /// R8b): the shown field to open.
+    Edit {
+        detail: String,
+        shown: Value,
+    },
 }
 
 impl Controller {
@@ -525,6 +531,23 @@ impl Controller {
             });
             return;
         }
+        self.prompt_unsaved(io, title, waiting);
+    }
+
+    /// Asks before the inline edit `shown` of `detail` takes the place of the open one, whose text
+    /// is not saved (p8/28 R8b).
+    pub(crate) fn ask_next_edit(&mut self, io: &mut Io, open: String, detail: &str, shown: Value) {
+        self.prompt_unsaved(
+            io,
+            open,
+            Waiting::Edit {
+                detail: detail.to_owned(),
+                shown,
+            },
+        );
+    }
+
+    fn prompt_unsaved(&mut self, io: &mut Io, title: String, waiting: Waiting) {
         let prompt = object([
             ("testId", Value::from("unsaved")),
             ("title", Value::from("blocks.unsaved.title")),
@@ -574,6 +597,9 @@ impl Controller {
             }
             Waiting::Leave { list, leaving } => {
                 crate::models::record_list_views::left(self, io, env, &list, leaving);
+            }
+            Waiting::Edit { detail, shown } => {
+                crate::models::record_detail::open_edit(self, io, env, &detail, &shown);
             }
         }
     }

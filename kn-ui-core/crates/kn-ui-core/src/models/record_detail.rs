@@ -153,6 +153,7 @@ pub(crate) fn start(
         "recordError",
         "plain",
         "editing",
+        "next",
         "conflict",
         "deleting",
         "definedSets",
@@ -384,6 +385,7 @@ pub(crate) fn answered(
                 .filter(|body| body["data"].is_object())
                 .cloned()
             else {
+                controller.set_local(io, node, "next", Value::Null);
                 controller.set_local(io, node, "recordError", error_of(reply));
                 controller.set_local(io, node, "recordStatus", Value::from("error"));
                 return;
@@ -418,6 +420,7 @@ pub(crate) fn answered(
             // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
             record_actions::start(controller, io, env, node);
             related_record::settle(controller, io, env, node);
+            open_next(controller, io, env, node);
         }
         _ if approval_strip::owns(step) => {
             approval_strip::answered(controller, io, node, step, reply);
@@ -713,6 +716,105 @@ pub(crate) fn shown_field<'a>(
     Some(field)
 }
 
+/// Opens the inline edit of `shown` on the record as it is now, when the caller may still edit it.
+/// It takes the place of any other (kn-dev spec p8/28 R8b).
+pub(crate) fn open_edit(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    detail: &str,
+    shown: &Value,
+) {
+    let props = controller.block_props(detail).cloned().unwrap_or_default();
+    let (Some((schema, types)), Some(record)) = (
+        schema_types(controller, &props),
+        record_of(controller, detail),
+    ) else {
+        return;
+    };
+    let collection = collection_of(&props).unwrap_or_default();
+    if !(can_edit(env, &schema, collection, &record) && is_editable(shown, &schema, env, true)) {
+        return;
+    }
+    let name = name_of(shown);
+    let original = field_value(&record, name).cloned().unwrap_or(Value::Null);
+    let companions = companion_values(shown, companions_of(shown, &types), &record);
+    let control = to_control_value(
+        renderer_of(shown, &types),
+        &original,
+        &companions,
+        env.time_zone,
+    );
+    // A new edit starts with no search of an earlier one.
+    controller.set_local(io, detail, &format!("search:{name}"), Value::Null);
+    controller.set_local(
+        io,
+        detail,
+        "editing",
+        object([
+            ("field", Value::from(name)),
+            // Kept for the drawer's unsaved-work check (kn-dev spec p8/28 R8).
+            ("original", control.clone()),
+            ("value", control),
+            ("error", Value::Null),
+        ]),
+    );
+}
+
+/// The edit that waited for a save opens on the record read after it (kn-dev spec p8/28 R8b).
+fn open_next(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    if controller.block_busy(node, SAVE_STEP) {
+        return;
+    }
+    let Some(shown) = controller
+        .local(node, "next")
+        .filter(|next| next.is_object())
+        .cloned()
+    else {
+        return;
+    };
+    controller.set_local(io, node, "next", Value::Null);
+    open_edit(controller, io, env, node, &shown);
+}
+
+/// The messages of a refused inline save, for the one open field: its own first, then each other
+/// field's behind that field's label. A record-level pointer (`_record`, kn-dev spec p2/26) and a
+/// field the caller cannot read add the message alone.
+fn refusal_text(
+    schema: Option<&Value>,
+    env: &Env<'_>,
+    field: &str,
+    fields: &Map<String, Value>,
+    summary: Vec<String>,
+) -> String {
+    let texts = |messages: &Value| -> Vec<String> {
+        messages
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut messages = fields.get(field).map(texts).unwrap_or_default();
+    for (name, refused) in fields.iter().filter(|(name, _)| *name != field) {
+        let label = schema
+            .and_then(|schema| shown_field(schema, env, name, None, false))
+            .map(|field| field_label(&field));
+        messages.extend(texts(refused).into_iter().map(|text| match &label {
+            Some(label) => format!("{label}: {text}"),
+            None => text,
+        }));
+    }
+    messages.extend(summary);
+    if messages.is_empty() {
+        message(env, "blocks.error.title", &[])
+    } else {
+        messages.join(" ")
+    }
+}
+
 /// Inline-edit events, from the detail's own field list or a `kn.record-field` in its slots.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn field_event(
@@ -747,25 +849,33 @@ pub(crate) fn field_event(
         .cloned();
     match name {
         "editField" => {
-            let original = field_value(&record, &field_name)
-                .cloned()
-                .unwrap_or(Value::Null);
-            let companions = companion_values(shown, companions_of(shown, &types), &record);
-            let control = to_control_value(renderer, &original, &companions, env.time_zone);
-            // A new edit starts with no search of an earlier one.
-            controller.set_local(io, detail, &format!("search:{field_name}"), Value::Null);
-            controller.set_local(
-                io,
-                detail,
-                "editing",
-                object([
-                    ("field", Value::from(field_name)),
-                    // Kept for the drawer's unsaved-work check (kn-dev spec p8/28 R8).
-                    ("original", control.clone()),
-                    ("value", control),
-                    ("error", Value::Null),
-                ]),
-            );
+            // The field already open keeps what was typed, and the conflict dialog comes first.
+            if editing.is_some() || controller.local(detail, "conflict") == Some(&Value::Bool(true))
+            {
+                return true;
+            }
+            // One edit is open at a time (kn-dev spec p8/28 R8b): during a save the next one waits
+            // for the answer, and typed text is never dropped unasked.
+            if controller.block_busy(detail, SAVE_STEP)
+                || controller
+                    .local(detail, "next")
+                    .is_some_and(Value::is_object)
+            {
+                controller.set_local(io, detail, "next", shown.clone());
+                return true;
+            }
+            let open = controller
+                .local(detail, "editing")
+                .filter(|open| open["value"] != open["original"])
+                .and_then(|open| str_of(open, "field"))
+                .map(|open| {
+                    shown_field(&schema, env, open, None, false)
+                        .map_or_else(|| open.to_owned(), |field| field_label(&field))
+                });
+            match open {
+                Some(open) => controller.ask_next_edit(io, open, detail, shown.clone()),
+                None => open_edit(controller, io, env, detail, shown),
+            }
         }
         "fieldChange" => {
             if let Some(mut editing) = editing {
@@ -906,6 +1016,8 @@ fn save_answered(
         controller.inline_save_answered(io, env, node, false);
         return;
     }
+    // The refused edit stays, so the one that waited for it does not open.
+    controller.set_local(io, node, "next", Value::Null);
     let field = str_of(&editing, "field").unwrap_or_default().to_owned();
     let error = record_write::save_error(reply);
     // Shown at the field or as the conflict dialog: a held move is dropped (p8/28 R8a).
@@ -913,19 +1025,9 @@ fn save_answered(
     match error {
         SaveError::Stale => controller.set_local(io, node, "conflict", Value::Bool(true)),
         SaveError::Fields { fields, summary } => {
-            let mut messages: Vec<String> = fields[&field]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect();
-            messages.extend(summary);
-            editing["error"] = Value::from(if messages.is_empty() {
-                message(env, "blocks.error.title", &[])
-            } else {
-                messages.join(" ")
-            });
+            let schema = schema_types(controller, props).map(|(schema, _)| schema);
+            editing["error"] =
+                Value::from(refusal_text(schema.as_ref(), env, &field, &fields, summary));
             controller.set_local(io, node, "editing", editing);
         }
         SaveError::ReadOnly | SaveError::Other(_) => {

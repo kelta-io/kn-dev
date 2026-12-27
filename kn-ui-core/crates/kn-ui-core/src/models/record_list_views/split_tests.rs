@@ -760,7 +760,7 @@ fn approval_strip_holds_the_decision() {
     assert_eq!(model["approval"]["actions"], json!([]));
 }
 
-/// `KN_WRITE_SPLIT_FIXTURES=1` writes the inputs of the three fixtures from these runs;
+/// `KN_WRITE_SPLIT_FIXTURES=1` writes the inputs of these fixtures from these runs;
 /// `KN_WRITE_CORE_FIXTURES=1 KN_FIXTURE=…` then records what the core answers.
 #[test]
 fn write_fixtures() {
@@ -822,6 +822,23 @@ fn write_fixtures() {
         "Next while an inline edit saves, and the save is refused (kn-dev spec p8/28 R8a): the pane stays and the field shows the error; Next again asks, and Discard goes on.",
         page,
     );
+    let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+    let id = page.save("city", "Oslo");
+    page.event("$split-record", "editField", json!({"field": "amount"}));
+    let errors = [("/data/attributes/due", "Must be later")];
+    page.reply(&id, 422, refusal("VALIDATION_RULE_FAILED", &errors));
+    let id = page.save("city", "Oslo");
+    page.event("$split-record", "editField", json!({"field": "amount"}));
+    page.reply(&id, 200, saved("r1"));
+    page.edit("amount", "abc");
+    page.event("$split-record", "commitField", json!({"field": "amount"}));
+    let id = confirm_of(&page.event("$split-record", "editField", json!({"field": "note"})));
+    page.answer(&id, true);
+    write(
+        "kn.record-list.split-edits.json",
+        "One inline edit at a time (kn-dev spec p8/28 R8b): a refusal about another field shows at the open one, and the field opened meanwhile does not take its place; opened during a save that succeeds, it opens on the record read again; text the field refuses asks before another edit.",
+        page,
+    );
     let mut page = Harness::new();
     page.approval = Some(pending(json!({"assignment": "aas_1", "cancellable": true})));
     page.open(json!({"component": {"key": "kn.record-detail", "props": {
@@ -840,4 +857,157 @@ fn write_fixtures() {
         "The approval strip (kn-dev spec p8/36 R31–R33): what waits, who asked, when and why; Reject and Approve for the approver, out of the menu; Recall for a submitter; and nothing once no request is pending.",
         page,
     );
+}
+
+/// The open inline editor of the pane: `(field, value, error)`.
+fn editor(page: &Harness) -> Option<(String, Value, Value)> {
+    fn walk(value: &Value) -> Option<(String, Value, Value)> {
+        match value {
+            Value::Object(map) => {
+                if let (Some(Value::String(field)), Some(editing)) = (
+                    map.get("field"),
+                    map.get("editing").filter(|editing| editing.is_object()),
+                ) {
+                    return Some((
+                        field.clone(),
+                        editing["value"].clone(),
+                        editing["error"].clone(),
+                    ));
+                }
+                map.values().find_map(walk)
+            }
+            Value::Array(items) => items.iter().find_map(walk),
+            _ => None,
+        }
+    }
+    walk(&page.model("$split-record"))
+}
+
+fn refusal(code: &str, errors: &[(&str, &str)]) -> Value {
+    let errors: Vec<Value> = errors
+        .iter()
+        .map(|(pointer, detail)| {
+            json!({"status": "422", "code": code, "detail": detail,
+                "source": {"pointer": pointer}})
+        })
+        .collect();
+    json!({"errors": errors})
+}
+
+/// P8/28 R8b: a refusal always shows at the open field, whichever field or record it names, and
+/// the block goes on working.
+#[test]
+fn inline_refusal_of_another_field_shows_at_the_open_one() {
+    let open = || Harness::route(json!({"mode": "split", "row": "r1"}));
+    for (errors, shown) in [
+        (vec![("/data/attributes/city", "Too long")], "Too long"),
+        // A rule whose `errorField` is another field.
+        (
+            vec![("/data/attributes/due", "Must be later")],
+            "Due: Must be later",
+        ),
+        // A rule with no `errorField` (p2/26 C2), and a field the caller does not know.
+        (vec![("/data/attributes/_record", "Not now")], "Not now"),
+        (vec![("/data/attributes/hidden", "Not this")], "Not this"),
+        // The open field's own message comes first.
+        (
+            vec![
+                ("/data/attributes/amount", "Too high"),
+                ("/data/attributes/city", "Too long"),
+            ],
+            "Too long Amount: Too high",
+        ),
+    ] {
+        let mut page = open();
+        let id = page.save("city", "Oslo");
+        page.reply(&id, 422, refusal("VALIDATION_RULE_FAILED", &errors));
+        assert_eq!(
+            editor(&page),
+            Some(("city".to_owned(), json!("Oslo"), json!(shown))),
+            "{errors:?}"
+        );
+        // The editor still answers.
+        page.event("$split-record", "cancelField", json!({"field": "city"}));
+        assert_eq!(editor(&page), None);
+    }
+}
+
+/// P8/28 R8b: a field opened while another saves waits for the answer, and opens on the record
+/// read after it. The last one asked for counts.
+#[test]
+fn inline_edit_opened_during_a_save_waits() {
+    let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+    let id = page.save("note", "Changed");
+    page.event("$split-record", "editField", json!({"field": "amount"}));
+    let effects = page.event("$split-record", "editField", json!({"field": "city"}));
+    assert!(!asks(&effects), "{effects:?}");
+    assert_eq!(editor(&page).map(|open| open.0).as_deref(), Some("note"));
+    let effects = page.reply(&id, 200, saved("r1"));
+    assert_eq!(reads(&effects, "/api/items/r1").len(), 1, "{effects:?}");
+    assert_eq!(
+        editor(&page),
+        Some(("city".to_owned(), json!("Lund"), Value::Null))
+    );
+    // It waited once: a later save opens nothing.
+    page.event("$split-record", "cancelField", json!({"field": "city"}));
+    let id = page.save("note", "Again");
+    page.reply(&id, 200, saved("r1"));
+    assert_eq!(editor(&page), None);
+}
+
+/// P8/28 R8b: a refused save keeps its own editor and text; the waiting edit does not open, then
+/// or after a later save.
+#[test]
+fn inline_refusal_keeps_its_editor_over_the_waiting_one() {
+    for (status, body) in [
+        (422, refused()),
+        (
+            500,
+            json!({"errors": [{"status": "500", "detail": "Down"}]}),
+        ),
+    ] {
+        let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+        let id = page.save("note", "Changed");
+        page.event("$split-record", "editField", json!({"field": "city"}));
+        page.reply(&id, status, body);
+        let (field, value, _) = editor(&page).expect("the refused edit stays");
+        assert_eq!((field.as_str(), value), ("note", json!("Changed")));
+        let effects = page.event("$split-record", "commitField", json!({"field": "note"}));
+        let id = effects
+            .iter()
+            .find(|effect| effect["method"] == "PATCH")
+            .expect("a second save")["id"]
+            .as_str()
+            .expect("an id")
+            .to_owned();
+        page.reply(&id, 200, saved("r1"));
+        assert_eq!(editor(&page), None);
+    }
+}
+
+/// P8/28 R8b: text the field refuses is not dropped by opening another field: the user is asked.
+#[test]
+fn inline_text_not_saved_asks_before_another_edit() {
+    let mut page = Harness::route(json!({"mode": "split", "row": "r1"}));
+    page.edit("amount", "abc");
+    page.event("$split-record", "commitField", json!({"field": "amount"}));
+    // The open field again changes nothing.
+    page.event("$split-record", "editField", json!({"field": "amount"}));
+    let kept = editor(&page).expect("the editor");
+    assert_eq!((kept.0.as_str(), &kept.1), ("amount", &json!("abc")));
+    let effects = page.event("$split-record", "editField", json!({"field": "city"}));
+    let question = confirm_of(&effects);
+    assert_eq!(editor(&page), Some(kept.clone()));
+    page.answer(&question, false);
+    assert_eq!(editor(&page), Some(kept));
+    let effects = page.event("$split-record", "editField", json!({"field": "city"}));
+    page.answer(&confirm_of(&effects), true);
+    assert_eq!(
+        editor(&page),
+        Some(("city".to_owned(), json!("Lund"), Value::Null))
+    );
+    // An edit with no change gives way at once.
+    let effects = page.event("$split-record", "editField", json!({"field": "note"}));
+    assert!(!asks(&effects), "{effects:?}");
+    assert_eq!(editor(&page).map(|open| open.0).as_deref(), Some("note"));
 }
