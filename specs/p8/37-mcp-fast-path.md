@@ -1,0 +1,237 @@
+# P8.37 — MCP fast path: narrow reads, a catalog cache, one-call views and compact schemas (security)
+
+> **Status:** ⚪ Draft. **Security slice**: it touches kn-mcp's crates, `modules/kn-mcp/`,
+> `schemas/mcp/`, `ui/mcp-view/`, `@kn/mcp-view` and `core-authz`, so the code PR waits for Craig's
+> review (CLAUDE.md rule 10).
+> **Repos (directories of the kn-dev monorepo):** `kn-mcp/` (`transport.rs`, `catalog.rs`,
+> `automation.rs`, `operations.rs`, `view.rs`, `tools.rs`, `settings.rs`, `wiring.rs`,
+> `metrics.rs`, new `cache.rs` and `open.rs`), `kn-core/` (`core-authz` `collections.rs`,
+> `core-metadata` `collection_schema.rs`), `kn-sdk-rust/` (`kn-module` `client.rs`),
+> `kn-protocol/` (§7), `kn-sdk-web/` (`packages/mcp-view`), `acceptance/` ·
+> **Extractor session:** the session that adds this file · **Implementer session:** a different
+> session
+> **Reference:** none in today's Kelta. Amends p5/14 C8 and C11, p5/16 C10, p8/08 R16a and p8/21 C2.
+
+## 0. Why now
+
+A person's own agent, over MCP, is becoming the main way into Kelta. Six read-only calls were timed
+one after another on staging (2026-12-27, one user, a tenant of 134 collections, little data):
+
+| Where the 16.7 s went | Time | Share |
+|---|---|---|
+| The model, between calls | 10.6 s | 63% |
+| Outside kn-mcp (client, network, edge, core's proxy) | 3.0 s | 18% |
+| **kn-mcp re-reading the caller's catalog** | **2.7 s** | **16%** |
+| The read that answers the question | 0.3 s | 2% |
+| The rest of kn-mcp | 0.1 s | 1% |
+
+Inside kn-mcp, about nine tenths of the time is the catalog. Per call:
+
+| Call | In kn-mcp | Catalog | The answer |
+|---|---|---|---|
+| `aggregate_records`, `list_approvals`, `search` (whole catalog) | 777–881 ms | 717–749 ms | 31–131 ms |
+| `describe_collection`, `list_records`, `get_record` (narrow, p5/14 C11) | 206–237 ms | 166–171 ms | 29–56 ms |
+
+Four causes, one per part of this slice:
+
+1. **Most tools read everything.** Only six tools read narrowly. The others send up to six reads, one
+   after another. The largest, `collection-definitions`, takes 424–464 ms because core loads every
+   field of every collection. Most tools use only the collections' names.
+2. **Nothing is remembered.** The next call reads it all again. Four parallel aggregates took
+   1.13–1.22 s each, against about 0.8 s alone.
+3. **A view needs many round trips.** Each source is its own `view_request`, at most four at a time,
+   and each re-reads the definitions and the permissions. A 12-source view is about 36 platform
+   requests (p8/08 R16a). By estimate, not measurement, it takes 3–4 s to fill.
+4. **`describe_collection` says everything twice.** One 39-field collection answered 35.3 KB of
+   JSON: `fields` 21.6 KB (10.1 KB of it operator lists) and `schema` 10.8 KB. The model's step
+   after it took 4.5 s, against about 1.5 s after the other calls (one sample).
+
+**What this slice can and cannot do.** It removes most of the 2.7 s, shortens the wait for a view, and
+gives the model less to read. It does not remove the model's own time between calls or the 3.0 s
+outside kn-mcp (§4).
+
+## 1. Scope
+
+Inventory rows: `mcp.transport`, `mcp.user-record-tools`, `mcp.operation-tools`,
+`mcp.user-automation-tools`, `mcp.user-search-tools`, `mcp.view-app` (each amended).
+
+Each MCP call reads only the parts of the catalog it needs, and reads them together. kn-mcp keeps those
+parts per delegated token until a broadcast says they changed. A view's first reads travel in one host
+call. `describe_collection` answers a compact schema unless asked for all of it. No gate suite moves.
+
+**Targets.** Measured at kn-mcp on the fixture of core's `request_cpu.rs` (160 collections of 40
+fields), in a release build:
+
+| What | Today (staging) | Target, warm | Target, cold |
+|---|---|---|---|
+| Catalog part of any `tools/call` | 166–749 ms | p95 ≤ 5 ms | p95 ≤ 200 ms |
+| `tools/list` (always cold, R8) | p50 about 1.0 s | — | p95 ≤ 400 ms |
+| `view_open`, 12 sources, in kn-mcp | not measured | p95 ≤ 500 ms | p95 ≤ 800 ms |
+| `describe_collection`, a 40-field collection | 35 KB | ≤ 12 KB | ≤ 12 KB |
+
+The implementer records the results, and one staging repeat of §0's six calls, in §9. These are
+evidence for the review, not CI assertions: only R20's sizes and the read counts of R1–R13 are tested.
+
+## 2. Behavior to keep
+
+### Narrow reads
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | **Parts.** kn-mcp's catalog is made of parts, each read on its own: **index** (the readable collections' `name`, `displayName`, `systemCollection`), **permissions** (`GET /api/me/permissions`), **definition(c)** (one collection's `schema`), **summary** (the index with `description` and `schemaHash`), **me** (`GET /api/me`), **flows** (`launchable-flows`), **actions** (`module-actions`) and **config types**. | `catalog.rs` `read_definitions_and_permissions`, `automation.rs` `read` |
+| R2 | **A call reads its tool's parts and no other.** Every tool reads the index and the permissions, plus:<br>• `create_record`, `update_record`, `seed_records`: definition(c), for the types of its references;<br>• `list_collections` and `kn://collections`: summary;<br>• `list_approvals`: me;<br>• `run_flow`, `describe_flow`, `list_flow_runs`: flows; the other flow-run tools: nothing more;<br>• a module-action tool: actions;<br>• config tools, `seed_records` included: config types;<br>• `show_view`, `show_record`, `view_open`: the definitions of the collections the view names (R3);<br>• `list_records`, `get_record`, `delete_record`, `describe_collection`, `view_request`, `search`, `submit_for_approval`, `describe_view_components` and every operation tool: nothing more.<br>The table is one closed `match` over the tool. A tool with no arm does not compile or fails a unit test. | `transport.rs` `NARROW_TOOLS`, `catalogs`; `tools.rs` `linkage`; `config_tools.rs` `references_of` |
+| R3 | **A view's definitions.** The collections are those of `core_views::record::record_collections`, read with one `filter[name][in]`. When the check of the definition (p8/08 R3, p8/10 R11) then finds a problem, the reference targets of those collections are read once and the check runs again. If problems remain, every definition is read and the check runs a last time, so a refusal carries the same codes and pointers as today. | `view.rs` `ViewCatalog::of` |
+| R4 | **Parts are read together.** The parts a call needs that are not in the cache are sent concurrently. One exception: config types are read only once the permissions show `VIEW_SETUP`, as today. The call fails, or drops the tools of the failed part, by today's rule for that part: a failed actions read leaves only the action tools out, and p9/06 R54 holds below the root. | `catalog.rs` `Catalog::read` |
+| R5 | **The same answer.** For one caller and one state of the tenant, every tool's listing, admission, refusal (code, pointer, the names in an enum error) and result are the same as with the whole catalog, except where §3 says otherwise. `max-operation-tools` cuts the same tools, since the gates need only the index and the permissions. | p5/14 C11, p8/05 C4, C7 |
+| R6 | **Core's index read.** `GET /api/collection-definitions` whose `fields[collection-definitions]` is a subset of `name`, `displayName`, `systemCollection`, and which has no `include`, answers from the active `collections` rows alone. It reads no field, user definition, reference or related list and builds no schema. Its document (resources, order, paging, `meta`, links) equals the same request answered the long way, for a root caller, a caller below the root and a delegated caller. The authorization decision before the read does not change. | `core-authz` `collections.rs` `definitions_once`; `core-metadata` `collection_schema.rs` `active_collections` |
+
+### The catalog cache
+
+| # | Rule | Reference |
+|---|---|---|
+| R7 | **What is kept.** Each kn-mcp process keeps the parts of R1, built into kn-mcp's own types, in memory. It keeps no record, search result, approval, saved view, view definition, token, or failed or partial read. | p5/14 C8 (amended by C1) |
+| R8 | **`tools/list` always reads.** It never answers from the cache. It reads its parts afresh and stores them, so a list is as current as today and the calls after it are warm. | p5/14 C11; `mcp.spec.ts › a collection created a moment ago is in the next catalog` |
+| R9 | **The key is the authority.** An entry's key is the SHA-256 of the call's delegated token, the tenant id and the install settings that shape a part (`max-collections`, `max-flows`, `max-action-tools`). The user id and the org node are stored beside it for R11. Two callers, installs, org assignments or credentials with different tokens never share an entry, and a renewed token starts a new one. kn-module gives kn-mcp the digest only, never the token. | p5/01 C10; p8/21 C2 |
+| R10 | **Only a fresh read refuses.** When a cached part would make a call unknown, not listed, outside an enum or name an unknown reference field, kn-mcp reads the call's parts afresh, stores them and decides again. So an agent that has just made a collection or been granted a permission can use it at once, on any replica. | rule 3: read-after-write only beside the broadcast |
+| R11 | **Broadcasts drop entries.** kn-mcp follows `KN_CONFIG` and `KN_INVAL` and drops:<br>• on `authz-generations`: every entry of the tenant (profiles, grants, permissions, collections, fields, picklists and module routes all advance this revision in the writing transaction);<br>• on `tenant-modules`: every entry of the tenant; on `module-versions`: every actions part;<br>• on `flows`: the tenant's flows parts;<br>• on `kn.inval.principal.<userId>`: that user's entries; on `kn.inval.org-node.<nodeId>`: every entry of the tenant;<br>• on `kn.config.reload`, a platform event of any followed name, or an event it cannot read: everything.<br>Entries change nowhere else, except where R8 and R10 store a fresh read. | `core-events` `authz.rs`; `core-org-tree` `node_events.rs`; `core-identity-data` `users.rs` |
+| R12 | **No broadcast, no cache.** Until both subscriptions are synchronized, and from an observed disconnect or gap until they are again, kn-mcp drops everything, reads as if the cache were off and stores nothing. It keeps serving: a lost NATS makes kn-mcp slower, not unavailable. | `kn-nats` `config.rs` `with_invalidation`, `with_resynchronized` |
+| R13 | **A race never stores an old part.** A read notes the tenant's and the user's drop counters before it is sent and stores its part only if neither has moved. Concurrent reads of the same part under the same key join one read, but a call never joins a read that was sent before a drop it should see. If the joined read fails or its caller leaves, the others get its error or one of them reads again. | new |
+| R14 | **Bounds.** An entry is used for at most `mcp.catalog-cache-max-age-seconds` after its oldest part was read. All entries together hold at most `mcp.catalog-cache-max-bytes`, the least recently used leaving first. A part larger than a quarter of that is not stored. 0 for either turns the cache off. | p8/21 §0: kn-mcp was OOM-killed twice |
+| R15 | **A stale entry never widens access.** Every platform read and write still goes to core with the caller's token, and core decides it on current state. Until the drop arrives, the most a stale entry can do is send a request that core refuses, list a name the caller could read a moment ago, or draw a view with old permission flags. | p5/01 C11; `core-authz` `caller.rs` `at_least` |
+
+### One-call views
+
+| # | Rule | Reference |
+|---|---|---|
+| R16 | **`view_open`.** A new tool, listed where `view_request` is and with the same app-only `visibility`, does the first reads of a view in one call. Its input is the view result's `definition`, `params`, `routes` and `origin`, and the View's `context`: `now`, `timeZone`, `locale`, `sizeClass`, `weekStart`. kn-mcp checks the definition as `show_view`, `show_record` or a draft would for that `origin`. A problem is `INVALID_ARGUMENT` and reads nothing. Permissions come from kn-mcp's own catalog, never from the input. | p8/08 R1, R13; p8/10 R11 |
+| R17 | **The core runs in kn-mcp.** kn-mcp opens a read-only `kn-ui-core` session with the View's catalog, settings defaults and context. It sends the session's `http` effects, feeds the answers back, sends the effects that follow, and so on until the core asks for nothing more or a bound is met. The session is then dropped, and nothing outlives the call. Only `GET` effects are sent. Every other effect is ignored. | p2/46; p8/10 R14 |
+| R18 | **The same admission.** Each read passes p8/08 R14's checks, in their order, with the caller's catalog, and is sent as R15 there. A refused read is recorded as the `403` the relay would have given. `view_open` can read nothing that `view_request` cannot. | `view.rs` `admit`, `relay_inner` |
+| R19 | **The answer.** The result is `{contractVersion, answers, complete}`. Each answer is `{path, query, status, headers, body}`, with the path and ordered query exactly as the core asked. `complete` is false when a bound stopped it:<br>• `max-view-open-reads` reads;<br>• `view-open-wait-ms` since the call began;<br>• the route's deadline less 2 s;<br>• `max-result-bytes`: the answer that would pass it is left out and no more reads are sent.<br>Reads still running at the bound are cancelled and left out. Reads run at most `max-view-relays-in-flight` at a time. The call holds one p8/21 slot. A `401`, `429` or `503` answer is left out, so the View's own relay meets it. | p8/21 R3, R6, R8 |
+| R19a | **The View uses it once.** On its first open the View sends `view_open` while it compiles its core. That session's reads wait for the result. A read equal to an answer (path and ordered query) takes that answer, once. Every other read, and every read after the first open settles (a refresh, a re-open, a page or filter change), goes through `view_request`. The View opens its core with the same `now` it sent. | `host.ts` `RelayGate`; p8/21 R1–R5 |
+| R19b | **It can only help.** If `view_open` is unknown (an older kn-mcp), refused, failed, or not answered within `view-open-wait-ms` plus 1 s, the waiting reads go through `view_request` as today. The person sees no error from it. | p8/08 R11 |
+| R19c | **Record data stays out of the conversation.** `show_view` and `show_record` results do not change: they hold no record data. `view_open`'s text content is one fixed sentence, and its data is only in `structuredContent`, as `view_request`'s is. | p8/08 R4, R16 |
+
+### Compact schemas
+
+| # | Rule | Reference |
+|---|---|---|
+| R20 | **Compact by default.** `describe_collection {collection}` answers one JSON object: `name`, `displayName`, `displayField`, `schemaHash`, `schema`, `operators`, `relatedLists`. `schema` is the served JSON Schema without `x-kn-operators`. `operators` maps each field type present to its operator names, and a field whose operators differ from its type's has its own entry under its name. For the fixture's 40-field collection the result is at most 12 KB and at most 40% of the full one. | `kn-core` `collection_schema.rs`; §0 |
+| R21 | **Nothing an agent needs is lost.** A property keeps every member `kn://docs/collections` explains. When a field has one of these and the served schema does not say it, the property gains it: `derive`, `applicableWhen`, `deprecated: true`. A label is in `title`. Hidden fields stay hidden: the compact form is built from the caller's own answer and adds nothing to it. | `kn-mcp/docs/agents/collections.md` |
+| R22 | **All of it on request.** `describe_collection {collection, detail: "full"}` answers today's document unchanged, and so does the resource `kn://collections/{name}`. | p5/14 C12, C15 |
+| R23 | **Long name lists are not repeated in every tool.** When a tool's `collection` enum would hold more than `max-listed-collection-names` names, `tools/list` gives that argument as a string whose description says that `list_collections` names them. The call is checked against the same names as before, and a wrong name is the same `INVALID_ARGUMENT` that lists them. | p5/14 C12; p8/05 C4 |
+
+### Telemetry
+
+| # | Rule | Reference |
+|---|---|---|
+| R24 | **Where the time goes.** kn-mcp records, with closed labels and no tenant, user, collection or token:<br>• `kn_mcp_call_phase_duration_seconds{phase}`, phase `catalog`, `platform` or `render`;<br>• `kn_mcp_catalog_cache_total{part, outcome}`, outcome `hit`, `miss`, `joined`, `bypass` or `recheck`;<br>• the gauge `kn_mcp_catalog_cache_bytes`;<br>• `kn_mcp_view_opens_total{outcome}`, outcome `complete`, `partial`, `refused` or `failed`.<br>The log line `mcp catalog read` stays and gains `parts` and `cached`. | p5/14 C19 |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | p5/14 C8 and C11 ("nothing is kept after the request", "with no cache"), p8/08 R16a and p8/21 C2 are amended by R7–R15. kn-mcp still needs no session and no sticky routing: any replica answers any call. | no | p8/21 named the two conditions for a cache, a rule-3 broadcast and a key that is safe across delegated tokens. R9 and R11 meet them |
+| C2 | p5/16 C10's "the catalog is rebuilt first, so a lost tool is unknown" becomes: a lost tool is unknown once the drop arrives. Until then core refuses the call (`403`, or the resource's own `404`). | yes, briefly | R15. Core was always the decision |
+| C3 | `describe_collection` answers another shape by default (R20). | yes | It was over half duplicate. Nothing is in production, so no version switch is needed. The tool's description, `kn://docs/collections` and `kn://docs/records` change with it |
+| C4 | New platform settings beside `mcp.max-in-flight`: `mcp.catalog-cache-max-bytes` (0–268435456, default 67108864) and `mcp.catalog-cache-max-age-seconds` (0–3600, default 60). They change only in `McpSettings::apply`. | no | One process's memory. 0 is the switch that turns the cache off without a deploy |
+| C5 | New install settings: `max-view-open-reads` (0–100, default 40; 0 stops listing `view_open`), `view-open-wait-ms` (100–10000, default 1500) and `max-listed-collection-names` (1–2000, default 60). | no | Rule 1 |
+| C6 | `kn-ui-core` becomes a dependency of `kn-mcp`, as a native crate. `kn-ui-core` stays pure and does no I/O. kn-mcp is its host here. | no | The core alone knows which reads follow from which answers. Copying that into kn-mcp would be a second runtime. It is also the piece a later output format (§4) would need |
+| C7 | The `@kn/mcp-view` build also writes `ui/mcp-view/core-catalog.json`: the compiled catalog entries and the client settings' defaults its core loads. kn-mcp embeds that file. | no | Both cores must load the same catalog, or the reads would not match. The build's diff check keeps them the same |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| Returning a drawn tree from `view_open` | The View's core draws the same tree from the same answers in a few milliseconds. A tree from the server would need the browser's number and plural formatting there. It becomes worth doing for a host that cannot run the View (Q1) | p2/46 `with_locale`; `@kn/ui-core` `intlLocale` |
+| An A2UI output | No host we know of draws it natively yet. C6 puts the core where an adapter would sit | — |
+| Record data in `show_view`'s own result | A host may give `structuredContent` to the model, and p8/08 R4 keeps record data out of it | p8/08 R4 |
+| Caching record reads | Freshness and permission are per row, and they are 2% of the time | §0 |
+| A shared cache (Redis, NATS KV) | It would hold callers' schemas outside the process to save one cold read per replica | §0 |
+| The time outside kn-mcp (about 0.45 s a call) | The measurement could not split it between client, network, edge and core's route proxy. It needs its own trace first | §0 |
+| `GET /api/me/permissions`' own cost (83–110 ms, 17–22 ms of it in the database) | R7 and R8 leave one such read per token, minute or change. If it still dominates the cold path, it is a core slice | §0 |
+| Reads that record blocks make outside the core (`@kn/sdk` in `ViewBlocks`: history, activity) | They stay relays. Most are behind a tab | p8/10 R17 |
+
+## 5. Open questions
+
+For Craig, each with a recommendation:
+
+- **Q1. Answers or a drawn tree from `view_open`?** Recommended: **answers** (R19). It is the smaller
+  change, and a wrong guess costs one extra relay, never a wrong picture. A drawn tree helps only
+  hosts that cannot run our View, and none is confirmed.
+- **Q2. May a lost permission stay listed for a moment?** Recommended: **yes** (C2, R15). Core refuses
+  the call at once either way. The alternative, asking core on every call whether anything changed, is
+  exact but adds a round trip to every call.
+- **Q3. Compact `describe_collection` by default?** Recommended: **yes** (R20), with `detail: "full"`
+  for the rest. If the full form stayed the default, agents would rarely ask for the small one.
+
+Design calls, not questions: the defaults of C4 and C5.
+
+## 6. Test map
+
+`mcp-fast-path.spec.ts` and `mcp-fast-path-ui.spec.ts` are new files in
+`acceptance/platform-modules/tests/`. kn-mcp unit tests count platform requests with the `Fake` API of
+`tools::tests`.
+
+| Rule | Test | Where |
+|---|---|---|
+| R1, R2 | `kn-mcp catalog::tests::each_tool_reads_its_parts_and_no_other` (every tool name, every generated operation), `::a_tool_without_an_arm_fails` | kn-mcp unit |
+| R3 | `kn-mcp view::tests::a_view_reads_only_the_definitions_it_names`, `::a_related_target_is_read_once_more`, `::a_refusal_equals_the_whole_catalogs` (over the view corpus) | kn-mcp unit |
+| R4 | `kn-mcp catalog::tests::missing_parts_are_sent_together`, `::config_types_wait_for_view_setup`, `::a_failed_actions_read_drops_only_action_tools`, `::below_root_reads_as_p9_06` | kn-mcp unit |
+| R5 | `kn-mcp transport::tests::narrow_and_whole_catalogs_answer_alike` (every tool: listed, refused, called); `mcp-fast-path.spec.ts › a collection the caller cannot use is refused with the same names` | kn-mcp unit; black-box (negative) |
+| R6 | `kn_core::authz_it::definition_reads::index_read_equals_the_full_read` (root, below root, delegated; paged, filtered, descending), `::index_read_loads_no_field` (statement count), `::a_wider_fieldset_or_include_reads_the_definitions` | kn-core integration |
+| R7 | `kn-mcp cache::tests::only_catalog_parts_are_storable`, `::a_failed_or_partial_read_is_not_stored` | kn-mcp unit |
+| R8 | `kn-mcp transport::tests::tools_list_never_answers_from_the_cache`, `::a_call_after_tools_list_reads_no_catalog`; the existing `mcp.spec.ts › a collection created a moment ago is in the next catalog`, unchanged | kn-mcp unit; black-box |
+| R9 | `kn-mcp cache::tests::another_token_tenant_or_limit_is_another_entry`; `kn-module client::tests::the_authority_digest_is_not_the_token`; `mcp-fast-path.spec.ts › two users in turn each see only their own collections` | kn-mcp unit; kn-module unit; black-box (negative) |
+| R10 | `kn-mcp transport::tests::a_cached_refusal_reads_again_before_it_refuses`; `mcp-fast-path.spec.ts › a new collection is usable by the next call without tools/list` | kn-mcp unit; black-box |
+| R11 | `kn-mcp cache::tests::each_broadcast_drops_its_entries_only`, `::an_unreadable_event_drops_everything`, `wiring::tests::the_cache_mutates_only_in_its_handlers`; `mcp-fast-path.spec.ts › a revoked read leaves the enum after the broadcast` | kn-mcp unit; black-box |
+| R11 | `kn_core::authz_it::delegated::every_input_of_the_meet_broadcasts`: profile, grant, collection, field, install grant, org assignment and node status each emit an event R11 names | kn-core integration |
+| R12 | `kn-mcp cache::tests::unsynchronized_reads_and_stores_nothing`, `::a_lost_subscription_drops_everything` | kn-mcp unit |
+| R13 | `kn-mcp cache::tests::a_drop_during_a_read_keeps_it_out`, `::concurrent_misses_send_one_read`, `::a_call_after_a_drop_joins_no_older_read`, `::a_cancelled_leader_leaves_the_others_served` | kn-mcp unit |
+| R14 | `kn-mcp cache::tests::max_age_and_bytes_hold`, `::zero_turns_it_off`, `::a_large_part_is_not_stored` | kn-mcp unit |
+| R15 | `mcp-fast-path.spec.ts › a read revoked a moment ago returns no record` (revoke, then call at once: never a `200` with data) | black-box (negative) |
+| R16 | `mcp-fast-path.spec.ts › view_open is app-only`, `› a bad definition is INVALID_ARGUMENT`; `kn-mcp open::tests::permissions_in_the_input_are_refused`, `::the_check_follows_the_origin` | black-box; kn-mcp unit |
+| R17 | `kn-mcp open::tests::reads_that_follow_an_answer_are_sent`, `::no_write_leaves_the_session`, `::native_and_wasm_cores_ask_for_the_same_reads` (request lists over the render corpus, written by the mcp-view build and compared in Rust) | kn-mcp unit |
+| R18 | `kn-mcp open::tests::each_read_is_admitted_as_the_relay_admits_it` (every refusal of p8/08 R14); `mcp-fast-path.spec.ts › a system collection source answers 403 and is not read` | kn-mcp unit; black-box (negative) |
+| R19 | `kn-mcp open::tests::each_bound_stops_it_and_says_incomplete`, `::running_reads_are_cancelled_at_the_bound`, `::busy_and_signed_out_answers_are_left_out`, `::one_open_holds_one_slot` | kn-mcp unit |
+| R19a | `host.test.ts › a primed answer is used once`, `› an unmatched read is relayed`; `app.test.tsx › a refresh reads through view_request`, `› the core opens with the now it sent`; `mcp-fast-path-ui.spec.ts › a 12-source view draws with one view_open and no view_request` | `@kn/mcp-view` unit; black-box (browser) |
+| R19b | `host.test.ts › an unknown, failed or late view_open falls back to relays`; `mcp-fast-path-ui.spec.ts › with max-view-open-reads 0 the view draws through relays` | `@kn/mcp-view` unit; black-box (browser) |
+| R19c | `mcp-fast-path.spec.ts › show_view and show_record hold no record data`, `› view_open's text is the fixed sentence` | black-box |
+| R20 | `kn-mcp tools::tests::compact_schema_shape_and_size`, `::a_field_with_its_own_operators_is_named`; `mcp-fast-path.spec.ts › describe_collection is compact by default` | kn-mcp unit; black-box |
+| R21 | `kn-mcp tools::tests::every_documented_member_survives` (the members are parsed from `docs/agents/collections.md`), `::derive_condition_and_deprecated_are_carried`; `mcp-fast-path.spec.ts › a hidden field is in neither form` | kn-mcp unit; black-box (negative) |
+| R22 | `mcp-fast-path.spec.ts › detail full equals the platform's document`, `› the collection resource is unchanged` | black-box |
+| R23 | `kn-mcp catalog::tests::a_long_enum_becomes_a_described_string`, `::the_call_still_checks_the_name` | kn-mcp unit |
+| R24 | `kn-mcp metrics::tests::fast_path_labels_are_closed` | kn-mcp unit |
+| C1 | `kn-mcp transport::tests::two_processes_answer_alike` (two caches, calls in turn) | kn-mcp unit |
+| C2 | R15's and R11's black-box cases | black-box |
+| C3 | R20–R22's cases | — |
+| C4, C5 | `kn-mcp settings::tests::cache_settings_change_only_in_apply`, `::fast_path_settings_and_defaults` | kn-mcp unit |
+| C6 | `scripts/test_ui_core_deps.py`: `kn-ui-core` gains no dependency | CI |
+| C7 | the `MCP view app` job's diff check over `core-catalog.json` | CI |
+
+Suites that read `collection` enums from `tools/list` install kn-mcp with
+`max-listed-collection-names` 2000, so R23 does not depend on how many collections a shared test tenant
+has.
+
+## 7. Contracts touched
+
+- `kn-protocol/schemas/mcp/view-open.v1.schema.json` (new): `view_open`'s input and result.
+- `kn-protocol/ui/mcp-view/core-catalog.json` (new, generated): C7.
+- `kn-protocol/modules/kn-mcp/package/module-settings.json`: C5.
+- `kn-protocol/modules/kn-mcp/package/platform/setting-definitions.json`: C4.
+- `kn-protocol/openapi/core/collections.yaml`: a note that the index fieldset (R6) is the cheap read.
+  No shape changes.
+- `view-result.v1` does not change. kn-mcp's module version is bumped.
+
+## 8. Docs to update
+
+`kn-mcp/CLAUDE.md` (the parts table, the cache and what drops it, `view_open`),
+`kn-mcp/docs/agents/collections.md` and `records.md` (the compact form, `detail`), kn-mcp's
+instructions, `kn-core/CLAUDE.md` (the index read), `kn-sdk-rust`'s `kn-module` docs (the authority
+digest), the new paths in `.github/security-paths.yaml` where a listed directory does not already hold
+them, a pointer here from p5/14 C8 and C11, p5/16 C10, p8/08 R16a and p8/21 C2,
+`specs/p8/README.md`, `inventory/features.yaml` (the §1 rows' notes), and this status line.
+
+## 9. As built
+
+Empty until built. The implementer records the targets of §1 as measured, the staging repeat of §0,
+and the measured size of the cache's entries for the 160-collection fixture.
