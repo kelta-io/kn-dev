@@ -9,6 +9,7 @@
  *
  * Environment: support/api.ts.
  */
+import { storedId } from '../../support/wire';
 import type { APIRequestContext } from '@playwright/test';
 
 import type { ModuleFixture } from '../../modules/support/module-fixture.mjs';
@@ -137,11 +138,11 @@ test.describe('P5.01 the install principal on an acting route', forSlice('p5/01'
       const received = await callRoute(request, admin, target, PAY);
       const delegated = accessTokenOf(received);
       const acting = principalTokenOf(received);
-      expect(decodeJwt(delegated).claims).toMatchObject({ sub: callerId, auth_method: 'delegated' });
+      expect(decodeJwt(delegated).claims).toMatchObject({ sub: storedId('usr', callerId), auth_method: 'delegated' });
       const claims = decodeJwt(acting).claims;
-      expect(claims).toMatchObject({ sub: target.principalId, auth_method: 'service' });
+      expect(claims).toMatchObject({ sub: storedId('usr', target.principalId), auth_method: 'service' });
       // an ordinary principal token: nothing in it names the caller or the route
-      expect(JSON.stringify(claims)).not.toContain(callerId);
+      expect(JSON.stringify(claims)).not.toContain(storedId('usr', callerId));
       expect(claims).not.toHaveProperty('act');
       const assertion = decodeJwt(assertionOf(received)).claims;
       expect(assertion.ath).toBe(athOf(delegated));
@@ -269,7 +270,7 @@ test.describe('P5.01 the install principal on an acting route', forSlice('p5/01'
       const ours = (event: Resource): boolean =>
         relatedId(event, 'actor') === callerId &&
         relatedId(event, 'actorVia') === principalId &&
-        JSON.stringify(event.attributes.details ?? {}).includes(installId);
+        JSON.stringify(event.attributes.details ?? {}).includes(storedId('tmo', installId));
       const found = await until(
         () => call(request, admin, 'GET', '/api/audit-events?filter[eventType][eq]=acting-principal-token.issued&sort=-createdAt&page[size]=50'),
         (result: ApiResult) => result.status === 200 && resourcesOf(result).some(ours),
@@ -278,7 +279,7 @@ test.describe('P5.01 the install principal on an acting route', forSlice('p5/01'
       const event = resourcesOf(found).find(ours);
       expect(event, show(found)).toBeDefined();
       expect(event?.attributes.actorType).toBe('user');
-      expect(event?.attributes.details).toMatchObject({ route: 'pay', tenantModule: installId });
+      expect(event?.attributes.details).toMatchObject({ route: 'pay', tenantModule: storedId('tmo', installId) });
     } finally {
       await uninstall(request, admin, target);
     }

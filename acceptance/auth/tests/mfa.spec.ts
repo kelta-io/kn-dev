@@ -6,6 +6,7 @@
  * it is an internal test (spec C4). A reset needs a recent sign-in (spec C11 → Step-up): those
  * cases use a System Administrator who has just signed in (freshAdmin). One worker.
  */
+import { storedId } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import { expectNoCode } from '../../support/no-code';
 import {
@@ -441,7 +442,7 @@ test.describe('P5.05 status and reset', forSlice('p5/05'), () => {
         expect(attributes.kind).toBe('totp');
         expect(attributes.lockedUntil).toBeNull();
         expect(JSON.stringify(factor)).not.toContain(user.seed);
-        expect(relatedId(factor as Record<string, unknown>, 'user')).toBe(user.id);
+        expect(relatedId(factor as Record<string, unknown>, 'user')).toBe(storedId('usr', user.id));
         // a user without a factor has an empty list; filter[user] is required
         const none = await createUser(request, api);
         expect(oneFactor(await factorsOf(request, api, issuerOf(api), none.id))).toBeNull();

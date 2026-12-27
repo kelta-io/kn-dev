@@ -7,6 +7,7 @@
  * (playwright.config.ts). Each case creates its own apps and deletes them, which deletes their
  * consents (spec C12).
  */
+import { storedId } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import {
   api,
@@ -412,7 +413,7 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
     const created = await app(request, { displayName: 'Linked App' });
     await tokensFor(request, playwright, created, 'openid');
     const consent = await consentFor(request, created);
-    expect(relatedId(consent as Resource, 'connectedApp')).toBe(created.id);
+    expect(relatedId(consent as Resource, 'connectedApp')).toBe(storedId('coa', created.id));
     expect(consent?.attributes.appName).toBe('Linked App');
     expect(consent?.type).toBe('app-consents');
   });

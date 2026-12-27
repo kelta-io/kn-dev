@@ -6,7 +6,7 @@
  * (`I/connected-app-secrets`, `I/connected-app-grants`). Every secret and token is registered with
  * the run's inventory (support/issuer.ts `secret`).
  */
-import { withCollectionPrefix } from '../../support/wire';
+import { withCollectionPrefix, storedId } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from './slices';
 import { expect, type APIRequestContext } from '@playwright/test';
@@ -124,12 +124,13 @@ export function clientIdOf(app: Resource): string {
   return String(app.attributes.clientId);
 }
 
+/** The p5/08 secret endpoint still identifies the app by its stored UUID. */
 export function postSecret(request: APIRequestContext, appId: string, token: string = env.adminToken, attributes: Record<string, unknown> = {}): Promise<Result> {
   return identity(request, token, 'POST', '/connected-app-secrets', {
     data: {
       type: 'connected-app-secrets',
       attributes,
-      relationships: { connectedApp: { data: { type: 'connected-apps', id: appId } } },
+      relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', appId) } } },
     },
   });
 }
@@ -161,10 +162,11 @@ export async function machineToken(request: APIRequestContext, app: Resource, va
   return String(answer.json.access_token);
 }
 
-/** The app's grants, newest first (`filter[active]=true` when `active`). */
+/** The p5/08 identity endpoint uses stored app UUIDs until its p10/09 R40 conversion.
+ * The app's grants, newest first (`filter[active]=true` when `active`). */
 export async function grantsOf(request: APIRequestContext, app: Resource, active = false): Promise<Resource[]> {
   const result = await identity(request, env.adminToken, 'GET',
-    `/connected-app-grants?filter[connectedApp]=${app.id}${active ? '&filter[active]=true' : ''}`);
+    `/connected-app-grants?filter[connectedApp]=${storedId('coa', app.id)}${active ? '&filter[active]=true' : ''}`);
   expect(result.status, show(result)).toBe(200);
   return resourcesOf(result);
 }
@@ -215,10 +217,10 @@ export async function dropScratch(request: APIRequestContext, scratch: { id: str
   }
 }
 
-/** A tenant audit entry of `eventType` about `targetId`, waited for. */
+/** A tenant audit entry of `eventType` about an app; its target is stored as a UUID string. */
 export async function auditEntry(request: APIRequestContext, eventType: string, targetId: string): Promise<Resource | null> {
   const result = await until(
-    () => api(request, env.adminToken, 'GET', `/api/audit-events?filter[eventType][eq]=${eventType}&filter[targetId][eq]=${targetId}`),
+    () => api(request, env.adminToken, 'GET', `/api/audit-events?filter[eventType][eq]=${eventType}&filter[targetId][eq]=${storedId('coa', targetId)}`),
     (r) => r.status === 200 && Array.isArray(r.body.data) && r.body.data.length > 0,
     30_000,
   );

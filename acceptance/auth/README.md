@@ -8,6 +8,12 @@ it. The Phase 5 gate lists it as `kn-auth` (`acceptance/gate/p5.yaml`, spec p5/2
 gate does. `../gate/env.sh kn-auth` gives every case its variables (`../gate/README.md` → The
 Phase 5 list).
 
+The suite uses collection-typed record IDs for core's record API (spec p10/09). OAuth claims and
+module assertions carry stored UUIDs, as do the currently implemented connected-app secrets/grants,
+app-consent, MFA and federated-identity endpoints on the issuer (p5/05, p5/06, p5/08 and p5/09).
+Use `wire(prefix, uuid)` and `storedId(prefix, id)` from `../support/wire.ts` at those explicit
+boundaries; the remaining issuer resource-ID conversions are tracked by p10/09 R40.
+
 **Status (2026-11-14):** draft. The cases of slices p5/01 (17, `tests/delegated-tokens.spec.ts`:
 acting module routes, their consent, the delegated token a module receives, what it reaches, who a
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it

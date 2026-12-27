@@ -3,6 +3,7 @@
  * Black-box, through the edge. Every case changes tenant A's policy settings for its own length
  * and puts them back, so the cases run one at a time (playwright.config.ts: one worker).
  */
+import { wire } from '../../support/wire';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   adminForMutation, as, attemptSignIn, attributesOf, auditEntry, call, changePassword, clearTenantSetting,
@@ -280,7 +281,7 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
 
   test("an unlock of an unknown user or another tenant's user answers 404", async ({ request }) => {
     const api = adminForMutation();
-    const unknown = await unlock(request, api, { userId: unknownId() });
+    const unknown = await unlock(request, api, { userId: wire('usr', unknownId()) });
     expect(unknown.status, show(unknown)).toBe(404);
     expect(errorCodes(unknown)).toContain('NOT_FOUND');
     // R10: a user of another tenant (the platform admin, in its own tenant) is not found in the caller's
@@ -314,12 +315,12 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
   test('an unlock with the wrong type answers 409 and an extra attribute 400', async ({ request }) => {
     const api = adminForMutation();
     const wrongType = await call(request, api, 'POST', `${issuerOf(api)}/account-unlocks`, {
-      data: { type: 'admin-password-resets', attributes: { userId: unknownId() } },
+      data: { type: 'admin-password-resets', attributes: { userId: wire('usr', unknownId()) } },
     });
     expect(wrongType.status, show(wrongType)).toBe(409);
     expect(errorCodes(wrongType)).toContain('TYPE_CONFLICT');
     // C10: no attribute but userId and tenantId is accepted
-    const extra = await unlock(request, api, { userId: unknownId(), resetPassword: true });
+    const extra = await unlock(request, api, { userId: wire('usr', unknownId()), resetPassword: true });
     expect(extra.status, show(extra)).toBe(400);
     expect(errorCodes(extra)).toContain('INVALID_PAYLOAD');
     const malformed = await unlock(request, api, { userId: 'not-a-uuid' });
@@ -328,13 +329,13 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
 
   test('an unlock without a caller is 401, and without MANAGE_USERS 403', async ({ playwright, request }) => {
     const api = adminForMutation();
-    const anonymous = await unlock(request, as(api, null, 'nobody'), { userId: unknownId() });
+    const anonymous = await unlock(request, as(api, null, 'nobody'), { userId: wire('usr', unknownId()) });
     expect(anonymous.status, show(anonymous)).toBe(401);
     const member = await userWithPassword(playwright, request, api);
     try {
       const token = await withBrowser(playwright, (browser) => signIn(browser, member.email, member.password));
       // C10: refused before the target is looked up, so an unknown id is 403 too
-      const refused = await unlock(request, as(api, token, 'member'), { userId: unknownId() });
+      const refused = await unlock(request, as(api, token, 'member'), { userId: wire('usr', unknownId()) });
       expect(refused.status, show(refused)).toBe(403);
       const self = await unlock(request, as(api, token, 'member'), { userId: member.id });
       expect(self.status, show(self)).toBe(403);
@@ -356,7 +357,7 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
       const secret = String(attributesOf(minted).token);
       registerRunSecret(secret);
       // C11: the credential-issuance tag refuses a PAT before the target is looked up
-      const refused = await unlock(request, as(api, secret, 'admin PAT'), { userId: unknownId() });
+      const refused = await unlock(request, as(api, secret, 'admin PAT'), { userId: wire('usr', unknownId()) });
       expect(refused.status, show(refused)).toBe(403);
     } finally {
       expect((await call(request, api, 'DELETE', `/api/me/tokens/${id}`)).status).toBe(204);

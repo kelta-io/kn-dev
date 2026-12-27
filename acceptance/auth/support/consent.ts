@@ -6,6 +6,7 @@
  * `authorize` (`consent: 'approve' | 'deny' | 'stop'`). A user's consents are kn-identity's
  * `I/app-consents` (spec C10, C11). Every token is registered with the run's inventory.
  */
+import { storedId } from '../../support/wire';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { createCodeApp, clientIdOf, mintSecret, REDIRECT_URI, type AppAttributes } from './connected-apps';
 import {
@@ -117,7 +118,7 @@ export async function consentsOf(request: APIRequestContext, token: string = env
 /** The caller's consent for `app`, or null. */
 export async function consentFor(request: APIRequestContext, app: Resource, token: string = env.adminToken): Promise<Resource | null> {
   const all = await consentsOf(request, token);
-  return all.find((c) => relatedId(c, 'connectedApp') === app.id) ?? null;
+  return all.find((c) => relatedId(c, 'connectedApp') === storedId('coa', app.id)) ?? null;
 }
 
 /** `DELETE I/app-consents/{id}` with `token`. */
