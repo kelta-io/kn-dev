@@ -777,7 +777,19 @@ the writer never takes that branch, since a tenant mismatch is evidence of a fau
 event whose tenant cannot be trusted goes to `platform_event_dead_letter`. Transient storage,
 unavailable catalog/bootstrap/resync and handler failures NAK with bounded backoff/lease heartbeat.
 Exhausted delivery moves durable failure evidence, not silent success; source pending evidence
-remains until a STORED receipt. Operator replay preserves identity/digest, is authorized and emits
+remains until a STORED receipt. So a refused event comes back at every
+`audit.pending.republish-seconds`, for as long as it is refused. That is wanted: once the cause is
+fixed, the next copy is stored with no operator step.
+
+**One dead letter per refused event.** Each re-published copy is a new stream message, so a dead letter
+is identified by what was sent, not by where it lay in the stream: `UNIQUE (consumer, fingerprint)`, with
+`tenant_id` first in the tenant table. `fingerprint` is the SHA-256 of the message's subject, its headers
+and its payload, without `Kelta-Outbox-Seq`, which the relay writes anew on every publication. A copy
+refused again adds no row: it raises `attempts`, sets `last_attempt_at` and replaces `stream_seq`,
+`deliveries` and `last_error`. The same stream message filed twice (the ack was lost) changes nothing.
+Two different messages under one event id keep two rows, since a conflicting copy is evidence. Growth is
+therefore bounded by distinct refused messages, not by time. A replay or discard deletes the row only if
+no later refusal changed it since the command read it. Operator replay preserves identity/digest, is authorized and emits
 its own safe operator trail. No service acquires Core RPC/another pool connection while holding an
 Identity user transaction.
 
@@ -1264,7 +1276,7 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | R2 | `acceptance/ui/tests/admin/security-audit.spec.ts › sign-in history lists only sign-ins` | Kelta Next suite |
 | C5 | `acceptance/ui/tests/admin/security-audit.spec.ts › a member cannot open the security audit log` | Kelta Next suite |
 | C4 | `kn_audit::tests::enqueue_writes_envelope_subject_and_key` (golden); kn-core `audit::it::rolled_back_action_leaves_no_event`; kn-identity `audit::it::sign_in_event_commits_with_the_failure_count` | unit, integration |
-| C4 | `audit_writer::it::duplicate_event_is_stored_once`; `::unknown_type_is_dead_lettered`; `::non_audit_type_is_dead_lettered`; `::tenant_mismatch_is_dead_lettered`; `::every_discard_verdict_is_dead_lettered`; `::platform_event_goes_to_the_platform_table`; `::producer_not_in_the_entry_is_dead_lettered` | kn-core integration |
+| C4 | `audit_writer::it::duplicate_event_is_stored_once`; `::unknown_type_is_dead_lettered`; `::non_audit_type_is_dead_lettered`; `::tenant_mismatch_is_dead_lettered`; `::every_discard_verdict_is_dead_lettered`; `::platform_event_goes_to_the_platform_table`; `::producer_not_in_the_entry_is_dead_lettered`; `::a_refused_event_keeps_one_dead_letter_across_republications`; `::a_refused_platform_event_keeps_one_dead_letter`; `::a_redelivered_refusal_is_counted_once`; `audit_writer::dead::tests::a_delete_spares_a_row_refused_again` | kn-core integration |
 | R6 | kn-identity `audit::it::sign_out_records_session_ended`; `::refresh_reuse_records_and_revokes_in_one_transaction`; `::forced_and_bootstrap_password_changes_are_recorded`; `::claim_link_revoke_records_each_reason`; `::refused_redeem_records_each_reason`; kn-identity-admin `bootstrap::tests::reset_admin_credential_records_credential_reset` | kn-identity integration |
 | C13, Q5 | `audit::it::capacity_unavailable_before_lookup_has_uniform_503`; `::audit_persistence_failure_rolls_back_action`; `::edge_report_loss_preserves_original_denial` | Core and Identity integration; kn-edge `audit::reporter` tests cover the report's loss |
 | C14 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call`, `::a_permit_lasts_through_the_floor_and_the_detached_write`, `::a_disconnect_keeps_the_permit_through_the_floor` (redeem and sign-in), `::address_cannot_take_the_tenant_count`, `::ipv6_counts_by_its_64`, `::no_cip_shares_one_key`, `::keys_on_the_signed_address`; `audit::it::many_addresses_at_one_tenant_leave_hash_slots_for_another` (many `cip` values, a full tenant count, the seeded queue); `::eight_flooded_tenants_fill_the_queue_as_stated`; `::redeem_shares_the_admission`; `::refused_redeem_holds_the_floor_and_checks_the_lane` (malformed, unknown, expired, revoked, redeemed, policy); `::change_paths_take_the_tenant_count` | unit, integration |
@@ -1387,6 +1399,12 @@ What the implementer settled that the text above leaves open, or does differentl
 - **Writer.** A created user records no `user.*` event. `Actor::Platform` maps to `system` on a tenant
   event and to `operator` on a platform event. `targetTenantId` is `null` on a platform row that is
   not paired. A dead letter whose tenant cannot be trusted goes to `platform_event_dead_letter`.
+- **Dead letters grew without bound until 2026-12-27.** They were keyed by stream sequence, so each
+  re-published copy added a row. On staging 989 `platform-credential.read` events, refused by a schema
+  error, made 1.48 million rows (1.7 GB) between 2026-11-22 and 2026-12-12, one per event every 600 s.
+  The rows stopped when the schema fix (PR 1031) was deployed: the pending pass delivered all 989 within ten
+  minutes. Migration `0439` adds the fingerprint. It leaves older rows as they are, without one; removing them
+  is an operator's step.
 - **`tenant.status-changed`** is enqueued on the preparing transaction's platform half, before it
   narrows to the tenant (`SecurityPreparingTx::platform`).
 - **Usage** counts the body plus 96 bytes for a receipt, or 96 bytes for an intake key.

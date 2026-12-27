@@ -4,7 +4,7 @@
 
 use kn_audit::details::{PlatformAdminGranted, TenantCreated};
 use kn_audit::{Actor, AuditEvent, PlatformActor, Target};
-use kn_nats::headers::TENANT_ID;
+use kn_nats::headers::{OUTBOX_SEQ, TENANT_ID};
 use kn_nats::work::{DeadLetter, WorkFailure, WorkHandler, WorkMessage};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -137,6 +137,69 @@ async fn non_audit_type_is_dead_lettered(pool: PgPoolOptions, connect: PgConnect
     message.subject = format!("kn.audit.{}.{}", f.a.uuid(), entry.event_type);
     settle(&f, &message).await.unwrap_err();
     assert_eq!(dead_tenant(&f).await, 1);
+}
+
+/// The copy the pending pass publishes `interval` intervals later: the same event under a new stream
+/// sequence and a new relay sequence.
+fn republished(message: &WorkMessage, interval: u64) -> WorkMessage {
+    let mut copy = message.clone();
+    copy.stream_seq += interval;
+    set_header(&mut copy, OUTBOX_SEQ, Some(&(1000 + interval).to_string()));
+    copy
+}
+
+/// A refused event has no receipt, so its source re-publishes it every interval: that adds attempts
+/// to its one dead letter, never a row, and the source's evidence stays.
+#[sqlx::test(migrations = false)]
+async fn a_refused_event_keeps_one_dead_letter_across_republications(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut message = one(&f).await;
+    edit(&mut message, |body| {
+        body["payload"]["details"] = json!({"unknown": true})
+    });
+    for interval in 0..5 {
+        settle(&f, &republished(&message, interval)).await.unwrap_err();
+    }
+    assert_eq!(dead_tenant(&f).await, 1);
+    let (attempts, seq, retried): (i32, i64, bool) =
+        sqlx::query_as("SELECT attempts, stream_seq, last_attempt_at IS NOT NULL FROM event_dead_letter")
+            .fetch_one(&mut f.tdb.admin().await)
+            .await
+            .unwrap();
+    assert_eq!((attempts, retried), (5, true));
+    assert_eq!(seq, i64::try_from(message.stream_seq).unwrap() + 4);
+    assert_eq!(f.count("SELECT count(*) FROM audit_pending").await, 1);
+}
+
+/// The same in the platform table.
+#[sqlx::test(migrations = false)]
+async fn a_refused_platform_event_keeps_one_dead_letter(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut message = f.platform_messages().await.remove(0);
+    edit(&mut message, |body| {
+        body["payload"]["details"] = json!({"unknown": true})
+    });
+    for interval in 0..5 {
+        settle(&f, &republished(&message, interval)).await.unwrap_err();
+    }
+    assert_eq!(dead_platform(&f).await, 1);
+    assert_eq!(
+        f.count("SELECT attempts::bigint FROM platform_event_dead_letter").await,
+        5
+    );
+}
+
+/// The ack lost after the insert: the same stream message comes back and changes nothing.
+#[sqlx::test(migrations = false)]
+async fn a_redelivered_refusal_is_counted_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut message = one(&f).await;
+    edit(&mut message, |body| {
+        body["payload"]["details"] = json!({"unknown": true})
+    });
+    settle(&f, &message).await.unwrap_err();
+    settle(&f, &message).await.unwrap_err();
+    assert_eq!(f.count("SELECT attempts::bigint FROM event_dead_letter").await, 1);
 }
 
 /// A tenant that does not agree cannot be trusted, so the evidence goes to the platform table.
