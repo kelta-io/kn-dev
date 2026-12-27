@@ -84,6 +84,7 @@ describe('Icon', () => {
     expect(CHROME_ICON_NAMES).toContain(DEFAULT_ICON);
     expect(hasChromeIcon('trash')).toBe(true);
     expect(hasChromeIcon('bell')).toBe(true);
+    expect(hasChromeIcon('inbox')).toBe(true);
     expect(hasChromeIcon('toString')).toBe(false);
     const names = new Set([...iconSet.icons.map((icon) => icon.name), ...Object.keys(iconSet.aliases)]);
     expect(CHROME_ICON_NAMES.filter((name) => !names.has(name))).toEqual([]);
@@ -91,9 +92,11 @@ describe('Icon', () => {
       <>
         <Icon name="trash" testId="chrome" />
         <Icon name="bell" testId="bell" />
+        <Icon name="inbox" testId="inbox" />
       </>,
     );
     expect(screen.getByTestId('chrome').tagName).toBe('svg');
     expect(screen.getByTestId('bell').tagName).toBe('svg');
+    expect(screen.getByTestId('inbox').tagName).toBe('svg');
   });
 });
