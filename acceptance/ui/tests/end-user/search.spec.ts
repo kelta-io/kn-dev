@@ -33,16 +33,31 @@ test.describe('Search', forSlice('p2/32'), () => {
     page.on('request', (sent) => {
       if (sent.url().includes('/api/_search')) searches += 1;
     });
+    await page.clock.install();
     await page.goto(tenantPath('/app'));
     // The palette's button and its shortcut mount together: wait for the shell before the key.
     await expect(page.getByRole('banner').getByRole('button', { name: 'Search pages' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
     const input = page.getByRole('combobox');
     await expect(input).toBeFocused();
-    await input.pressSequentially(term, { delay: 20 });
-    await expect(input).toHaveValue(term);
+    // Exercise native input changes with the browser clock paused, so emulated keyboard timing
+    // cannot turn the 300 ms debounce window into a race. The requests still reach the real API.
+    const pauseAt = await page.evaluate(() => Date.now() + 1_000);
+    await page.clock.pauseAt(pauseAt);
+    try {
+      await input.fill(term.slice(0, 5));
+      await expect(input).toHaveValue(term.slice(0, 5));
+      await page.clock.runFor(200);
+      expect(searches, 'the first edit has not settled').toBe(0);
+      await input.fill(term);
+      await expect(input).toHaveValue(term);
+      await page.clock.runFor(299);
+      expect(searches, 'the second edit resets the 300 ms debounce').toBe(0);
+    } finally {
+      await page.clock.resume();
+    }
     await expect(page.getByRole('group', { name: collection.displayName }).getByRole('option', { name: new RegExp(term) })).toBeVisible();
-    expect(searches, 'typing is debounced to one search').toBe(1);
+    expect(searches, 'both edits are debounced to one search').toBe(1);
     await expect(page.getByRole('link', { name: /all results/i })).toHaveAttribute('href', new RegExp(`/app/search\\?q=${term}`));
     await page.getByRole('option', { name: new RegExp(term) }).click();
 
