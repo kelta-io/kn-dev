@@ -1,6 +1,6 @@
 # P8.37 — MCP fast path: narrow reads, a catalog cache, one-call views and compact schemas (security)
 
-> **Status:** ⚪ Draft. **Security slice**: it touches kn-mcp's crates, `modules/kn-mcp/`,
+> **Status:** 🟡 Spec reviewed (Craig, 2026-12-27; §5 decided). **Security slice**: it touches kn-mcp's crates, `modules/kn-mcp/`,
 > `schemas/mcp/`, `ui/mcp-view/`, `@kn/mcp-view` and `core-authz`, so the code PR waits for Craig's
 > review (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-mcp/` (`transport.rs`, `catalog.rs`,
@@ -153,16 +153,16 @@ evidence for the review, not CI assertions: only R20's sizes and the read counts
 
 ## 5. Open questions
 
-For Craig, each with a recommendation:
+None open. Craig decided all three on 2026-12-27, each as recommended:
 
-- **Q1. Answers or a drawn tree from `view_open`?** Recommended: **answers** (R19). It is the smaller
-  change, and a wrong guess costs one extra relay, never a wrong picture. A drawn tree helps only
-  hosts that cannot run our View, and none is confirmed.
-- **Q2. May a lost permission stay listed for a moment?** Recommended: **yes** (C2, R15). Core refuses
-  the call at once either way. The alternative, asking core on every call whether anything changed, is
-  exact but adds a round trip to every call.
-- **Q3. Compact `describe_collection` by default?** Recommended: **yes** (R20), with `detail: "full"`
-  for the rest. If the full form stayed the default, agents would rarely ask for the small one.
+- **Q1. Answers or a drawn tree from `view_open`? Answers** (R19). It is the smaller change, and a
+  wrong guess costs one extra relay, never a wrong picture. A drawn tree helps only hosts that cannot
+  run our View, and none is confirmed.
+- **Q2. May a lost permission stay listed for a moment? Yes** (C2, R15). Core refuses the call at once
+  either way. The alternative, asking core on every call whether anything changed, is exact but adds a
+  round trip to every call.
+- **Q3. Compact `describe_collection` by default? Yes** (R20), with `detail: "full"` for the rest. If
+  the full form stayed the default, agents would rarely ask for the small one.
 
 Design calls, not questions: the defaults of C4 and C5.
 
