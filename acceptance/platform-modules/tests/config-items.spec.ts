@@ -7,6 +7,7 @@ import {
   admin, call, create, errorsOf, isRecord, need, pat, resourceOf, resourcesOf, show, sleep, update, whileBusy, type ApiResult, type Client,
 } from '../support/api';
 import { forSlice } from '../support/slices';
+import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 
 const PLANS = '/api/admin/config/plans';
 const APPLIES = '/api/admin/config/applies';
@@ -229,7 +230,7 @@ test.describe('P5.20 the plan/apply items form', forSlice('p5/20'), () => {
     try {
       await write(request, [
         picklist(list),
-        { configType: 'collections', content: { name: collection, displayName: collection } },
+        { configType: 'collections', content: { name: collection, displayName: collection, idPrefix: packagePrefix(await packagePrefixes(request, admin, call, [collection]), collection) } },
         {
           configType: 'fields',
           content: { collectionId: collection, name: 'status', fieldType: 'PICKLIST', displayName: 'status', picklist: { global: list } },
