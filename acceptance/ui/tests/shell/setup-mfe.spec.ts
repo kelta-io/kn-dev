@@ -48,17 +48,17 @@ const ASSETS_GLOB = `**${SETUP_PREFIX}assets/**`;
  * collection. A member may not be allowed the records themselves; the walk waits for the page or
  * its error, since it counts the code the pages need, not their data.
  */
-async function endUserWalk(page: Page, collection: Collection, bytes?: ScriptBytes): Promise<void> {
+async function endUserWalk(page: Page, collection: Collection, bytes = new ScriptBytes(page)): Promise<void> {
   await page.goto(tenantPath('/app/home'));
-  await waitForAny(page, page.getByTestId('user-menu-button'));
-  await bytes?.settle();
+  await waitForAny(page.getByTestId('user-menu-button'));
+  await bytes.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}`));
   // A member without read access to the records gets the shell's access-denied page in place.
-  await waitForAny(page, page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
-  await bytes?.settle();
+  await waitForAny(page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
+  await bytes.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}/new`));
-  await waitForAny(page, page.getByTestId('form-fields'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
-  await bytes?.settle();
+  await waitForAny(page.getByTestId('form-fields'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
+  await bytes.settle();
 }
 
 /** A page in a context signed in as the member user. */

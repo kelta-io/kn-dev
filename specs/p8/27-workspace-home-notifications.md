@@ -80,7 +80,7 @@ count; p10/13 R31–R38 except as C7 says; `/api/me` as a read; p2/23's own-sett
 | # | Rule |
 |---|---|
 | R10 | `collections` gains `inNewMenu` (boolean, default `false`; a column and a kernel field), served on `collection-definitions` and edited by the generated collection editor. The collection wizard (`kn.collection-basics`) shows it ticked and sends the value; the server default stays `false`, so API, package and existing collections are off. System collections cannot set it (`400`). |
-| R11 | The app chrome shows a **New** button beside search. Entries: collections with `inNewMenu`, `permissions` `canCreate` true for the caller, `core.app.record-new` openable; ordered by `displayName`; all shown, the menu scrolls. A choice opens `core.app.record-new` for it. No entry, no button. |
+| R11 | The app chrome shows a **New** button beside search. Its accessible name comes from the same localized label, including when the label is visually hidden at phone width (WCAG 2.5.3). Entries: collections with `inNewMenu`, `permissions` `canCreate` true for the caller, `core.app.record-new` openable; ordered by `displayName`; all shown, the menu scrolls. A choice opens `core.app.record-new` for it. No entry, no button. |
 | R12 | The list is shell mechanism, not a block: it reads `useCollections('app')` (the existing cached read of `/api/collections`, live on `collections` frames) with the boot permissions. No other request. Apple has no New button in this slice. |
 
 ### D. The bell and the inbox

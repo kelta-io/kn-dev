@@ -5,10 +5,13 @@
  * Environment: see ../support/ui.ts.
  */
 import type { APIRequestContext, Page } from '@playwright/test';
-import { api, type Collection, type DataFactory, expect, requireSlices, test, uniqueName } from '../support/ui';
+import { api, type Collection, type DataFactory, expect, isRecord, requireSlices, test, uniqueName } from '../support/ui';
 import { RecordDetailPage } from '../support/pages';
 
-/** A collection with a stage picklist, a key field and a child collection that references it. */
+// A configured related list restricts deletion of its child collection (p8/23 R2).
+let configuredDeals: string[];
+
+/** A collection with a stage picklist, an opted-in key field and a related list. */
 async function dealWithTasks(
   data: DataFactory,
   request: APIRequestContext,
@@ -46,6 +49,21 @@ async function dealWithTasks(
     },
     access,
   );
+  configuredDeals.push(deal.id);
+  const configured = await api(request, 'PATCH', `/api/collections/${deal.id}`, {
+    data: { type: 'collections', id: deal.id, attributes: {
+      keyFields: ['amount'],
+      relatedLists: [{ collection: tasks.name, field: 'deal', label: tasks.displayName }],
+    } },
+  });
+  expect(configured.status, configured.text.slice(0, 300)).toBe(200);
+  await expect.poll(async () => {
+    const reply = await api(request, 'GET', `/api/collection-definitions/${deal.name}`);
+    return reply.status === 200 && isRecord(reply.body.data) ? reply.body.data.attributes : null;
+  }, { timeout: 20_000 }).toMatchObject({
+    keyFields: ['amount'],
+    relatedLists: [{ collection: tasks.name, field: 'deal' }],
+  });
   const made = await api(request, 'POST', `/api/${deal.name}`, {
     data: { type: deal.name, attributes: { title: uniqueName('Deal'), amount: 1250, stage: 'open' } },
   });
@@ -67,6 +85,15 @@ async function openRecord(page: Page, collection: string, id: string): Promise<v
 
 test.describe('Ledger record page (ops/ui-ledger R22–R24)', () => {
   requireSlices('07');
+  test.beforeEach(() => { configuredDeals = []; });
+  test.afterEach(async ({ request }) => {
+    for (const id of configuredDeals) {
+      const cleared = await api(request, 'PATCH', `/api/collections/${id}`, {
+        data: { type: 'collections', id, attributes: { relatedLists: [] } },
+      });
+      expect(cleared.status, 'clear the related list before deleting its child').toBe(200);
+    }
+  });
 
   test('default record page shows status and highlights', async ({ page, request, data }) => {
     const { deal, tasks, id } = await dealWithTasks(data, request);
@@ -81,14 +108,14 @@ test.describe('Ledger record page (ops/ui-ledger R22–R24)', () => {
     await expect(highlights.getByRole('term').filter({ hasText: /^Amount$/ })).toBeVisible();
     await expect(highlights).toContainText('1,250');
 
-    // R23: the stage path, the Details tab, a tab per related list with its count, the side column.
+    // R23 and p8/23 R4–R5: one tab for each opted-in list, with its count shown once.
     await expect(page.getByTestId('kn-stage-path')).toBeVisible();
     await expect(page.getByTestId('field-values')).toBeVisible();
     const tabs = page.getByTestId('record-tabs');
     const related = tabs.getByRole('tab').filter({ hasText: tasks.displayName });
     await expect(related).toContainText('2');
     const rail = page.getByTestId('record-rail');
-    await expect(rail.getByTestId('kn-stat').filter({ hasText: tasks.displayName })).toContainText('2');
+    await expect(rail.getByTestId('kn-stat').filter({ hasText: tasks.displayName })).toHaveCount(0);
     await expect(rail.getByTestId('record-field-createdAt')).toBeVisible();
     // Record info sits in the side column only: the Details list leaves the audit fields out.
     await expect(page.getByTestId('field-values')).not.toContainText(/^Created at/);

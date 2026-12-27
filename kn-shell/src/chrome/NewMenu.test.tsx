@@ -24,7 +24,9 @@ describe('new menu', () => {
         collection('hidden', 'Hidden', false),
       ]),
     });
-    await view.user.click(await screen.findByTestId('new-menu-button'));
+    const trigger = await screen.findByTestId('new-menu-button');
+    expect(trigger).toHaveAccessibleName('New');
+    await view.user.click(trigger);
     const items = await screen.findAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual(['Apples', 'Zebras']);
     expect(screen.queryByTestId('new-menu-locked')).toBeNull();
