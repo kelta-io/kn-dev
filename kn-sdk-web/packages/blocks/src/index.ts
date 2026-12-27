@@ -123,6 +123,7 @@ export { MapNode as Map } from './map/Map.tsx';
 export { blocksMessages } from './messages.ts';
 export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-button/ModuleRouteButton.tsx';
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
+export { type Drop, useDrag } from './move/useDrag.tsx';
 export { OrgNodeUsageNode as OrgNodeUsage } from './org-usage/OrgNodeUsage.tsx';
 export {
   AddCountriesButton,

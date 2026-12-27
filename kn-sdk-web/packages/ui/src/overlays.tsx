@@ -202,7 +202,15 @@ export interface TabListProps {
   readonly label: string;
   readonly testId?: string | undefined;
   readonly children?: ReactNode;
+  /** Links to other pages, drawn after the tabs in the same row (`tabLinkClass`): not tabs. */
+  readonly links?: ReactNode;
 }
+
+const tabClass =
+  '-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 px-0.5 py-2 font-medium text-muted-fg text-sm transition-colors hover:text-fg';
+
+/** The look of a link in a `TabList`'s `links` (kn-dev spec p8/36 R20). */
+export const tabLinkClass = tabClass;
 
 /** A neutral 20 px count pill with tabular figures (kn-dev spec ops/ui-ledger R14). */
 export function CountPill({ count }: { readonly count: number }): ReactNode {
@@ -219,25 +227,37 @@ export function CountPill({ count }: { readonly count: number }): ReactNode {
  * select them; Home and End jump. ARIA: `tablist` (labelled), `tab` with `aria-selected`,
  * `tabpanel`.
  */
-export function TabList({ value, onValueChange, tabs, label, testId, children, wrap }: TabListProps): ReactNode {
+export function TabList({ value, onValueChange, tabs, label, testId, children, wrap, links }: TabListProps): ReactNode {
+  const row = cn('flex max-w-full gap-4', wrap ? 'flex-wrap' : 'overflow-x-auto');
+  const line = 'border-border border-b';
+  const list = (
+    <RadixTabs.List aria-label={label} className={links === undefined ? cn(row, line) : 'flex gap-4'}>
+      {tabs.map((tab) => (
+        <RadixTabs.Trigger
+          key={tab.value}
+          value={tab.value}
+          data-testid={tab.testId}
+          className={cn(
+            tabClass,
+            'data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-fg',
+          )}
+        >
+          {tab.label}
+          {tab.count === undefined ? null : <CountPill count={tab.count} />}
+        </RadixTabs.Trigger>
+      ))}
+    </RadixTabs.List>
+  );
   return (
     <RadixTabs.Root value={value} onValueChange={onValueChange} data-testid={testId}>
-      <RadixTabs.List
-        aria-label={label}
-        className={cn('flex max-w-full gap-4 border-border border-b', wrap ? 'flex-wrap' : 'overflow-x-auto')}
-      >
-        {tabs.map((tab) => (
-          <RadixTabs.Trigger
-            key={tab.value}
-            value={tab.value}
-            data-testid={tab.testId}
-            className="-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 px-0.5 py-2 font-medium text-muted-fg text-sm transition-colors hover:text-fg data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-fg"
-          >
-            {tab.label}
-            {tab.count === undefined ? null : <CountPill count={tab.count} />}
-          </RadixTabs.Trigger>
-        ))}
-      </RadixTabs.List>
+      {links === undefined ? (
+        list
+      ) : (
+        <div className={cn(row, line)}>
+          {list}
+          {links}
+        </div>
+      )}
       {children}
     </RadixTabs.Root>
   );

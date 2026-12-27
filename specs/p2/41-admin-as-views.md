@@ -105,7 +105,7 @@ component, under R16: it is their row, and the builder simply cannot open it. Sl
 
 | Route | View holds |
 |---|---|
-| `core.setup` | `kn.page-header`, `kn.setup-stats`, `kn.setup-directory` |
+| `core.setup` | `kn.page-header`, `kn.setup-directory` with `layout: links` (spec p8/36 R14, which dropped `kn.setup-stats` from the seeded view; the block stays) |
 | `core.collections`, `core.users`, `core.profiles`, `core.components`, `core.resources.records`, `core.security-audit`, `core.login-history` | `kn.page-header`, `kn.record-list`, with today's `target.params` as props |
 | `core.collections.new` | `kn.wizard` with four `kn.wizard-step`s (below) |
 | `core.collections.detail` | `kn.record-detail`, with `kn.record-header`, `kn.field-list-editor` |
@@ -132,7 +132,7 @@ never as constants, so the seeded row says where a link goes.
 |---|---|---|
 | `SetupHub.tsx` | `kn.setup-stats`: `stats` prop, one count read each. `kn.setup-directory`: search, pinned and recent entries, category tabs, the tiles | Tiles come from the manifest's rows and categories; pins and recents stay in `localStorage`, keyed by route name |
 | `CollectionWizard.tsx`, `wizard/steps.ts` | `kn.wizard`: `steps` slot, step validity, a draft held in block context. `kn.wizard-step`: `title`, one slot. Children: `kn.collection-basics`, `kn.field-list-editor` in draft mode, `kn.grant-matrix` in draft mode, `kn.collection-review` | **Wizard create** is the record action `core.collections.create`, on the last step: one `POST /api/collection-definitions`, then the grants, as today. A failed grant keeps the collection and says which grants failed |
-| `CollectionDetail.tsx`, `FieldDialog.tsx`, `PicklistEditor.tsx`, `FormulaSamples.tsx`, `fields.ts` | `kn.field-list-editor`: the field table, add, edit and delete, the **field dialog**, picklist values, and the shared formula editor with samples. `core.collections.delete`: the confirm and force flow | **Formula checks** call p2/16's check API from the dialog, as today. The block runs no second validator |
+| `CollectionDetail.tsx`, `FieldDialog.tsx`, `PicklistEditor.tsx`, `FormulaSamples.tsx`, `fields.ts` | `kn.field-list-editor`: the field table, add, edit, delete and reorder, the **field form** (beside the list from 1024 px, in a dialog below it and in the wizard: spec p8/36 R16–R19), picklist values, and the shared formula editor with samples. `core.collections.delete`: the confirm and force flow | **Formula checks** call p2/16's check API from the dialog, as today. The block runs no second validator |
 | `ProfileEditor.tsx`, `profiles/grants.ts` | `kn.grant-matrix`: `scope` of `system`, `object` or `field`, `profile` bound to the record, with its save bar. `core.profiles.edit`, `core.profiles.copy` (actions) | **Profile grants** are one block for three scopes. It sends the write list it sends today |
 | `ComponentDetail.tsx` | `kn.component-spec`: `section` of `summary`, `props`, `events`, `slots`, `testIds` or `a11y`. `kn.dependants-list`: `configType`, `key` | **The dependants graph** reads spec p2/08's graph API. p2/19's data dictionary uses the same block |
 | `ResourceBrowser.tsx` | `kn.collection-cards`: `recordsRoute` prop, search, count | |

@@ -68,10 +68,10 @@ test.describe('Accessibility', () => {
     expect(await page.title()).toContain(' · ');
   });
 
-  test('a crowded top bar keeps every link clear of the controls beside it', forSlice('p2/22'), async ({ page, data }) => {
+  test('a crowded menu keeps every link clear of the controls beside it', forSlice('p2/22'), async ({ page, data }) => {
     // Gate p2-b10: with many collections the app bar's links ran under the search button and the
-    // user menu (axe target-size, "partially obscured"). Since #741 the bar holds one Views control
-    // and the links are in its popover: the header passes target-size, and every link there is clear.
+    // user menu (axe target-size, "partially obscured"). The links are in the sidebar's own
+    // scroller (spec p8/36 R2): the sidebar passes target-size, and every link there is clear.
     test.setTimeout(300_000);
     const collections = [];
     for (let index = 0; index < 20; index += 1) {
@@ -85,9 +85,9 @@ test.describe('Accessibility', () => {
     const nav = await openAppNav(page);
     await expect(nav.getByRole('link', { name: collections[19]!.displayName })).toBeAttached();
 
-    // The panel scrolls (`max-h-[60vh]`) and the shared gate tenant holds every suite's
-    // collections, so a link below the fold is clipped, not covered (gate pair 45286621949, 55 of
-    // 57 links). Each link is scrolled into view inside the panel before the check.
+    // The menu scrolls and the shared gate tenant holds every suite's collections, so a link below
+    // the fold is clipped, not covered (gate pair 45286621949, 55 of 57 links). Each link is scrolled
+    // into view inside the menu before the check.
     const obscured = await nav.locator('a[data-testid^="nav-item-"]').evaluateAll((links) =>
       links
         .map((link) => {
@@ -103,7 +103,36 @@ test.describe('Accessibility', () => {
         })
         .filter((testId) => testId !== null),
     );
-    expect(obscured, 'Views links another element covers').toEqual([]);
+    expect(obscured, 'menu links another element covers').toEqual([]);
+  });
+
+  test('the frame has no violations: sidebar, rail and panel, light and dark', forSlice('p8/36'), async ({ page }) => {
+    test.setTimeout(180_000);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const path of ['/app/home', '/setup']) {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.goto(tenantPath(path));
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+        const scan = async (what: string) => {
+          const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+          const blocking = results.violations
+            .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
+            .map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+          expect(blocking, `${path} ${colorScheme} ${what}`).toEqual([]);
+        };
+        await scan('sidebar');
+        await page.getByTestId('nav-collapse').click();
+        await scan('rail');
+        await page.getByTestId('nav-collapse').click();
+        await expect(page.locator('[data-nav="sidebar"]')).toBeVisible();
+        await page.setViewportSize({ width: 800, height: 900 });
+        await page.getByTestId('nav-menu-button').click();
+        await expect(page.getByTestId('nav-panel')).toBeVisible();
+        await scan('panel');
+      }
+    }
   });
 
   test('the line grid has no violations', forSlice('p8/15'), async ({ page, request, data }) => {

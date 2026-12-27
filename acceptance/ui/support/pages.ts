@@ -4,17 +4,13 @@
  * file. Status: not yet run.
  */
 import type { Locator, Page } from '@playwright/test';
-import { dialog, tenantPath, waitForContentReady } from './ui';
+import { tenantPath, waitForContentReady } from './ui';
 
-/**
- * Opens the app bar's Views popover (`nav-views`, spec p2/22 → Navigation) and answers its panel.
- * The panel is a portal outside `#main-navigation`, and its links mount only while it is open.
- */
+/** The app menu: on the page itself, in the sidebar (spec p8/36 R1). */
 export async function openAppNav(page: Page): Promise<Locator> {
-  await page.getByTestId('nav-views').click();
-  const panel = page.getByTestId('nav-views-panel');
-  await panel.waitFor();
-  return panel;
+  const nav = page.locator('#main-navigation');
+  await nav.waitFor();
+  return nav;
 }
 
 /**
@@ -170,12 +166,12 @@ export class CollectionWizardPage {
 }
 
 /**
- * The field dialog of the wizard and the collection detail. `type` is a `field-types` `key`:
+ * The field form: the wizard's dialog, and the panel beside the collection's fields (spec p8/36 R16). `type` is a `field-types` `key`:
  * (review 2026-11-01, finding 13) the Type select's option values are the keys, its labels the
  * display names.
  */
 export async function fillFieldDialog(page: Page, field: { name: string; displayName: string; type: string }): Promise<void> {
-  const form = dialog(page);
+  const form = page.getByTestId('field-dialog');
   await form.getByLabel('Name', { exact: true }).fill(field.name);
   await form.getByLabel('Display name').fill(field.displayName);
   await form.getByLabel('Type').selectOption(field.type);
@@ -335,14 +331,12 @@ export class SetupHubPage {
   readonly container: Locator;
   readonly searchInput: Locator;
   readonly searchClear: Locator;
-  readonly stats: Locator;
   readonly categories: Locator;
 
   constructor(private readonly page: Page) {
     this.container = page.getByTestId('setup-home-page');
     this.searchInput = page.getByTestId('setup-search-input');
     this.searchClear = page.getByTestId('setup-search-clear');
-    this.stats = page.getByTestId('setup-stats');
     this.categories = page.locator('[data-testid^="setup-category-"]');
   }
 
@@ -365,14 +359,6 @@ export class SetupHubPage {
 
   recent(route: string): Locator {
     return this.page.getByTestId(`setup-recent-${route}`);
-  }
-
-  group(key: string): Locator {
-    return this.page.getByTestId(`setup-group-${key}`);
-  }
-
-  filterTab(key: string): Locator {
-    return this.page.getByTestId(`setup-filter-${key}`);
   }
 
   async clearLocalShortcuts(): Promise<void> {

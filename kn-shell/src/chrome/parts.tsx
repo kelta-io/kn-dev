@@ -9,6 +9,7 @@ import markUrl from '../assets/mark.svg';
 import { useHomeRoute } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { useTheme } from '../theme/provider.tsx';
+import { useFrame } from './framePlace.ts';
 
 const skipLink =
   'sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-bg focus:px-3 focus:py-2 focus:text-fg focus:shadow-md';
@@ -74,16 +75,26 @@ function BrandImage(): ReactNode {
 export function Brand(): ReactNode {
   const name = useBrandName();
   const home = useHomeRoute();
+  const frame = useFrame();
+  if (frame?.covered === true) {
+    return null;
+  }
   const content = (
     <>
       <BrandImage />
-      <span className="max-w-40 truncate font-semibold text-fg text-sm tracking-tight">{name}</span>
+      <span
+        className={
+          frame?.place === 'rail' ? 'sr-only' : 'max-w-40 truncate font-semibold text-fg text-sm tracking-tight'
+        }
+      >
+        {name}
+      </span>
     </>
   );
   return home === null ? (
-    <span className="flex items-center gap-2">{content}</span>
+    <span className="kn-brand">{content}</span>
   ) : (
-    <RouteLink route={home} className="flex items-center gap-2 rounded-md">
+    <RouteLink route={home} className="kn-brand">
       {content}
     </RouteLink>
   );

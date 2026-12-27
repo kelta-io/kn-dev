@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { holdImpersonation } from '../auth/impersonation.ts';
-import { renderWithShell } from '../testing/shell.tsx';
+import { list, renderShell, renderWithShell } from '../testing/shell.tsx';
+import { Banners } from './Banners.tsx';
 import { ImpersonationBanner } from './ImpersonationBanner.tsx';
 
 const NOW = new Date('2026-12-16T10:00:00Z');
@@ -31,6 +32,24 @@ describe('the impersonation banner (kn-dev spec p10/14 R50)', () => {
   it('shows nothing for an ordinary caller', () => {
     renderWithShell(<ImpersonationBanner />);
     expect(screen.queryByTestId('impersonation-banner')).not.toBeInTheDocument();
+  });
+
+  it('sits above the frame', async () => {
+    renderShell('/app/home', {
+      api: { 'GET /api/collections': () => list([]) },
+      impersonation: { by: 'Sam Support', mode: 'read-only' },
+      // `Workspace` mounts the banners beside the router, before it.
+      wrap: (router) => (
+        <>
+          <Banners />
+          {router}
+        </>
+      ),
+    });
+    const frame = await screen.findByTestId('app-frame');
+    const banner = screen.getByTestId('impersonation-banner');
+    expect(frame).not.toContainElement(banner);
+    expect(banner.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
   it('the token is never written to storage', () => {

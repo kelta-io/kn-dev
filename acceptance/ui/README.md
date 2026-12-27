@@ -194,8 +194,6 @@ the same password as `UI_PASSWORD`; its `OIDC_ISSUER`'s last segment is `UI_TENA
   no-API user; it skips without `UI_NO_API_USERNAME`.
 - `security.spec.ts › sign-in works with the issuer on its own origin` skips unless the issuer
   base's origin differs from `UI_BASE_URL`'s (the gate's split topology).
-- `setup-hub.spec.ts › filter tab narrows the visible groups` skips while the tenant has one
-  setup group (Phase 1 seeds only `core`).
 - At the gate (slice 12), all of them run once per topology. (review 2026-11-01, finding 1) The
   split topology puts the app on `http://app.localhost:<port>` and the issuer base on
   `http://auth.app.localhost:<port>`: two origins, one site, as production (spec A3). Its setup
@@ -291,7 +289,8 @@ the cases tagged for a Phase 2 slice are out by rule.
 The inventory rows' suites change the same way: setup-hub test ids use route names
 (`setup-item-core.collections`, spec C7), the navigation case uses the configured slug (the
 reference hardcodes `/default`), and "shows favorites section" and the menu-group case are not
-ported (Phase 2, spec §4). The users suite is new: today's `/users` creates users with a
+ported (Phase 2, spec §4). The two cases of the setup home's
+counts and group tabs went with them (kn-dev spec p8/36 C5). The users suite is new: today's `/users` creates users with a
 profile and invites portal users; Phase 1 creates a user and gives them a one-time sign-in link
 (spec Users).
 

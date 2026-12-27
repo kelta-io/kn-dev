@@ -88,6 +88,27 @@ export interface MenuItemsProps {
   readonly items: UiMenuItems;
   readonly area: MenuArea;
   readonly layout: 'bar' | 'sidebar';
+  /** Which groups start open (kn-dev spec p8/36 R12): every one, or the one holding the current page. */
+  readonly openGroups?: 'all' | 'current' | undefined;
+}
+
+/**
+ * The one frame of the app, the portal and setup (kn-dev spec p8/36 R1–R6, R11): a sidebar beside
+ * the page, or below 1024 px a top bar whose menu button opens the same sidebar as a panel.
+ */
+export interface FrameProps {
+  readonly area: MenuArea;
+  /** The navigation landmark's name. */
+  readonly label: string;
+  /** What the top bar's search offers. */
+  readonly items: UiMenuItems;
+  /** The sidebar, top to bottom; `FrameMenu` is its one scrolling part. Absent: no sidebar. */
+  readonly sidebar?: ReactNode;
+  /** A strip above the page; empty, it draws nothing. */
+  readonly header?: ReactNode;
+  readonly testId?: string | undefined;
+  /** The page: it holds the `main` landmark. */
+  readonly children?: ReactNode;
 }
 
 /** An issuer answer: the status, the parsed JSON body (or undefined) and the request id. */
@@ -165,6 +186,9 @@ export interface ChromeParts {
   readonly SkipLinks: ComponentType<{ readonly navigation: boolean }>;
   readonly UserMenu: ComponentType<{ readonly area: 'app' | 'setup' }>;
   readonly MenuItems: ComponentType<MenuItemsProps>;
+  readonly Frame: ComponentType<FrameProps>;
+  /** The menu of a frame's sidebar, in its navigation landmark. */
+  readonly FrameMenu: ComponentType<Omit<MenuItemsProps, 'layout'>>;
   readonly CommandPalette: ComponentType<{ readonly items: UiMenuItems }>;
   readonly ChromeSlots: ComponentType<ChromeSlotsProps>;
   /**
@@ -186,6 +210,8 @@ export interface ShellApi {
   readonly useCurrentRoute: () => RouteRow | undefined;
   /** A region's items for the area, or its last resort. Never empty for `user`. */
   readonly useRegionItems: (region: MenuRegion, area: MenuArea) => UiMenuItems;
+  /** Asks the frame for the whole width while the calling page is mounted (kn-dev spec p8/36 R13). */
+  readonly useFullPage: () => void;
   readonly useNavigation: () => Navigation;
   readonly useCollections: (scope: CollectionScope) => UseQueryResult<CollectionSummary[]>;
   readonly issuer: Issuer;

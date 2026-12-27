@@ -4,6 +4,7 @@
 import { type ShellApi, ShellApiProvider, type ViewBlocksProps } from '@kn/shell-api/setup';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { lazyWithReload } from '../boot/chunk.ts';
+import { Frame, FrameMenu, useFullPage } from '../chrome/Frame.tsx';
 import { MenuItems, useRegionItems } from '../chrome/MenuItems.tsx';
 import { BareChromeFrame, Brand, Main, SkipLinks } from '../chrome/parts.tsx';
 import { ChromeOutlet } from '../chrome/setupOutlet.tsx';
@@ -54,6 +55,8 @@ const PARTS: ShellApi['parts'] = {
   SkipLinks,
   UserMenu,
   MenuItems,
+  Frame,
+  FrameMenu,
   CommandPalette,
   ChromeSlots,
   SetupHost,
@@ -69,6 +72,7 @@ export function createShellApi(shell: ShellValue): ShellApi {
     routes: { rows: shell.routes.rows, setupCategories: shell.setupCategories, get: shell.routes.get },
     useCurrentRoute: useCurrentRow,
     useRegionItems,
+    useFullPage,
     useNavigation: useShellNavigation,
     useCollections,
     issuer: {

@@ -2805,7 +2805,7 @@
     {
       "name": "core.setup",
       "displayName": "Setup",
-      "description": "The setup home: counts and every setup page by category.",
+      "description": "The setup home: every setup page by category.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -2830,30 +2830,12 @@
           },
           {
             "kind": "component",
-            "id": "stats",
-            "type": "kn.setup-stats",
-            "componentVersion": "1.0.0",
-            "props": {
-              "stats": [
-                {
-                  "label": "shell.setup.stats.collections",
-                  "collection": "collections"
-                },
-                {
-                  "label": "shell.setup.stats.users",
-                  "collection": "users"
-                }
-              ]
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
             "id": "directory",
             "type": "kn.setup-directory",
-            "componentVersion": "1.0.0",
-            "props": {},
+            "componentVersion": "1.1.0",
+            "props": {
+              "layout": "links"
+            },
             "slots": {},
             "events": {}
           }
@@ -3017,7 +2999,7 @@
     {
       "name": "core.collections.detail",
       "displayName": "Collection",
-      "description": "A collection's header, its record page and record form links and its fields.",
+      "description": "A collection's header, its fields and validation rules, and links to its record page and record form.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3043,50 +3025,16 @@
           },
           {
             "kind": "component",
-            "id": "record-page",
-            "type": "kn.action-button",
-            "componentVersion": "1.0.0",
-            "props": {
-              "label": "Record page",
-              "icon": "layout-grid",
-              "route": "core.collections.record-page",
-              "params": {
-                "id": {
-                  "$route": "id"
-                }
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "record-form",
-            "type": "kn.action-button",
-            "componentVersion": "1.0.0",
-            "props": {
-              "label": "Record form",
-              "icon": "layout-grid",
-              "route": "core.collections.record-form",
-              "params": {
-                "id": {
-                  "$route": "id"
-                }
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
             "id": "fields",
             "type": "kn.field-list-editor",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "id": {
                 "$route": "id"
               },
-              "rules": true
+              "rules": true,
+              "pageRoute": "core.collections.record-page",
+              "formRoute": "core.collections.record-form"
             },
             "slots": {},
             "events": {}
@@ -3768,7 +3716,7 @@
     {
       "name": "core.chrome.setup",
       "displayName": "Setup chrome",
-      "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+      "description": "The setup area's sidebar, breadcrumb and page outlet, around every setup screen.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3782,7 +3730,7 @@
             "kind": "component",
             "id": "frame",
             "type": "kn.setup-frame",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "navigationLabel": {
                 "$message": "shell.setup.title"
@@ -3790,6 +3738,19 @@
             },
             "slots": {
               "header": [
+                {
+                  "kind": "component",
+                  "id": "breadcrumb",
+                  "type": "kn.setup-breadcrumb",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "homeRoute": "core.setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "sidebar": [
                 {
                   "kind": "component",
                   "id": "brand",
@@ -3814,22 +3775,24 @@
                 },
                 {
                   "kind": "component",
-                  "id": "breadcrumb",
-                  "type": "kn.setup-breadcrumb",
+                  "id": "palette",
+                  "type": "kn.command-palette",
                   "componentVersion": "1.0.0",
                   "props": {
-                    "homeRoute": "core.setup"
+                    "region": "setup"
                   },
                   "slots": {},
                   "events": {}
                 },
                 {
                   "kind": "component",
-                  "id": "palette",
-                  "type": "kn.command-palette",
-                  "componentVersion": "1.0.0",
+                  "id": "menu",
+                  "type": "kn.setup-menu",
+                  "componentVersion": "1.1.0",
                   "props": {
-                    "region": "setup"
+                    "region": "setup",
+                    "layout": "sidebar",
+                    "openGroups": "current"
                   },
                   "slots": {},
                   "events": {}
@@ -3851,20 +3814,6 @@
                   "type": "kn.user-menu",
                   "componentVersion": "1.0.0",
                   "props": {},
-                  "slots": {},
-                  "events": {}
-                }
-              ],
-              "sidebar": [
-                {
-                  "kind": "component",
-                  "id": "menu",
-                  "type": "kn.setup-menu",
-                  "componentVersion": "1.0.0",
-                  "props": {
-                    "region": "setup",
-                    "layout": "sidebar"
-                  },
                   "slots": {},
                   "events": {}
                 }

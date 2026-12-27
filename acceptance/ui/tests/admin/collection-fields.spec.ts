@@ -5,7 +5,9 @@
  * cell 1, after a drag handle).
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { SLUG, api, dialog, expect, isRecord, requireSlices, test } from '../../support/ui';
+import type { Page } from '@playwright/test';
+import { SLUG, api, expect, isRecord, requireSlices, tenantPath, test } from '../../support/ui';
+import { forSlice } from '../../support/slices';
 import { CollectionDetailPage, CollectionsListPage, fillFieldDialog } from '../../support/pages';
 
 test.describe('Collection Fields', () => {
@@ -71,7 +73,7 @@ test.describe('Collection Fields', () => {
     await detail.addFieldButton.click();
     await fillFieldDialog(page, { name: 'added_field', displayName: 'Added Field', type: 'STRING' });
 
-    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByTestId('field-dialog').getByText('Field saved.')).toBeVisible();
     expect(await detail.fieldNames()).toContain('added_field');
   });
 
@@ -85,12 +87,111 @@ test.describe('Collection Fields', () => {
 
     await page.getByTestId(`edit-field-button-${names.indexOf('locked_field')}`).click();
 
-    const form = dialog(page);
+    const form = page.getByTestId('field-dialog');
     await expect(form.getByLabel('Name', { exact: true })).toBeDisabled();
     await expect(form.getByLabel('Type', { exact: true })).toBeDisabled();
     await expect(form.getByText('Cannot change after creation').first()).toBeVisible();
     await form.getByLabel('Display name').fill('Renamed Field');
     await form.getByRole('button', { name: 'Save' }).click();
     await expect(detail.fieldRows.filter({ hasText: 'locked_field' })).toContainText('Renamed Field');
+  });
+});
+
+// Spec p8/36 R16-R20: the fields and the editor side by side.
+test.describe('Collection Fields workbench', forSlice('p8/36'), () => {
+  requireSlices('07');
+  const fields = [
+    { name: 'alpha', displayName: 'Alpha', type: 'STRING' },
+    { name: 'beta', displayName: 'Beta', type: 'STRING' },
+    { name: 'gamma', displayName: 'Gamma', type: 'STRING' },
+  ];
+  const panel = (page: Page) => page.getByTestId('field-dialog');
+  const editButton = (page: Page, name: string) => page.getByRole('button', { name: `Edit ${name}`, exact: true });
+
+  test('editing beside the list', async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { deferRecordRouteUntilAuthorized: true });
+    const detail = new CollectionDetailPage(page);
+    await detail.goto(collection.id);
+    await expect(page.getByTestId('field-panel-empty')).toBeVisible();
+    await editButton(page, 'beta').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(detail.fieldsTable).toBeVisible();
+    await panel(page).getByLabel('Display name').fill('Beta two');
+    await panel(page).getByRole('button', { name: 'Save' }).click();
+    await expect(panel(page).getByText('Field saved.')).toBeVisible();
+    await expect(panel(page).getByLabel('Display name')).toHaveValue('Beta two');
+    await expect(detail.fieldRows.filter({ hasText: 'beta' })).toContainText('Beta two');
+  });
+
+  test('a changed field asks before leaving', async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { deferRecordRouteUntilAuthorized: true });
+    await new CollectionDetailPage(page).goto(collection.id);
+    await editButton(page, 'alpha').click();
+    await panel(page).getByLabel('Display name').fill('Changed');
+    await editButton(page, 'beta').click();
+    const question = page.getByRole('alertdialog');
+    await question.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(panel(page).getByLabel('Display name')).toHaveValue('Changed');
+    await editButton(page, 'beta').click();
+    await question.getByRole('button', { name: 'Discard' }).click();
+    await expect(panel(page).getByLabel('Display name')).toHaveValue('Beta');
+  });
+
+  test('the address opens a field', async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { deferRecordRouteUntilAuthorized: true });
+    const detail = new CollectionDetailPage(page);
+    await detail.goto(collection.id);
+    await editButton(page, 'gamma').click();
+    await expect(page).toHaveURL(/[?&]field=gamma\b/);
+    await page.reload();
+    await expect(panel(page).getByLabel('Name', { exact: true })).toHaveValue('gamma');
+    // An audit field and an unknown name open nothing.
+    for (const name of ['createdAt', 'nothing']) {
+      await page.goto(tenantPath(`/collections/${collection.id}?field=${name}`));
+      await expect(detail.fieldsTable).toBeVisible();
+      await expect(panel(page)).toHaveCount(0);
+    }
+  });
+
+  test('below 1024 px the dialog opens', async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { deferRecordRouteUntilAuthorized: true });
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await new CollectionDetailPage(page).goto(collection.id);
+    await editButton(page, 'alpha').click();
+    await expect(page.getByRole('dialog').getByLabel('Name', { exact: true })).toHaveValue('alpha');
+  });
+
+  test("reorder by keyboard changes the form's order", async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { recordAccess: { canRead: true, canCreate: true } });
+    const detail = new CollectionDetailPage(page);
+    await detail.goto(collection.id);
+    await page.getByRole('button', { name: 'Move gamma', exact: true }).focus();
+    for (const key of ['Space', 'ArrowUp', 'ArrowUp', 'Space']) await page.keyboard.press(key);
+    const order = async () => (await detail.fieldNames()).filter((name) => ['alpha', 'beta', 'gamma'].includes(name));
+    await expect.poll(order).toEqual(['gamma', 'alpha', 'beta']);
+    // The stored order: each moved field is one write, so wait for the last one before a new load.
+    await expect
+      .poll(async () => {
+        const stored = await api(page.request, 'GET', `/api/fields?filter[collectionId][eq]=${collection.id}&sort=fieldOrder&page[size]=100`);
+        const names = (Array.isArray(stored.body.data) ? stored.body.data : []).filter(isRecord).map((row) => (isRecord(row.attributes) ? row.attributes.name : ''));
+        return names.filter((name) => ['alpha', 'beta', 'gamma'].includes(String(name)));
+      })
+      .toEqual(['gamma', 'alpha', 'beta']);
+    await detail.goto(collection.id);
+    expect(await order()).toEqual(['gamma', 'alpha', 'beta']);
+    await page.goto(tenantPath(`/app/o/${collection.name}/new`));
+    const inputs = page.getByTestId('form-fields').locator('[data-testid="field-alpha"], [data-testid="field-beta"], [data-testid="field-gamma"]');
+    await expect
+      .poll(() => inputs.evaluateAll((all) => all.map((input) => input.getAttribute('data-testid'))))
+      .toEqual(['field-gamma', 'field-alpha', 'field-beta']);
+  });
+
+  test('record page and record form are links in the tab row', async ({ page, data }) => {
+    const collection = await data.defineCollection({ fields }, { deferRecordRouteUntilAuthorized: true });
+    await new CollectionDetailPage(page).goto(collection.id);
+    await expect(page.getByRole('tab')).toHaveText(['Fields', 'Validation rules']);
+    await expect(page.getByRole('link', { name: 'Record form' })).toHaveAttribute('href', new RegExp(`/collections/${collection.id}/record-form$`));
+    await page.getByRole('link', { name: 'Record page' }).click();
+    await expect(page).toHaveURL(new RegExp(`/collections/${collection.id}/record-page$`));
   });
 });

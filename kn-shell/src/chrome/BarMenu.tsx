@@ -1,12 +1,14 @@
-// The `bar` region (kn-dev spec p8/27 R14, R15): the rows' links as icon buttons in the app header,
-// at most five in all, enabled links only. A link's `count` is its badge, read by `MenuCount` on
-// its own, outside the `ui.menus.max-counts` registry so the Views menu cannot crowd it out.
+// The `bar` region (kn-dev spec p8/27 R14, R15): the rows' links, at most five in all, enabled links
+// only: rows with their label in the sidebar, icon buttons in the rail and the top bar (kn-dev spec
+// p8/36 R1, R4, R5). A link's `count` is its badge, read by `MenuCount` on
+// its own, outside the `ui.menus.max-counts` registry so the app menu cannot crowd it out.
 import type { UiMenuItemsItem } from '@kn/sdk';
 import type { MenuArea } from '@kn/shell-api/setup';
-import { cn, Icon } from '@kn/ui';
+import { cn, Icon, Tooltip } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { externalTarget, useCurrentPage, useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
+import { useFrame, useIconOnly } from './framePlace.ts';
 import { MenuCount, menuCountOf } from './MenuCount.tsx';
 import { inArea } from './menus.ts';
 
@@ -33,40 +35,49 @@ export function BarMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const { routes } = useShell();
   const page = useCurrentPage();
   const items = useBarItems(area);
-  if (items.length === 0) {
+  const frame = useFrame();
+  const iconOnly = useIconOnly();
+  if (items.length === 0 || frame?.covered === true) {
     return null;
   }
   return (
-    <ul data-testid="bar-list" className="m-0 flex list-none items-center gap-1 p-0">
+    <ul
+      data-testid="bar-list"
+      className={cn(
+        'm-0 flex list-none p-0',
+        frame?.place === 'bar' || frame === null ? 'items-center gap-1' : 'flex-col gap-0.5',
+      )}
+    >
       {items.map((item) => {
         const route = item.route ?? '';
         const href = navigation.href(route, item.params);
         const external = externalTarget(routes, route);
         const count = menuCountOf(item);
         const active = page?.route === route;
-        return (
-          <li key={item.key}>
-            <a
-              data-testid={`bar-item-${item.key}`}
-              href={href}
-              aria-label={item.label ?? item.key}
-              {...(active ? { 'aria-current': 'page' as const } : {})}
-              className={cn(
-                'relative inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-2 text-sm hover:bg-accent',
-                active ? 'text-primary' : 'text-muted-fg hover:text-fg',
-              )}
-              onClick={(event) => {
-                if (external === null && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-                  event.preventDefault();
-                  navigation.navigate(route, item.params, { query: item.query });
-                }
-              }}
-            >
-              <Icon name={item.icon ?? 'bell'} />
-              {count === null ? null : <MenuCount itemKey={item.key} count={count} />}
-            </a>
-          </li>
+        const label = item.label ?? item.key;
+        const link = (
+          <a
+            data-testid={`bar-item-${item.key}`}
+            href={href}
+            {...(active ? { 'aria-current': 'page' as const } : {})}
+            className={cn(
+              'kn-nav-item',
+              iconOnly ? 'kn-nav-item-rail' : null,
+              active ? 'bg-primary/8 text-primary' : 'text-muted-fg hover:text-fg',
+            )}
+            onClick={(event) => {
+              if (external === null && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+                event.preventDefault();
+                navigation.navigate(route, item.params, { query: item.query });
+              }
+            }}
+          >
+            <Icon name={item.icon ?? 'bell'} className="shrink-0" />
+            <span className={iconOnly ? 'sr-only' : 'truncate'}>{label}</span>{' '}
+            {count === null ? null : <MenuCount itemKey={item.key} count={count} dot={frame?.place === 'rail'} />}
+          </a>
         );
+        return <li key={item.key}>{iconOnly ? <Tooltip content={label}>{link}</Tooltip> : link}</li>;
       })}
     </ul>
   );

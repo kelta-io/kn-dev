@@ -147,3 +147,50 @@ describe('kn.setup-stats and kn.setup-directory', () => {
     expect(screen.getByTestId('setup-group-core')).toBeVisible();
   });
 });
+
+describe('kn.setup-directory, layout links (kn-dev spec p8/36 R14, R15)', () => {
+  const renderLinks = (options: Parameters<typeof renderPart>[1] = {}) =>
+    renderPart(<SetupDirectory {...NODE} props={{ layout: 'links' }} />, options);
+
+  it('every page is a plain link under its category, with no description and no tabs', async () => {
+    renderLinks();
+    const model = await screen.findByTestId('setup-category-dataModel');
+    expect(within(model).getByRole('heading', { level: 2 })).toHaveTextContent('Data model');
+    expect(within(model).getByTestId('setup-item-core.collections')).toHaveAccessibleName('Collections');
+    expect(entries()).toEqual([
+      'core.collections',
+      'core.resources',
+      'core.search-settings',
+      'core.users',
+      'core.profiles',
+      'core.components',
+    ]);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    for (const row of SEED_ROUTES) {
+      if (row.description !== null) expect(screen.queryByText(row.description)).toBeNull();
+    }
+  });
+
+  it('a description match shows the description, and a pin adds the page to one line of links', async () => {
+    const rows = SEED_ROUTES.map((row) =>
+      row.name === 'core.collections' ? { ...row, description: 'Tables and their columns' } : row,
+    );
+    const { user } = renderLinks({ rows });
+    await user.type(await screen.findByTestId('setup-search-input'), 'columns');
+    expect(entries()).toEqual(['core.collections']);
+    expect(screen.getByText('Tables and their columns')).toBeVisible();
+    await user.click(screen.getByTestId('setup-search-clear'));
+    await user.click(screen.getByRole('button', { name: 'Pin Collections' }));
+    expect(
+      within(screen.getByRole('region', { name: 'Pinned' })).getByTestId('setup-pinned-core.collections'),
+    ).toBeVisible();
+  });
+});
+
+it('the cards layout is unchanged', async () => {
+  renderPart(<SetupDirectory {...NODE} props={{}} />);
+  expect(
+    await screen.findByTestId('setup-group-Platform').catch(() => screen.getAllByTestId(/^setup-group-/)[0]),
+  ).toBeVisible();
+  expect(screen.getByTestId('setup-item-core.collections').querySelector('svg')).not.toBeNull();
+});

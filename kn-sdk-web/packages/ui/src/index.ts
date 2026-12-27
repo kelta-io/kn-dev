@@ -102,6 +102,7 @@ export {
   TabsPanel,
   Tooltip,
   type TooltipProps,
+  tabLinkClass,
 } from './overlays.tsx';
 export { Select, type SelectOption, type SelectProps } from './Select.tsx';
 export {

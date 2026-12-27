@@ -216,10 +216,9 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
 - **Navigation** (`src/chrome/AppChrome.tsx`). It shows the active `app` menu's items. A link is a
   `RouteLink` by route name; a group is a disclosure button with `aria-expanded`. Test ids:
   `nav-item-<key>`, `nav-group-<key>`. The landmark keeps `id="main-navigation"`. `aria-current`
-  marks the link whose route and params match. As built (#741): the landmark holds one Views
-  button (`nav-views`); the items render in its popover (`nav-views-panel`, a portal outside the
-  landmark), mounted only while it is open, groups open (`MenuItems` layout `sidebar`). The closed
-  button shows the sum of its links' counts (`nav-views-count`; spec p3/12 C10, Craig 2026-11-23).
+  marks the link whose route and params match. The items are on the page, in
+  the frame's sidebar (`MenuItems` layout `sidebar`, groups open), each link with its own count:
+  spec p8/36 R1–R5, which replaced #741's Views button and popover.
 - **Hierarchy** (as built by #741; made data 2026-11-23; rebuilt on `kn.tree` by spec p2/42, which
   now owns it). A `kn.record-list` route's `hierarchy` prop (enum `tree` | `scoped`, absent for a
   plain list; deprecated in `kn.record-list` 1.8.0, spec p2/42 C5) chooses the presentation.

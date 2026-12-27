@@ -169,8 +169,8 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await tool(page, 'Outline');
     await expect(page.getByTestId('builder-outline').getByRole('group')).toHaveCount(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
-    // The builder folds the setup menu away: its button opens it.
-    await page.getByRole('button', { name: 'Setup', exact: true }).click();
+    // The builder has the whole width: the menu button opens the menu as a panel (spec p8/36 R13).
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('navigation', { name: 'Setup', exact: true }).getByRole('link', { name: 'Views', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stay' }).click();

@@ -33,6 +33,7 @@ import { DENSITIES } from '../theme/apply.ts';
 import { useTheme } from '../theme/provider.tsx';
 import { AssignmentDialog } from './AssignmentDialog.tsx';
 import { boundedAssignments, MENU_ITEMS_SETTING, menuItemsLimit, useAssignments, useSwitchTo } from './assignments.ts';
+import { useFrame, useIconOnly } from './framePlace.ts';
 import { useRegionItems } from './MenuItems.tsx';
 import { ProfileDialog } from './ProfileDialog.tsx';
 import { IMPERSONATE_READ, StartImpersonationDialog } from './StartImpersonationDialog.tsx';
@@ -78,7 +79,9 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const [allPlaces, setAllPlaces] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const [profile, setProfile] = useState(false);
-  const who = shell.email ?? shell.workspace.name;
+  const who = shell.principal.displayName ?? shell.email ?? shell.workspace.name;
+  const frame = useFrame();
+  const iconOnly = useIconOnly();
   const apiTokens = useApiTokensEntry();
 
   const rows: readonly MenuRow[] = useRegionItems('user', area);
@@ -230,20 +233,30 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
     return [];
   });
 
+  if (frame?.covered === true) {
+    return null;
+  }
   return (
     <>
       <Menu
         testId="user-menu"
+        align={frame === null || frame.place === 'bar' ? 'end' : 'start'}
         items={items}
         trigger={
           // Named by its text, `who` (WCAG 2.5.3 Label in Name: an aria-label without the avatar's
           // visible initials fails axe's label-content-name-mismatch). The avatar repeats it, so
-          // assistive technology skips it; on a narrow screen the name stays for them only.
-          <Button variant="ghost" size="sm" testId="user-menu-button">
+          // assistive technology skips it; in the rail and the top bar the name stays for them only.
+          <Button
+            variant="ghost"
+            size="sm"
+            testId="user-menu-button"
+            title={who}
+            className={iconOnly ? 'px-1' : 'justify-start px-1.5'}
+          >
             <span aria-hidden className="contents">
               <Avatar name={who} className="size-7" />
             </span>
-            <span className="sr-only">{who}</span>
+            <span className={iconOnly ? 'sr-only' : 'truncate'}>{who}</span>
           </Button>
         }
       >

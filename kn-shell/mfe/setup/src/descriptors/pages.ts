@@ -89,11 +89,25 @@ export const setupStatsDescriptor: SetupDescriptor = {
 export const setupDirectoryDescriptor: SetupDescriptor = {
   ...BLOCK,
   key: 'kn.setup-directory',
+  version: '1.1.0',
   icon: 'grid',
   displayName: 'Setup directory',
   description:
     "The setup menu's categories and entries, with pins and a search; entries the caller cannot open are left out.",
-  propsSchema: NO_PROPS,
+  propsSchema: {
+    type: 'object',
+    properties: {
+      layout: {
+        type: 'string',
+        title: 'Layout',
+        description: 'Cards with descriptions, or plain links in columns.',
+        enum: ['cards', 'links'],
+        default: 'cards',
+        'x-kn-order': 0,
+      },
+    },
+    additionalProperties: false,
+  },
   testIds: {
     root: 'setup-home-page',
     parts: [
@@ -246,10 +260,11 @@ export const collectionHeaderDescriptor: SetupDescriptor = {
 export const fieldListEditorDescriptor: SetupDescriptor = {
   ...BLOCK,
   key: 'kn.field-list-editor',
+  version: '1.1.0',
   icon: 'columns',
   displayName: 'Field list editor',
   description:
-    "A collection's fields with add, edit and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
+    "A collection's fields with add, edit, reorder and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
   authorPermission: 'CUSTOMIZE_APPLICATION',
   propsSchema: {
     type: 'object',
@@ -263,6 +278,8 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
       },
       mode: { type: 'string', title: 'Mode', enum: ['record', 'draft'], default: 'record', 'x-kn-order': 1 },
       rules: { type: 'boolean', title: 'Validation rules', default: false, 'x-kn-order': 2 },
+      pageRoute: route('Record page route', 3, "Opens the collection's record page, with its `id`."),
+      formRoute: route('Record form route', 4, "Opens the collection's record form, with its `id`."),
     },
     additionalProperties: false,
   },
@@ -270,10 +287,14 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
     root: null,
     parts: [
       { id: 'collection-detail-page', description: 'The record mode.' },
-      { id: 'add-field-button', description: 'Opens the field dialog.' },
+      { id: 'add-field-button', description: 'Starts a new field.' },
       { id: 'delete-field-button-{index}', description: 'Deletes a field after confirmation.' },
       { id: 'edit-field-button-{index}', description: 'Edits a field.' },
+      { id: 'field-dialog', description: 'The field form: a panel beside the list, a dialog on a narrow window.' },
+      { id: 'field-page-link', description: 'Opens the record page.' },
+      { id: 'field-form-link', description: 'Opens the record form.' },
       { id: 'field-row-{index}', description: 'A field.' },
+      { id: 'move-field-{index}', description: 'Moves a field: drag it, or Space and the arrow keys.' },
       { id: 'fields-table', description: 'The fields.' },
       { id: 'wizard-add-field-button', description: 'Adds a draft field.' },
       { id: 'wizard-edit-field-{index}', description: 'Edits a draft field.' },
@@ -286,7 +307,13 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
   },
   a11y: {
     pattern: 'table',
-    keyboard: [{ keys: 'Tab', action: 'Moves through the rows and their actions.' }],
+    keyboard: [
+      { keys: 'Tab', action: 'Moves through the rows and their actions.' },
+      {
+        keys: 'Space',
+        action: 'On a move handle, lifts the field; the arrows move it, Space drops it, Escape cancels.',
+      },
+    ],
     notes: 'A labelled table; system fields are marked and read-only; delete names the field in its confirmation.',
   },
 };

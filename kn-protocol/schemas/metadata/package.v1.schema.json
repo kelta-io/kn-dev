@@ -9322,6 +9322,10 @@
               {
                 "action": "Moves through the rows and their actions.",
                 "keys": "Tab"
+              },
+              {
+                "action": "On a move handle, lifts the field; the arrows move it, Space drops it, Escape cancels.",
+                "keys": "Space"
               }
             ],
             "notes": "A labelled table; system fields are marked and read-only; delete names the field in its confirmation.",
@@ -9331,7 +9335,7 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
-          "description": "A collection's fields with add, edit and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
+          "description": "A collection's fields with add, edit, reorder and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
           "displayName": "Field list editor",
           "events": [],
           "icon": "columns",
@@ -9342,6 +9346,18 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "formRoute": {
+                "description": "Opens the collection's record form, with its `id`.",
+                "title": "Record form route",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
               "id": {
                 "description": "The collection's id; a route binds it.",
                 "title": "Collection",
@@ -9358,6 +9374,18 @@
                 "title": "Mode",
                 "type": "string",
                 "x-kn-order": 1
+              },
+              "pageRoute": {
+                "description": "Opens the collection's record page, with its `id`.",
+                "title": "Record page route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
               },
               "rules": {
                 "default": false,
@@ -9380,7 +9408,7 @@
                 "id": "collection-detail-page"
               },
               {
-                "description": "Opens the field dialog.",
+                "description": "Starts a new field.",
                 "id": "add-field-button"
               },
               {
@@ -9392,8 +9420,24 @@
                 "id": "edit-field-button-{index}"
               },
               {
+                "description": "The field form: a panel beside the list, a dialog on a narrow window.",
+                "id": "field-dialog"
+              },
+              {
+                "description": "Opens the record page.",
+                "id": "field-page-link"
+              },
+              {
+                "description": "Opens the record form.",
+                "id": "field-form-link"
+              },
+              {
                 "description": "A field.",
                 "id": "field-row-{index}"
+              },
+              {
+                "description": "Moves a field: drag it, or Space and the arrow keys.",
+                "id": "move-field-{index}"
               },
               {
                 "description": "The fields.",
@@ -9430,7 +9474,7 @@
             ],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -17963,7 +18007,19 @@
           ],
           "propsSchema": {
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "layout": {
+                "default": "cards",
+                "description": "Cards with descriptions, or plain links in columns.",
+                "enum": [
+                  "cards",
+                  "links"
+                ],
+                "title": "Layout",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
             "type": "object"
           },
           "renderers": [
@@ -17996,7 +18052,7 @@
             ],
             "root": "setup-home-page"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -18012,7 +18068,7 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
-          "description": "The setup chrome: skip links, the header, the navigation sidebar and the main area.",
+          "description": "The setup chrome: the sidebar beside the page, or behind a menu button on a narrow window, and an optional header above the page.",
           "displayName": "Setup frame",
           "events": [],
           "icon": "layout",
@@ -18039,7 +18095,7 @@
           ],
           "slots": [
             {
-              "description": "The header bar: brand, links, breadcrumb, user menu.",
+              "description": "A strip above the page, e.g. the breadcrumb; empty, it draws nothing.",
               "multiple": true,
               "name": "header"
             },
@@ -18049,17 +18105,34 @@
               "name": "main"
             },
             {
-              "description": "The navigation sidebar; empty hides it.",
+              "description": "The sidebar: brand, links, search, the menu, the user menu; empty hides it.",
               "multiple": true,
               "name": "sidebar"
             }
           ],
           "surface": "authoring",
           "testIds": {
-            "parts": [],
+            "parts": [
+              {
+                "description": "Collapses the sidebar to icons, or expands it.",
+                "id": "nav-collapse"
+              },
+              {
+                "description": "Opens the menu on a narrow window.",
+                "id": "nav-menu-button"
+              },
+              {
+                "description": "The menu, opened on a narrow window.",
+                "id": "nav-panel"
+              },
+              {
+                "description": "The sidebar.",
+                "id": "nav-sidebar"
+              }
+            ],
             "root": "setup-frame"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -18095,6 +18168,17 @@
                 "title": "Layout",
                 "type": "string",
                 "x-kn-order": 1
+              },
+              "openGroups": {
+                "default": "all",
+                "description": "Which groups start open: every one, or the one holding the current page.",
+                "enum": [
+                  "all",
+                  "current"
+                ],
+                "title": "Open groups",
+                "type": "string",
+                "x-kn-order": 2
               },
               "region": {
                 "default": "setup",
@@ -18132,7 +18216,7 @@
             ],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -19780,13 +19864,18 @@
               "description": "The tab panels.",
               "multiple": true,
               "name": "children"
+            },
+            {
+              "description": "Links to other pages, after the tabs in the same row: not tabs.",
+              "multiple": true,
+              "name": "links"
             }
           ],
           "testIds": {
             "parts": [],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -50061,6 +50150,18 @@
         },
         {
           "area": "setup",
+          "key": "core.collection.recordForm",
+          "locale": "en",
+          "text": "Record form"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.recordPage",
+          "locale": "en",
+          "text": "Record page"
+        },
+        {
+          "area": "setup",
           "key": "core.collection.sections",
           "locale": "en",
           "text": "Collection sections"
@@ -52128,6 +52229,12 @@
         },
         {
           "area": "setup",
+          "key": "core.field.choose",
+          "locale": "en",
+          "text": "Choose a field to edit it here, or add one."
+        },
+        {
+          "area": "setup",
           "key": "core.field.chooseTarget",
           "locale": "en",
           "text": "Choose a collection"
@@ -52161,6 +52268,12 @@
           "key": "core.field.deleteTitle",
           "locale": "en",
           "text": "Delete field"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.discardDescription",
+          "locale": "en",
+          "text": "Your changes to this field are not saved."
         },
         {
           "area": "setup",
@@ -52230,6 +52343,48 @@
         },
         {
           "area": "setup",
+          "key": "core.field.moveAt",
+          "locale": "en",
+          "text": "{name}, position {position} of {count}."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveCancelled",
+          "locale": "en",
+          "text": "Move cancelled."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveDropped",
+          "locale": "en",
+          "text": "{name} dropped at position {position} of {count}."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveFailed",
+          "locale": "en",
+          "text": "The order was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveHint",
+          "locale": "en",
+          "text": "Press Space to move, then the arrow keys. Space drops the field, Escape cancels."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveLifted",
+          "locale": "en",
+          "text": "{name} lifted, position {position} of {count}."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.moveNamed",
+          "locale": "en",
+          "text": "Move {name}"
+        },
+        {
+          "area": "setup",
           "key": "core.field.name",
           "locale": "en",
           "text": "Name"
@@ -52263,6 +52418,12 @@
           "key": "core.field.save",
           "locale": "en",
           "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.saved",
+          "locale": "en",
+          "text": "Field saved."
         },
         {
           "area": "setup",
@@ -63194,31 +63355,13 @@
                 "type": "kn.page-header"
               },
               {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "stats",
-                "kind": "component",
-                "props": {
-                  "stats": [
-                    {
-                      "collection": "collections",
-                      "label": "shell.setup.stats.collections"
-                    },
-                    {
-                      "collection": "users",
-                      "label": "shell.setup.stats.users"
-                    }
-                  ]
-                },
-                "slots": {},
-                "type": "kn.setup-stats"
-              },
-              {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "directory",
                 "kind": "component",
-                "props": {},
+                "props": {
+                  "layout": "links"
+                },
                 "slots": {},
                 "type": "kn.setup-directory"
               }
@@ -63227,7 +63370,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "The setup home: counts and every setup page by category.",
+          "description": "The setup home: every setup page by category.",
           "displayName": "Setup",
           "name": "core.setup",
           "published": true,
@@ -63407,50 +63550,16 @@
                 "type": "kn.collection-header"
               },
               {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "record-page",
-                "kind": "component",
-                "props": {
-                  "icon": "layout-grid",
-                  "label": "Record page",
-                  "params": {
-                    "id": {
-                      "$route": "id"
-                    }
-                  },
-                  "route": "core.collections.record-page"
-                },
-                "slots": {},
-                "type": "kn.action-button"
-              },
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "record-form",
-                "kind": "component",
-                "props": {
-                  "icon": "layout-grid",
-                  "label": "Record form",
-                  "params": {
-                    "id": {
-                      "$route": "id"
-                    }
-                  },
-                  "route": "core.collections.record-form"
-                },
-                "slots": {},
-                "type": "kn.action-button"
-              },
-              {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "fields",
                 "kind": "component",
                 "props": {
+                  "formRoute": "core.collections.record-form",
                   "id": {
                     "$route": "id"
                   },
+                  "pageRoute": "core.collections.record-page",
                   "rules": true
                 },
                 "slots": {},
@@ -63461,7 +63570,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "A collection's header, its record page and record form links and its fields.",
+          "description": "A collection's header, its fields and validation rules, and links to its record page and record form.",
           "displayName": "Collection",
           "name": "core.collections.detail",
           "published": true,
@@ -64144,7 +64253,7 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "frame",
                 "kind": "component",
@@ -64155,6 +64264,30 @@
                 },
                 "slots": {
                   "header": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "breadcrumb",
+                      "kind": "component",
+                      "props": {
+                        "homeRoute": "core.setup"
+                      },
+                      "slots": {},
+                      "type": "kn.setup-breadcrumb"
+                    }
+                  ],
+                  "main": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "outlet",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.outlet"
+                    }
+                  ],
+                  "sidebar": [
                     {
                       "componentVersion": "1.0.0",
                       "events": {},
@@ -64180,17 +64313,6 @@
                     {
                       "componentVersion": "1.0.0",
                       "events": {},
-                      "id": "breadcrumb",
-                      "kind": "component",
-                      "props": {
-                        "homeRoute": "core.setup"
-                      },
-                      "slots": {},
-                      "type": "kn.setup-breadcrumb"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
                       "id": "palette",
                       "kind": "component",
                       "props": {
@@ -64198,6 +64320,19 @@
                       },
                       "slots": {},
                       "type": "kn.command-palette"
+                    },
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "menu",
+                      "kind": "component",
+                      "props": {
+                        "layout": "sidebar",
+                        "openGroups": "current",
+                        "region": "setup"
+                      },
+                      "slots": {},
+                      "type": "kn.setup-menu"
                     },
                     {
                       "componentVersion": "1.0.0",
@@ -64219,31 +64354,6 @@
                       "slots": {},
                       "type": "kn.user-menu"
                     }
-                  ],
-                  "main": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "outlet",
-                      "kind": "component",
-                      "props": {},
-                      "slots": {},
-                      "type": "kn.outlet"
-                    }
-                  ],
-                  "sidebar": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "menu",
-                      "kind": "component",
-                      "props": {
-                        "layout": "sidebar",
-                        "region": "setup"
-                      },
-                      "slots": {},
-                      "type": "kn.setup-menu"
-                    }
                   ]
                 },
                 "type": "kn.setup-frame"
@@ -64253,7 +64363,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+          "description": "The setup area's sidebar, breadcrumb and page outlet, around every setup screen.",
           "displayName": "Setup chrome",
           "name": "core.chrome.setup",
           "published": true,
@@ -88903,6 +89013,22 @@
               "string",
               "null"
             ]
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "profile",
+            "user"
+          ],
+          "category": "ui",
+          "default": false,
+          "description": "Whether the sidebar starts as a rail of icons (spec p8/36). The sidebar's own button writes the user's value.",
+          "exposure": "client",
+          "key": "ui.nav.collapsed",
+          "label": "Collapsed menu",
+          "schema": {
+            "type": "boolean"
           },
           "userEditable": true
         },

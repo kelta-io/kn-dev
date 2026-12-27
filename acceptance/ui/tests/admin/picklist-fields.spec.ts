@@ -58,7 +58,7 @@ async function addOptions(page: Page, name: string, type: string) {
     if (option.active) await dialog.locator(`#picklist-${index}-active`).check();
   }
   await dialog.getByTestId('field-dialog-submit').click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog.getByText('Field saved.')).toBeVisible();
 }
 const nameField: FieldInput = {name:'name',displayName:'Name',type:'STRING',required:true};
 const access = {canRead:true,canCreate:true,canEdit:true};
