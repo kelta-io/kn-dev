@@ -445,6 +445,15 @@ events, idempotency, local echo); this section adds what is specific to settings
   Every process with a settings cache receives them as a broadcast, not a queue group: every
   core replica, kn-edge and kn-identity. Consumers reload from the database, so an event never
   carries a value and event order does not matter.
+  Core follows the five settings resources on a dedicated configuration subscription as
+  well as the ordinary dispatcher, so queued metadata handlers cannot delay settings
+  invalidation beyond R8. Both paths use the same settings handler and shared cache; the
+  ordinary dispatcher continues to handle committed local echoes and full reloads. The
+  settings subscription has its own reconnect/reload handling and is supervised alongside
+  the ordinary and authorization-generation subscriptions. It does not run authorization
+  handlers or change the primary follower's readiness and loss authority.
+  `settings::it::settings_converge_while_the_primary_config_handler_is_blocked` verifies
+  tenant write, delete and platform write convergence while the ordinary handler is blocked.
 - **Stale fill guard.** Each tenant has an epoch counter. `apply` increments it before it
   removes the entry. A load that started under an older epoch drops its result and loads again,
   so a load that raced a write never sticks (C12).

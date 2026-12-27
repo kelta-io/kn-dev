@@ -33,8 +33,11 @@ pub const SETTINGS_EVENTS: &str = "settings events";
 /// The consumer name of core's config subscription.
 pub const CONFIG_CONSUMER: &str = "core-config";
 
-/// A second, generation-only consumer avoids waiting behind unrelated metadata handlers.
+/// A generation-only consumer avoids waiting behind unrelated metadata handlers.
 pub const AUTHZ_GENERATION_CONSUMER: &str = "core-authz-generations";
+
+/// Settings changes bypass the ordinary metadata backlog (spec p1/04 R8).
+const SETTINGS_CONSUMER: &str = "core-settings";
 
 /// The pool on `database`, reading its timeouts from settings, the tenant registry over it (not
 /// loaded yet) and the settings, whose tenant scopes come from that registry.
@@ -451,6 +454,13 @@ fn dispatcher_on(
             }
         });
     }
+    follow_settings(dispatcher, settings)
+}
+
+/// The same handlers serve local echoes, the primary config follower, and the
+/// independent settings subscription. Replaying an invalidation is safe: no value
+/// is carried in the event, and every reload reads current committed state.
+fn follow_settings(mut dispatcher: ConfigDispatcher, settings: &Settings) -> ConfigDispatcher {
     for name in CONFIG_NAMES {
         let settings = settings.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
@@ -601,6 +611,7 @@ pub fn tasks_with_authorization(
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
     let priority_slot: Slot = Arc::new(Mutex::new(None));
+    let settings_slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
     let loaded = CancellationToken::new();
     let initial_dispatch = CancellationToken::new();
@@ -608,6 +619,7 @@ pub fn tasks_with_authorization(
     let load = {
         let initial_dispatch = initial_dispatch.clone();
         let priority_slot = priority_slot.clone();
+        let settings_slot = settings_slot.clone();
         let drained = drained.clone();
         let (loaded, authorization) = (loaded.clone(), authorization.clone());
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
@@ -615,6 +627,7 @@ pub fn tasks_with_authorization(
             let (loaded, authorization) = (loaded.clone(), authorization.clone());
             let initial_dispatch = initial_dispatch.clone();
             let priority_slot = priority_slot.clone();
+            let settings_slot = settings_slot.clone();
             let drained = drained.clone();
             let (slot, subscribed, settings, tenants, collections, quotas, nats, dispatcher) = (
                 slot.clone(),
@@ -671,6 +684,14 @@ pub fn tasks_with_authorization(
                         .await?;
                     *priority_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(priority);
                 }
+                let settings_missing = settings_slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
+                if settings_missing {
+                    let settings_subscription = follow_settings(ConfigDispatcher::new(), &settings)
+                        .subscribe(&nats, SETTINGS_CONSUMER, broadcast(&settings), &subscribed)
+                        .await?
+                        .with_backstop(backstop(&settings));
+                    *settings_slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(settings_subscription);
+                }
                 tenants.load().await?;
                 settings.load().await?;
                 quotas.load().await?;
@@ -688,8 +709,13 @@ pub fn tasks_with_authorization(
         })
     };
     let run = BackgroundTask::critical(SETTINGS_EVENTS, move |cancel| {
-        let (slot, priority_slot, subscribed, loaded) =
-            (slot.clone(), priority_slot.clone(), subscribed.clone(), loaded.clone());
+        let (slot, priority_slot, settings_slot, subscribed, loaded) = (
+            slot.clone(),
+            priority_slot.clone(),
+            settings_slot.clone(),
+            subscribed.clone(),
+            loaded.clone(),
+        );
         let authorization = authorization.clone();
         async move {
             let _stop = subscribed.drop_guard();
@@ -697,31 +723,39 @@ pub fn tasks_with_authorization(
                 () = loaded.cancelled() => {},
                 () = cancel.cancelled() => return Ok(()),
             }
-            let subscription = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
-            match subscription {
-                Some(subscription) => {
-                    let priority = priority_slot.lock().unwrap_or_else(PoisonError::into_inner).take();
-                    if let Some(priority) = priority {
-                        // Neither subscriber may conceal an unexpected exit of the other. A
-                        // critical-task failure closes admission before supervision shuts down.
-                        let ended = tokio::select! {
-                            () = subscription.run(cancel.clone()) => "primary",
-                            () = priority.run(cancel.clone()) => "priority",
-                        };
-                        if !cancel.is_cancelled() {
-                            if let Some(startup) = authorization {
-                                startup.authorization.follower_lost();
-                                startup.realtime.suspend_all();
-                            }
-                            return Err(BoxError::from(format!("{ended} config subscription exited")));
-                        }
-                    } else {
-                        subscription.run(cancel).await;
-                    }
-                    Ok(())
+            let subscription = slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .ok_or_else(|| BoxError::from("the config subscription was not made"))?;
+            let settings_subscription = settings_slot
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .ok_or_else(|| BoxError::from("the settings subscription was not made"))?;
+            let priority = priority_slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let priority_run = async {
+                if let Some(priority) = priority {
+                    priority.run(cancel.clone()).await;
+                } else {
+                    std::future::pending::<()>().await;
                 }
-                None => Err(BoxError::from("the settings subscription was not made")),
+            };
+            // Every subscriber remains critical. The ordinary follower alone owns
+            // authorization readiness, and unexpected exit still closes admission.
+            let ended = tokio::select! {
+                () = subscription.run(cancel.clone()) => "primary",
+                () = settings_subscription.run(cancel.clone()) => "settings",
+                () = priority_run => "generation priority",
+            };
+            if !cancel.is_cancelled() {
+                if let Some(startup) = authorization {
+                    startup.authorization.follower_lost();
+                    startup.realtime.suspend_all();
+                }
+                return Err(BoxError::from(format!("{ended} config subscription exited")));
             }
+            Ok(())
         }
     });
     (load, run)
