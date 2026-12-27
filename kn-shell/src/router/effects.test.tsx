@@ -140,6 +140,53 @@ describe('router/effects', () => {
     main.remove();
   });
 
+  it('a delayed route heading does not steal focus from an opened dialog', async () => {
+    const main = document.createElement('main');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('data-state', 'open');
+    const input = document.createElement('input');
+    dialog.append(input);
+    document.body.append(main, dialog);
+    const stop = focusHeadingWhenReady(document, 1_000);
+    try {
+      input.focus();
+      const heading = document.createElement('h1');
+      await act(async () => {
+        main.append(heading);
+      });
+      expect(input).toHaveFocus();
+      expect(heading).not.toHaveAttribute('tabindex');
+    } finally {
+      stop();
+      main.remove();
+      dialog.remove();
+    }
+  });
+
+  it('a closing dialog still allows navigation to focus the destination heading', async () => {
+    const main = document.createElement('main');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('data-state', 'closed');
+    const input = document.createElement('input');
+    dialog.append(input);
+    document.body.append(main, dialog);
+    const stop = focusHeadingWhenReady(document, 1_000);
+    try {
+      input.focus();
+      const heading = document.createElement('h1');
+      await act(async () => {
+        main.append(heading);
+      });
+      expect(heading).toHaveFocus();
+    } finally {
+      stop();
+      main.remove();
+      dialog.remove();
+    }
+  });
+
   it('focusHeadingWhenReady gives up after the wait', async () => {
     vi.useFakeTimers();
     const main = document.createElement('main');

@@ -47,6 +47,13 @@ export const HEADING_WAIT_MS = 10_000;
 export function focusHeadingWhenReady(document: Document, waitMs = HEADING_WAIT_MS): () => void {
   const find = (): HTMLElement | null => document.querySelector<HTMLElement>('main h1');
   const focus = (heading: HTMLElement): void => {
+    // A lazy page heading may arrive after the user has opened a modal. Keep the modal's focus
+    // trap in control; a closing dialog must not suppress normal navigation focus.
+    if (
+      document.activeElement?.closest('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
+    ) {
+      return;
+    }
     if (!heading.hasAttribute('tabindex')) {
       heading.setAttribute('tabindex', '-1');
     }
