@@ -253,7 +253,8 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
 - **Command palette** (`command-palette`, `palette-input`, `palette-option-<route name>`): opened
   by Ctrl/Cmd+K or the header's search button, in both chromes. It searches the manifest only:
   routes without a path parameter (title, description, setup category), the active menu's links
-  and favorites. Enter navigates by route name. It follows the WAI-ARIA combobox and listbox
+  and favorites. When the user opens the palette, focus moves directly to its search input so typing
+  and arrow keys work immediately. Enter navigates by route name. It follows the WAI-ARIA combobox and listbox
   pattern. It is shell code and reads no setup file; choosing a setup route loads the bundle as
   any navigation does. Slice 32 adds record results through a provider list, so results are
   grouped by source from the start.
