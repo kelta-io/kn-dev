@@ -36,6 +36,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -76,6 +77,7 @@ import {
   RecordContext,
   type RecordContextValue,
   RecordPageChildren,
+  RecordPageCurrent,
   type RecordSlotTab,
   type SectionTab,
   type SectionTabRegister,
@@ -771,7 +773,7 @@ function InlineField({ collection, field, record, etag, references, reload }: In
 
 /**
  * `kn.record-detail` in a view (kn-dev spec p2/46 R25, R27, R46): the core reads the record and
- * decides its title, approval badge, Edit, More actions, fields with their inline edit, related
+ * decides its title, approval strip, Edit, More actions, fields with their inline edit, related
  * lists, tabs (`groups`) and whether the rail shows; this draws them with `RecordDetail`'s DOM and
  * test ids. The slot assignments of the host route (spec p2/34 R19–R21) are the host's content,
  * read from `RecordPageProvider` as the standalone block reads them: `slotActions` join More
@@ -883,13 +885,6 @@ export function RecordDetailNode({
   ];
   const headerActions = (
     <>
-      {approval === undefined ? null : (
-        <Badge tone="warning" testId="record-approval-badge" className="kn-approval-badge gap-1">
-          {approval.locked ? <Icon name="lock" className="size-3" /> : null}
-          {approval.label}
-          {approval.lockedLabel === null ? null : <VisuallyHidden>{approval.lockedLabel}</VisuallyHidden>}
-        </Badge>
-      )}
       {model.open === undefined || model.open === null ? null : (
         // Kn-dev spec p8/10 R18: a read-only session's own page, opened in Kelta.
         <Button asChild variant="secondary" testId="open-in-kelta">
@@ -1047,6 +1042,18 @@ export function RecordDetailNode({
             ) : (
               <PageHeader title={model.title ?? ''} actions={headerActions} />
             )}
+            {approval === undefined ? null : (
+              <ApprovalStrip
+                approval={approval}
+                offered={(key) => {
+                  const action = recordActions[key];
+                  return record !== undefined && action?.visible?.({ collection, record, permissions }) !== false
+                    ? action
+                    : undefined;
+                }}
+                onAction={setOpenAction}
+              />
+            )}
             {/* The rail sits beside the main column from 960 px, under it below (ui-ledger R24); nothing sticks. */}
             <div className={cn('grid gap-4', railShown && 'min-[960px]:grid-cols-[minmax(0,1fr)_20rem]')}>
               <div className="flex min-w-0 flex-col gap-4">
@@ -1110,9 +1117,77 @@ export function RecordDetailNode({
         ) : null}
       </AlertDialog>
       {openAction === null || record === undefined ? null : (
-        <openAction.Dialog collection={collection} record={record} close={() => setOpenAction(null)} />
+        <RecordPageCurrent current={{ collection, record, reload: () => dispatch('reloadRecord') }}>
+          <openAction.Dialog collection={collection} record={record} close={() => setOpenAction(null)} />
+        </RecordPageCurrent>
       )}
     </Page>
+  );
+}
+
+/**
+ * The approval strip (kn-dev spec p8/36 R31, R32): what waits, who asked, when and why, and the
+ * decision's buttons, each the host's own record action. One the host lacks draws no button.
+ */
+function ApprovalStrip({
+  approval,
+  offered,
+  onAction,
+}: {
+  readonly approval: NonNullable<RenderModelRecordDetail['approval']>;
+  readonly offered: (key: string) => RecordAction | undefined;
+  readonly onAction: (action: RecordAction) => void;
+}): ReactNode {
+  const t = useT();
+  const id = useId();
+  const buttons = approval.actions.flatMap(({ key, tone }) => {
+    const action = offered(key);
+    return action === undefined ? [] : [{ key, tone, action }];
+  });
+  return (
+    <section
+      data-testid="record-approval"
+      aria-labelledby={id}
+      className="kn-approval-strip flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-3"
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+        <p id={id} className="m-0 flex flex-wrap items-center gap-2 font-medium text-fg">
+          {approval.locked ? <Icon name="lock" className="size-4 text-muted-fg" /> : null}
+          <span>{approval.label}</span>
+          {approval.step === null ? null : (
+            <Badge tone="warning" testId="record-approval-step">
+              {approval.step}
+            </Badge>
+          )}
+          {approval.lockedLabel === null ? null : <VisuallyHidden>{approval.lockedLabel}</VisuallyHidden>}
+        </p>
+        {approval.asked === null ? null : (
+          <p data-testid="record-approval-asked" className="m-0 text-muted-fg">
+            {approval.asked}
+          </p>
+        )}
+        {approval.comment === null ? null : (
+          <p data-testid="record-approval-comment" className="m-0 whitespace-pre-line text-fg [overflow-wrap:anywhere]">
+            {approval.comment}
+          </p>
+        )}
+      </div>
+      {buttons.length === 0 ? null : (
+        <div className="flex flex-wrap gap-2">
+          {buttons.map(({ key, tone, action }) => (
+            <Button
+              key={key}
+              variant={tone === 'primary' ? 'primary' : 'secondary'}
+              testId="record-approval-action"
+              data-key={key}
+              onClick={() => onAction(action)}
+            >
+              {t(action.labelKey)}
+            </Button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

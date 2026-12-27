@@ -474,6 +474,25 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
   });
 });
 
+test.describe('P8.36 groups in option order', forSlice('p8/36'), () => {
+  test('groups follow the option order across pages', async ({ page, request }) => {
+    const values = [['new', 'New'], ['agreed', 'Agreed'], ['closed', 'Closed']].map(([value, label]) => ({ value, label, active: true }));
+    const own = await createCollection(request, [
+      { name: 'title', type: 'STRING' }, { name: 'stage', type: 'PICKLIST', picklist: { values } },
+    ], access, access);
+    try {
+      for (const [title, stage] of [['C', 'closed'], ['A1', 'agreed'], ['N1', 'new'], ['A2', 'agreed'], ['N2', 'new']] as const) {
+        await createRecord(request, own.name, { title, stage });
+      }
+      const headers = page.locator('[data-testid^="group-header-"]');
+      await open(page, own, '?group=stage&pageSize=3&sort=title');
+      await expect(headers).toHaveText([/New/, /Agreed/]);
+      await page.goto(listPath(own, '?group=stage&pageSize=3&sort=title&page=2'));
+      await expect(headers).toHaveText([/Agreed/, /Closed/]);
+    } finally { await dropCollection(request, own); }
+  });
+});
+
 /** The id the shell binds `{"$user": "id"}` to: its boot read of `/api/me` for this page's sign-in. */
 async function signedInUser(page: Page, member: boolean): Promise<string> {
   const me = page.waitForResponse(reply => reply.request().method() === 'GET' && reply.ok() &&

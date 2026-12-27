@@ -6,7 +6,7 @@
 
 import { isTagged, type RelativeValue } from '../relative.ts';
 
-export const LIST_MODES = ['table', 'kanban', 'calendar', 'gallery'] as const;
+export const LIST_MODES = ['table', 'split', 'kanban', 'calendar', 'gallery'] as const;
 export type ListMode = (typeof LIST_MODES)[number];
 
 export function isListMode(value: unknown): value is ListMode {
@@ -36,7 +36,7 @@ export interface ModeConfig {
 }
 
 /** The query parameters a list owns; any of them makes the URL "not clean". */
-export const LIST_PARAMS = ['view', 'filter', 'sort', 'page', 'pageSize', 'group', 'mode', 'cols'] as const;
+export const LIST_PARAMS = ['view', 'filter', 'sort', 'page', 'pageSize', 'group', 'mode', 'cols', 'row'] as const;
 export type ListParam = (typeof LIST_PARAMS)[number];
 
 /**

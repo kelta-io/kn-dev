@@ -1,6 +1,6 @@
 # P8.36 — Workbench: a sidebar frame, a split list, and calmer home, form and setup screens
 
-> **Status:** 🟡 PR 1 built (2026-12-26): parts A and B (R1–R20, C1, C5, C6). PR 2 (parts C, D, E) is not built. §5 answered by Craig, each as recommended.
+> **Status:** 🟡 Built, in review. PR 1 (2026-12-26): parts A and B (R1–R20, C1, C5, C6). PR 2 (2026-12-27): parts C, D, E and F (R21–R47, C2, C3, C4, C7); §9 has what the build settled and measured. §5 answered by Craig, each as recommended.
 > **Security slice:** PR 2 touches listed paths, and PR 1 does if it extends `@kn/shell-api` (§7). Such a PR waits for Craig's review (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-shell/` (app frame, setup screens), `kn-core/` (settings, seeded views, list-view
 > mode, picklist sort), `kn-protocol/`, `kn-ui-core/`, `kn-sdk-web/`, `kn-apple/`, `kn-mcp/` (view version), `acceptance/` ·
@@ -91,7 +91,7 @@ lockout guard; p2/41's setup chrome as a view with its fallback frame; p2/28 and
 | # | Rule |
 |---|---|
 | R21 | `split` is a fifth list mode, for every collection: in `list-views.mode`, `ui.list.mode-choices`, the address (`mode=split`) and the mode menu, after Table. It needs no field. Every rule of p2/28 about a mode applies (a view's own mode, the user's choice for a view). |
-| R22 | The core composes it; no view is stored. The list becomes the primary pane and the chosen record the detail pane of a `kn.split-view` (p2/45 R37–R40), as p8/28 R15 composes `$drawer`: the nodes `$split`, `$split-record` and `$split-pager` are outside the view id grammar. The user's pane width is stored as any split view's. |
+| R22 | The core composes it; no view is stored. The list becomes the primary pane and the chosen record the detail pane of a `kn.split-view` (p2/45 R37–R40), as p8/28 R15 composes `$drawer`: the nodes `$split`, `$split-pager`, `$split-header`, `$split-stage` and `$split-record` are outside the view id grammar. The user's pane width is stored as any split view's. |
 | R23 | **Rows** have two lines: the display value with the stage field's badge at the end, then up to three more fields. `modeConfig.split.lineFields` names them (at most 3; checked as a view's `columns` are); without it, the first visible columns that are neither the display nor the stage field. |
 | R24 | View picker, search, filters, chips, sort, group by, totals and the pager of pages work as in Table. The column chooser and density are not offered. Group headers show the label and the true count (p2/28 C5), and collapse. |
 | R25 | **The detail pane** is the collection's generated record page (`record_view::default_record_view`) without its side column, under a bar with Previous, Next and the position (p8/30) and **Open full page**. It obeys the same permissions, locks and record actions as the record page. A collection with an assigned `detail.page` view shows the generated page here and its own page through **Open full page** (Q3). |
@@ -131,7 +131,7 @@ lockout guard; p2/41's setup chrome as a view with its fallback frame; p2/28 and
 
 | # | Rule |
 |---|---|
-| R47 | The core owns the split composition, its rows and address, the strip's text and order, chart order and labels, and the summary's values. Renderers draw them. Web and Apple draw C, D and E. On Apple the frame (A) stays the system's own sidebar and tab bar, and setup (B) does not exist. The MCP view app draws D, and C read-only (p8/10 R14). The watch draws `caption`. |
+| R47 | The core owns the split composition, its rows and address, the strip's text and order, chart order and labels, and the summary's values. Renderers draw them. Web and Apple draw C, D and E. On Apple the frame (A) stays the system's own sidebar and tab bar, and setup (B) does not exist. The MCP view app draws D, and C read-only (p8/10 R14): its read-only lists draw their own table (p8/17 R17), and a detail's strip has no buttons. The watch draws `caption`. |
 
 ## 3. Deliberate changes
 
@@ -196,7 +196,7 @@ New Kelta Next suites: `acceptance/ui-runtime/tests/app-frame.spec.ts` (frame) a
 | R16–R18, C6 | `ui/tests/admin/collection-fields.spec.ts › editing beside the list`, `› a changed field asks before leaving`, `› the address opens a field`, `› below 1024 px the dialog opens`; `FieldListEditor.test.tsx › a server error lands on its input in the panel` | suite, unit |
 | R19 | `collection-fields.spec.ts › reorder by keyboard changes the form's order`; `FieldListEditor.test.tsx › a refused reorder restores the rows` | suite, unit |
 | R20 | `collection-fields.spec.ts › record page and record form are links in the tab row` | suite |
-| R21, C2 | `api/tests` list-views: `› split is a mode and needs no field`; kn-core `list_views::tests::split_needs_no_field`; `split-list.spec.ts › the choice is kept for the view` | suite, unit |
+| R21, C2 | `api/tests/list-views.spec.ts › split is a mode and needs no field`; kn-core `list_views::tests::split_needs_no_field`; `split-list.spec.ts › the choice is kept for the view` | suite, unit |
 | R22, R23 | kn-ui-core `record_list_views` tests `split_composes_list_and_record`, `split_line_fields`; kn-core `list_views::tests::line_fields_are_checked`; fixture `kn.record-list.split.json` | unit, conformance |
 | R24 | `split-list.spec.ts › filter, group and page inside the split` | suite |
 | R25 | `split-list.spec.ts › the pane shows the record's actions and opens the full page`, `› a collection with its own page shows the generated one` | suite |
@@ -208,12 +208,12 @@ New Kelta Next suites: `acceptance/ui-runtime/tests/app-frame.spec.ts` (frame) a
 | R34–R36 | `Stat.test.tsx › plain has a caption and no frame`, `› the label is the one link`; fixture `kn.stat.caption.json`; browser baseline of a stat row | unit, conformance |
 | R37, R38, C4 | kn-ui-core `normalize::tests::labels_picklist_reference_boolean_and_null`; `charts.spec.ts › bars show option labels and a choice still writes the key` | unit, suite |
 | R39, R40 | kn-ui-core `chart::tests::horizontal_layout`, `::options_order`; `check.rs` and `check.test.ts` corpus case `chart-horizontal-line`; fixture `kn.chart.horizontal.json` | unit, conformance |
-| R41, C3 | `api/tests` records sort: `› a picklist sorts by option order, then unknown values, then null`; kn-core `core_query::sql` test `picklist_sorts_by_position`; `list-views.spec.ts › groups follow the option order across pages` | suite, unit |
+| R41, C3 | `api/tests/picklists.spec.ts › a picklist sorts by option order, then unknown values, then null`; kn-core `core_query::sql` test `picklist_sorts_by_position`; `list-views.spec.ts › groups follow the option order across pages` | suite, unit |
 | R42, R43 | fixture `kn.record-form.summary.json`; `ui/tests/end-user/derived-values.spec.ts › the summary follows the form`; `nested-create.spec.ts › the summary repeats the line totals` | conformance, suite |
 | R44 | `ui/tests/end-user/conditional-fields.spec.ts › an alert in the rail follows a live value` | suite |
 | R45 | `ui/tests/end-user/record-crud.spec.ts › Save stays in view and never covers the focused input` | suite |
 | R46 | kn-ui-core `record_view` test `generated_form_has_no_summary` | unit |
-| R47 | `render_fixtures.rs`, `conformance.test.ts`, `kn-apple` `RenderFixtureTests`; `@kn/mcp-view` `host.test.ts` | conformance |
+| R47 | `render_fixtures.rs`, `conformance.test.ts`, `kn-apple` `RenderFixtureTests` and `WorkbenchViewsTests`; `@kn/mcp-view` `host.test.ts` | conformance |
 
 ## 7. Contracts, security paths, order, size
 
@@ -223,7 +223,7 @@ catalog; the view corpus; the records API's text on picklist sort. No new route,
 
 **Settings (`kn-core`):** `ui.nav.collapsed` (new); `split` in `ui.list.mode-choices`.
 
-**Catalog versions:** `kn.stat` 1.5.0, `kn.chart` 1.3.0, `kn.record-form` 1.7.0, the next minor of `kn.record-list` and `kn.record-detail`; `kn.setup-frame`,
+**Catalog versions:** `kn.stat` 1.5.0, `kn.chart` 1.3.0, `kn.record-form` 1.7.0, `kn.record-pager` 1.1.0 (Open full page), `kn.list-mode-picker` 1.1.0, the next minor of `kn.record-list` and `kn.record-detail`; `kn.setup-frame`,
 `kn.setup-menu`, `kn.setup-directory` and `kn.field-list-editor` 1.1.0.
 
 **Listed security paths touched** (`.github/security-paths.yaml`). PR 1: `/kn-sdk-web/packages/shell-api/`, when the shell lends its sidebar to the
@@ -249,3 +249,17 @@ agent files. No change to what a caller may read or write.
 `kn-core/CLAUDE.md` (picklist sort); `specs/ops/ui-ledger.md` (R21 replaced here), `specs/p2/15` (sort), `specs/p2/22` (the Views popover), `specs/p2/28` (modes),
 `specs/p2/41` (the seeded chrome and hub), `specs/p2/43` (R12 in the core), `specs/p3/12` (C3, C10), `specs/p8/README.md` (row 36); the inventory rows of §1;
 `acceptance/ui/README.md`; this status line.
+
+## 9. PR 2: what the build settled
+
+- **R32, admins.** The strip holds Reject and Approve for a caller with an assignment. A Recall or Cancel that the same caller may
+  also do stays in the actions menu.
+- **R31, the standalone `RecordDetail`** (a host's own page, not a core-drawn view) keeps the badge.
+- **R39.** A stacked horizontal bar ends with its series' values joined by " · ".
+- **R42.** `summaryFields` and `rail` work in views and routes only; the standalone `RecordForm` has no side column. The card's test id is
+  `form-summary-card`, since `form-summary` is the error summary.
+- **R45.** On the web Save and Cancel are a sticky bar; on Apple they are pinned in the screen's bottom safe area.
+- **R41, measured** (Postgres 15, 50 rows, median of 7; machine-value order, then option order). The largest seeded collection,
+  `ui-messages` (1,848 rows): 0.12 ms, then 0.24 ms. 100,000 generated rows: 9.4 ms, then 18.8 ms. An index on the field and `id` served the
+  old order in under 0.1 ms and cannot serve the new one (18.6 ms), so a large list sorted by a picklist now always sorts.
+- **Core WASM:** 4,083,967 bytes raw, under the 4,194,304 budget.

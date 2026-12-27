@@ -363,6 +363,20 @@
             "id": "e6",
             "kind": "http",
             "method": "GET",
+            "path": "/api/collection-definitions/orders",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
             "path": "/api/tickets/_aggregate",
             "query": [
               [
@@ -378,12 +392,26 @@
           },
           {
             "afterMs": 5000,
-            "id": "e7",
+            "id": "e9",
             "kind": "timer"
           },
           {
             "headers": {},
-            "id": "e8",
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/tickets",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e12",
             "kind": "http",
             "method": "GET",
             "path": "/api/tickets/_aggregate",
@@ -397,7 +425,7 @@
           },
           {
             "afterMs": 5000,
-            "id": "e9",
+            "id": "e13",
             "kind": "timer"
           }
         ],
@@ -996,6 +1024,54 @@
         }
       },
       "note": "the render: three charts, three reads"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Tickets",
+                "fields": [
+                  {
+                    "name": "status",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ]
+                    },
+                    "type": "PICKLIST"
+                  }
+                ],
+                "name": "tickets"
+              },
+              "id": "tickets",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition of tickets: the group keys' labels"
     },
     {
       "expect": {
@@ -1851,7 +1927,7 @@
         }
       },
       "input": {
-        "id": "e6",
+        "id": "e8",
         "kind": "answer",
         "result": {
           "body": {
@@ -2449,7 +2525,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e10",
+            "id": "e14",
             "kind": "http",
             "method": "GET",
             "path": "/api/orders/_aggregate",
@@ -2463,7 +2539,7 @@
           },
           {
             "afterMs": 5000,
-            "id": "e11",
+            "id": "e15",
             "kind": "timer"
           }
         ],

@@ -134,3 +134,9 @@ export function ApprovalEvents({ collection, id }: { readonly collection: string
     <Following collection={collection} id={id} state={state} reloadRecord={published?.reload} />
   );
 }
+
+/** The same for the record a list's split pane shows (kn-dev spec p8/36 R25): the one its block published, if any. */
+export function PaneApprovalEvents(): ReactNode {
+  const { current } = useRecordPage();
+  return current == null ? null : <ApprovalEvents collection={current.collection} id={current.record.id} />;
+}

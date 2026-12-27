@@ -35,8 +35,8 @@
     },
     "nodeId": {
       "type": "string",
-      "pattern": "^(\\$root|\\$drawer|\\$drawer-form|\\$page\\.[A-Za-z][A-Za-z0-9_-]{0,63}|[A-Za-z][A-Za-z0-9_-]{0,63}(\\.[A-Za-z0-9_.-]{1,128})?)$",
-      "description": "A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides."
+      "pattern": "^(\\$root|\\$drawer|\\$drawer-form|\\$split(-[A-Za-z][A-Za-z0-9_-]{0,63})?|\\$page\\.[A-Za-z][A-Za-z0-9_-]{0,63}|[A-Za-z][A-Za-z0-9_-]{0,63}(\\.[A-Za-z0-9_.-]{1,128})?)$",
+      "description": "A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`) or of spec p8/36 R22 (`$split` and its `$split-…` parts), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides."
     },
     "status": {
       "enum": ["ready", "pending", "error", "unsupported"],

@@ -7,7 +7,7 @@ import { useCollectionDefinition } from '@kn/sdk/react';
 import { useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { ApprovalEvents } from '../approvals/events.tsx';
+import { ApprovalEvents, PaneApprovalEvents } from '../approvals/events.tsx';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useAddressWriter } from '../router/address.ts';
 import { useCurrentRow } from '../router/navigation.ts';
@@ -91,6 +91,7 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
         registry={registry}
         onQuery={writeAddress}
       />
+      <PaneApprovalEvents />
     </RecordPageProvider>
   );
 }

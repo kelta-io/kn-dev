@@ -1943,7 +1943,7 @@
     {
       "key": "ui.list.mode-choices",
       "label": "List modes",
-      "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar or gallery. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
+      "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar, gallery or split. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
       "category": "ui",
       "schema": {
         "type": "object",
@@ -1952,7 +1952,8 @@
             "table",
             "kanban",
             "calendar",
-            "gallery"
+            "gallery",
+            "split"
           ]
         }
       },

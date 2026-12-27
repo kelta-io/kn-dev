@@ -1,0 +1,1345 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-form",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "collection": {},
+          "id": {},
+          "routes": {},
+          "summaryFields": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "sections"
+        },
+        {
+          "multiple": true,
+          "name": "lines"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.alert",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "title": {},
+          "tone": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "collection": {},
+          "columns": {},
+          "create": {},
+          "delete": {},
+          "edit": {},
+          "field": {},
+          "maxDepth": {},
+          "minRows": {},
+          "orderField": {},
+          "parentField": {},
+          "title": {},
+          "totals": {},
+          "totalsOf": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [
+        "submit",
+        "done"
+      ],
+      "key": "kn.wizard",
+      "props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "steps"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.wizard-step",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "key": {},
+          "title": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "A form's side column (kn-dev spec p8/36 R42-R44): the summary fields with their live values, a server-only one as set when saved, then the draft grid's totals; an alert in the rail follows a live value.",
+  "manifest": {
+    "messages": {
+      "blocks.check.required": "{field} is required.",
+      "blocks.detail.rail": "Related information",
+      "blocks.form.lines.limit": "At most {count} lines",
+      "blocks.form.lines.minRows": "{title}: add at least {count}",
+      "blocks.form.lines.notAllowed": "You may not add the required {title}",
+      "blocks.form.lines.notChecked": "Not checked",
+      "blocks.form.lines.savedEarlier": "An earlier save went through",
+      "blocks.form.summary.onSave": "Set when saved",
+      "blocks.form.summary.title": "Summary",
+      "blocks.related.count": "{count} rows"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "fieldPermissions": {
+          "orders": {
+            "secret": "HIDDEN"
+          }
+        },
+        "objectPermissions": {
+          "lines": {
+            "canCreate": true,
+            "canRead": true
+          },
+          "orders": {
+            "canCreate": true,
+            "canRead": true
+          }
+        },
+        "systemPermissions": {}
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "ref": "kn.record-list"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/orders",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/lines",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "form",
+                        "key": "kn.record-form",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.form.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "orders",
+                          "routes": {
+                            "detail": "records.detail",
+                            "list": "records.list"
+                          },
+                          "summaryFields": [
+                            "number",
+                            "discount",
+                            "net",
+                            "secret"
+                          ]
+                        },
+                        "slots": {
+                          "lines": [
+                            {
+                              "a11y": {
+                                "label": "Lines",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "list",
+                              "key": "kn.related-list",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "collection": "lines",
+                                "columns": [
+                                  "product",
+                                  "qty"
+                                ],
+                                "create": true,
+                                "delete": true,
+                                "field": "order",
+                                "minRows": 1,
+                                "orderField": "position",
+                                "parentField": "parent",
+                                "title": "Lines",
+                                "totals": [
+                                  {
+                                    "field": "qty",
+                                    "measure": "sum"
+                                  },
+                                  {
+                                    "measure": "count"
+                                  }
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-list",
+                              "version": "1.0.0"
+                            }
+                          ],
+                          "rail": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-form",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "collection": "orders",
+                  "routes": {
+                    "detail": "records.detail",
+                    "list": "records.list"
+                  },
+                  "summaryFields": [
+                    "number",
+                    "discount",
+                    "net",
+                    "secret"
+                  ]
+                },
+                "slots": {
+                  "lines": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "list",
+                      "kind": "component",
+                      "props": {
+                        "collection": "lines",
+                        "columns": [
+                          "product",
+                          "qty"
+                        ],
+                        "create": true,
+                        "delete": true,
+                        "field": "order",
+                        "minRows": 1,
+                        "orderField": "position",
+                        "parentField": "parent",
+                        "title": "Lines",
+                        "totals": [
+                          {
+                            "field": "qty",
+                            "measure": "sum"
+                          },
+                          {
+                            "measure": "count"
+                          }
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.related-list"
+                    }
+                  ],
+                  "rail": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "alert",
+                      "kind": "component",
+                      "props": {
+                        "title": "Needs a second look",
+                        "tone": "warning"
+                      },
+                      "slots": {},
+                      "type": "kn.alert",
+                      "visibleWhen": "discount > 10"
+                    }
+                  ]
+                },
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "orders.new"
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "number",
+                "displayName": "Orders",
+                "fields": [
+                  {
+                    "displayName": "Number",
+                    "name": "number",
+                    "required": true,
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Discount",
+                    "name": "discount",
+                    "type": "INTEGER"
+                  },
+                  {
+                    "computed": true,
+                    "displayName": "Net",
+                    "name": "net",
+                    "readOnly": true,
+                    "type": "INTEGER"
+                  },
+                  {
+                    "displayName": "Secret",
+                    "name": "secret",
+                    "type": "STRING"
+                  }
+                ],
+                "name": "orders",
+                "relatedLists": [
+                  {
+                    "collection": "lines",
+                    "columns": [
+                      "product",
+                      "qty"
+                    ],
+                    "displayName": "Lines",
+                    "edit": {
+                      "create": true,
+                      "delete": true,
+                      "minRows": 1,
+                      "orderField": "position",
+                      "parentField": "parent",
+                      "totals": [
+                        {
+                          "field": "qty",
+                          "measure": "sum"
+                        },
+                        {
+                          "measure": "count"
+                        }
+                      ]
+                    },
+                    "field": "order",
+                    "onCreate": true
+                  }
+                ]
+              },
+              "id": "orders",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/cancel",
+                "value": {
+                  "label": "blocks.form.cancel",
+                  "link": {
+                    "params": {
+                      "collection": "orders"
+                    },
+                    "route": "records.list"
+                  }
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "number",
+                    "help": null,
+                    "label": "Number",
+                    "renderer": "text",
+                    "required": true,
+                    "value": ""
+                  },
+                  {
+                    "disabled": false,
+                    "error": null,
+                    "field": "discount",
+                    "help": null,
+                    "label": "Discount",
+                    "renderer": "number",
+                    "required": false,
+                    "value": ""
+                  }
+                ]
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "Related information"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saveLabel",
+                "value": "blocks.form.save"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/saving",
+                "value": false
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summaryCard",
+                "value": {
+                  "fields": [
+                    {
+                      "field": "number",
+                      "label": "Number",
+                      "value": {
+                        "empty": true,
+                        "text": "—"
+                      }
+                    },
+                    {
+                      "field": "discount",
+                      "label": "Discount",
+                      "value": {
+                        "empty": true,
+                        "text": "—"
+                      }
+                    },
+                    {
+                      "field": "net",
+                      "label": "Net",
+                      "value": {
+                        "text": "Set when saved"
+                      }
+                    }
+                  ],
+                  "title": "Summary"
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/title",
+                "value": "blocks.form.newTitle"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "STRING",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "INTEGER",
+                  "renderer": "number",
+                  "storageType": "integer"
+                },
+                "id": "INTEGER",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "LOOKUP",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "LOOKUP",
+                "type": "field-types"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summaryCard/totals",
+                "value": [
+                  {
+                    "count": "0 rows",
+                    "items": [
+                      {
+                        "label": "qty",
+                        "value": {
+                          "empty": true,
+                          "text": "—"
+                        }
+                      }
+                    ],
+                    "title": "Lines"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/add",
+                "value": {
+                  "label": "blocks.related.add",
+                  "under": true
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "editable": true,
+                    "field": "product",
+                    "label": "product"
+                  },
+                  {
+                    "editable": true,
+                    "field": "qty",
+                    "label": "qty"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/draft",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/emptyText",
+                "value": "blocks.related.empty"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/labels",
+                "value": {
+                  "cancel": "blocks.related.cancel",
+                  "save": "blocks.related.save"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/reorder",
+                "value": {
+                  "available": true
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/rows",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Lines"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/totals",
+                "value": {
+                  "cells": [
+                    null,
+                    {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  ],
+                  "count": {
+                    "text": "0 rows"
+                  },
+                  "status": "ready"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "product",
+                "displayName": "Lines",
+                "fields": [
+                  {
+                    "name": "order",
+                    "reference": {
+                      "target": "orders"
+                    },
+                    "required": true,
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "parent",
+                    "reference": {
+                      "target": "lines"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "product",
+                    "required": true,
+                    "type": "STRING"
+                  },
+                  {
+                    "default": 1,
+                    "name": "qty",
+                    "type": "INTEGER"
+                  },
+                  {
+                    "name": "position",
+                    "type": "INTEGER"
+                  }
+                ],
+                "formulaTimeZone": "Europe/Berlin",
+                "name": "lines",
+                "validationRules": [
+                  {
+                    "errorConditionFormula": "qty <= 0",
+                    "errorMessage": "Quantity must be positive",
+                    "evaluateOn": "CREATE_AND_UPDATE",
+                    "name": "positive",
+                    "severity": "ERROR"
+                  }
+                ]
+              },
+              "id": "lines",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c2",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/0/value",
+                "value": "A-1"
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/summaryCard/fields/0/value/empty"
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/fields/0/value/text",
+                "value": "A-1"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "number",
+          "value": "A-1"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/value",
+                "value": "12"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/rail",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/summaryCard/fields/1/value/empty"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summaryCard/fields/1/value/numeric",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/fields/1/value/text",
+                "value": "⟦number:12|digits=3⟧"
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "label": "Needs a second look",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "alert",
+                  "key": "kn.alert",
+                  "kind": "component",
+                  "model": {
+                    "dismissLabel": "blocks.alert.dismiss",
+                    "dismissed": false,
+                    "dismissible": false,
+                    "role": "alert",
+                    "tone": "warning",
+                    "toneLabel": "blocks.alert.tone.warning"
+                  },
+                  "props": {
+                    "title": "Needs a second look",
+                    "tone": "warning"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-alert",
+                  "version": "1.0.0"
+                },
+                "op": "insert",
+                "parent": "form",
+                "slot": "rail"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "discount",
+          "value": "12"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/emptyText"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/rows/-",
+                "value": {
+                  "actions": {
+                    "addUnder": {
+                      "label": "blocks.related.addUnder"
+                    },
+                    "delete": {
+                      "label": "blocks.form.lines.remove"
+                    }
+                  },
+                  "cells": [
+                    {
+                      "empty": true,
+                      "text": "—"
+                    },
+                    {
+                      "numeric": true,
+                      "text": "⟦number:1|digits=3⟧"
+                    }
+                  ],
+                  "depth": 0,
+                  "editing": {
+                    "busy": false,
+                    "cells": {
+                      "product": {
+                        "disabled": false,
+                        "error": null,
+                        "field": "product",
+                        "help": null,
+                        "label": "product",
+                        "renderer": "text",
+                        "required": true,
+                        "value": ""
+                      },
+                      "qty": {
+                        "disabled": false,
+                        "error": null,
+                        "field": "qty",
+                        "help": null,
+                        "label": "qty",
+                        "renderer": "number",
+                        "required": false,
+                        "value": "1"
+                      }
+                    },
+                    "errors": [],
+                    "field": "product",
+                    "notices": []
+                  },
+                  "key": "n1",
+                  "link": null
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "addRow",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/totals/0/count",
+                "value": "1 rows"
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/summaryCard/totals/0/items/0/value/empty"
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/summaryCard/totals/0/items/0/value/numeric",
+                "value": true
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/totals/0/items/0/value/text",
+                "value": "⟦number:1|digits=3⟧"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/rows/0/cells/0/empty"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/rows/0/cells/0/text",
+                "value": "Bolt"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/rows/0/editing/cells/product/value",
+                "value": "Bolt"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/totals/cells/1/empty"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/totals/cells/1/numeric",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:1|digits=3⟧"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/totals/count/text",
+                "value": "1 rows"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "list",
+        "payload": {
+          "field": "product",
+          "key": "n1",
+          "value": "Bolt"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/totals/0/items/0/value/text",
+                "value": "⟦number:2|digits=3⟧"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/rows/0/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/rows/0/editing/cells/qty/value",
+                "value": "2"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/rows/0/editing/field",
+                "value": "qty"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/totals/cells/1/text",
+                "value": "⟦number:2|digits=3⟧"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "cellChange",
+        "node": "list",
+        "payload": {
+          "field": "qty",
+          "key": "n1",
+          "value": "2"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/rows/0/editing"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "saveRow",
+        "node": "list",
+        "payload": {
+          "key": "n1"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/fields/1/value",
+                "value": "5"
+              },
+              {
+                "id": "form",
+                "op": "remove",
+                "path": "/model/rail"
+              },
+              {
+                "id": "form",
+                "op": "replace",
+                "path": "/model/summaryCard/fields/1/value/text",
+                "value": "⟦number:5|digits=3⟧"
+              },
+              {
+                "id": "alert",
+                "op": "remove"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "change",
+        "node": "form",
+        "payload": {
+          "field": "discount",
+          "value": "5"
+        },
+        "session": "s1"
+      }
+    }
+  ]
+}

@@ -403,6 +403,20 @@
             "afterMs": 5000,
             "id": "e5",
             "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/tickets",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
           }
         ],
         "patches": [
@@ -755,6 +769,54 @@
         }
       },
       "note": "the render: one chart, one read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Tickets",
+                "fields": [
+                  {
+                    "name": "status",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ]
+                    },
+                    "type": "PICKLIST"
+                  }
+                ],
+                "name": "tickets"
+              },
+              "id": "tickets",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition of tickets: the group keys' labels"
     },
     {
       "expect": {

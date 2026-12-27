@@ -3,11 +3,13 @@
  * decides where each goes, turns the list's page and asks before unsaved work is lost; this file
  * draws two buttons, maps the keys the model names while focus is in the split view (or in the pager)
  * outside text entry, keeps focus where it was and says the step in a live region. Events: `next`,
- * `previous`.
+ * `previous`, and `open` for the link to the record's own page in a split list (kn-dev spec p8/36 R25).
  */
 import type { RenderModelRecordPager } from '@kn/protocol';
 import { Button, Icon } from '@kn/ui';
 import { type ReactNode, useEffect, useRef } from 'react';
+import { useBlocks } from '../context.tsx';
+import { plainClick } from '../plain-click.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 const EMPTY: RenderModelRecordPager = {
@@ -21,6 +23,7 @@ const TYPING =
   'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"]';
 
 export function RecordPagerNode({ model = EMPTY, dispatch }: ViewComponentProps<RenderModelRecordPager>): ReactNode {
+  const { navigation } = useBlocks();
   const root = useRef<HTMLDivElement>(null);
   // Focus was in the pager's scope when a step was asked: put it back should the step remove it.
   const held = useRef(false);
@@ -96,6 +99,20 @@ export function RecordPagerNode({ model = EMPTY, dispatch }: ViewComponentProps<
         {model.reason ?? model.position ?? ''}
       </span>
       {button('next')}
+      {model.fullPage === undefined ? null : (
+        <a
+          data-testid="kn-record-pager-full-page"
+          href={navigation.href(model.fullPage.link.route, model.fullPage.link.params)}
+          className="ms-auto text-primary text-sm underline-offset-2 hover:underline"
+          onClick={(event) => {
+            if (!plainClick(event)) return;
+            event.preventDefault();
+            dispatch('open');
+          }}
+        >
+          {model.fullPage.label}
+        </a>
+      )}
       <span role="status" aria-live="polite" className="sr-only">
         {model.announce ?? ''}
       </span>

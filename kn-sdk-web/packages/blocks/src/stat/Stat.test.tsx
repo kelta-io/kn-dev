@@ -1,8 +1,12 @@
 /** `kn.stat`'s web renderer through the shared core (kn-dev spec p2/43 R23, R25, R26; p2/46 R25). */
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { type BlocksNavigation, BlocksProvider } from '../context.tsx';
+import { NO_FILES } from '../files.ts';
 import { component, renderCoreView } from '../testing/coreView.tsx';
 import { errorResponse, type FakeRequest, jsonResponse } from '../testing/fakeServer.ts';
+import { ALL_ALLOWED } from '../testing/fixtures.ts';
+import { FALLBACKS } from '../testing/harness.tsx';
 import { createViewRegistry } from '../view-runtime/registry.tsx';
 import { StatNode } from './Stat.tsx';
 
@@ -15,6 +19,12 @@ function registry() {
   if (entry === undefined) throw new Error('kn.stat is not compiled');
   return new Map([...base, ['kn.stat', { ...entry, Component: StatNode as never }]]);
 }
+
+const NAVIGATION: BlocksNavigation = {
+  href: (name) => `/${name}`,
+  navigate: () => {},
+  openExternal: () => {},
+};
 
 const PREVIOUS = { $source: 'previous', path: ['data', 'attributes', 'total'] };
 
@@ -88,5 +98,60 @@ describe('kn.stat (kn-dev spec p2/43)', () => {
     await mount({ value: null, compare: 2 });
     expect(screen.queryByTestId('kn-stat-delta')).toBeNull();
     expect(screen.queryByTestId('kn-stat-not-a-number')).toBeNull();
+  });
+
+  it('plain has a caption and no frame (kn-dev spec p8/36 R34)', async () => {
+    await mount({ variant: 'plain', caption: 'across 4 teams' });
+    const stat = screen.getByTestId('kn-stat');
+    expect(stat.className).toContain('kn-stat-plain');
+    expect(stat.className).not.toMatch(/\b(border|bg-surface|p-3)\b/);
+    const delta = screen.getByTestId('kn-stat-delta');
+    const caption = screen.getByTestId('kn-stat-caption');
+    expect(caption.textContent).toBe('across 4 teams');
+    // The delta first, then the caption, in the row and in the name.
+    expect(delta.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stat.getAttribute('aria-label')).toBe(`Events, ${THREE}, +50.0 % vs previous period, across 4 teams`);
+  });
+
+  it('the label is the one link (R36)', async () => {
+    const view = (routes: unknown[]) =>
+      renderCoreView({
+        definition: {
+          nodes: [
+            component('total', 'kn.stat', {
+              label: 'Events',
+              value: 3,
+              route: 'records.list',
+              params: { collection: 'events' },
+            }),
+          ],
+        },
+        server: { collections: [], fieldTypes: [] },
+        manifest: { routes },
+        registry: registry(),
+        wrap: (children) => (
+          <BlocksProvider navigation={NAVIGATION} permissions={ALL_ALLOWED} fallbacks={FALLBACKS} files={NO_FILES}>
+            {children}
+          </BlocksProvider>
+        ),
+      });
+    const route = {
+      name: 'records.list',
+      area: 'app',
+      path: '/records/:collection',
+      permissions: [],
+      target: { kind: 'component', ref: 'kn.record-list' },
+    };
+    const allowed = await view([route]);
+    const link = screen.getByRole('link');
+    expect(link).toHaveTextContent(/^Events$/);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    fireEvent.click(link);
+    await allowed.settle();
+    expect(allowed.host.navigate).toHaveBeenCalledTimes(1);
+    allowed.unmount();
+    await view([]);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByTestId('kn-stat-label')).toHaveTextContent('Events');
   });
 });

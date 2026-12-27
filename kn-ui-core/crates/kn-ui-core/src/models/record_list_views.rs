@@ -64,6 +64,11 @@ fn needs(mode: &str) -> &'static [&'static str] {
     }
 }
 
+/// The modes that draw a line of rows and need no field: the table and the split list.
+fn is_rows(mode: &str) -> bool {
+    matches!(mode, "table" | "split")
+}
+
 fn positive(value: Option<&Value>) -> Option<u64> {
     value.and_then(Value::as_u64).filter(|n| *n > 0)
 }
@@ -277,6 +282,23 @@ fn effective(
         .local(node, "url")
         .cloned()
         .unwrap_or_else(|| object([]));
+    let choices = local_map(controller, node, "choices");
+    effective_with(controller, env, node, props, schema, types, &url, &choices)
+}
+
+/// `effective` for a URL state and mode choices the list does not hold yet: what a change would
+/// show (kn-dev spec p8/36 R29).
+#[allow(clippy::too_many_arguments)]
+fn effective_with(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+    types: &crate::fields::FieldTypes,
+    url: &Value,
+    choices: &Map<String, Value>,
+) -> Effective {
     let views = controller
         .local(node, "views")
         .cloned()
@@ -321,14 +343,13 @@ fn effective(
     if let Some(sort) = props.get("defaultSort").and_then(Value::as_str) {
         defaults.insert("sort".into(), Value::Array(parse_sort(sort)));
     }
-    let choices = local_map(controller, node, "choices");
     let choice = view
         .as_ref()
         .and_then(|view| str_of(view, "id"))
         .and_then(|id| choices.get(id))
         .and_then(Value::as_str);
     let state = effective_state(
-        &url,
+        url,
         view.as_ref().unwrap_or(&Value::Null),
         &Value::Object(defaults),
         choice,
@@ -422,8 +443,13 @@ fn effective(
         .filter(|level| is_sortable(by_name(level["field"].as_str())))
         .cloned()
         .collect();
-    // Grouping is the table's: a board, calendar or gallery reads the plain sort.
-    let table = state["mode"].as_str().is_none_or(|mode| mode == "table");
+    // Kn-dev spec p8/36 R27: a stored `split` where the list cannot be split is the table.
+    let mut mode = state["mode"].as_str().unwrap_or("table").to_owned();
+    if mode == "split" && !controller.split_allowed(node, props) {
+        mode = "table".to_owned();
+    }
+    // Grouping is the table's and the split's: a board, calendar or gallery reads the plain sort.
+    let table = is_rows(&mode);
     let group = state["group"]
         .as_str()
         .filter(|name| table && is_sortable(by_name(Some(name))))
@@ -458,10 +484,9 @@ fn effective(
     let page_size = state["pageSize"].as_u64().map(|size| size.clamp(1, limit));
     let page = state["page"].as_u64().unwrap_or(1);
     // The mode and the field it needs.
-    let mut mode = state["mode"].as_str().unwrap_or("table").to_owned();
     let mut fallback = false;
     let mut mode_field = None;
-    if mode != "table" {
+    if !is_rows(&mode) {
         let usable = candidates(&readable, &mode, types);
         let mode_fields = local_map(controller, node, "modeFields");
         let configured = |config: &Value| match mode.as_str() {
@@ -487,7 +512,7 @@ fn effective(
     let reads_records = views_ready
         && !unavailable
         && mode != "calendar"
-        && (mode == "table" || mode == "gallery" || mode_field.is_some());
+        && (is_rows(&mode) || mode == "gallery" || mode_field.is_some());
     Effective {
         base,
         view,
@@ -715,8 +740,12 @@ fn set_url(
     props: &Map<String, Value>,
     url: Map<String, Value>,
 ) {
-    store_url(controller, io, node, url);
-    read(controller, io, env, node, props);
+    let leaving = Leaving {
+        url,
+        mode: None,
+        address: None,
+    };
+    leave(controller, io, env, node, props, leaving);
 }
 
 /// Keeps the list's URL state and, when it changed, writes it into the address (p8/34 R2).
@@ -725,7 +754,97 @@ fn store_url(controller: &mut Controller, io: &mut Io, node: &str, url: Map<Stri
     let query = write_url(&url);
     controller.set_local(io, node, "url", Value::Object(url));
     if changed {
-        controller.write_route_query(io, query);
+        controller.write_list_query(io, node, query);
+    }
+}
+
+/// A change of the list's state held while the record pane's unsaved work is asked about (kn-dev
+/// spec p8/36 R29): the URL state and the mode choice it leads to, and whether the address's row
+/// is taken with it.
+#[derive(Debug, Clone)]
+pub(crate) struct Leaving {
+    url: Map<String, Value>,
+    /// The mode the user switched to, kept as their choice for the view.
+    mode: Option<String>,
+    /// The list's parameters as an address change wrote them (`None`: not an address change).
+    address: Option<Map<String, Value>>,
+}
+
+/// Whether showing `leaving` would drop the record pane's unsaved input: the list would leave the
+/// split, or show another record.
+fn drops_input(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    leaving: &Leaving,
+) -> bool {
+    if !controller.split_unsaved(node) {
+        return false;
+    }
+    if leaving.address.is_some() && controller.row_moved(node) {
+        return true;
+    }
+    let Some((_, schema, types)) = schema_and_types(controller, props) else {
+        return false;
+    };
+    // A switched mode is in the URL state already, which wins over the kept choices.
+    let choices = local_map(controller, node, "choices");
+    let url = Value::Object(leaving.url.clone());
+    effective_with(
+        controller, env, node, props, &schema, &types, &url, &choices,
+    )
+    .mode
+        != "split"
+}
+
+/// Shows `leaving`, after the question when it would drop unsaved input.
+fn leave(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    leaving: Leaving,
+) {
+    if drops_input(controller, env, node, props, &leaving) {
+        if leaving.address.is_some() {
+            // The address goes back to what the list shows until the user answers.
+            let query = write_url(&local_map(controller, node, "url"));
+            controller.write_list_query(io, node, query);
+        }
+        controller.ask_leaving(io, env, node, leaving);
+        return;
+    }
+    left(controller, io, env, node, leaving);
+}
+
+/// Carries out a held change (the user chose to discard, or nothing was unsaved).
+pub(crate) fn left(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    leaving: Leaving,
+) {
+    let props = controller.block_props(node).cloned().unwrap_or_default();
+    let Leaving { url, mode, address } = leaving;
+    if let Some(address) = address {
+        // The address is already this one, or is put there again after the question.
+        controller.take_address(io, node, address);
+        if state_key(&url) != state_key(&local_map(controller, node, "url")) {
+            controller.set_local(io, node, "url", Value::Object(url));
+            controller.set_local(io, node, "modeFields", Value::Null);
+            controller.set_local(io, node, "queuedMode", Value::Null);
+            reset_builder(controller, io, node);
+            read(controller, io, env, node, &props);
+        }
+        return;
+    }
+    store_url(controller, io, node, url);
+    read(controller, io, env, node, &props);
+    if let Some(mode) = mode {
+        keep_choice(controller, io, env, node, &props, &mode);
     }
 }
 
@@ -745,14 +864,17 @@ pub(crate) fn route_changed(
     }
     let query = controller.route_query().clone();
     let url = parse_url(|name| query.get(name).and_then(Value::as_str).map(str::to_owned));
-    if state_key(&url) == state_key(&local_map(controller, node, "url")) {
+    if state_key(&url) == state_key(&local_map(controller, node, "url"))
+        && !controller.row_moved(node)
+    {
         return;
     }
-    controller.set_local(io, node, "url", Value::Object(url));
-    controller.set_local(io, node, "modeFields", Value::Null);
-    controller.set_local(io, node, "queuedMode", Value::Null);
-    reset_builder(controller, io, node);
-    read(controller, io, env, node, props);
+    let leaving = Leaving {
+        url,
+        mode: None,
+        address: Some(controller.list_query()),
+    };
+    leave(controller, io, env, node, props, leaving);
 }
 
 /// The builder's rows follow the state again, and a change still waiting is dropped.
@@ -792,8 +914,21 @@ pub(crate) fn is_line(
         effective(controller, env, node, props, &schema, &types)
             .mode
             .as_str(),
-        "table" | "gallery"
+        "table" | "split" | "gallery"
     )
+}
+
+/// Whether the list's effective mode is the split (kn-dev spec p8/36 R22); `None` while its
+/// definition or its views are read.
+pub(crate) fn is_split(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> Option<bool> {
+    let (_, schema, types) = schema_and_types(controller, props)?;
+    let eff = effective(controller, env, node, props, &schema, &types);
+    eff.views_ready.then(|| eff.mode == "split")
 }
 
 /// Puts the URL state back (and the address) after a page turn failed, without a read.
@@ -895,7 +1030,9 @@ pub(crate) fn read(
         controller.set_local(io, node, "listStatus", Value::from("error"));
     }
     let totals = match (eff.mode.as_str(), &eff.group, &eff.mode_field) {
-        ("table", Some(group), _) => Some(("groups", group.clone(), sums_of(&eff.shown, &types))),
+        ("table" | "split", Some(group), _) => {
+            Some(("groups", group.clone(), sums_of(&eff.shown, &types)))
+        }
         ("kanban", _, Some(field)) => Some(("lanes", name_of(field).to_owned(), Vec::new())),
         _ => None,
     };
@@ -1573,15 +1710,32 @@ fn switch_mode(
         controller.set_local(io, node, "queuedMode", Value::from(mode));
         return;
     }
-    change(
-        controller,
-        io,
-        env,
-        node,
-        props,
-        Map::from_iter([("mode".to_owned(), Value::from(mode))]),
-        true,
-    );
+    let mut url = local_map(controller, node, "url");
+    url.insert("mode".to_owned(), Value::from(mode));
+    if let Some(view) = &eff.view {
+        url.insert("view".to_owned(), view["id"].clone());
+    }
+    let leaving = Leaving {
+        url,
+        mode: Some(mode.to_owned()),
+        address: None,
+    };
+    leave(controller, io, env, node, props, leaving);
+}
+
+/// Stores the mode the user switched to as their choice for the view.
+fn keep_choice(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    mode: &str,
+) {
+    let Some((_, schema, types)) = schema_and_types(controller, props) else {
+        return;
+    };
+    let eff = effective(controller, env, node, props, &schema, &types);
     // A switch is the user's choice for the view (spec p2/28 R7); the view's row never changes.
     if let Some(id) = eff.view.as_ref().and_then(|view| str_of(view, "id")) {
         let mut choices = local_map(controller, node, "choices");
@@ -2559,7 +2713,7 @@ pub(crate) fn event(
                 return true;
             };
             let mode = effective(controller, env, node, props, &schema, &types).mode;
-            if let (Some(field), false) = (text("field"), mode == "table") {
+            if let (Some(field), false) = (text("field"), is_rows(&mode)) {
                 let mut fields = local_map(controller, node, "modeFields");
                 fields.insert(mode, Value::from(field));
                 controller.set_local(io, node, "modeFields", Value::Object(fields));
@@ -2936,7 +3090,7 @@ pub(crate) fn model(
         .iter()
         .filter(|field| is_sortable(Some(field)))
         .collect();
-    if eff.mode == "table" {
+    if is_rows(&eff.mode) {
         let mut options = vec![option("", message(env, "blocks.list.noGroup", &[]))];
         options.extend(
             groupable
@@ -2986,13 +3140,14 @@ pub(crate) fn model(
             Value::Array(
                 crate::query::LIST_MODES
                     .iter()
+                    .filter(|mode| **mode != "split" || controller.split_allowed(node, props))
                     .map(|mode| option(mode, message(env, &format!("blocks.mode.{mode}"), &[])))
                     .collect(),
             ),
         ),
     ]);
     let shown_names: Vec<&str> = eff.shown.iter().map(name_of).collect();
-    model["columnChooser"] = object([
+    let chooser = object([
         (
             "shown",
             Value::Array(
@@ -3013,6 +3168,10 @@ pub(crate) fn model(
             ),
         ),
     ]);
+    // Kn-dev spec p8/36 R24: a split row has no columns to choose.
+    if eff.mode != "split" {
+        model["columnChooser"] = chooser;
+    }
     model["search"] = if eff.searchable {
         object([
             (
@@ -3334,7 +3493,7 @@ fn body_model(
         });
         return body;
     }
-    if eff.mode != "table" && eff.mode != "gallery" && eff.mode_field.is_none() {
+    if !is_rows(&eff.mode) && eff.mode != "gallery" && eff.mode_field.is_none() {
         let mut body = kind("modeEmpty");
         body["text"] = Value::from(message(
             env,
@@ -3610,6 +3769,19 @@ fn body_model(
             crate::models::record_list::with_selection(controller, props, &mut gallery["cards"]);
             gallery
         }
+        ("split", _) => split_body(
+            controller,
+            env,
+            node,
+            props,
+            schema,
+            types,
+            eff,
+            &references,
+            &records,
+            &|record, fields| card(record, fields),
+            &|names, skip| card_fields(names, 3, skip).into_iter().cloned().collect(),
+        ),
         _ => {
             let shown: Shown = eff
                 .shown
@@ -3723,6 +3895,88 @@ fn body_model(
             .unwrap_or(Value::Null);
         body["pagination"] = pagination;
     }
+    body
+}
+
+/// The named fields the caller may see, less the excluded ones.
+type Pick<'a> = dyn Fn(Option<&Value>, &[&str]) -> Vec<Value> + 'a;
+
+/// Kn-dev spec p8/36 R23, R24: the split list's rows. The display value with the stage field's
+/// badge, then up to three more fields: `modeConfig.split.lineFields`, else the first visible
+/// columns that are neither. The groups are the table's.
+#[allow(clippy::too_many_arguments)]
+fn split_body(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+    types: &crate::fields::FieldTypes,
+    eff: &Effective,
+    references: &crate::display::References,
+    records: &[Value],
+    card: &dyn Fn(&Value, &[&Value]) -> Value,
+    pick: &Pick<'_>,
+) -> Value {
+    let display = str_of(schema, "displayField").unwrap_or_default();
+    // A stage field the caller cannot read has no badge.
+    let stage = crate::record_view::stage_field_of(schema).and_then(|stage| {
+        eff.readable
+            .iter()
+            .find(|field| name_of(field) == name_of(stage))
+    });
+    let fields = pick(
+        eff.state["modeConfig"]["split"].get("lineFields"),
+        &[display, stage.map(name_of).unwrap_or_default()],
+    );
+    let fields: Vec<&Value> = fields.iter().collect();
+    let mut rows = Value::Array(
+        records
+            .iter()
+            .map(|record| {
+                let mut row = card(record, &fields);
+                let badge = stage.filter(|stage| {
+                    crate::fields::field_value(record, name_of(stage))
+                        .is_some_and(|value| !value.is_null())
+                });
+                if let Some(stage) = badge {
+                    row["badge"] = field_display(
+                        env,
+                        controller.area,
+                        stage,
+                        record,
+                        types,
+                        references,
+                        false,
+                        true,
+                        Some(schema),
+                    );
+                }
+                row
+            })
+            .collect(),
+    );
+    crate::models::record_list::with_selection(controller, props, &mut rows);
+    let mut body = object([
+        ("kind", Value::from("split")),
+        (
+            "label",
+            Value::from(message(env, "blocks.mode.split.label", &[])),
+        ),
+    ]);
+    if let Some(group) = &eff.group {
+        body["groups"] = groups_model(
+            controller, node, env, types, references, eff, group, records, &rows,
+        );
+        if controller
+            .local(node, "groups")
+            .and_then(|groups| str_of(groups, "status"))
+            == Some("too-large")
+        {
+            body["groupNotice"] = Value::from(message(env, "blocks.list.groupTooLarge", &[]));
+        }
+    }
+    body["cards"] = rows;
     body
 }
 
@@ -3998,6 +4252,9 @@ fn calendar_model(
         ),
     ])
 }
+
+#[cfg(test)]
+mod split_tests;
 
 #[cfg(test)]
 mod tests {

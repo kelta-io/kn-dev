@@ -6,6 +6,7 @@
  */
 import { SLUG, confirmDialog, expect, requireSlices, test } from '../../support/ui';
 import { RecordDetailPage, RecordFormPage } from '../../support/pages';
+import { forSlice } from '../../support/slices';
 
 test.describe('Record CRUD', () => {
   requireSlices('07');
@@ -103,5 +104,31 @@ test.describe('Record CRUD', () => {
     await form.saveButton.click();
     await prompt.getByRole('button', { name: 'Reload latest' }).click();
     await expect(page.getByTestId('field-title')).toHaveValue('Theirs');
+  });
+});
+
+test.describe('P8.36 the form bar', forSlice('p8/36'), () => {
+  // R45, WCAG 2.4.11.
+  test('Save stays in view and never covers the focused input', async ({ page, data }) => {
+    const names = Array.from({ length: 30 }, (_, index) => `field${index}`);
+    const collection = await data.defineCollection({ displayField: names[0], fields: names.map((name) => ({ name, displayName: name, type: 'STRING' })) },
+      { recordAccess: { canRead: true, canCreate: true } });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      const form = new RecordFormPage(page);
+      await form.gotoNew(collection.name);
+      await expect(form.saveButton).toBeInViewport({ ratio: 1 });
+      await page.getByTestId(`field-${names[0]}`).focus();
+      for (let step = 1; step < names.length; step += 1) {
+        await page.keyboard.press('Tab');
+        const covered = await page.evaluate(() => {
+          const input = document.activeElement?.getBoundingClientRect();
+          const bar = document.querySelector('[data-testid="save-button"]')?.parentElement?.getBoundingClientRect();
+          return input === undefined || bar === undefined || (input.bottom > bar.top && input.top < bar.bottom) || input.bottom > window.innerHeight;
+        });
+        expect(covered, `${width} px, Tab ${step}`).toBe(false);
+      }
+      await expect(form.saveButton).toBeInViewport({ ratio: 1 });
+    }
   });
 });

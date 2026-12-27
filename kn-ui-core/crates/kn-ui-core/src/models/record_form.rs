@@ -52,8 +52,12 @@ use crate::io::{Io, Job, REQUEST_TIMEOUT_MS, Reply, StepOutcome};
 use crate::json::{object, str_of};
 use crate::models::defined_values;
 use crate::models::draft_grid;
-use crate::models::record_detail::{collection_of, record_of, references_of, schema_types};
+use crate::models::form_summary;
+use crate::models::record_detail::{
+    collection_of, record_of, references_of, schema_types, slot_nodes,
+};
 use crate::models::record_list::{error_of, link, read_reference_targets, route_name};
+use crate::models::record_page;
 use crate::models::record_when;
 use crate::models::record_write::{self, SaveError};
 
@@ -331,7 +335,7 @@ fn editable_fields(
 
 /// The fields whose value the form holds: the editable ones and the non-editable derived ones it
 /// previews (kn-dev spec p8/16 R20), in definition order.
-fn form_fields(
+pub(crate) fn form_fields(
     controller: &Controller,
     env: &Env<'_>,
     node: &str,
@@ -3225,7 +3229,12 @@ fn enum_options(field: &Value, renderer: &str, value: &Value) -> Option<Value> {
 }
 
 /// The label kept for `field`'s `value`: a picked option's, or the label read's.
-fn known_label(controller: &Controller, form: &str, field: &str, value: &Value) -> Option<String> {
+pub(crate) fn known_label(
+    controller: &Controller,
+    form: &str,
+    field: &str,
+    value: &Value,
+) -> Option<String> {
     let kept = controller.local(form, "labels")?.get(field)?;
     if kept["value"] != *value {
         return None;
@@ -3623,7 +3632,7 @@ pub(crate) fn control_of(
 }
 
 /// The label of the stored record's reference when `value` is still its id.
-fn stored_label(
+pub(crate) fn stored_label(
     controller: &Controller,
     form: &str,
     field: &Value,
@@ -3937,6 +3946,17 @@ pub(crate) fn model(
     } else {
         object([("label", text("blocks.form.cancel")), ("link", cancel)])
     };
+    // Kn-dev spec p8/36 R42–R44: the side column, the summary card then the `rail` slot.
+    if let Some(card) = form_summary::model(controller, env, node, props, &schema, &types) {
+        model["summaryCard"] = card;
+    }
+    let rail = slot_nodes(controller, node, "rail").unwrap_or_default();
+    if !rail.is_empty() && record_page::any_shows(controller, env, &rail) {
+        model["rail"] = Value::Bool(true);
+    }
+    if model.get("summaryCard").is_some() || model.get("rail").is_some() {
+        model["railLabel"] = text("blocks.detail.rail");
+    }
     if controller.local(node, "conflict") == Some(&Value::Bool(true)) {
         model["conflict"] = object([
             ("title", text("blocks.conflict.title")),

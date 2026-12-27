@@ -13,6 +13,22 @@ import { type ApiRequest, jsonApi, renderShell } from '../testing/shell.tsx';
 
 const LABELS = ['Submit for approval', 'Approve', 'Reject', 'Recall', 'Cancel approval'];
 
+/** The strip's buttons, in order (kn-dev spec p8/36 R32). */
+const stripLabels = (): string[] =>
+  screen.queryAllByTestId('record-approval-action').map((each) => each.textContent ?? '');
+
+/** Picks a record action where the page offers it: the approval strip, else the More actions menu. */
+async function pick(shell: ReturnType<typeof renderShell>, label: string): Promise<void> {
+  await screen.findByTestId('field-values');
+  const held = screen.queryAllByTestId('record-approval-action').find((each) => each.textContent === label);
+  if (held !== undefined) {
+    await shell.user.click(held);
+    return;
+  }
+  await shell.user.click(await screen.findByRole('button', { name: /more actions/i }));
+  await shell.user.click(await screen.findByRole('menuitem', { name: label }));
+}
+
 async function actionLabels(approval: unknown): Promise<string[]> {
   const shell = renderShell(RECORD, { rows: ROUTES, api: api(approval), messages: COPY });
   await screen.findByTestId('field-values');
@@ -43,12 +59,30 @@ const LOOP_TIMEOUT_MS = 30_000;
 describe('approval actions (kn-dev spec p3/12 C2)', () => {
   it('each action is visible from meta.approval', async () => {
     expect(await actionLabels(NOTHING_PENDING)).toEqual(['Submit for approval']);
-    expect(await actionLabels(PENDING)).toEqual(['Approve', 'Reject', 'Recall', 'Cancel approval']);
+    expect(await actionLabels(PENDING)).toEqual(['Recall', 'Cancel approval']);
     const decided = { ...PENDING, pending: { ...PENDING.pending, assignment: undefined, recallable: false } };
-    expect(await actionLabels(decided)).toEqual(['Cancel approval']);
+    // Without an assignment the strip holds what is left.
+    expect(await actionLabels(decided)).toEqual([]);
     const watcher = { ...decided, pending: { ...decided.pending, cancellable: false } };
     expect(await actionLabels(watcher)).toEqual([]);
     expect(await actionLabels(undefined)).toEqual([]);
+  });
+
+  it('a strip action is not in the menu too (kn-dev spec p8/36 R32)', async () => {
+    const shell = renderShell(RECORD, { rows: ROUTES, api: api(PENDING), messages: COPY });
+    const strip = await screen.findByTestId('record-approval');
+    expect(strip).toHaveTextContent('Waiting for approval');
+    expect(stripLabels()).toEqual(['Reject', 'Approve']);
+    await shell.user.click(await screen.findByRole('button', { name: /more actions/i }));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items).not.toContain('Approve');
+    expect(items).not.toContain('Reject');
+    shell.unmount();
+    const decided = { ...PENDING, pending: { ...PENDING.pending, assignment: undefined, recallable: false } };
+    const other = renderShell(RECORD, { rows: ROUTES, api: api(decided), messages: COPY });
+    await screen.findByTestId('record-approval');
+    expect(stripLabels()).toEqual(['Cancel approval']);
+    other.unmount();
   });
 
   const CASES = [
@@ -118,8 +152,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
         api: api(approval, { [route]: () => jsonApi(200, { data: body.data }) }),
         messages: COPY,
       });
-      await shell.user.click(await screen.findByRole('button', { name: /more actions/i }));
-      await shell.user.click(await screen.findByRole('menuitem', { name: label }));
+      await pick(shell, label);
       const dialog = await screen.findByTestId('approval-dialog');
       if (label === 'Recall') {
         expect(dialog).toHaveTextContent('Withdraw this record from approval?');
@@ -151,8 +184,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
       api: api(PENDING, { 'PATCH /api/approval-assignments/a1': () => jsonApi(200, { data: null }) }),
       messages: COPY,
     });
-    await shell.user.click(await screen.findByRole('button', { name: /more actions/i }));
-    await shell.user.click(await screen.findByRole('menuitem', { name: 'Approve' }));
+    await pick(shell, 'Approve');
     const dialog = await screen.findByTestId('approval-dialog');
     await shell.user.type(within(dialog).getByTestId('approval-comment'), '   ');
     await shell.user.click(within(dialog).getByTestId('approval-confirm'));
@@ -220,8 +252,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
     ] as const;
     for (const { label, approval, route, answer, message, reloads } of REFUSALS) {
       const shell = renderShell(RECORD, { rows: ROUTES, api: api(approval, { [route]: answer }), messages: COPY });
-      await shell.user.click(await screen.findByRole('button', { name: /more actions/i }));
-      await shell.user.click(await screen.findByRole('menuitem', { name: label }));
+      await pick(shell, label);
       const dialog = await screen.findByTestId('approval-dialog');
       await shell.user.type(within(dialog).getByTestId('approval-comment'), 'Kept');
       const reads = shell.requests.filter((request) => request.path === '/api/events/e1').length;

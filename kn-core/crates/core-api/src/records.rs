@@ -3347,6 +3347,7 @@ async fn related_sorts<G: Gate>(
                 source,
                 conditions: read.conditions().to_vec(),
                 field,
+                options: grammar::option_order(&target.collection, field_name),
             },
         );
     }

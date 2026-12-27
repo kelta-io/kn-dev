@@ -216,6 +216,31 @@ struct AccordionItemNode: View {
     }
 }
 
+/// `kn.grid`: as many 280-point columns as fit; one column at accessibility sizes (R33). Plain
+/// stats alone read as one row, narrower, with a line between neighbours (kn-dev spec p8/36 R35).
+struct GridNode: View {
+    let node: NodeRecord
+    let session: RenderSession
+
+    private var stats: Bool {
+        let children = node.children("children").compactMap { session.store.node($0) }
+        return children.count > 1 && children.allSatisfy {
+            $0.key == "kn.stat" && $0.props["variant"]?.string == "plain"
+        }
+    }
+
+    var body: some View {
+        let gap: CGFloat = stats ? 24 : 12
+        let columns = [GridItem(.adaptive(minimum: stats ? 140 : 280), spacing: gap, alignment: .top)]
+        let grid = LazyVGrid(columns: columns, alignment: .leading, spacing: 12) { Slot(node: node) }
+        if stats {
+            grid.environment(\.statRowGap, gap).clipped()
+        } else {
+            grid
+        }
+    }
+}
+
 /// `kn.card`: a bordered section named by its title, else a plain group. With a link (its route is
 /// in the manifest) the title is the card's one link and sends `open`, which the core navigates.
 struct CardNode: View {

@@ -175,6 +175,38 @@ fn tie_key_follows_the_last_direction() {
     assert!(sql.contains(r#"ORDER BY "t"."created_at" ASC, "t"."id" ASC"#), "{sql}");
 }
 
+/// Kn-dev spec p8/36 R41: a picklist key orders by the option's place, then by value, each option
+/// bound as a parameter; any other field orders by its column alone.
+#[test]
+fn picklist_sorts_by_position() {
+    let collection = crate::testing::tickets();
+    let limits = PageLimits {
+        default_size: 20,
+        max_size: 200,
+    };
+    let page = Page::parse(None, Some("10"), &limits);
+    for (sort, direction) in [("state", "ASC"), ("-state", "DESC")] {
+        let query = crate::grammar::parse(&params(&[("sort", sort)]), &collection, 200).unwrap();
+        assert_eq!(query.sort[0].options, ["open", "in_review", "closed"]);
+        let (sql, values) = build(&super::page(&source(), &collection, &query, &page));
+        let order = sql.split_once("ORDER BY ").unwrap().1;
+        assert!(order.starts_with("array_position(CAST($"), "{sql}");
+        assert!(
+            order.contains(&format!(
+                r#" AS text[]), CAST("t"."state" AS text)) {direction}, "t"."state" {direction}, "t"."id" {direction}"#
+            )),
+            "{sql}"
+        );
+        assert!(
+            !sql.contains("in_review"),
+            "an option is bound, never in the text: {sql}"
+        );
+        assert!(format!("{values:?}").contains("in_review"));
+    }
+    let query = crate::grammar::parse(&params(&[("sort", "name")]), &collection, 200).unwrap();
+    assert!(query.sort[0].options.is_empty());
+}
+
 /// Kn-dev spec p9/03 R20, C12: a reach of at most K nodes renders `org_node_id = ANY($n)` with the
 /// ids bound as one array; a larger reach renders the closure subquery of kn-db's policy text,
 /// with the tenant and the node bound; `down-and-up` adds the ancestors. Each is `AND`ed with the

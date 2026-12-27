@@ -144,6 +144,8 @@ struct RootBody: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityIdentifier("view-runtime")
+                // Outside the identifier, which would name the bar's buttons too.
+                .modifier(PinsFormActions(session: session))
             }
         } else {
             ProgressView()

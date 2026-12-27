@@ -9,7 +9,7 @@ export const chartDescriptor: ComponentDescriptor = {
     "A bar, line or area chart of one view source's result, by paths: the rows, each row's x value and up to eight measures, or one series per key. It always has a data table, and a chosen bar or point can narrow another block through view state.",
   category: 'data',
   icon: 'chart-column',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -52,7 +52,8 @@ export const chartDescriptor: ComponentDescriptor = {
       xLabel: {
         ...RESULT_PATH,
         title: 'X label',
-        description: "The path to the x value's display text.",
+        description:
+          "The path to the x value's display text. Default: the group's own label when the x value is a group key.",
         'x-kn-order': 5,
       },
       xType: { type: 'string', title: 'X axis', enum: ['category', 'time'], default: 'category', 'x-kn-order': 6 },
@@ -82,7 +83,7 @@ export const chartDescriptor: ComponentDescriptor = {
       seriesLabel: {
         ...RESULT_PATH,
         title: 'Series label',
-        description: "The path to a series' display text.",
+        description: "The path to a series' display text. Default: the group's own label.",
         'x-kn-order': 9,
       },
       points: {
@@ -118,6 +119,24 @@ export const chartDescriptor: ComponentDescriptor = {
         maxLength: 64,
         'x-kn-state': 'string',
         'x-kn-order': 16,
+      },
+      orientation: {
+        type: 'string',
+        title: 'Orientation',
+        enum: ['vertical', 'horizontal'],
+        default: 'vertical',
+        description:
+          'Bars only: horizontal draws each label at the start of its bar and its value at the end, with no value axis.',
+        'x-kn-order': 17,
+      },
+      xOrder: {
+        type: 'string',
+        title: 'X order',
+        enum: ['source', 'options'],
+        default: 'source',
+        description:
+          "options: x values follow the picklist's option order, then unknown values, then none. Nothing changes for a field that is not a picklist.",
+        'x-kn-order': 18,
       },
     },
   },

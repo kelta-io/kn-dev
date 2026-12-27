@@ -73,6 +73,25 @@ pub(crate) fn tills() -> Collection {
         .clone()
 }
 
+/// `tickets`: a picklist whose option order is not the order of its values (kn-dev spec p8/36 R41).
+pub(crate) const TICKETS: &str = r#"{
+  "name": "tickets", "displayName": "Tickets", "table": "ticket",
+  "fields": [
+    {"name": "name", "type": "STRING", "required": true},
+    {"name": "state", "type": "PICKLIST", "picklist": {"values": [
+      {"value": "open"}, {"value": "in_review"}, {"value": "closed", "active": false}
+    ]}}
+  ]
+}"#;
+
+/// `tickets`, resolved.
+pub(crate) fn tickets() -> Collection {
+    registry_with(&[("collections/tickets.json", TICKETS)])
+        .get("tickets")
+        .unwrap()
+        .clone()
+}
+
 /// Parameters from `(key, value)` pairs.
 pub(crate) fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()

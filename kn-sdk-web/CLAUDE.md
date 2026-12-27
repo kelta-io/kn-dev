@@ -224,8 +224,10 @@ too) installs them as pnpm git dependencies at a release tag of the mirror
 
 - Approvals in the app (kn-dev spec p3/12): `approvalState(record)` reads `meta.approval` (a
   hand-written type until kn-protocol's `records.yaml` serves it; then follow the generated
-  `RecordResource['meta']`); `RecordDetail` shows `record-approval-badge` and honours
-  `pending.locked`. `RecordList` fills `{"$user": "id"}` fixed values from `BlocksProvider`'s
+  `RecordResource['meta']`); `RecordDetail` honours `pending.locked`. A core-drawn
+  detail shows the approval strip (`record-approval`, `-step`, `-asked`, `-comment`, `-action`; kn-dev spec p8/36
+  R31–R33): the core's model has its text and its actions, whose buttons open the host's own record actions, and
+  those keys leave the menu. The standalone block keeps `record-approval-badge`. `RecordList` fills `{"$user": "id"}` fixed values from `BlocksProvider`'s
   `userId` and `{"$user": "orgNode"}` from its `orgNodeId` (kn-dev spec p9/13 R5; none: empty, no read), takes relationship ids in `rowParams`, and holds its collection on
   `BlocksProvider`'s `realtime` wherever it renders. Timeline rows may title entries with
   `titleMessage`/`titleVariant` and add `detailField` (`entryTitle`, `@kn/ui`'s `useMessages`).
@@ -341,9 +343,25 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 - The peek (`related-record/Peek.tsx` `PeekAnchor`) also wraps a reference value of a record detail's field list and of `kn.record-field` (`RecordField.tsx` `ValueWithPeek`, when the field model has `peek`). It owns the timing and focus the core does not (R12, R13): hover opens after 400 ms (not for touch), focus at once, it holds while the pointer or focus is on the chip or the card, closes 150 ms after both leave, one is open at a time (module-level `activePeek`), `Escape` closes it from a `window` capture listener so a drawer's own Escape never sees the key, focus stays where it is. Tab from the chip moves into the card (it is portaled to the end of the document) and Shift+Tab returns. The card is a non-modal `dialog` named by the display value, the chip's link carries `aria-describedby` while it is open. `peek {field}` is sent on open only while `peek.status` is `loading`, and `peekClose {field}` only after one; a card needs no event.
 - `@kn/ui` `Popover` gained `anchor` (the trigger only anchors: no toggle, no focus moves), `label`, `contentProps` and `contentRef` for this; all four are code-only on `kn.popover`. The MCP view app draws the same block (`packages/mcp-view/src/registry.tsx`): a peek there is one relayed `GET`. Tests: `related-record/RelatedRecord.test.tsx` (fake timers), `related-record/FieldPeek.test.tsx`, `mcp-view` `host.test.ts › a peek sends only GET` (needs the rebuilt WASM).
 
+## Split list, plain stats, bars and the form summary (kn-dev spec p8/36)
+
+- `kn.record-list`'s fifth mode `split` (`src/list/ModelBodies.tsx`, test ids `split-list`, `split-row-<i>`,
+  `split-row-badge-<i>`): the core composes the split view, the pager and the record; the block draws two-line
+  rows. `kn.list-mode-picker` 1.1.0 offers it after Table. `kn.record-pager` 1.1.0 draws **Open full page**
+  when its model has a full-page link.
+- `kn.stat` 1.5.0: `variant` (`tile|plain`), `caption`, and `route`/`params` that make the label the one link
+  (`LabelLink`, the only part that needs a `BlocksProvider`). Plain stats in a `kn.grid` are separated by
+  `styles/frame.css`, never at the start or end of a line.
+- `kn.chart` 1.3.0: `orientation: horizontal` (`src/chart/HorizontalBars.tsx`, `kind: bar` only) and `xOrder`.
+- `kn.record-form` 1.7.0: `summaryFields` and the slot `rail` draw a side column (`form-rail`) at expanded, under
+  the fields below it. The card is `form-summary-card`, a field `form-summary-<field>`, the grids' totals
+  `form-summary-totals` (`form-summary` is the error summary). Save and Cancel are a sticky bar
+  (`frame.css`), and a control's `scroll-margin` keeps it clear, so the bar never covers the focused input. Both props work in views only: the standalone
+  `RecordForm` has no summary.
+
 ## Draft lines in a create form (kn-dev spec p8/32)
 
-- `kn.record-form` 1.6.0 has the slot `lines` (only `kn.related-list`, 1.3.0 with `minRows`); the core opens the create page with grids only when the served catalog declares that slot. `view-runtime/check.ts` admits a related list under a form as well as under a detail.
+- `kn.record-form` (1.7.0) has, since 1.6.0, the slot `lines` (only `kn.related-list`, 1.3.0 with `minRows`); the core opens the create page with grids only when the served catalog declares that slot. `view-runtime/check.ts` admits a related list under a form as well as under a detail.
 - The core keeps the drafts and sends them; `RecordFormNode` only draws `slots.lines` under the fields and disables Save while the model is `blocked`. `related-list/LineGrid.tsx` draws a `draft` model with the grid's keys, its `problems`, `notChecked`, `problem` and `addUnavailable`; leaving a row writes nothing and Enter never submits the form around it. A draft cell's control id is `record-field-<field>:<row key>`, apart from the form's field of the same name. Test `RecordForm.test.tsx › draft grid keyboard and no write on row leave`.
 - Atomic writes: `@kn/sdk`'s `WriteOptions` take `atomic` (the body goes as `JSON_API_ATOMIC`, and the `2xx` document may hold only `atomic:results`) and `idempotencyKey`; `clientHttp` passes the core's `Content-Type`, when it is the atomic one, and its `Idempotency-Key`. Writes are never retried by the client.
 

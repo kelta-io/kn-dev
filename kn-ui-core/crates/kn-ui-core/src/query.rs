@@ -446,7 +446,7 @@ pub(crate) fn aggregate_pairs(
     Some(pairs)
 }
 
-pub(crate) const LIST_MODES: [&str; 4] = ["table", "kanban", "calendar", "gallery"];
+pub(crate) const LIST_MODES: [&str; 5] = ["table", "split", "kanban", "calendar", "gallery"];
 
 fn is_list_mode(value: Option<&str>) -> bool {
     value.is_some_and(|mode| LIST_MODES.contains(&mode))
@@ -643,9 +643,10 @@ pub(crate) fn write_url(state: &Map<String, Value>) -> Map<String, Value> {
     query
 }
 
-/// The query parameters a views list owns (`list/state.ts`'s `LIST_PARAMS`).
-pub(crate) const LIST_PARAMS: [&str; 8] = [
-    "view", "filter", "sort", "page", "pageSize", "group", "mode", "cols",
+/// The query parameters a views list owns (`list/state.ts`'s `LIST_PARAMS`). `row` is the split
+/// list's chosen record (kn-dev spec p8/36 R26, `controller/split.rs`), not part of its URL state.
+pub(crate) const LIST_PARAMS: [&str; 9] = [
+    "view", "filter", "sort", "page", "pageSize", "group", "mode", "cols", "row",
 ];
 
 /// What two URL states are compared by: the query `write_url` writes, and whether the filter

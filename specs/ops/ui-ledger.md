@@ -314,7 +314,7 @@ The approval events and dialogs (p3/12 C2, C4) reloaded the record through React
 core-drawn page does not read. A record block now publishes its record and its reload to its page
 (`RecordPageProvider`'s `current`, `publish`; both the standalone block and `RecordDetailNode`), and
 `ApprovalEvents` and the approval dialog follow and reload that record, else the page's own query
-as before. kn-shell's approval tests pass unchanged.
+as before. kn-shell's approval tests pass unchanged. (Since p8/36 R31 a pending record shows an approval strip in place of the badge.)
 
 **R24.** The rail sits beside the main column from 960 px (`min-[960px]:`, was Tailwind's `lg`,
 1024 px) and under it below, in both the standalone and the core-drawn detail; nothing on the

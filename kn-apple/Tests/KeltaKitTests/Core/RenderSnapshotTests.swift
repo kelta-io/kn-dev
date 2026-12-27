@@ -11,7 +11,7 @@ import Testing
 
 @MainActor @Suite struct RenderSnapshotTests {
     /// The last store of each fixture whose root is ready.
-    static func lastReadyStore(_ name: String) throws -> TreeStore? {
+    static func lastReadyStore(_ name: String, until stop: (TreeStore) -> Bool = { _ in false }) throws -> TreeStore? {
         let data = try Data(contentsOf: Conformance.renderDirectory.appendingPathComponent(name))
         let fixture = try JSONValue.parse(data: data)
         let core = try UiCore(
@@ -31,6 +31,7 @@ import Testing
                 try store.apply(patch)
                 if store.node("$root")?.status == "ready" { last = store }
             }
+            if let last, stop(last) { return last }
         }
         return last
     }

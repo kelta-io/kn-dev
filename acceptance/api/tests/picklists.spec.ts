@@ -139,3 +139,31 @@ test.describe('P2.15 picklists', forSlice('p2/15'), () => {
     expect(denied.status).toBe(403);
   });
 });
+
+test.describe('P8.36 picklist order', forSlice('p8/36'), () => {
+  // R41, C3: the process order, not the stored text.
+  test('a picklist sorts by option order, then unknown values, then null', async ({ request }) => {
+    const stages = ['new', 'agreed', 'closed'].map((value) => ({ value, label: value, active: true }));
+    const collection = await createUserCollection(request, tenantA, [
+      { name: 'title', type: 'STRING' }, { name: 'stage', type: 'PICKLIST', picklist: { values: stages, restricted: false } },
+    ], { name: uniqueName('acc_p836') }, { recordAccess: { canRead: true, canCreate: true, canEdit: true } });
+    try {
+      for (const stage of ['closed', 'other', null, 'agreed', 'another', 'new']) {
+        await createRecord(request, tenantA, collection.name, { title: 'row', stage });
+      }
+      const sorted = async (query: string) => {
+        const reply = await call(request, tenantA, 'GET', `/api/${collection.name}?${query}`);
+        expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+        return resourcesOf(reply).map((row) => row.attributes.stage ?? null);
+      };
+      expect(await sorted('sort=stage')).toEqual(['new', 'agreed', 'closed', 'another', 'other', null]);
+      expect((await sorted('sort=-stage')).filter((stage) => stage !== null)).toEqual(['other', 'another', 'closed', 'agreed', 'new']);
+      // Pages keep the order.
+      expect(await sorted('sort=stage&page[size]=2&page[number]=2')).toEqual(['closed', 'another']);
+      const grouped = await call(request, tenantA, 'GET', `/api/${collection.name}/_aggregate?groupBy=stage`);
+      expect(grouped.status, JSON.stringify(grouped.body)).toBe(200);
+      const groups = resourceOf(grouped).attributes.groups as { key: { stage: string | null } }[];
+      expect(groups.map((group) => group.key.stage)).toEqual(['new', 'agreed', 'closed', 'another', 'other', null]);
+    } finally { await deleteCollection(request, tenantA, collection); }
+  });
+});

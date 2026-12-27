@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use crate::check::{
-    compatible, contract_broken, is_authoring, source_refs, source_refs_broken, state_refs_broken,
+    compatible, contract_broken, is_authoring, is_split_state, source_refs, source_refs_broken,
+    state_refs_broken,
 };
 use crate::controller::{Controller, Env, Resolved};
 use crate::json::{is_binding, is_token, members, object, str_of, text_of};
@@ -427,7 +428,9 @@ fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outc
             Value3::Pending => pending = true,
             Value3::Value(None) => {}
             Value3::Value(Some(resolved)) => {
-                if value_problem(&schema, &resolved).is_some() {
+                if !is_split_state(&schema, &resolved)
+                    && value_problem(&schema, &resolved).is_some()
+                {
                     return Outcome::Invalid;
                 }
                 props.insert(name.clone(), resolved);
@@ -752,9 +755,20 @@ fn draw_model(
             _ => None,
         };
         let defaulted = crate::display::with_currency_default(props, context.env);
+        // Kn-dev spec p8/36 R40: the picklist's own order, over the aggregate's collection.
+        let options = props
+            .get("source")
+            .and_then(Value::as_str)
+            .and_then(|name| controller.source_map().get(name))
+            .filter(|source| str_of(source, "kind") == Some("aggregate"))
+            .and_then(|source| str_of(source, "collection"))
+            .and_then(|collection| {
+                crate::models::chart::x_options(props, controller.schema_of(collection))
+            });
         let mut chart = chart_model(
             defaulted.as_ref().unwrap_or(props),
             data,
+            options.as_deref(),
             context.env.time_zone,
             context.env.locale,
         );
@@ -912,6 +926,10 @@ fn text_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
 /// `NodeView`: visibility first, then a dialog target's open state.
 fn node_of(node: &Value, context: &mut Context<'_, '_>) -> Option<Value> {
     let controller = context.controller;
+    // Kn-dev spec p8/36 R22: a split list draws as the split view that holds it.
+    if let Some(split) = controller.split_for(node) {
+        return node_of(&split, context);
+    }
     let id = str_of(node, "id").unwrap_or_default();
     match controller.visibility(node, context.env) {
         Resolved::Value(Value::Bool(true)) => {}

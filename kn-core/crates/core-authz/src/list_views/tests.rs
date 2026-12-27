@@ -197,6 +197,42 @@ fn shapes_follow_the_schemas() {
     assert_eq!(pointers(&other), vec!["/data/attributes/filters/0/value"]);
 }
 
+/// Kn-dev spec p8/36 R21: the split mode is offered to every collection, whatever its fields.
+#[test]
+fn split_needs_no_field() {
+    let registry = registry();
+    for collection in [plain(&registry), deals(&registry)] {
+        let errors = problems(&collection, &row(json!({"mode": "split"})), &LIMITS);
+        assert_eq!(pointers(&errors), Vec::<String>::new());
+    }
+}
+
+/// Kn-dev spec p8/36 R23: `lineFields` is checked as `columns` is: at most three, each once. The
+/// names are the reference guard's, through the schema's `x-kn-ref`.
+#[test]
+fn line_fields_are_checked() {
+    let registry = registry();
+    let deals = deals(&registry);
+    let split =
+        |fields: serde_json::Value| row(json!({"mode": "split", "modeConfig": {"split": {"lineFields": fields}}}));
+    let shape_ok = |row: &Record| shapes(row).is_empty();
+    let fine = split(json!(["stage", "amount"]));
+    assert_eq!(pointers(&problems(&deals, &fine, &LIMITS)), Vec::<String>::new());
+    assert!(shape_ok(&fine));
+    let twice = problems(&deals, &split(json!(["stage", "stage"])), &LIMITS);
+    assert_eq!(pointers(&twice), ["/data/attributes/modeConfig/split/lineFields/1"]);
+    assert!(!shape_ok(&split(json!(["a", "b", "c", "d"]))));
+    assert!(!shape_ok(&split(json!(["not a name"]))));
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../kn-protocol/schemas/ui/list-view-modes.v1.schema.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        schema["properties"]["split"]["properties"]["lineFields"]["items"]["x-kn-ref"],
+        schema["properties"]["gallery"]["properties"]["cardFields"]["items"]["x-kn-ref"]
+    );
+}
+
 /// A collection with the field kinds a relative value names (kn-dev spec p8/18 R11).
 fn dated(registry: &SystemCollectionRegistry) -> Collection {
     let spec: core_model::CollectionSpec = serde_json::from_value(json!({

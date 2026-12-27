@@ -332,6 +332,12 @@ pub(crate) fn with_axes(
     model["hidden"] = Value::Array(hidden.iter().map(|id| Value::from(id.as_str())).collect());
     model["xAxis"] = x_axis;
     model["yScales"] = Value::Array(scales);
+    // Kn-dev spec p8/36 R39: horizontal bars have no value axis, so each is measured in the exact
+    // domain, not a nice one.
+    if crate::models::chart::is_horizontal(props) {
+        model["orientation"] = Value::from("horizontal");
+        model["domain"] = object([("min", js_value(low)), ("max", js_value(high))]);
+    }
 }
 
 fn steps_json(steps: Vec<Vec<usize>>) -> Value {

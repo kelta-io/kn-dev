@@ -316,6 +316,118 @@
           }
         }
       }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "rows",
+          "count",
+          "sums"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sums": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "splitRow": {
+      "type": "object",
+      "description": "A split list's row (kn-dev spec p8/36 R23): the display value with the stage field's `badge` at the end, then up to three more fields.",
+      "required": [
+        "key",
+        "title",
+        "link",
+        "fields",
+        "selected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "link": {
+          "type": "null"
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "badge": {
+          "$ref": "#/$defs/display"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "$ref": "#/$defs/display"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "properties": {
@@ -822,6 +934,7 @@
         "value": {
           "enum": [
             "table",
+            "split",
             "kanban",
             "calendar",
             "gallery"
@@ -1261,7 +1374,7 @@
       }
     },
     "body": {
-      "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
+      "description": "Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `split` (kn-dev spec p8/36: the list beside its record; `open {key}` chooses, `groups` as the table's), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`).",
       "oneOf": [
         {
           "type": "object",
@@ -1417,67 +1530,7 @@
               "type": "string"
             },
             "groups": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": [
-                  "key",
-                  "label",
-                  "rows",
-                  "count",
-                  "sums"
-                ],
-                "additionalProperties": false,
-                "properties": {
-                  "key": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "label": {
-                    "type": "string"
-                  },
-                  "rows": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "count": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "sums": {
-                    "oneOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "required": [
-                            "label",
-                            "value"
-                          ],
-                          "additionalProperties": false,
-                          "properties": {
-                            "label": {
-                              "type": "string"
-                            },
-                            "value": {
-                              "type": "string"
-                            }
-                          }
-                        }
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
+              "$ref": "#/$defs/groups"
             }
           }
         },
@@ -1696,6 +1749,42 @@
                 "string",
                 "null"
               ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "label",
+            "cards",
+            "fetching"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "split"
+            },
+            "fetching": {
+              "type": "boolean"
+            },
+            "pagination": {
+              "$ref": "#/properties/pagination"
+            },
+            "label": {
+              "type": "string"
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/splitRow"
+              }
+            },
+            "groupNotice": {
+              "type": "string"
+            },
+            "groups": {
+              "$ref": "#/$defs/groups"
             }
           }
         }

@@ -19,13 +19,14 @@ export interface ListModeMenuProps extends Omit<ListModePickerProps, 'modes'> {
 
 const ICONS: Readonly<Record<ListMode, string>> = {
   table: 'table',
+  split: 'panel-left',
   kanban: 'layers',
   calendar: 'calendar',
   gallery: 'layout-grid',
 };
 
 /**
- * The list's mode switcher (spec p2/28 → Mode switcher): a menu of the table, board, calendar and
+ * The list's mode switcher (spec p2/28 → Mode switcher): a menu of the table, split list, board, calendar and
  * gallery. Test ids: `mode-switcher` (the button that opens it), `mode-<mode>`.
  */
 export function ListModePicker({ modes = LIST_MODES, ...rest }: ListModePickerProps): ReactNode {

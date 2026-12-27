@@ -655,24 +655,51 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     // A plain cell: the row opens its record; the submitter's cell links the user instead.
     await rowOf.getByRole('cell', { name: 'Review' }).click();
     await expect(page).toHaveURL(new RegExp(`/app/o/${target.name}/${record.id}$`));
-    await expect(page.getByTestId('record-approval-badge')).toBeVisible();
+    await expect(page.getByTestId('record-approval')).toBeVisible();
   });
 
-  test('an approver approves on the record page with a comment', async ({ page, request }) => {
+  // Kn-dev spec p8/36 R31–R33: the strip says what waits, who asked and why, and holds the decision.
+  test('the strip shows who asked and why, and approves', async ({ page, request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const { target, record, adminId } = await setUp(request, 'admin', { canEdit: true });
-    const made = await submitted(request, asMember, target, record.id);
+    const made = await submitted(request, asMember, target, record.id, { comment: 'Needed by Friday' });
     await signIn(page);
     await page.goto(uiPath(`/app/o/${target.name}/${record.id}`));
-    await expect(page.getByTestId('record-approval-badge')).toBeVisible();
-    await chooseAction(page, 'Approve');
+    const strip = page.getByTestId('record-approval');
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId('record-approval-step')).toHaveText('Review');
+    await expect(strip.getByTestId('record-approval-asked')).toContainText(/\S/);
+    await expect(strip.getByTestId('record-approval-comment')).toHaveText('Needed by Friday');
+    await expect(strip.getByRole('button')).toHaveText(['Reject', 'Approve']);
+    // R32: what the strip offers is not in the menu too.
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Approve', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Reject', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await strip.getByRole('button', { name: 'Approve' }).click();
     await page.getByTestId('approval-comment').fill('Looks right');
+    await expect(page.getByTestId('approval-confirm'), 'the button names the decision').toHaveText('Approve');
     await page.getByTestId('approval-confirm').click();
-    await expect(page.getByTestId('record-approval-badge')).toHaveCount(0, { timeout: 15_000 });
+    await expect(strip).toHaveCount(0, { timeout: 15_000 });
 
     expect((await readRequest(request, admin, made.id)).attributes.status).toBe('APPROVED');
     const decided = (await assignments(request, admin, made.id)).find((row) => relatedId(row, 'approver') === adminId);
     expect(decided?.attributes).toMatchObject({ status: 'APPROVED', comment: 'Looks right' });
+  });
+
+  test('a reader sees the strip with no buttons', async ({ browser, request }) => {
+    const { target, record } = await setUp(request, 'admin');
+    await submitted(request, admin, target, record.id, { comment: 'Please review' });
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await signIn(page, true);
+      await page.goto(uiPath(`/app/o/${target.name}/${record.id}`));
+      const strip = page.getByTestId('record-approval');
+      await expect(strip.getByTestId('record-approval-comment')).toHaveText('Please review');
+      await expect(strip.getByRole('button')).toHaveCount(0);
+    } finally { await context.close(); }
   });
 
   test('a submitter submits and recalls on the record page, and the lock hides Edit', async ({ page, request }) => {
@@ -684,7 +711,7 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     await chooseAction(page, 'Submit for approval');
     await page.getByTestId('approval-comment').fill('Please review');
     await page.getByTestId('approval-confirm').click();
-    await expect(page.getByTestId('record-approval-badge')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('record-approval')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('edit-button')).toHaveCount(0);
     const pending = await call(
       request,
@@ -695,9 +722,9 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     const [made] = resourcesOf(pending);
     expect(made?.attributes.comment, show(pending)).toBe('Please review');
 
-    await chooseAction(page, 'Recall');
+    await page.getByTestId('record-approval').getByRole('button', { name: 'Recall' }).click();
     await page.getByTestId('approval-confirm').click();
-    await expect(page.getByTestId('record-approval-badge')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId('record-approval')).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByTestId('edit-button')).toBeVisible();
     expect((await readRequest(request, admin, made.id)).attributes.status).toBe('RECALLED');
   });
@@ -855,7 +882,7 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
     await page.goto(uiPath(`/app/o/${target.name}/${record.id}`));
-    await chooseAction(page, 'Reject');
+    await page.getByTestId('record-approval').getByRole('button', { name: 'Reject' }).click();
     await expect(page.getByTestId('approval-comment')).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });

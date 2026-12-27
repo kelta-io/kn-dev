@@ -43,6 +43,7 @@ pub fn order(collection: &Collection, spec: &Ledger) -> Result<Vec<SortKey>, Que
                 field,
                 descending: false,
                 related: None,
+                options: Vec::new(),
             })
             .ok_or_else(|| QueryError::new("sort", format!("'{name}' is not served")))
     })

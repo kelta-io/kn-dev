@@ -118,7 +118,8 @@
         "table",
         "kanban",
         "calendar",
-        "gallery"
+        "gallery",
+        "split"
       ],
       "description": "The renderer a user starts in. A user's switch is their own ui.list.mode-choices value."
     },

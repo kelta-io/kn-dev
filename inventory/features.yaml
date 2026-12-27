@@ -3364,10 +3364,13 @@
     - "kn-acc:ui/tests/admin/customization/list-views.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
     - "kn-dev:acceptance/ui/tests/list-view.spec.ts"
+    - "kn-dev:acceptance/api/tests/list-views.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/split-list.spec.ts"
   notes: |
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): shared `list-views` rows, read through their collection.
     built: slice p8/18: a filter's value may be a relative value, `{"$user": "id"}`, `{"$today": "<duration>"}` or `{"$now": "<duration>"}` (kn-protocol `relative-value.v1`), checked by core-authz `list_views` (`invalidToken`) and bound per reader by kn-ui-core at the list's first page read; `in` takes an array; the core filter builder's relative mode (`filterRelative`). Test `kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts › a shared view with $today and $user shows each reader their own rows`.
     Kn-dev spec p8/31 (drag to schedule): one `move` on `kn.interval-tree` and the board and calendar modes, one `PATCH` with `If-Match`, Undo and a "Move…" dialog (kn-ui-core `record_move`).
+    slice p8/36 PR 2: `mode: split` with `modeConfig.split.lineFields` (at most 3, checked like `columns`); a `PICKLIST` sort or group follows option order.
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -7489,6 +7492,7 @@
     Kn-dev spec p8/29 (related record): `kn.related-record` shows the referenced record's chosen fields (default its `keyFields`) as a card or a chip with a hover and focus peek, read as the caller; a reference value on a record detail peeks too (kn-ui-core `related_record`).
     Kn-dev spec p8/30 (record queue): `kn.record-pager` steps a split view's list in its own filter and sort with `j`/`k`; `kn.split-view` draws on Apple (kn-ui-core `record_pager`).
     Kn-dev spec p8/31 (drag to schedule): one `move` on `kn.interval-tree` and the board and calendar modes, one `PATCH` with `If-Match`, Undo and a "Move…" dialog (kn-ui-core `record_move`).
+    slice p8/36 PR 2: a pending record shows an approval strip with its actions in place of the badge; `kn.record-form` 1.7.0 has a side column (`summaryFields`, slot `rail`), and Save and Cancel stay in view.
 
 - id: shell.resource-browser
   name: "Admin resource browser (records in setup)"
@@ -7537,9 +7541,11 @@
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › the filter builder ANDs its conditions and keeps them in the URL"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › the view switcher shows the records as a board"
     - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/split-list.spec.ts"
   notes: |
     Filter builder is AND-only.
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): `kn.record-list` 1.4.0 with the column chooser, filter builder, grouping and the kanban, calendar and gallery modes.
+    slice p8/36 PR 2 (spec specs/p8/36-workbench.md C): `split` is a fifth mode for every collection, with no field needed; the core draws two-line rows beside the chosen record's generated page, with `row=<id>` in the address. Groups follow a picklist's option order.
 
 - id: shell.activity-timeline
   name: "Record activity timeline"
@@ -7808,7 +7814,7 @@
     First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.
     Today: `kelta-ui/…/DashboardViewPage/widgets/ChartWidget.tsx` (Recharts bar and pie, drill-through).
     built: slice p2/43: `@kn/blocks`' `kn.chart` 1.0.0: the pure series model and SVG layout against kn-protocol `ui/conformance/chart/`, inline SVG with the data table, legend, keyboard cursor and drill-through to `selectState`; no chart library; the theme's `tokens.chart` palette (R34) and the `aggregate` view source with key labels.
-
+    slice p8/36 PR 2: `kn.chart` 1.3.0 `orientation` and `xOrder`; picklist, reference, boolean and null keys show their labels (p2/43 R12, now in kn-ui-core).
 
 - id: shell.stat
   name: "KPI tile block kn.stat (value with optional delta)"
@@ -7828,7 +7834,7 @@
     First consumer: kn-observability 1.2.0's metric pages (spec p4/16 C10, G3–G5). Replaces the job of today's dashboard widgets (`analytics.dashboards`, dropped): charts and KPIs are view blocks.
     Today: `kelta-ui/…/DashboardViewPage/widgets/MetricWidget.tsx` (one aggregate with a label, no delta).
     built: slice p2/43: `@kn/blocks`' `kn.stat` 1.0.0: the exact `statDelta` against kn-protocol `ui/conformance/stat/`, `compare` as a deferred prop, and `format/value.ts` against `ui/conformance/format/`.
-
+    slice p8/36 PR 2: `kn.stat` 1.5.0 `variant: plain`, `caption`, and a label that links.
 
 - id: shell.date-range-input
   name: "Date range block kn.date-range-input (presets as data, writes view state)"
@@ -8135,11 +8141,12 @@
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/record-pager.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/split-list.spec.ts"
   notes: |
     Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web", "apple"]` since p8/30, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: none; p2/42's hierarchy page needs it.
     built: slice p2/45: kn-ui-core `models/split_view.rs` (the selection entry, the per-user `ui.layout.split`), `@kn/blocks` `split-view/` 1.0.0 (a WAI-ARIA splitter; one pane with Back at compact); `kn.record-list` 1.9.0's `selectState`.
-
+    slice p8/36 PR 2: the core composes a split view for a list in mode `split` (`$split…` nodes); no view is stored.
 
 - id: shell.dashboard
   name: "Dashboard block kn.dashboard (a grid of stat, chart and other tiles)"

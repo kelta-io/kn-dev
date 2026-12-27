@@ -4,7 +4,10 @@
 //! R12): the runtime adds `label.<field>` for the bucketed field (`groupBy`'s first member) to each
 //! group, by R12's date rule: the bucket's start in the runtime's zone and locale, formatted for
 //! its unit. The server labels a metric's other keys; an aggregate's picklist, reference, boolean
-//! and null keys are not labelled here. It reads nothing.
+//! and null keys are labelled here too (kn-dev spec p8/36 R37), from what `controller/labels.rs`
+//! read. It reads nothing itself.
+
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
@@ -102,11 +105,73 @@ fn date(value: &str, style: Option<&str>, locale: &dyn Locale) -> String {
     locale.format(&spec)
 }
 
+/// A picklist field's label by value, retired options included; an option with no label is its
+/// value.
+pub(crate) fn option_labels(field: &Value) -> BTreeMap<String, String> {
+    field["picklist"]["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|option| Some((option["value"].as_str()?, option["label"].as_str()?)))
+        .map(|(value, label)| (value.to_owned(), label.to_owned()))
+        .collect()
+}
+
+/// A list answer's display values by record id.
+pub(crate) fn record_labels(rows: &Value, schema: &Value) -> BTreeMap<String, String> {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let id = row["id"].as_str()?.to_owned();
+            Some((id, crate::fields::display_value(row, Some(schema))))
+        })
+        .collect()
+}
+
+/// Writes each group's `label.<field>` (kn-dev spec p8/36 R37): `known`'s label of the key, else
+/// the label the answer came with, else `copy`'s words for a boolean or null (null has none when
+/// the host's catalog lacks them: a chart then uses its own), else the key as text.
+pub(crate) fn key_labels(
+    value: &mut Value,
+    field: &str,
+    known: &BTreeMap<String, String>,
+    copy: &dyn Fn(&str) -> Option<String>,
+) {
+    let groups = value.pointer_mut("/data/attributes/groups");
+    for group in groups.and_then(Value::as_array_mut).into_iter().flatten() {
+        let own = group["label"][field].as_str();
+        let label = match group["key"].get(field) {
+            Some(Value::String(key)) if known.contains_key(key) => known[key].clone(),
+            Some(_) if own.is_some() => continue,
+            Some(Value::Null) => match copy("kn.chart.empty-key") {
+                Some(text) => text,
+                None => continue,
+            },
+            Some(Value::Bool(flag)) => {
+                let key = if *flag {
+                    "kn.value.true"
+                } else {
+                    "kn.value.false"
+                };
+                copy(key).unwrap_or_else(|| flag.to_string())
+            }
+            Some(Value::Number(number)) => crate::json::js_number(number),
+            Some(Value::String(key)) => key.clone(),
+            _ => continue,
+        };
+        if !group["label"].is_object() {
+            group["label"] = Value::Object(serde_json::Map::new());
+        }
+        group["label"][field] = Value::from(label);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{bucket_label, bucket_labels};
+    use super::*;
     use crate::format::FixtureLocale;
 
     /// Kn-dev spec p8/09 R18: each group of a bucketed metric result gains `label.<timeField>`,
@@ -186,5 +251,44 @@ mod tests {
             json!({"issued": "⟦date:2026-11-01|style=monthYear⟧"})
         );
         assert!(groups[1].get("label").is_none());
+    }
+
+    /// Kn-dev spec p8/36 R37: a picklist key shows its option's label (a retired one too), an
+    /// unknown one its value; a reference its record's display value, an id not answered itself;
+    /// booleans and null their copy.
+    #[test]
+    fn labels_picklist_reference_boolean_and_null() {
+        let mut value = serde_json::json!({"data": {"attributes": {"groups": [
+            {"key": {"state": "open", "owner": "r1", "paid": true}},
+            {"key": {"state": "old", "owner": "r2", "paid": false}, "label": {"day": "Mon"}},
+            {"key": {"state": "odd", "owner": null, "paid": null}}
+        ]}}});
+        let states = option_labels(&serde_json::json!({"picklist": {"values": [
+            {"value": "open", "label": "Open"},
+            {"value": "old", "label": "Retired", "active": false}
+        ]}}));
+        let owners = record_labels(
+            &serde_json::json!([{"id": "r1", "type": "owners", "attributes": {"name": "North"}}]),
+            &serde_json::json!({"displayField": "name", "fields": [{"name": "name", "type": "STRING"}]}),
+        );
+        let copy = |key: &str| Some(format!("<{key}>"));
+        key_labels(&mut value, "state", &states, &copy);
+        key_labels(&mut value, "owner", &owners, &copy);
+        key_labels(&mut value, "paid", &BTreeMap::new(), &copy);
+        let groups = &value["data"]["attributes"]["groups"];
+        assert_eq!(
+            groups[0]["label"],
+            serde_json::json!({"state": "Open", "owner": "North", "paid": "<kn.value.true>"})
+        );
+        assert_eq!(
+            groups[1]["label"],
+            serde_json::json!({"day": "Mon", "state": "Retired", "owner": "r2",
+                "paid": "<kn.value.false>"})
+        );
+        assert_eq!(
+            groups[2]["label"],
+            serde_json::json!({"state": "odd", "owner": "<kn.chart.empty-key>",
+                "paid": "<kn.chart.empty-key>"})
+        );
     }
 }

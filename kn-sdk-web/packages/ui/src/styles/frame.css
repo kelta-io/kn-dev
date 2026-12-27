@@ -285,6 +285,43 @@
     padding-block-start: 0.75rem;
     border-block-start: 1px solid var(--kn-frame-divider);
   }
+
+  /* Save and Cancel stay in view while the form is longer than its scroll box, and a focused
+     control scrolls clear of them (kn-dev spec p8/36 R45, WCAG 2.4.11). */
+  & .kn-record-form > .kn-form-actions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    padding-block-end: 0.75rem;
+    background: var(--kn-color-bg);
+  }
+
+  & .kn-record-form > :not(.kn-form-actions) :is(input, select, textarea, button, a, [tabindex]) {
+    scroll-margin-block-end: 5rem;
+  }
+
+  /* A row of plain stats (kn-dev spec p8/36 R35): each line starts half a gap before its stat, so
+     the one before a line's first stat falls outside the grid and is clipped. */
+  & .kn-grid:has(> .kn-stat-plain):not(:has(> :not(.kn-stat-plain))) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    column-gap: 2rem;
+  }
+
+  & .kn-grid:has(> .kn-stat-plain + .kn-stat-plain) {
+    clip-path: inset(-0.25rem);
+  }
+
+  & .kn-grid > .kn-stat-plain + .kn-stat-plain {
+    position: relative;
+  }
+
+  & .kn-grid > .kn-stat-plain + .kn-stat-plain::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -1rem;
+    border-inline-start: 1px solid var(--kn-color-border);
+  }
 }
 
 @media (max-width: 48rem) {

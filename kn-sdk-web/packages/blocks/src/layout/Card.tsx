@@ -6,13 +6,11 @@
  */
 import type { RenderModelCard } from '@kn/protocol';
 import { cn } from '@kn/ui';
-import { createElement, type MouseEvent, type ReactNode, useId } from 'react';
+import { createElement, type ReactNode, useId } from 'react';
 import { useBlocks } from '../context.tsx';
+import { plainClick } from '../plain-click.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { useSizeClass } from './useSizeClass.ts';
-
-const plainClick = (event: MouseEvent) =>
-  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 /** `kn.card` in a view. */
 export function CardNode({ props, model, slots, dispatch }: ViewComponentProps<RenderModelCard>): ReactNode {

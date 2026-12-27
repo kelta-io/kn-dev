@@ -2,6 +2,7 @@
 //! props and data, each checked on its shared vectors in kn-protocol `ui/conformance/<control>/`.
 
 pub(crate) mod activity;
+pub(crate) mod approval_strip;
 pub(crate) mod blocks;
 pub(crate) mod chart;
 pub(crate) mod chart_axes;
@@ -14,6 +15,7 @@ pub(crate) mod entry_form;
 #[cfg(test)]
 pub(crate) mod entry_harness;
 pub(crate) mod favorites;
+pub(crate) mod form_summary;
 #[cfg(test)]
 pub(crate) mod home_harness;
 pub(crate) mod html_document;

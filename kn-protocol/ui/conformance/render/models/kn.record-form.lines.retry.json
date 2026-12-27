@@ -12,7 +12,8 @@
         "properties": {
           "collection": {},
           "id": {},
-          "routes": {}
+          "routes": {},
+          "summaryFields": {}
         },
         "type": "object"
       },
@@ -28,8 +29,35 @@
         {
           "multiple": true,
           "name": "lines"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
         }
       ],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.alert",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "title": {},
+          "tone": {}
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
       "surface": "runtime",
       "version": "1.0.0"
     },
@@ -137,11 +165,14 @@
   "manifest": {
     "messages": {
       "blocks.check.required": "{field} is required.",
+      "blocks.detail.rail": "Related information",
       "blocks.form.lines.limit": "At most {count} lines",
       "blocks.form.lines.minRows": "{title}: add at least {count}",
       "blocks.form.lines.notAllowed": "You may not add the required {title}",
       "blocks.form.lines.notChecked": "Not checked",
       "blocks.form.lines.savedEarlier": "An earlier save went through",
+      "blocks.form.summary.onSave": "Set when saved",
+      "blocks.form.summary.title": "Summary",
       "blocks.related.count": "{count} rows"
     },
     "principal": {

@@ -2,6 +2,7 @@
 import { api, expect, test } from '../../support/ui';
 import { RecordFormPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
+import { dropView, formView, viewPath } from '../../support/tree';
 
 const ACCESS = { recordAccess: { canRead: true, canCreate: true, canEdit: true } };
 
@@ -48,5 +49,38 @@ test.describe('P8.16 derived values in forms', forSlice('p8/16'), () => {
     const id = String(((await response.json()) as { data: { id: string } }).data.id);
     const stored = await api(page.request, 'GET', `/api/${lines.name}/${id}`);
     expect((stored.body.data as { attributes: Record<string, unknown> }).attributes).toMatchObject({ listPrice: 12.5, netTotal: 37.5 });
+  });
+});
+
+test.describe('P8.36 the form summary', forSlice('p8/36'), () => {
+  test('the summary follows the form', async ({ page, data }) => {
+    const deals = await data.defineCollection({ displayField: 'name', fields: [
+      { name: 'name', displayName: 'Name', type: 'STRING', required: true },
+      { name: 'price', displayName: 'Price', type: 'DOUBLE' },
+      { name: 'quantity', displayName: 'Quantity', type: 'INTEGER' },
+      { name: 'net', displayName: 'Net total', type: 'DOUBLE', derive: { expression: 'price * quantity' } },
+    ] }, ACCESS);
+    const view = await formView(page.request, deals.name, { summaryFields: ['name', 'net'] });
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(viewPath(view));
+      const card = page.getByTestId('form-summary-card');
+      await expect(card.getByRole('heading', { name: 'Summary' })).toBeVisible();
+      await page.getByTestId('field-name').fill('Deal one');
+      await expect(card.getByTestId('form-summary-name')).toContainText('Deal one');
+      await page.getByTestId('field-price').fill('12.5');
+      await page.getByTestId('field-quantity').fill('3');
+      await expect(card.getByTestId('form-summary-net')).toContainText('37.5');
+      // R42: beside the fields when the form is wide, under them when it is not.
+      const fields = page.getByTestId('form-fields');
+      const place = async () => ({ card: await card.boundingBox(), fields: await fields.boundingBox() });
+      const wide = await place();
+      expect(wide.card?.x ?? 0).toBeGreaterThanOrEqual((wide.fields?.x ?? 0) + (wide.fields?.width ?? 0));
+      await page.setViewportSize({ width: 700, height: 900 });
+      await expect.poll(async () => {
+        const narrow = await place();
+        return (narrow.card?.y ?? 0) >= (narrow.fields?.y ?? 0) + (narrow.fields?.height ?? 0);
+      }).toBe(true);
+    } finally { await dropView(page.request, view); }
   });
 });

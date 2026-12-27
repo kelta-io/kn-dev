@@ -457,7 +457,12 @@ fn header_actions(
     detail_props: &Map<String, Value>,
     data: &[crate::models::record_actions::Item],
 ) -> Vec<Value> {
-    let listed = record_detail::record_actions(env, detail_props);
+    // What the approval strip holds is not in the header too (kn-dev spec p8/36 R32).
+    let listed = crate::models::approval_strip::other_actions(
+        env,
+        detail_props,
+        record_detail::record_ref(controller, detail),
+    );
     props
         .get("actions")
         .and_then(Value::as_array)

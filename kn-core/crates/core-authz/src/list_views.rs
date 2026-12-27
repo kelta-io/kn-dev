@@ -357,7 +357,26 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
         }
     }
     errors.extend(end_date_field_problem(collection, config));
+    line_field_problems(config, &mut errors);
     errors
+}
+
+/// Kn-dev spec p8/36 R23: `split.lineFields` names each field once, as `columns` does. The schema
+/// holds the count, and the reference guard the names.
+fn line_field_problems(config: Option<&Value>, errors: &mut Vec<FieldError>) {
+    let names = config
+        .and_then(|config| config.get("split")?.get("lineFields")?.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].contains(name) {
+            errors.push(FieldError::new(
+                &format!("modeConfig/split/lineFields/{index}"),
+                "uniqueItems",
+                "A field is listed once",
+            ));
+        }
+    }
 }
 
 /// Kn-dev spec p8/31 R12: `calendar.endDateField` is a `DATE` or `DATETIME` field, of `dateField`'s

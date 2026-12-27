@@ -91,7 +91,7 @@ export interface PropsAgreementOptions {
    */
   readonly codeOnly: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
-   * Descriptor props only the view node takes, by component key, each with its reason: the
+   * Descriptor props and slots only the view node takes, by component key, each with its reason: the
    * component under `codeExport` has no such prop.
    */
   readonly viewOnly?: Readonly<Record<string, Readonly<Record<string, string>>>>;
@@ -233,7 +233,7 @@ export function propsAgreement({ entry, descriptors, codeOnly, viewOnly = {} }: 
     }
     const slots = new Set(descriptor.slots.map((slot) => slot.name));
     for (const slot of slots) {
-      if (!members.has(slot)) {
+      if (!members.has(slot) && viewOnly[key]?.[slot] === undefined) {
         problems.push(`${key}: slot ${slot} is not a prop of ${name}`);
       }
     }
