@@ -668,6 +668,109 @@ async fn two_instances_see_write_within_budget(pool: PgPoolOptions, connect: PgC
     assert_eq!(second.stop().await, Exit::Clean);
 }
 
+/// R8: a slow unrelated configuration handler cannot delay a committed settings
+/// change. Run the real settings tasks on the receiving replica and keep the
+/// ordinary dispatcher blocked until tenant writes, deletes and platform writes
+/// have reached that replica through the outbox and JetStream.
+#[sqlx::test(migrations = false)]
+async fn settings_converge_while_the_primary_config_handler_is_blocked(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const BUDGET: Duration = Duration::from_secs(1);
+    let f = Fixture::new(pool, connect).await;
+    let (_server, nats) = crate::testing::nats().await;
+    let writer = Running::start(f.tdb.db(), nats.clone()).await;
+    writer.wait_ready().await;
+
+    let tenants = core_tenancy::TenantRegistry::new(f.db.clone());
+    let settings = super::over(&f.db, &tenants);
+    let collections =
+        core_storage::UserCollections::new(f.db.clone(), Arc::new(crate::collections::Scopes(tenants.clone())));
+    let quotas = core_settings::quota::Quotas::new(f.db.clone(), settings.clone());
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = CancellationToken::new();
+    let _release_on_exit = release.clone().drop_guard();
+    let primary = super::dispatcher(&settings, &tenants, &collections).on("settings-backlog-test", {
+        let entered = entered.clone();
+        let release = release.clone();
+        move |_| {
+            let entered = entered.clone();
+            let release = release.clone();
+            async move {
+                entered.notify_one();
+                release.cancelled().await;
+                Ok(())
+            }
+        }
+    });
+    let (load, events) = super::tasks(nats, settings.clone(), tenants, collections, quotas, primary);
+    let process = Process::new(crate::BUILD)
+        .timings(Timings {
+            drain_delay: Duration::ZERO,
+            ..Timings::default()
+        })
+        .service(
+            Service::new("settings-replica", Routes::new())
+                .startup_task(load)
+                .background_task(events),
+        );
+    let ready = process.readiness();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (stop, signals) = Signals::channel();
+    let task = tokio::spawn(process.run(vec![listener], signals));
+    within(Duration::from_secs(30), "settings replica startup", || async {
+        ready.is_ready()
+    })
+    .await;
+    assert_eq!(settings.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0), 20);
+
+    let emitter = emitter(&f.db).await;
+    let mut tx = f.db.begin_tenant(&f.a, kn_db::NodeBinding::root("test")).await.unwrap();
+    let pending = core_events::emit_config_changed(
+        &emitter,
+        &mut tx,
+        &kn_nats::EventContext::default(),
+        core_events::ConfigChanged {
+            collection: "settings-backlog-test".into(),
+            record_id: Uuid::now_v7(),
+            change: ConfigChange::Updated,
+            version: None,
+            changed_fields: Vec::new(),
+            parents: Default::default(),
+        },
+    )
+    .await
+    .unwrap();
+    emitter.outbox().commit(tx, vec![pending]).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+
+    let actor = f.user_of(&f.a);
+    f.put(&actor, PAGE, Target::Tenant(f.a.clone()), json!(50)).await;
+    within(BUDGET, "tenant write behind blocked metadata", || async {
+        settings.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0) == 50
+    })
+    .await;
+    f.service
+        .delete(&actor, None, PAGE, &Target::Tenant(f.a.clone()))
+        .await
+        .unwrap();
+    within(BUDGET, "tenant delete behind blocked metadata", || async {
+        settings.tenant(f.a.id()).await.unwrap().u64_or(PAGE, 0) == 20
+    })
+    .await;
+    f.put(&operator(&f.a), PAGE, Target::Platform, json!(30)).await;
+    within(BUDGET, "platform write behind blocked metadata", || async {
+        settings.platform().u64_or(PAGE, 0) == 30
+    })
+    .await;
+    assert!(!release.is_cancelled(), "the primary handler must still be blocked");
+
+    release.cancel();
+    stop.send();
+    assert_eq!(task.await.unwrap(), Exit::Clean);
+    assert_eq!(writer.stop().await, Exit::Clean);
+}
+
 /// C16: a cold tenant snapshot of 1,000 values loads within 20 ms at p99.
 #[sqlx::test(migrations = false)]
 async fn cold_load_p99(pool: PgPoolOptions, connect: PgConnectOptions) {
