@@ -9,6 +9,7 @@
  *
  * One worker runs the file in order (playwright.config.ts).
  */
+import { storedId } from '../../support/wire';
 import type { APIRequestContext } from '@playwright/test';
 
 import { expect, test } from '../support/test';
@@ -619,11 +620,12 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const id = moduleId();
     const withData = permissionName(id);
     const unprefixed = `ACC_P403_${suffix()}`;
+    const invalidFlow = uniqueName('acc_p403_flow');
     const served = await serve(request, moduleFixture, null, {
       id,
       packageFiles: [
         records('permissions', [permissionRow(withData, { dataActions: ['read'] }), permissionRow(unprefixed)]),
-        records('flows', [{ name: uniqueName('acc_p403_flow'), displayName: 'A packaged flow' }]),
+        records('flows', [{ name: invalidFlow, displayName: 'An incomplete packaged flow' }]),
         records('profile-system-permissions', [{ profileId: 'System Administrator', permissionName: 'API_ACCESS' }]),
       ],
     });
@@ -631,7 +633,8 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const blockers = blockersOf(plan);
     expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: withData } });
     expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: unprefixed } });
-    expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: 'records/flows.json' } });
+    // p8/25 R19 allows a valid packaged flow. This incomplete row must still be refused.
+    expectFinding(blockers, 'PACKAGE_ROW_INVALID', { meta: { file: 'records/flows.json', key: invalidFlow } });
     expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', {
       meta: { type: 'profile-system-permissions', file: 'records/profile-system-permissions.json' },
     });
@@ -794,7 +797,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const served = await serve(request, moduleFixture, base);
     const installId = await install(request, served.versionId);
     const notice = await awaitNotice(base, (n) => n.event === 'installed');
-    expect(notice).toMatchObject({ installId, version: '1.0.0', sequence: 1, fromVersion: null });
+    expect(notice).toMatchObject({ installId: storedId('tmo', installId), version: '1.0.0', sequence: 1, fromVersion: null });
     expect(notice.token, 'Kn-Access-Token on installed').not.toBeNull();
     registerSecret(notice.token as string);
     expect(notice.token?.split('.')).toHaveLength(3);
@@ -1166,7 +1169,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
     const notice = await awaitNotice(base, (n) => n.event === 'uninstalled');
     expect(notice.token).toBeNull();
-    expect(notice.installId).toBe(installId);
+    expect(notice.installId).toBe(storedId('tmo', installId));
     const deleted = await call(request, admin, 'DELETE', `${VERSIONS}/${served.versionId}`);
     expect(deleted.status, show(deleted)).toBe(204);
   });
