@@ -220,11 +220,21 @@ native_seed() {
 # and the kit's native inputs: the module's manifest copy, its fixtures with tenant A, and the
 # internal token the twin sends to the kit's JWKS route; prints why on failure.
 twin_prepare() {
-  local twin="$1-conformance" token image name
+  local twin="$1-conformance" token image name tenant
   for name in TENANT_ID TENANT_SLUG; do
     [[ -n "${!name:-}" ]] || { printf 'set %s' "$name"; return 1; }
   done
-  [[ "$TENANT_ID" =~ ^[0-9a-f-]{36}$ ]] || { printf 'TENANT_ID is not a tenant id'; return 1; }
+  # Gate fixtures carry the record API's tnt wire id; the native kit signs internal UUID claims.
+  # Local invocations can also supply the stored UUID directly, as before.
+  tenant="$TENANT_ID"
+  if [[ ! "$tenant" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+    tenant="$(node --input-type=module -e '
+      import { pathToFileURL } from "node:url";
+      const [codec, id] = process.argv.slice(1);
+      const { storedId } = await import(pathToFileURL(codec));
+      process.stdout.write(storedId("tnt", id));
+    ' "$HERE/../support/wire.ts" "$tenant" 2>/dev/null)" || { printf 'TENANT_ID is not a tenant id'; return 1; }
+  fi
   $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 "$twin" >/dev/null 2>"$work/twin-up.err" \
     || { printf '%s is not ready: %s' "$twin" "$(tail -n 1 "$work/twin-up.err" | cut -c1-200)"; return 1; }
   stack_config >"$work/config.json" || { printf 'compose config failed'; return 1; }
@@ -234,7 +244,7 @@ twin_prepare() {
   rm -rf "$work/native"
   mkdir -p "$work/native"
   cp -R "$DIR/inputs/$1" "$work/native/manifest"
-  jq --arg id "$TENANT_ID" --arg slug "$TENANT_SLUG" '. + {tenant: {id: $id, slug: $slug}}' \
+  jq --arg id "$tenant" --arg slug "$TENANT_SLUG" '. + {tenant: {id: $id, slug: $slug}}' \
     "$DIR/inputs/$1.json" >"$work/native/fixtures.json" || { printf 'inputs/%s.json does not parse' "$1"; return 1; }
   native_seed "$token" "$image" "kn-conformance-$1"
 }
