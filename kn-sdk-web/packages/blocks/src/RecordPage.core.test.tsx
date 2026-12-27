@@ -7,7 +7,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useContext } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ActionButtonNode } from './ActionButton.tsx';
 import type { RecordAction, RecordActionProps } from './context.tsx';
 import { blocksMessages } from './messages.ts';
@@ -178,6 +178,71 @@ describe('kn.record-detail through the core', () => {
     await user.type(await screen.findByRole('textbox', { name: /title/i }), ' more{Escape}');
     await harness.settle();
     expect(screen.queryByRole('textbox', { name: /title/i })).not.toBeInTheDocument();
+    expect(harness.server.requests.some((request) => request.method === 'PATCH')).toBe(false);
+  });
+
+  // Kn-dev spec p8/28 R8b.
+  it('shows a refusal about another field at the open one, and keeps working', async () => {
+    const user = userEvent.setup();
+    const harness = await open(detail('tasks', id(1)), undefined, {}, (request) =>
+      request.method === 'PATCH'
+        ? errorResponse(422, 'VALIDATION_RULE_FAILED', 'Must be after the start', {
+            source: { pointer: '/data/attributes/dueOn' },
+          })
+        : undefined,
+    );
+    await user.click(await screen.findByRole('button', { name: /edit title/i }));
+    const input = await screen.findByRole('textbox', { name: /title/i });
+    await user.clear(input);
+    await user.type(input, 'Notes{Enter}');
+    await harness.settle();
+    const field = screen.getByTestId('inline-field-title');
+    expect(field).toHaveTextContent('Due on: Must be after the start');
+    expect(within(field).getByRole('textbox')).toHaveValue('Notes');
+    expect(within(field).getByRole('textbox')).toBeEnabled();
+    await user.type(within(field).getByRole('textbox'), '{Escape}');
+    await harness.settle();
+    expect(within(screen.getByTestId('inline-field-title')).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('opens a field clicked during a save once the save is done', async () => {
+    const user = userEvent.setup();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = await open(detail('tasks', id(1)), undefined, {}, async (request) => {
+      if (request.method === 'PATCH') await held;
+      return undefined;
+    });
+    await user.click(await screen.findByRole('button', { name: /edit title/i }));
+    await user.type(await screen.findByRole('textbox', { name: /title/i }), ' 2');
+    await user.click(within(screen.getByTestId('inline-field-notes')).getByRole('button'));
+    expect(within(screen.getByTestId('inline-field-notes')).queryByRole('textbox')).not.toBeInTheDocument();
+    release();
+    await harness.settle();
+    const notes = within(screen.getByTestId('inline-field-notes')).getByRole('textbox');
+    expect(notes).toBeEnabled();
+    expect(notes).toHaveFocus();
+    expect(within(screen.getByTestId('inline-field-title')).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('asks before another field drops text that was not saved', async () => {
+    const user = userEvent.setup();
+    const harness = await open(detail('tasks', id(1)));
+    const confirm = vi.mocked(harness.host.confirm);
+    confirm.mockResolvedValueOnce(false);
+    await user.click(await screen.findByRole('button', { name: /edit title/i }));
+    const input = await screen.findByRole('textbox', { name: /title/i });
+    await user.clear(input);
+    await user.click(within(screen.getByTestId('inline-field-notes')).getByRole('button'));
+    await harness.settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByTestId('inline-field-title')).getByRole('textbox')).toHaveValue('');
+    await user.click(within(screen.getByTestId('inline-field-notes')).getByRole('button'));
+    await harness.settle();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(within(screen.getByTestId('inline-field-notes')).getByRole('textbox')).toBeInTheDocument();
     expect(harness.server.requests.some((request) => request.method === 'PATCH')).toBe(false);
   });
 

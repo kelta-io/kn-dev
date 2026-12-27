@@ -175,7 +175,9 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   effect (test id `unsaved`, `blocks.unsaved.{title,discard,keep}`, `name` the drawer's title; the
   `PendingKind::Confirm` carries `{"$unsaved": true}` and the question waits in `Drawers::pending`); **R8a**: when that
   input is only an inline edit whose save is in flight (`only_saving`), `ask_named` holds the move in `Drawers::held` and
-  `inline_save_answered` carries it out, asks, or drops it (a refusal shown at the field or as the conflict dialog); Keep
+  `inline_save_answered` carries it out, asks, or drops it (a refusal shown at the field or as the conflict dialog);
+  **R8b**: a field opened during a save waits in the detail's `next` entry until the record is read again, and one that
+  would drop unsaved text asks (`ask_next_edit`); Keep
   leaves it (a newcomer is put back), save, an authored write and `closeDialog` never ask. **Address**
   (R10–R14a): a session has one only when its `open` target carried a `query` object (`Session.addressed`;
   a drawer in a slot-assigned view, which the host opens without one, has none); the core then writes
@@ -220,7 +222,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   (render-tree.v1 admits them). The record is the generated page without its side column. `row=<id>` is one of
   the list's route parameters (replace). The mode is not offered in a split view, drawer or dialog, or with a
   `selectState` (R27), and it drops the selection (R28). Line fields: `models/record_list_views.rs`. Fixtures
-  `kn.record-list.split.json`, `kn.record-list.split-route.json` and `kn.record-list.split-save{,-refused}.json`, written with `KN_WRITE_SPLIT_FIXTURES=1`.
+  `kn.record-list.split.json`, `kn.record-list.split-route.json` and `kn.record-list.split-save{,-refused}.json` and `kn.record-list.split-edits.json`, written with `KN_WRITE_SPLIT_FIXTURES=1`.
 - **The approval strip** (R31, R32; `models/approval_strip.rs`): while `meta.approval.pending` is set, the
   detail's model carries `approval` (label, step, who asked and when, the comment, `actions`), read from
   `GET /api/approval-requests/{id}`; a refused read leaves the comment and time out. With an assignment the
