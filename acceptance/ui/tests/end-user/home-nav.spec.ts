@@ -8,7 +8,7 @@
  * recents are the caller's own setting `ui.recent`, written by the core when a record page is read.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { expect, requireSlices, tenantPath, test } from '../../support/ui';
+import { api, expect, isRecord, requireSlices, tenantPath, test } from '../../support/ui';
 import { openAppNav } from '../../support/pages';
 import type { Page } from '@playwright/test';
 
@@ -35,12 +35,23 @@ test.describe('End-user home', () => {
     await expect(page.getByText('Quick Actions')).toHaveCount(0);
   });
 
-  test('shows recent records in the Recently opened section', async ({ page, data }) => {
+  test('shows recent records in the Recently opened section', async ({ page, data, request }) => {
     const collection = await data.titledCollection({canRead: true, canCreate: true});
     const id = await data.createRecord(collection, { title: 'Recently Opened' });
 
     await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));
     await expect(page.getByTestId('field-values')).toBeVisible();
+
+    // P8/27 R6–R7: the record render starts an asynchronous own-setting write. Wait for the
+    // exact entry to be committed before a full page navigation can cancel the in-flight PATCH.
+    await expect.poll(async () => {
+      const reply = await api(request, 'GET', '/api/me/setting-values?filter[key]=ui.recent');
+      expect(reply.status).toBe(200);
+      const rows = Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
+      const row = rows.find((item) => isRecord(item.attributes) && item.attributes.key === 'ui.recent');
+      const value = row && isRecord(row.attributes) ? row.attributes.value : null;
+      return Array.isArray(value) ? value : [];
+    }, { timeout: 15_000 }).toContainEqual({ collection: collection.name, id });
 
     await page.goto(tenantPath('/app/home'));
     await expect(page.getByRole('link', { name: /Recently Opened/ })).toBeVisible();
