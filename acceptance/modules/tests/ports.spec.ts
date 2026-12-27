@@ -12,7 +12,9 @@
  *
  * Tokens are never printed: a principal token is used only as a client's bearer.
  */
+import { storedId } from '../../support/wire';
 import type { APIRequestContext } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 import { admin, call, errorsOf, expectError, isRecord, resourceOf, resourcesOf, show, tenantB, type Client } from '../support/api';
 import {
@@ -321,10 +323,10 @@ test.describe('P4.07 the broker', forSlice('p4/07'), () => {
       const calls = portCallsOf(provided.space, port, 'find');
       expect(calls).toHaveLength(1);
       const claims = await claimsOf(request, moduleFixture, provided.space, calls[0]);
-      expect(claims.sub, "the provider's install").toBe(provided.installId);
+      expect(claims.sub, "the provider's install").toBe(storedId('tmo', provided.installId));
       // `aid` and `nid`: the assignment and the node the call acts at (kn-dev spec p9/06 R47).
       expect(claims.caller).toEqual({
-        sub: caller.principalId,
+        sub: storedId('usr', caller.principalId),
         user_type: 'SERVICE',
         source: 'port',
         aid: expect.any(String),
@@ -336,7 +338,7 @@ test.describe('P4.07 the broker', forSlice('p4/07'), () => {
         version: 1,
         op: 'find',
         input: { email: 'ada@example.com' },
-        caller: { module: caller.moduleId, tier: 'tenant', tenantModule: caller.installId },
+        caller: { module: caller.moduleId, tier: 'tenant', tenantModule: storedId('tmo', caller.installId) },
       });
       expect(calls[0].headers['idempotency-key']).toBe(body.callId);
       expect(body.tenantId, 'the tenant is in the assertion').toBeUndefined();
@@ -543,21 +545,14 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
     const version = await notifyVersion(request);
     expect(version).toMatchObject({ moduleId: 'kn-notify', source: 'platform', origin: 'distribution' });
     const manifest = isRecord(version.manifest) ? version.manifest : {};
+    // The distribution verifier checks this conformance copy byte-for-byte against kn-protocol.
+    const pinned = JSON.parse(readFileSync(new URL('../conformance/inputs/kn-notify/kn-module.json', import.meta.url), 'utf8'));
     expect(manifest).toMatchObject({
       id: 'kn-notify',
       tier: 'platform',
-      actions: [expect.objectContaining({ key: 'email', runtime: 'native' })],
-      jobs: [expect.objectContaining({ key: 'email-log.retention', runtime: 'native' })],
-      // Spec p6/06 C13 made it version 2 and p6/08 C14 version 3 (the `statuses` operation); each
-      // serves the earlier versions' calls unchanged (spec p4/07 C1).
-      provides: [expect.objectContaining({
-        port: NOTIFY_SEND,
-        version: 3,
-        operations: [
-          expect.objectContaining({ op: 'send', runtime: 'native' }),
-          expect.objectContaining({ op: 'statuses', runtime: 'native' }),
-        ],
-      })],
+      actions: pinned.actions,
+      jobs: pinned.jobs,
+      provides: pinned.provides,
     });
     expect(manifest.baseUrl, 'a native module has no base URL').toBeUndefined();
   });
@@ -567,8 +562,12 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
     const listed = await call(request, admin, 'GET', '/api/flow-tools?filter[owner]=module:kn-notify');
     expect(listed.status, show(listed)).toBe(200);
     const tools = resourcesOf(listed).map((tool) => tool.attributes);
-    expect(tools).toEqual([expect.objectContaining({ key: 'kn-notify.email', kind: 'module', owner: 'module:kn-notify' })]);
-    const errors = Array.isArray(tools[0]?.errors) ? tools[0].errors : [];
+    expect(tools).toEqual([
+      expect.objectContaining({ key: 'kn-notify.email', kind: 'module', owner: 'module:kn-notify' }),
+      expect.objectContaining({ key: 'kn-notify.notify', kind: 'module', owner: 'module:kn-notify' }),
+    ]);
+    const email = tools.find((tool) => tool.key === 'kn-notify.email');
+    const errors = Array.isArray(email?.errors) ? email.errors : [];
     expect(errors).toEqual(expect.arrayContaining(['Notify.UnknownTemplate', 'Notify.Invalid', 'Notify.LimitExceeded']));
     expect(errors).not.toContain('Port.Unavailable');
     const old = await call(request, admin, 'GET', '/api/flow-tools?filter[key]=notify.email');
@@ -589,7 +588,7 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
       const listed = await messages(request, admin, `filter[flowRun]=${run.id}`);
       expect(listed).toHaveLength(1);
       expect(listed[0].attributes).toMatchObject({ to, templateKey: key, source: 'flow' });
-      expect(relatedId(listed[0], 'sentBy'), "the run's actor").toBe(await ownId(request));
+      expect(relatedId(listed[0], 'sentBy'), "the run's actor").toBe(storedId('usr', await ownId(request)));
     } finally {
       await deleteTemplate(request, admin, templateId);
     }
@@ -610,7 +609,7 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
       const id = String((sent.output as Record<string, unknown>).id);
       const logged = await message(request, admin, id);
       expect(logged.attributes).toMatchObject({ to, templateKey: key, source: 'module', module: install.moduleId });
-      expect(relatedId(logged, 'sentBy'), "the module's principal").toBe(install.principalId);
+      expect(relatedId(logged, 'sentBy'), "the module's principal").toBe(storedId('usr', install.principalId));
       expect((await messages(request, admin, `filter[module]=${install.moduleId}`)).map((item) => item.id)).toEqual([id]);
 
       const replayed = outcomeOf(await callPort(request, principal, asked));

@@ -37,6 +37,9 @@ function formulaType(field: CollectionSchemaField, storageTypeOf: StorageTypeOf)
       return 'DATE';
     case 'datetime':
       return 'DATETIME';
+    // Kn-dev spec p10/03 R16: a money field reads as a money value.
+    case 'money':
+      return 'MONEY';
     case 'json':
     case 'bytes':
     case 'vector':

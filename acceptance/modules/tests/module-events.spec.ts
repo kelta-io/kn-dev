@@ -12,6 +12,7 @@
  * The retry cases wait for the first step of the default `modules.events.backoff-seconds` (5 s).
  * Tokens are never printed: a principal token is used only as a client's bearer.
  */
+import { storedId, wire } from '../../support/wire';
 import { randomUUID } from 'node:crypto';
 
 import type { APIRequestContext } from '@playwright/test';
@@ -265,7 +266,7 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
       expect(deliveriesLabelled(space, 'changes', name), 'an accepted delivery is not sent again').toHaveLength(1);
 
       const claims = await claimsOf(request, moduleFixture, space, delivery);
-      expect(claims.sub).toBe(install.installId);
+      expect(claims.sub).toBe(storedId('tmo', install.installId));
       expect(claims.caller, 'an event is not a user request').toBeUndefined();
       expect(principalTokenOf(delivery)).not.toBeNull();
 
@@ -495,7 +496,7 @@ test.describe('P4.05 dead letters', forSlice('p4/05'), () => {
       expect(deadLetter.attributes).toMatchObject({
         subscription: 'changes',
         eventType: 'record.created',
-        eventId: eventOf(attempt).id,
+        eventId: storedId('evt', String(eventOf(attempt).id)),
         deliveries: 1,
         lastError: 'MODULE_STATUS_422',
       });
@@ -658,9 +659,9 @@ test.describe('P4.05 published events', forSlice('p4/05'), () => {
 
       const [delivery] = await awaitDeliveries(() => deliveriesOf(space, 'orders'));
       const claims = await claimsOf(request, moduleFixture, space, delivery);
-      expect(claims.sub).toBe(listener.installId);
+      expect(claims.sub).toBe(storedId('tmo', listener.installId));
       const event = eventOf(delivery);
-      expect(event).toMatchObject({ id: resourceOf(published).id, type: source.event, payload: { order: 'A-20' } });
+      expect(event).toMatchObject({ id: wire('evt', resourceOf(published).id), type: source.event, payload: { order: 'A-20' } });
       expect(event.userId, 'the publisher is the event actor').toBe(source.install.principalId);
       expect(event.record, 'a catalog event carries a payload, not a record').toBeUndefined();
       await sleep(SETTLE_MS);

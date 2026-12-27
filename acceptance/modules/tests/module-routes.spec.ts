@@ -13,6 +13,7 @@
  * Tokens are never printed: a check on a header that must not hold a caller's token compares
  * booleans, and every token a case sends is a run secret.
  */
+import { storedId } from '../../support/wire';
 import { expect, test } from '../support/test';
 import { admin, anonymous, expectError, isRecord, member, need, tenantB, until, type Client } from '../support/api';
 import {
@@ -204,7 +205,7 @@ test.describe('P4.06 module routes through the edge', forSlice('p4/06'), () => {
         expect(holdsToken(received.headers.authorization, admin), 'the caller token reaches the module').toBe(false);
 
         const claims = await claimsOf(request, moduleFixture, install, received);
-        expect(claims).toMatchObject({ htm: 'POST', sub: install.installId, idk: 'p406-key-1' });
+        expect(claims).toMatchObject({ htm: 'POST', sub: storedId('tmo', install.installId), idk: 'p406-key-1' });
         const claimed = routeClaim(claims);
         expect(claimed.key).toBe('item');
         expect(String(claimed.url)).toMatch(new RegExp(`/modules/${install.moduleId}/items/abc\\?b=2&a=1&a=%20$`));

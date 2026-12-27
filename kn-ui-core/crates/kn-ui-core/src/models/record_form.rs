@@ -1050,6 +1050,8 @@ fn formula_type(field: &Value, types: &FieldTypes) -> ValueType {
         Some("boolean") => ValueType::Boolean,
         Some("date") => ValueType::Date,
         Some("datetime") => ValueType::Datetime,
+        // Kn-dev spec p10/03 R16: a money field reads as a money value.
+        Some("money") => ValueType::Money,
         Some("json" | "bytes" | "vector") => ValueType::Json,
         _ => ValueType::Text,
     }

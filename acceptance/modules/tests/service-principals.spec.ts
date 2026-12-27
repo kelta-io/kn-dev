@@ -10,6 +10,7 @@
  * One worker runs the file in order (playwright.config.ts). The rotation cases come last: they
  * change the ring every other case reads.
  */
+import { storedId } from '../../support/wire';
 import { expect, test } from '../support/test';
 import {
   admin,
@@ -320,7 +321,7 @@ test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), ()
           expect(verdict.ok, `${received.method} ${received.path}: ${JSON.stringify(verdict)}`).toBe(true);
           if (!verdict.ok) continue;
           expect(verdict.header.typ).toBe(CALL_TYP);
-          expect(verdict.claims).toMatchObject({ sub: install.installId, tenant_slug: tenantSlug(admin.base), kpv: 2 });
+          expect(verdict.claims).toMatchObject({ sub: storedId('tmo', install.installId), tenant_slug: tenantSlug(admin.base), kpv: 2 });
           expect(typeof verdict.claims.tenant_id).toBe('string');
           const lifetime = Number(verdict.claims.exp) - Number(verdict.claims.iat);
           expect(lifetime).toBeGreaterThanOrEqual(10);
@@ -409,7 +410,7 @@ test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), ()
         expect(header).toMatchObject({ typ: 'at+jwt', alg: 'RS256' });
         const slug = tenantSlug(admin.base);
         expect(claims).toMatchObject({
-          sub: install.principalId,
+          sub: storedId('usr', install.principalId),
           client_id: 'kn-module-host',
           scope: [],
           user_type: 'SERVICE',

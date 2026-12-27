@@ -118,7 +118,7 @@ case `CORS_ORIGIN` (an origin the stack's CORS settings allow for tenant A, as `
 `tests/no-ui-code.spec.ts` ([`support/no-ui.ts`](support/no-ui.ts)) checks spec p4/16's doors with
 fixture versions whose manifest adds a `ui` member (`publishModule`'s `manifest` option: no version
 serves UI code any more) or whose package holds `records/components.json`. The retired-version case
-needs `RETIRED_MODULE_VERSION_ID`, a stored version of tenant A with a `ui` member from before the
+needs `RETIRED_MODULE_VERSION_ID`, the stored UUID of a version of tenant A with a `ui` member from before the
 slice, and skips without it; on the gate, `acceptance/gate/fixtures.sh` stores one (step 12) and
 `./env.sh kn-modules` passes its id. The old isolated host is `ISOLATED_UI_HOST` (default
 `module-ui.localhost`), sent as the `Host` of a request to `API_BASE_URL`'s address and compared with
