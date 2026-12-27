@@ -342,8 +342,24 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       await signIn(page, true);
       await follow(page, 'cards');
       await page.getByTestId('mode-switcher').click();
-      await page.getByTestId('mode-gallery').click();
+      // P8/34 R7: the next session sees the choice after own_setting has stored it. The
+      // gallery renders optimistically, so wait for the browser write and exact server value.
+      const [stored] = await Promise.all([
+        page.waitForResponse(response => {
+          const method = response.request().method();
+          return new URL(response.url()).pathname.includes('/api/me/setting-values')
+            && (method === 'POST' || method === 'PATCH') && response.ok();
+        }, { timeout: 15_000 }),
+        page.getByTestId('mode-gallery').click(),
+      ]);
+      await stored.finished();
       await expect(page.getByTestId('gallery-grid')).toBeVisible();
+      await expect.poll(async () => {
+        const reply = await api(request, 'GET', '/api/me/setting-values?filter[key]=ui.list.mode-choices', undefined, { token: memberToken() });
+        expect(reply.status).toBe(200);
+        const value = rows(reply.body).map(attrs).find(row => row.key === 'ui.list.mode-choices')?.value;
+        return object(value) ? value[id] : undefined;
+      }, { timeout: 15_000 }).toBe('gallery');
       await follow(page, 'home');
       await expect(page.getByTestId('gallery-grid')).toHaveCount(0);
       await follow(page, 'cards');
