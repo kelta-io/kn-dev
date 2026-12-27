@@ -67,12 +67,7 @@ enum ComponentViews {
                 VStack(alignment: .leading, spacing: gap) { Slot(node: node) }
             }
         },
-        "kn.grid": entry { node, _ in
-            // As many 280-point columns as fit; one column at accessibility sizes (R33).
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-                Slot(node: node)
-            }
-        },
+        "kn.grid": entry { node, session in GridNode(node: node, session: session) },
         // Kn-dev spec p8/14 R12: an icon of the set, decorative without a label, in a tone's colour.
         "kn.icon": entry { node, _ in
             IconView(name: node.props["name"]?.string, label: node.props["label"]?.string,

@@ -1120,6 +1120,10 @@
                       "value": "table"
                     },
                     {
+                      "label": "blocks.mode.split",
+                      "value": "split"
+                    },
+                    {
                       "label": "Board",
                       "value": "kanban"
                     },
@@ -1487,6 +1491,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -1969,6 +1977,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -2392,6 +2404,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -2956,6 +2972,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -3616,6 +3636,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -4233,6 +4257,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -4764,6 +4792,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -5346,6 +5378,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -5885,6 +5921,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -6430,6 +6470,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -7027,6 +7071,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -7565,6 +7613,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -8255,6 +8307,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -8808,6 +8864,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -9416,6 +9476,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -10130,6 +10194,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -10623,6 +10691,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -11163,6 +11235,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -11691,6 +11767,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -12177,6 +12257,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -12766,6 +12850,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -13329,6 +13417,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -13836,6 +13928,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -14375,6 +14471,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -14928,6 +15028,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -15440,6 +15544,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -16025,6 +16133,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -16590,6 +16702,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -17124,6 +17240,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -17722,6 +17842,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -18273,6 +18397,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -18816,6 +18944,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -20209,6 +20341,10 @@
                           "value": "table"
                         },
                         {
+                          "label": "blocks.mode.split",
+                          "value": "split"
+                        },
+                        {
                           "label": "Board",
                           "value": "kanban"
                         },
@@ -21106,6 +21242,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -22017,6 +22157,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",
@@ -23227,6 +23371,10 @@
                         {
                           "label": "blocks.mode.table",
                           "value": "table"
+                        },
+                        {
+                          "label": "blocks.mode.split",
+                          "value": "split"
                         },
                         {
                           "label": "Board",

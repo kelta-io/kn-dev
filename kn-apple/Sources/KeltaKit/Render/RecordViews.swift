@@ -429,6 +429,7 @@ struct RecordDetailNode: View {
     @ViewBuilder
     private func ready(_ model: JSONValue) -> some View {
         header(model)
+        if let approval = model["approval"], approval.object != nil { ApprovalStrip(approval: approval) }
         if let conflict = model["conflict"], conflict.object != nil {
             ConflictNotice(conflict: conflict, session: session, node: node.id)
         }
@@ -482,14 +483,6 @@ struct RecordDetailNode: View {
                     .accessibilityIdentifier("record-title")
             } else {
                 Slot(node: node, name: "header")
-            }
-            if let approval = model["approval"], approval.object != nil {
-                Label(approval["label"]?.string ?? "", systemImage: approval["locked"]?.bool == true ? "lock" : "hourglass")
-                    .font(.footnote)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(.orange.opacity(0.2), in: Capsule())
-                    .accessibilityIdentifier("record-approval-badge")
-                if let locked = approval["lockedLabel"]?.string { Text(locked).font(.footnote).foregroundStyle(.secondary) }
             }
         }
     }
@@ -557,6 +550,36 @@ struct RecordDetailNode: View {
             }
         }
         ForEach(model["relatedGroups"]?.array?.compactMap(\.string) ?? [], id: \.self) { NodeView(id: $0) }
+    }
+}
+
+/// The approval strip under a record's header (kn-dev spec p8/36 R31, R32): what waits, who asked,
+/// when and why. This host has no approval actions, so it draws no buttons.
+struct ApprovalStrip: View {
+    let approval: JSONValue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Label(approval["label"]?.string ?? "", systemImage: approval["locked"]?.bool == true ? "lock" : "hourglass")
+                    .font(.subheadline.weight(.medium))
+                if let step = approval["step"]?.string {
+                    ToneBadge(badge: .init(text: step, tone: .warning, color: nil, icon: nil))
+                }
+            }
+            if let locked = approval["lockedLabel"]?.string { Text(locked).font(.footnote).foregroundStyle(.secondary) }
+            if let asked = approval["asked"]?.string {
+                Text(asked).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("record-approval-asked")
+            }
+            if let comment = approval["comment"]?.string {
+                Text(comment).font(.subheadline).accessibilityIdentifier("record-approval-comment")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(ThemeColor(.border)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("record-approval")
     }
 }
 
@@ -964,7 +987,8 @@ struct RecordControlNode: View {
 struct RecordFormNode: View {
     let node: NodeRecord
     let session: RenderSession
-    @Environment(\.dialogNode) private var dialog
+    @Environment(\.pinnedForm) private var pinned
+    @State private var size = ContainerSizeClass.expanded
 
     var body: some View {
         let model = node.model ?? .null
@@ -979,6 +1003,9 @@ struct RecordFormNode: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onContainerSizeClassChange { size = $0 }
+        // Kn-dev spec p8/36 R45: the scroll view that holds the form pins its Save and Cancel.
+        .preference(key: PinnedForms.self, value: model["status"]?.string == "ready" ? [node.id] : [])
     }
 
     @ViewBuilder
@@ -1005,6 +1032,30 @@ struct RecordFormNode: View {
         if let conflict = model["conflict"], conflict.object != nil {
             ConflictNotice(conflict: conflict, session: session, node: node.id)
         }
+        // R42: beside the fields when the form's own width is expanded, else under them.
+        if model["summaryCard"]?.object != nil || model["rail"]?.bool == true {
+            if size == .expanded {
+                HStack(alignment: .top, spacing: 16) {
+                    fields(model)
+                    side(model).frame(width: 320)
+                }
+            } else {
+                fields(model)
+                side(model)
+            }
+        } else {
+            fields(model)
+        }
+        // R5: required lines the caller may not create.
+        let blocked = model["blocked"]?.string
+        if let blocked {
+            Label(blocked, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                .accessibilityIdentifier("form-blocked")
+        }
+        if pinned != node.id { FormActions(node: node, session: session) }
+    }
+
+    private func fields(_ model: JSONValue) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if node.children("sections").isEmpty {
                 ForEach(Array((model["fields"]?.array ?? []).enumerated()), id: \.offset) { _, control in
@@ -1017,12 +1068,68 @@ struct RecordFormNode: View {
             Slot(node: node, name: "lines")
         }
         .disabled(model["saving"]?.bool == true)
-        // R5: required lines the caller may not create.
-        let blocked = model["blocked"]?.string
-        if let blocked {
-            Label(blocked, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                .accessibilityIdentifier("form-blocked")
+    }
+
+    private func side(_ model: JSONValue) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let card = model["summaryCard"], card.object != nil { SummaryCard(card: card, session: session) }
+            Slot(node: node, name: "rail")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(model["railLabel"]?.string ?? "")
+        .accessibilityIdentifier("form-rail")
+    }
+}
+
+/// The side column's summary (kn-dev spec p8/36 R43): the core's live values, then the grids' totals.
+struct SummaryCard: View {
+    let card: JSONValue
+    let session: RenderSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // The name carries the identifier: a container around one child would take that child's.
+            Text(card["title"]?.string ?? "").font(.headline).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("form-summary-card")
+            ForEach(Array((card["fields"]?.array ?? []).enumerated()), id: \.offset) { _, field in
+                line(field).accessibilityIdentifier("form-summary-\(field["field"]?.string ?? "")")
+            }
+            ForEach(Array((card["totals"]?.array ?? []).enumerated()), id: \.offset) { _, grid in
+                Divider()
+                HStack {
+                    Text(grid["title"]?.string ?? "").font(.subheadline.weight(.medium))
+                    Spacer()
+                    if let count = grid["count"]?.string { Text(count).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                ForEach(Array((grid["items"]?.array ?? []).enumerated()), id: \.offset) { _, item in line(item) }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func line(_ item: JSONValue) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(item["label"]?.string ?? "").foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            DisplayValue(value: item["value"], session: session).monospacedDigit().multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A form's Save and Cancel: under the form, or pinned to the bottom of the scroll view it is in.
+struct FormActions: View {
+    let node: NodeRecord
+    let session: RenderSession
+    @Environment(\.dialogNode) private var dialog
+
+    var body: some View {
+        let model = node.model ?? .null
+        let blocked = model["blocked"]?.string
         HStack {
             if let save = model["saveLabel"]?.string {
                 Button { session.dispatch(node.id, "submit") } label: {

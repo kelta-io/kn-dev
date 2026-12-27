@@ -468,6 +468,21 @@
                 }
               }
             }
+          },
+          "orientation": {
+            "type": "string",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "bar",
+              "line",
+              "area"
+            ]
           }
         }
       },
@@ -4545,6 +4560,125 @@
         }
       ],
       "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "chart-horizontal-line",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                }
+              ],
+              "kind": "line",
+              "orientation": "horizontal"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/orientation"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "chart-horizontal-bar",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "counts": {
+            "kind": "aggregate",
+            "collection": "tickets",
+            "groupBy": [
+              "status",
+              "team"
+            ],
+            "sumOf": [
+              "amount"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "chart",
+            "type": "kn.chart",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "By status",
+              "source": "counts",
+              "rows": [
+                "data",
+                "attributes",
+                "groups"
+              ],
+              "x": [
+                "key",
+                "status"
+              ],
+              "measures": [
+                {
+                  "value": [
+                    "count"
+                  ],
+                  "label": "Count"
+                }
+              ],
+              "orientation": "horizontal"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
       "schemaValid": true
     },
     {

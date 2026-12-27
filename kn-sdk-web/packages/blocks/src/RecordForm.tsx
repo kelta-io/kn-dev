@@ -1,5 +1,5 @@
 import type { FormulaEngine } from '@kn/formula';
-import type { RenderModelRecordForm } from '@kn/protocol';
+import type { RenderModelRecordForm, RenderModelRecordListDisplay } from '@kn/protocol';
 import {
   type CollectionSchema,
   type CollectionSchemaField,
@@ -11,13 +11,14 @@ import {
   recordWrite,
 } from '@kn/sdk';
 import { type RecordWithEtag, useCreateRecord, useUpdateRecord, validationWarnings } from '@kn/sdk/react';
-import { Button, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, VisuallyHidden } from '@kn/ui';
+import { Button, cn, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, VisuallyHidden } from '@kn/ui';
 import {
   type ComponentType,
   type MouseEvent,
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -44,6 +45,8 @@ import {
   visibleFields,
 } from './fields.ts';
 import { referenceOf, useCurrencies, useReferenceLabels, useRenderers } from './hooks.ts';
+import { useSizeClass } from './layout/useSizeClass.ts';
+import { DisplayValue } from './list/DisplayValue.tsx';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
@@ -855,6 +858,24 @@ function RecordFormBody({
 }
 
 /**
+ * The form's fields and, beside them when the form itself is wide, its side column (kn-dev spec
+ * p8/36 R42). A component of its own: the size is measured from its first commit, and the form's
+ * first commits are its loading state.
+ */
+function FormColumns({ side, children }: { readonly side: boolean; readonly children: ReactNode }): ReactNode {
+  const [measured, size] = useSizeClass<HTMLDivElement>();
+  return (
+    <div
+      ref={measured}
+      data-size={size}
+      className={cn('grid min-w-0 gap-4', side && size === 'expanded' && 'grid-cols-[minmax(0,1fr)_20rem] items-start')}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
  * `kn.record-form` in a view (kn-dev spec p2/46 R46): the form drawn from the shared core's model.
  * The core holds the values, runs the checks and the client rules, saves, maps the server's
  * errors, opens the conflict and names the first invalid field (the `focus` effect, which the
@@ -896,6 +917,8 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
     focusControl(root.current, coreControlId(field));
   }
   const sections = slots.sections;
+  // Kn-dev spec p8/36 R42: beside the fields when the form's own width is `expanded`, else under them.
+  const side = model.summaryCard !== undefined || model.rail === true;
   return (
     <Page testId="record-form">
       <PageHeader title={model.title ?? ''} />
@@ -932,25 +955,35 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
         }}
         className="kn-record-form flex flex-col gap-4"
       >
-        <div ref={root} className="contents">
-          <RecordPageChildren>
-            {sections === undefined ? (
-              <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
-                <FormNotices notices={model.notices} />
-                {(model.fields ?? []).map((control) => (
-                  <CoreFieldControl key={control.field} control={control} dispatch={dispatch} />
-                ))}
+        <FormColumns side={side}>
+          <div ref={root} className="contents">
+            <RecordPageChildren>
+              <div className="flex min-w-0 flex-col gap-4">
+                {sections === undefined ? (
+                  <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
+                    <FormNotices notices={model.notices} />
+                    {(model.fields ?? []).map((control) => (
+                      <CoreFieldControl key={control.field} control={control} dispatch={dispatch} />
+                    ))}
+                  </div>
+                ) : (
+                  <div data-testid="form-fields" className="flex flex-col gap-4">
+                    <FormNotices notices={model.notices} />
+                    {sections}
+                  </div>
+                )}
+                {page.sections}
+                {slots.lines}
               </div>
-            ) : (
-              <div data-testid="form-fields" className="flex flex-col gap-4">
-                <FormNotices notices={model.notices} />
-                {sections}
-              </div>
-            )}
-            {page.sections}
-            {slots.lines}
-          </RecordPageChildren>
-        </div>
+              {side ? (
+                <aside data-testid="form-rail" aria-label={model.railLabel} className="flex min-w-0 flex-col gap-3">
+                  {model.summaryCard === undefined ? null : <SummaryCard card={model.summaryCard} />}
+                  {slots.rail}
+                </aside>
+              ) : null}
+            </RecordPageChildren>
+          </div>
+        </FormColumns>
         {model.blocked === undefined ? null : (
           <p role="status" data-testid="form-blocked" className="m-0 text-muted-fg text-sm">
             {model.blocked}
@@ -988,6 +1021,52 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
         onReload={() => dispatch('reloadRecord')}
       />
     </Page>
+  );
+}
+
+/**
+ * The side column's summary (kn-dev spec p8/36 R43): the core's live values and the grids' totals.
+ * No live region: the fields and grids it repeats already speak.
+ */
+function SummaryCard({ card }: { readonly card: NonNullable<RenderModelRecordForm['summaryCard']> }): ReactNode {
+  const id = useId();
+  const line = (label: string, value: RenderModelRecordListDisplay, testId?: string): ReactNode => (
+    <div key={label} data-testid={testId} className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-fg">{label}</dt>
+      <dd className="m-0 min-w-0 text-end text-fg tabular-nums [overflow-wrap:anywhere]">
+        <DisplayValue value={value} />
+      </dd>
+    </div>
+  );
+  return (
+    <section
+      data-testid="form-summary-card"
+      aria-labelledby={id}
+      className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 text-sm"
+    >
+      <h2 id={id} className="m-0 font-semibold text-sm">
+        {card.title}
+      </h2>
+      {card.fields.length === 0 ? null : (
+        <dl className="m-0 flex flex-col gap-1.5">
+          {card.fields.map(({ field, label, value }) => line(label, value, `form-summary-${field}`))}
+        </dl>
+      )}
+      {(card.totals ?? []).map((grid, index) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: the form's grids keep their order, and a title may repeat
+          key={index}
+          data-testid="form-summary-totals"
+          className="flex flex-col gap-1.5 border-border border-t pt-3"
+        >
+          <p className="m-0 flex justify-between gap-3 font-medium">
+            <span>{grid.title}</span>
+            {grid.count === undefined ? null : <span className="font-normal text-muted-fg">{grid.count}</span>}
+          </p>
+          <dl className="m-0 flex flex-col gap-1.5">{grid.items.map(({ label, value }) => line(label, value))}</dl>
+        </div>
+      ))}
+    </section>
   );
 }
 

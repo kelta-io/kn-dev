@@ -9,7 +9,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
     "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
   category: 'data',
   icon: 'pencil',
-  version: '1.6.0',
+  version: '1.7.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -140,6 +140,16 @@ export const recordFormDescriptor: ComponentDescriptor = {
         'x-kn-state': 'string',
         'x-kn-order': 5,
       },
+      summaryFields: {
+        type: 'array',
+        title: 'Summary fields',
+        description:
+          "Up to eight fields whose live values a summary card repeats beside the form, then each draft grid's totals. Beside the fields where there is room, under them otherwise.",
+        items: { type: 'string' },
+        maxItems: 8,
+        uniqueItems: true,
+        'x-kn-order': 6,
+      },
     },
     additionalProperties: false,
     required: ['collection'],
@@ -169,6 +179,12 @@ export const recordFormDescriptor: ComponentDescriptor = {
       accepts: ['kn.related-list'],
     },
     {
+      name: 'rail',
+      description:
+        "A side column beside the fields, under the summary card; under the fields where there is no room. A block's `visibleWhen` reads the form's live values.",
+      multiple: true,
+    },
+    {
       name: 'sections',
       description: 'Replaces the flat fields: record sections holding record controls.',
       multiple: true,
@@ -192,6 +208,18 @@ export const recordFormDescriptor: ComponentDescriptor = {
       {
         id: 'form-fields',
         description: 'The controls.',
+      },
+      {
+        id: 'form-rail',
+        description: 'The side column: the summary card, then the rail.',
+      },
+      {
+        id: 'form-summary-card',
+        description: 'The summary card.',
+      },
+      {
+        id: 'form-summary-{field}',
+        description: "A summary field's live value.",
       },
       {
         id: 'save-button',

@@ -1521,9 +1521,13 @@
                 "op": "add",
                 "path": "/model/approval",
                 "value": {
+                  "actions": [],
+                  "asked": null,
+                  "comment": null,
                   "label": "blocks.detail.approvalPending",
                   "locked": true,
-                  "lockedLabel": "Locked by approval"
+                  "lockedLabel": "Locked by approval",
+                  "step": null
                 }
               },
               {

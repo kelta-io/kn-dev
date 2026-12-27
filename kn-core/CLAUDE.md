@@ -57,6 +57,10 @@ at an uninstall or a narrowing upgrade; `docs/authorization.md` → Core collect
 
 ## Package map
 
+P8.36 picklist sort: `core-query` orders a `PICKLIST` sort or group key by the option's position, then other
+values, then null (`grammar.rs` resolves the options, `sql.rs` `option_place`; an index on the field cannot
+serve it). `split` is a list mode that needs no field (`core-authz` `list_views.rs`).
+
 P2.15 picklists: `core-model::picklists` owns strict option/dependency values and retirement rules;
 `core-metadata::picklists` validates config/defaults and final merged record pairs;
 `core-catalogs::filter` is the shared scalar/array operator and operand matrix consumed by

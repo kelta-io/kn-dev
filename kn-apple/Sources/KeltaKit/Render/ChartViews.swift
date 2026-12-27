@@ -70,9 +70,7 @@ struct ChartNode: View {
                 return ChartPoint(x: index, label: labels[index], series: name, value: number)
             }
         }
-        let kind = node.props["kind"]?.string ?? "bar"
         let stacked = node.props["stacked"]?.bool == true
-        let ticks = model["yScales"]?.array?.first?["ticks"]?.array ?? []
         let palette = theme?.chart.colors(for: scheme) ?? [.blue, .orange, .green, .purple, .red, .teal, .pink, .brown]
         let names = series.map { $0["label"]?.string ?? "" }
         if series.count > 1 {
@@ -95,7 +93,59 @@ struct ChartNode: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("\(testId)-legend")
         }
-        Chart(points) { point in
+        if model["orientation"]?.string == "horizontal" {
+            HorizontalBars(model: model, labels: labels, stacked: stacked, palette: palette, testId: testId) { index in
+                send("select", ["key": xValues[index]["key"] ?? .null])
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary(model, title: title))
+            .accessibilityIdentifier("\(testId)-plot")
+        } else {
+            vertical(model, points: points, labels: labels, names: names, palette: palette, title: title, testId: testId)
+        }
+        if let truncated = model["truncated"], truncated.object != nil {
+            Text(session.copy.format("blocks.chart.truncated", [
+                "shown": Self.count(truncated["points"]?["shown"]),
+                "total": Self.count(truncated["points"]?["total"]),
+                "series": Self.count(truncated["series"]?["shown"]),
+                "seriesTotal": Self.count(truncated["series"]?["total"]),
+            ]))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("\(testId)-truncated")
+        }
+        Button(session.copy.text(tableShown ? "blocks.chart.hideTable" : "blocks.chart.showTable")) { tableShown.toggle() }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("\(testId)-table-toggle")
+        if tableShown {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+                GridRow {
+                    Text(session.copy.text("blocks.chart.x")).font(.caption.weight(.medium))
+                    ForEach(series.indices, id: \.self) { Text(series[$0]["label"]?.string ?? "").font(.caption.weight(.medium)) }
+                }
+                ForEach(labels.indices, id: \.self) { index in
+                    GridRow {
+                        Text(labels[index])
+                        ForEach(series.indices, id: \.self) { at in
+                            let texts = series[at]["texts"]?.array ?? []
+                            Text(index < texts.count ? texts[index].string ?? "" : "").monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("\(testId)-table")
+        }
+    }
+
+    private func vertical(
+        _ model: JSONValue, points: [ChartPoint], labels: [String], names: [String], palette: [Color], title: String, testId: String
+    ) -> some View {
+        let xValues = model["xValues"]?.array ?? []
+        let kind = node.props["kind"]?.string ?? "bar"
+        let stacked = node.props["stacked"]?.bool == true
+        let ticks = model["yScales"]?.array?.first?["ticks"]?.array ?? []
+        return Chart(points) { point in
             switch kind {
             case "line":
                 LineMark(x: .value(session.copy.text("blocks.chart.x"), point.label), y: .value(point.series, point.value))
@@ -135,39 +185,6 @@ struct ChartNode: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary(model, title: title))
         .accessibilityIdentifier("\(testId)-plot")
-        if let truncated = model["truncated"], truncated.object != nil {
-            Text(session.copy.format("blocks.chart.truncated", [
-                "shown": Self.count(truncated["points"]?["shown"]),
-                "total": Self.count(truncated["points"]?["total"]),
-                "series": Self.count(truncated["series"]?["shown"]),
-                "seriesTotal": Self.count(truncated["series"]?["total"]),
-            ]))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("\(testId)-truncated")
-        }
-        Button(session.copy.text(tableShown ? "blocks.chart.hideTable" : "blocks.chart.showTable")) { tableShown.toggle() }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("\(testId)-table-toggle")
-        if tableShown {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                GridRow {
-                    Text(session.copy.text("blocks.chart.x")).font(.caption.weight(.medium))
-                    ForEach(series.indices, id: \.self) { Text(series[$0]["label"]?.string ?? "").font(.caption.weight(.medium)) }
-                }
-                ForEach(labels.indices, id: \.self) { index in
-                    GridRow {
-                        Text(labels[index])
-                        ForEach(series.indices, id: \.self) { at in
-                            let texts = series[at]["texts"]?.array ?? []
-                            Text(index < texts.count ? texts[index].string ?? "" : "").monospacedDigit()
-                        }
-                    }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("\(testId)-table")
-        }
     }
 
     private func summary(_ model: JSONValue, title: String) -> String {
@@ -193,6 +210,86 @@ struct ChartNode: View {
 
     private func send(_ name: String, _ payload: JSONValue? = nil) {
         session.dispatch(node.id, name, payload)
+    }
+}
+
+/// `kn.chart`'s horizontal bars (kn-dev spec p8/36 R39): the label at the start, the value at the
+/// bar's end, no value axis. Bars are measured in the core's exact domain; a label cut to one line
+/// keeps its full text in the tooltip and in the data table.
+struct HorizontalBars: View {
+    struct Bar: Equatable {
+        let series: Int
+        /// Fractions of the domain.
+        let start: Double
+        let size: Double
+        let text: String
+    }
+
+    let model: JSONValue
+    let labels: [String]
+    let stacked: Bool
+    let palette: [Color]
+    let testId: String
+    let choose: (Int) -> Void
+    @State private var width: CGFloat = 0
+
+    /// One x value's bars: side by side, or end to end when stacked.
+    static func bars(_ model: JSONValue, at index: Int, stacked: Bool) -> [Bar] {
+        let low = model["domain"]?["min"]?.number ?? 0
+        let high = model["domain"]?["max"]?.number ?? 1
+        let span = high == low ? 1 : high - low
+        let hidden = Set((model["hidden"]?.array ?? []).compactMap(\.string))
+        var above = 0.0
+        var below = 0.0
+        return (model["series"]?.array ?? []).enumerated().compactMap { at, series in
+            let values = series["values"]?.array ?? []
+            let texts = series["texts"]?.array ?? []
+            guard !hidden.contains(series["id"]?.string ?? ""), index < values.count, let value = values[index].number else { return nil }
+            let from = !stacked ? 0 : value >= 0 ? above : below
+            if value >= 0 { above += value } else { below += value }
+            return Bar(
+                series: at, start: (min(from, from + value) - low) / span, size: abs(value) / span,
+                text: index < texts.count ? texts[index].string ?? "" : ""
+            )
+        }
+    }
+
+    var body: some View {
+        // The label takes a third, and the longest bar leaves its value room.
+        let labelWidth = max(64, width * 0.3)
+        let track = max(1, width - labelWidth - 12 - 80)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(labels.indices, id: \.self) { index in
+                let bars = Self.bars(model, at: index, stacked: stacked)
+                let lines = stacked ? [bars] : bars.map { [$0] }
+                HStack(alignment: .center, spacing: 12) {
+                    Text(labels[index]).lineLimit(1).truncationMode(.tail).help(labels[index])
+                        .frame(width: labelWidth, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(lines.indices, id: \.self) { at in line(lines[at], track: track) }
+                    }
+                }
+                .font(.caption)
+                .contentShape(Rectangle())
+                .onTapGesture { choose(index) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func line(_ bars: [Bar], track: CGFloat) -> some View {
+        let end = bars.map { $0.start + $0.size }.max() ?? 0
+        return ZStack(alignment: .leading) {
+            ForEach(bars, id: \.series) { bar in
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(palette[bar.series % palette.count])
+                    .frame(width: track * bar.size, height: 14)
+                    .offset(x: track * bar.start)
+            }
+            Text(bars.map(\.text).joined(separator: " · ")).monospacedDigit().fixedSize().offset(x: track * end + 6)
+        }
+        .frame(minHeight: 16, alignment: .leading)
     }
 }
 

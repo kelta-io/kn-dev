@@ -356,6 +356,9 @@ describe("env.sh", () => {
       assert.equal(vars.UI_USERNAME, "gate-a@example.test");
       assert.equal(vars.UI_PASSWORD, "Gate-a-password-00000000000000000");
       assert.equal(vars.UI_SECURE_ORIGINS, "1");
+      assert.equal(vars.UI_MEMBER_USERNAME, "gate-member@example.test");
+      assert.equal(vars.UI_MEMBER_PASSWORD, "Gate-member-password-000000000000");
+      assert.equal(vars.SECOND_ADMIN_USERNAME, "gate-second-admin@example.test");
       // The git tenant (spec p3/15 §6 → Environment): a session of its admin, and that admin's PAT.
       assert.equal(vars.GIT_TENANT_BASE_URL, `${ORIGIN}/gate-git`);
       assert.equal(claims(vars.GIT_TENANT_TOKEN).sub, "gate-git@example.test");

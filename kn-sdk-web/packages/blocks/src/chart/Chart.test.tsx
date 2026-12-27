@@ -212,4 +212,39 @@ describe('kn.chart (kn-dev spec p2/43)', () => {
     await mount({ maxPoints: 2 });
     expect(screen.getByTestId('kn-chart-truncated').textContent).toContain('2 of 3');
   });
+
+  it('horizontal bars keep a long label whole in its tooltip and the table (kn-dev spec p8/36 R39)', async () => {
+    const long = 'Waiting for the second reviewer to answer the customer';
+    const harness = await mount(
+      { orientation: 'horizontal', xLabel: undefined },
+      {
+        data: {
+          type: 'record-aggregates',
+          id: 'a',
+          attributes: {
+            groups: [
+              { key: { status: 'w' }, label: { status: long }, count: 4 },
+              { key: { status: 'd' }, label: { status: 'Done' }, count: 1 },
+            ],
+          },
+        },
+      },
+    );
+    const labels = screen.getAllByTestId('kn-chart-label');
+    expect(labels.map((label) => label.textContent)).toEqual([long, 'Done']);
+    expect(labels[0]).toHaveAttribute('title', long);
+    expect(within(screen.getByTestId('kn-chart-table')).getByRole('rowheader', { name: long })).toBeTruthy();
+    expect(screen.getAllByTestId('kn-chart-value').map((value) => value.textContent)).toEqual([
+      '⟦number:4|digits=3⟧',
+      '⟦number:1|digits=3⟧',
+    ]);
+    // One bar is the whole domain and the other a quarter of it.
+    const bars = screen.getAllByTestId('kn-chart-mark').map((mark) => mark.querySelector('svg')?.style.width);
+    expect(bars).toEqual(['100%', '25%']);
+    const drawing = screen.getByRole('img');
+    fireEvent.keyDown(drawing, { key: 'ArrowDown' });
+    fireEvent.keyDown(drawing, { key: 'ArrowDown' });
+    expect(screen.getByTestId('kn-chart-readout').textContent).toMatch(/^Done: /);
+    harness.unmount();
+  });
 });

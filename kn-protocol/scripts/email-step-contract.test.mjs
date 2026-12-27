@@ -62,11 +62,11 @@ test('the tool schemas are in the p1/04 subset and take exactly the five members
   assert.deepEqual(Object.keys(tool.$defs.input.properties).sort(), ['locale', 'record', 'templateKey', 'to', 'variables'])
   const good = { to: 'ada@example.com', templateKey: 'case.opened' }
   assert.ok(input(good), JSON.stringify(input.errors))
-  assert.ok(input({ ...good, locale: 'de-CH', variables: { number: 'C-1' }, record: { type: 'acc_cases', id: '019a4b2c-3d4e-7f50-8a61-000000001005' } }))
+  assert.ok(input({ ...good, locale: 'de-CH', variables: { number: 'C-1' }, record: { type: 'acc_cases', id: 'cas_0000000000000000000001' } }))
   assert.ok(input({ ...good, record: null }), 'null links no record')
   assert.ok(!input({ ...good, to: 'Ada <ada@example.com>' }), 'one addr-spec')
   assert.ok(!input({ ...good, templateKey: 'Case.Opened' }), "spec p2/07's key grammar")
-  assert.ok(!input({ ...good, record: { type: 'cases', id: 'not-a-uuid' } }), 'a record id is a UUID')
+  assert.ok(!input({ ...good, record: { type: 'cases', id: '019a4b2c-3d4e-7f50-8a61-000000001005' } }), 'a bare UUID is not a record wire id')
   assert.ok(!input({ ...good, subject: 'inline' }), 'no inline subject or body (C4)')
   assert.equal(tool.$defs.input.properties.templateKey['x-kn-widget'], 'template-key')
   assert.equal(tool.$defs.input.properties.variables['x-kn-widget'], 'template-variables')

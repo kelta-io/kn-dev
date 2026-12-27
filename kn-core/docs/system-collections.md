@@ -732,7 +732,7 @@ Immutable: `collectionId`.
 | `sort` | `JSON` | `sort` | required, default `[]` | Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1). |
 | `pageSize` | `INTEGER` | `page_size` |  | Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default. |
 | `groupBy` | `STRING` | `group_by` | ≤ 100 chars | One sortable field the rows group by. |
-| `mode` | `STRING` | `mode` | required, default `"table"`, one of table, kanban, calendar, gallery | The renderer a user starts in. A user's switch is their own ui.list.mode-choices value. |
+| `mode` | `STRING` | `mode` | required, default `"table"`, one of table, kanban, calendar, gallery, split | The renderer a user starts in. A user's switch is their own ui.list.mode-choices value. |
 | `modeConfig` | `JSON` | `mode_config` |  | Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read. |
 | `columnDisplay` | `JSON` | `column_display` |  | Per column, a field display (kn-protocol column-display.v1, kn-dev spec p8/14 R24) that overrides the field's own member by member: at most 50, each key one of columns. |
 | `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal view; null on a shared view. The server sets it. |

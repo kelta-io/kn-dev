@@ -659,6 +659,18 @@ fn a_published_form_holds_every_required_field() {
         ))
     };
     assert_eq!(record_codes(&form(&["subject"]), true), vec![]);
+    // A block in the rail is no layout: the generated fields still hold the required one (p8/36 R42).
+    let beside = page(node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "tickets"}),
+        json!({"rail": [node("warning", "kn.text", json!({"text": "Check"}), json!({}))]}),
+    ));
+    assert!(
+        !record_codes(&beside, true)
+            .iter()
+            .any(|item| item.0 == "VIEW_FORM_REQUIRED_FIELD_MISSING")
+    );
     let left_off = form(&["notes"]);
     let found = record_codes(&left_off, true);
     assert_eq!(found[0].0, "VIEW_FORM_REQUIRED_FIELD_MISSING");

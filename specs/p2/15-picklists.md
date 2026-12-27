@@ -59,7 +59,8 @@ atomically with 400 VALIDATION_FAILED and a pointer to the owning config attribu
 Seed `PICKLIST`: string; `MULTI_PICKLIST`: string with storageConfig.many true. Aliases and
 renderer keys are `picklist` and `multi_picklist`; search exact. Native array, no JSON or
 semicolon serialization. Multi preserves input order and rejects duplicate items with 400
-picklist. Scalar inherits string operators and lexical machine-value sorting.
+picklist. Scalar inherits string operators. A scalar sorts by its option's
+position, then values outside the options, then null ([p8/36](../p8/36-workbench.md) R41; it was the machine value's order).
 
 Multi supports isnull; contains (one exact element); containsAny/containsAll (JSON string-array
 query operand); eq/neq (ordered array equality, JSON string-array operand). containsAll=[]

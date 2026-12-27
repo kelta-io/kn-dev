@@ -267,6 +267,20 @@
             "afterMs": 5000,
             "id": "e5",
             "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/attachments",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
           }
         ],
         "patches": [
@@ -547,6 +561,50 @@
     {
       "expect": {
         "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayName": "Attachments",
+                "fields": [
+                  {
+                    "name": "status",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Done",
+                          "value": "done"
+                        }
+                      ]
+                    },
+                    "type": "PICKLIST"
+                  }
+                ],
+                "name": "attachments"
+              },
+              "id": "attachments",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition of attachments: the group keys' labels"
+    },
+    {
+      "expect": {
+        "effects": [],
         "patches": [
           {
             "generation": "2",
@@ -739,7 +797,7 @@
           {
             "accept": "text/plain",
             "digest": "sha256",
-            "id": "e6",
+            "id": "e8",
             "kind": "files.pick",
             "multiple": false
           }
@@ -865,7 +923,7 @@
               "Content-Type": "application/vnd.api+json",
               "Idempotency-Key": "00000000-0000-4000-8000-000000000002"
             },
-            "id": "e7",
+            "id": "e9",
             "kind": "http",
             "method": "POST",
             "path": "/modules/files/attachments",
@@ -874,7 +932,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e8",
+            "id": "e10",
             "kind": "timer"
           }
         ],
@@ -982,7 +1040,7 @@
         }
       },
       "input": {
-        "id": "e6",
+        "id": "e8",
         "kind": "answer",
         "result": {
           "files": [
@@ -1007,160 +1065,13 @@
               "content-type": "text/plain",
               "x-amz-checksum-sha256": "qqo="
             },
-            "id": "e9",
+            "id": "e11",
             "kind": "upload",
             "timeoutMs": 600000,
             "url": "https://files.example.com/b/a1?sig=1"
           },
           {
             "afterMs": 600000,
-            "id": "e10",
-            "kind": "timer"
-          }
-        ],
-        "patches": [],
-        "tree": {
-          "contractVersion": 1,
-          "generation": "2",
-          "root": {
-            "id": "$root",
-            "kind": "root",
-            "model": {
-              "controlErrors": []
-            },
-            "slots": {
-              "children": [
-                {
-                  "a11y": {
-                    "label": "Attach",
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [],
-                  "id": "up",
-                  "key": "kn.upload-button",
-                  "kind": "component",
-                  "model": {
-                    "busy": true,
-                    "done": null,
-                    "failure": null,
-                    "shown": true
-                  },
-                  "props": {
-                    "accept": "text/plain",
-                    "attributes": {
-                      "folder": "inbox",
-                      "kind": "note"
-                    },
-                    "complete": "complete",
-                    "label": "Attach",
-                    "module": "files",
-                    "route": "create",
-                    "type": "attachments"
-                  },
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-up",
-                  "version": "1.0.0"
-                },
-                {
-                  "a11y": {
-                    "label": "Attach",
-                    "role": "button",
-                    "traits": []
-                  },
-                  "busy": false,
-                  "events": [],
-                  "id": "unlisted",
-                  "key": "kn.upload-button",
-                  "kind": "component",
-                  "model": {
-                    "busy": false,
-                    "done": null,
-                    "failure": null,
-                    "shown": false
-                  },
-                  "props": {
-                    "attributes": {
-                      "seen": 2
-                    },
-                    "complete": "complete",
-                    "label": "Attach",
-                    "module": "files",
-                    "route": "other",
-                    "type": "attachments"
-                  },
-                  "slots": {},
-                  "status": "ready",
-                  "testId": "view-node-unlisted",
-                  "version": "1.0.0"
-                }
-              ]
-            },
-            "status": "ready",
-            "testId": "view-runtime"
-          },
-          "session": "s1",
-          "view": {
-            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
-            "name": "acme.page"
-          }
-        }
-      },
-      "input": {
-        "id": "e7",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": {
-              "attributes": {
-                "state": "pending"
-              },
-              "id": "a1",
-              "type": "attachments",
-              "meta": {
-                "upload": {
-                  "headers": {
-                    "Authorization": "dropped",
-                    "Content-Type": "text/plain",
-                    "x-amz-checksum-sha256": "qqo="
-                  },
-                  "maxBytes": 100,
-                  "method": "PUT",
-                  "url": "https://files.example.com/b/a1?sig=1"
-                }
-              }
-            },
-            "jsonapi": {
-              "version": "1.1"
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 201
-        }
-      },
-      "note": "the create answers its link: only the listed headers, to a connect origin"
-    },
-    {
-      "expect": {
-        "effects": [
-          {
-            "headers": {
-              "Accept": "application/vnd.api+json",
-              "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
-            },
-            "id": "e11",
-            "kind": "http",
-            "method": "POST",
-            "path": "/modules/files/attachments/a1/complete",
-            "query": [],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
             "id": "e12",
             "kind": "timer"
           }
@@ -1259,6 +1170,153 @@
         "id": "e9",
         "kind": "answer",
         "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "state": "pending"
+              },
+              "id": "a1",
+              "meta": {
+                "upload": {
+                  "headers": {
+                    "Authorization": "dropped",
+                    "Content-Type": "text/plain",
+                    "x-amz-checksum-sha256": "qqo="
+                  },
+                  "maxBytes": 100,
+                  "method": "PUT",
+                  "url": "https://files.example.com/b/a1?sig=1"
+                }
+              },
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "the create answers its link: only the listed headers, to a connect origin"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Idempotency-Key": "00000000-0000-4000-8000-000000000003"
+            },
+            "id": "e13",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/files/attachments/a1/complete",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e14",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "up",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": true,
+                    "done": null,
+                    "failure": null,
+                    "shown": true
+                  },
+                  "props": {
+                    "accept": "text/plain",
+                    "attributes": {
+                      "folder": "inbox",
+                      "kind": "note"
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "create",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-up",
+                  "version": "1.0.0"
+                },
+                {
+                  "a11y": {
+                    "label": "Attach",
+                    "role": "button",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "unlisted",
+                  "key": "kn.upload-button",
+                  "kind": "component",
+                  "model": {
+                    "busy": false,
+                    "done": null,
+                    "failure": null,
+                    "shown": false
+                  },
+                  "props": {
+                    "attributes": {
+                      "seen": 2
+                    },
+                    "complete": "complete",
+                    "label": "Attach",
+                    "module": "files",
+                    "route": "other",
+                    "type": "attachments"
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-unlisted",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
           "headers": {},
           "status": 200
         }
@@ -1270,7 +1328,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e13",
+            "id": "e15",
             "kind": "http",
             "method": "GET",
             "path": "/api/attachments/_aggregate",
@@ -1284,7 +1342,7 @@
           },
           {
             "afterMs": 5000,
-            "id": "e14",
+            "id": "e16",
             "kind": "timer"
           }
         ],
@@ -1434,7 +1492,7 @@
         }
       },
       "input": {
-        "id": "e11",
+        "id": "e13",
         "kind": "answer",
         "result": {
           "body": {
@@ -1619,7 +1677,7 @@
         }
       },
       "input": {
-        "id": "e13",
+        "id": "e15",
         "kind": "answer",
         "result": {
           "body": {
@@ -1652,7 +1710,7 @@
           {
             "accept": "text/plain",
             "digest": "sha256",
-            "id": "e15",
+            "id": "e17",
             "kind": "files.pick",
             "multiple": false
           }
@@ -1781,7 +1839,7 @@
               "Content-Type": "application/vnd.api+json",
               "Idempotency-Key": "00000000-0000-4000-8000-000000000004"
             },
-            "id": "e16",
+            "id": "e18",
             "kind": "http",
             "method": "POST",
             "path": "/modules/files/attachments",
@@ -1790,7 +1848,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e17",
+            "id": "e19",
             "kind": "timer"
           }
         ],
@@ -1904,7 +1962,7 @@
         }
       },
       "input": {
-        "id": "e15",
+        "id": "e17",
         "kind": "answer",
         "result": {
           "files": [
@@ -2039,7 +2097,7 @@
         }
       },
       "input": {
-        "id": "e16",
+        "id": "e18",
         "kind": "answer",
         "result": {
           "body": {
@@ -2048,7 +2106,6 @@
                 "state": "pending"
               },
               "id": "a1",
-              "type": "attachments",
               "meta": {
                 "upload": {
                   "headers": {
@@ -2060,7 +2117,8 @@
                   "method": "PUT",
                   "url": "https://files.example.com/b/a1?sig=2"
                 }
-              }
+              },
+              "type": "attachments"
             },
             "jsonapi": {
               "version": "1.1"
@@ -2080,7 +2138,7 @@
           {
             "accept": "text/plain",
             "digest": "sha256",
-            "id": "e18",
+            "id": "e20",
             "kind": "files.pick",
             "multiple": false
           }
@@ -2209,7 +2267,7 @@
               "Content-Type": "application/vnd.api+json",
               "Idempotency-Key": "00000000-0000-4000-8000-000000000005"
             },
-            "id": "e19",
+            "id": "e21",
             "kind": "http",
             "method": "POST",
             "path": "/modules/files/attachments",
@@ -2218,7 +2276,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e20",
+            "id": "e22",
             "kind": "timer"
           }
         ],
@@ -2332,7 +2390,7 @@
         }
       },
       "input": {
-        "id": "e18",
+        "id": "e20",
         "kind": "answer",
         "result": {
           "files": [
@@ -2467,7 +2525,7 @@
         }
       },
       "input": {
-        "id": "e19",
+        "id": "e21",
         "kind": "answer",
         "result": {
           "body": {
@@ -2476,7 +2534,6 @@
                 "state": "pending"
               },
               "id": "a1",
-              "type": "attachments",
               "meta": {
                 "upload": {
                   "headers": {
@@ -2488,7 +2545,8 @@
                   "method": "PUT",
                   "url": "https://elsewhere.example.com/b/a1"
                 }
-              }
+              },
+              "type": "attachments"
             },
             "jsonapi": {
               "version": "1.1"
@@ -2508,7 +2566,7 @@
           {
             "accept": "text/plain",
             "digest": "sha256",
-            "id": "e21",
+            "id": "e23",
             "kind": "files.pick",
             "multiple": false
           }
@@ -2637,7 +2695,7 @@
               "Content-Type": "application/vnd.api+json",
               "Idempotency-Key": "00000000-0000-4000-8000-000000000006"
             },
-            "id": "e22",
+            "id": "e24",
             "kind": "http",
             "method": "POST",
             "path": "/modules/files/attachments",
@@ -2646,7 +2704,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e23",
+            "id": "e25",
             "kind": "timer"
           }
         ],
@@ -2760,7 +2818,7 @@
         }
       },
       "input": {
-        "id": "e21",
+        "id": "e23",
         "kind": "answer",
         "result": {
           "files": [
@@ -2895,7 +2953,7 @@
         }
       },
       "input": {
-        "id": "e22",
+        "id": "e24",
         "kind": "answer",
         "result": {
           "body": {

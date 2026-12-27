@@ -315,6 +315,12 @@ fn has_binding(value: &Value) -> bool {
     }
 }
 
+/// Whether a prop names the split's own state entry, which is outside the grammar of an author's
+/// name (kn-dev spec p8/36 R22): `state_refs_broken` still wants the entry to exist.
+pub(crate) fn is_split_state(prop: &Value, value: &Value) -> bool {
+    prop.get("x-kn-state").is_some() && value == crate::controller::split::SPLIT
+}
+
 /// Whether one node breaks its component's contract: props, slots and events.
 pub(crate) fn contract_broken(node: &Value, entry: &Value) -> bool {
     let props = node.get("props").and_then(Value::as_object);
@@ -336,7 +342,9 @@ pub(crate) fn contract_broken(node: &Value, entry: &Value) -> bool {
             return true;
         };
         if binding_misplaced(prop, value)
-            || (!has_binding(value) && value_problem(prop, value).is_some())
+            || (!has_binding(value)
+                && !is_split_state(prop, value)
+                && value_problem(prop, value).is_some())
         {
             return true;
         }

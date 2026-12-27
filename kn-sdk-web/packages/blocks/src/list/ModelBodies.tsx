@@ -50,6 +50,7 @@ type Column = {
   readonly sortLevel?: number | null;
 };
 type Group = NonNullable<Extract<Body, { kind: 'table' }>['groups']>[number];
+type SplitRow = Extract<Body, { kind: 'split' }>['cards'][number];
 
 /** A model's failed read as the client's error, so `BlockError` draws it as it draws a read's. */
 export function apiErrorOf(error: RenderModelRecordListError | null | undefined): ApiError {
@@ -124,6 +125,51 @@ function Pages({ pager }: { readonly pager: Pager | undefined }): ReactNode {
   );
 }
 
+/** The groups the user closed: drawing, not the list's state. */
+function useCollapsed(): { readonly closed: (group: Group) => boolean; readonly toggle: (group: Group) => void } {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  return {
+    closed: (group) => collapsed.has(group.key ?? ''),
+    toggle: (group) =>
+      setCollapsed((current) => {
+        const next = new Set(current);
+        if (!next.delete(group.key ?? '')) next.add(group.key ?? '');
+        return next;
+      }),
+  };
+}
+
+/** A group's header: its label, true count and totals, and the button that closes it. */
+function GroupToggle({
+  group,
+  closed,
+  onToggle,
+}: {
+  readonly group: Group;
+  readonly closed: boolean;
+  readonly onToggle: () => void;
+}): ReactNode {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      data-testid={groupTestId(group.key)}
+      aria-expanded={!closed}
+      onClick={onToggle}
+      className="inline-flex items-center gap-2 rounded-sm font-medium text-fg text-sm"
+    >
+      <Icon name={closed ? 'chevron-right' : 'chevron-down'} className="size-3.5" />
+      <span>{group.label}</span>
+      {group.count === null ? null : <Badge>{t('blocks.list.groupCount', { count: group.count })}</Badge>}
+      {(group.sums ?? []).map((sum) => (
+        <span key={sum.label} className="text-muted-fg text-xs">
+          {t('blocks.list.groupSum', { field: sum.label, sum: sum.value })}
+        </span>
+      ))}
+    </button>
+  );
+}
+
 export interface TableBodyProps {
   readonly label: string;
   readonly columns: readonly Column[];
@@ -154,10 +200,9 @@ export function TableBody({
   selection,
   dispatch,
 }: TableBodyProps): ReactNode {
-  const t = useT();
   const grid = useSelectionGrid(selection, dispatch);
   const choosing = selection !== undefined;
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const { closed: isClosed, toggle } = useCollapsed();
   const hasActions = actionsLabel !== undefined;
   const width = columns.length + (hasActions ? 1 : 0) + (choosing ? 1 : 0);
   const levels = columns.filter((column) => column.sortLevel != null).length;
@@ -319,35 +364,11 @@ export function TableBody({
               ? rows.map(draw)
               : groups.map((group) => {
                   const id = group.key ?? '';
-                  const closed = collapsed.has(id);
+                  const closed = isClosed(group);
                   return [
                     <tr key={`group:${id}`} className="bg-muted/60">
                       <td colSpan={width} className={cn('border-border border-b px-3 py-1')}>
-                        <button
-                          type="button"
-                          data-testid={groupTestId(group.key)}
-                          aria-expanded={!closed}
-                          onClick={() =>
-                            setCollapsed((current) => {
-                              const next = new Set(current);
-                              if (closed) next.delete(id);
-                              else next.add(id);
-                              return next;
-                            })
-                          }
-                          className="inline-flex items-center gap-2 rounded-sm font-medium text-fg text-sm"
-                        >
-                          <Icon name={closed ? 'chevron-right' : 'chevron-down'} className="size-3.5" />
-                          <span>{group.label}</span>
-                          {group.count === null ? null : (
-                            <Badge>{t('blocks.list.groupCount', { count: group.count })}</Badge>
-                          )}
-                          {(group.sums ?? []).map((sum) => (
-                            <span key={sum.label} className="text-muted-fg text-xs">
-                              {t('blocks.list.groupSum', { field: sum.label, sum: sum.value })}
-                            </span>
-                          ))}
-                        </button>
+                        <GroupToggle group={group} closed={closed} onToggle={() => toggle(group)} />
                       </td>
                     </tr>,
                     ...(closed
@@ -361,6 +382,90 @@ export function TableBody({
           </TableRows>
         </Table>
       </div>
+      <Pages pager={pager} />
+    </div>
+  );
+}
+
+/**
+ * The split list's rows (kn-dev spec p8/36 R23, R24): one button a row, two lines, the chosen one
+ * pressed. `open {key}` puts the record in the pane beside the list.
+ */
+export function SplitBody({
+  body,
+  pager,
+  dispatch,
+}: {
+  readonly body: Extract<Body, { kind: 'split' }>;
+  readonly pager: Pager | undefined;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  const { closed, toggle } = useCollapsed();
+  const places = new Map(body.cards.map((row, index) => [row.key, { row, index }] as const));
+  const draw = ({ row, index }: { readonly row: SplitRow; readonly index: number }): ReactNode => (
+    <li key={row.key} data-record-key={row.key} className="border-border border-b last:border-b-0">
+      <button
+        type="button"
+        data-testid={`split-row-${index}`}
+        aria-pressed={row.selected}
+        onClick={() => dispatch('open', { key: row.key })}
+        className={cn(
+          'flex min-h-11 w-full flex-col gap-0.5 border-transparent border-s-2 px-3 py-2 text-start hover:bg-muted/60',
+          row.selected && 'border-primary bg-primary/10 hover:bg-primary/10',
+        )}
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="min-w-0 truncate font-medium text-fg text-sm">{row.title}</span>
+          {row.badge === undefined ? null : (
+            <span data-testid={`split-row-badge-${index}`} className="shrink-0">
+              <DisplayValue value={row.badge} interactive={false} />
+            </span>
+          )}
+        </span>
+        {row.fields.length === 0 ? null : (
+          <span className="flex w-full min-w-0 gap-3 text-muted-fg text-xs">
+            {row.fields.map((field) => (
+              <span key={field.label} title={field.label} className="min-w-0 truncate">
+                <span className="sr-only">{field.label} </span>
+                <DisplayValue value={field.value} interactive={false} />
+              </span>
+            ))}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+  const rows = 'm-0 flex list-none flex-col rounded-md border border-border bg-surface p-0';
+  return (
+    <div
+      data-testid="split-list"
+      aria-busy={body.fetching ? 'true' : undefined}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      {body.groupNotice === undefined ? null : (
+        <p data-testid="group-totals-unavailable" className="m-0 text-muted-fg text-sm">
+          {body.groupNotice}
+        </p>
+      )}
+      {body.groups === undefined ? (
+        <ul aria-label={body.label} className={rows}>
+          {[...places.values()].map(draw)}
+        </ul>
+      ) : (
+        body.groups.map((group) => (
+          <div key={group.key ?? ''} className="flex flex-col gap-1">
+            <GroupToggle group={group} closed={closed(group)} onToggle={() => toggle(group)} />
+            {closed(group) ? null : (
+              <ul aria-label={group.label} className={rows}>
+                {group.rows.flatMap((key) => {
+                  const place = places.get(key);
+                  return place === undefined ? [] : [draw(place)];
+                })}
+              </ul>
+            )}
+          </div>
+        ))
+      )}
       <Pages pager={pager} />
     </div>
   );

@@ -1,5 +1,6 @@
 import type { ComponentDescriptor, ComponentDescriptorProp } from '@kn/sdk';
 import { VALUE_FORMAT } from './format-prop.ts';
+import { ROUTE, ROUTE_PARAMS, TEXT } from './layout-shared.ts';
 
 const NUMERIC: ComponentDescriptorProp = { type: ['number', 'string', 'null'], maxLength: 100, 'x-kn-bindable': true };
 
@@ -11,7 +12,7 @@ export const statDescriptor: ComponentDescriptor = {
     'A KPI tile: a label, a value and its change against a comparison, as a percent or an amount, with an arrow and text, never colour alone.',
   category: 'data',
   icon: 'gauge',
-  version: '1.4.0',
+  version: '1.5.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple', 'watch'],
@@ -59,6 +60,22 @@ export const statDescriptor: ComponentDescriptor = {
         description: 'Which change is shown as good.',
         'x-kn-order': 6,
       },
+      variant: {
+        type: 'string',
+        title: 'Look',
+        enum: ['tile', 'plain'],
+        default: 'tile',
+        description: 'plain: no border, background or padding, for a row of stats in a grid.',
+        'x-kn-order': 7,
+      },
+      caption: { ...TEXT, title: 'Caption', description: 'One line under the value.', 'x-kn-order': 8 },
+      route: {
+        ...ROUTE,
+        title: 'Route',
+        description: 'The label links here; a route the caller may not open draws no link.',
+        'x-kn-order': 9,
+      },
+      params: { ...ROUTE_PARAMS, title: 'Route parameters', 'x-kn-order': 10 },
     },
   },
   events: [],
@@ -66,11 +83,13 @@ export const statDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'kn-stat',
     parts: [
+      { id: 'kn-stat-caption', description: 'The line under the value.' },
       {
         id: 'kn-stat-delta',
         description: 'The delta: data-trend up, down or flat; data-tone positive, negative or neutral.',
       },
       { id: 'kn-stat-delta-loading', description: 'The placeholder while the comparison reads.' },
+      { id: 'kn-stat-label', description: 'The label: the one link, with a route.' },
       { id: 'kn-stat-not-a-number', description: 'The value is not a number.' },
       { id: 'kn-stat-value', description: 'The formatted value.' },
     ],
@@ -79,6 +98,6 @@ export const statDescriptor: ComponentDescriptor = {
     pattern: 'region',
     keyboard: [],
     notes:
-      "The tile's accessible name reads its label, value and delta in that order. The trend has an arrow glyph and text.",
+      "The tile's accessible name reads its label, value, delta and caption in that order. The trend has an arrow glyph and text.",
   },
 };

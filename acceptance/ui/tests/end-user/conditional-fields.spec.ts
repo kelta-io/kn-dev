@@ -2,6 +2,7 @@
 import { api, expect, test } from '../../support/ui';
 import { RecordFormPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
+import { dropView, formView, viewPath } from '../../support/tree';
 
 const FIELDS = [
   { name: 'country', displayName: 'Country', type: 'STRING' },
@@ -58,5 +59,28 @@ test.describe('P8.13 conditional fields in forms', forSlice('p8/13'), () => {
     const stored = await api(request, 'GET', `/api/${collection.name}/${id}`);
     expect(stored.status).toBe(200);
     expect((stored.body.data as { attributes: Record<string, unknown> }).attributes).toMatchObject({ country: 'GB', ssn: null });
+  });
+});
+
+test.describe('P8.36 a warning beside the form', forSlice('p8/36'), () => {
+  test('an alert in the rail follows a live value', async ({ page, data }) => {
+    const deals = await data.defineCollection({ displayField: 'name', fields: [
+      { name: 'name', displayName: 'Name', type: 'STRING', required: true },
+      { name: 'discount', displayName: 'Discount', type: 'INTEGER' },
+    ] }, ACCESS);
+    const view = await formView(page.request, deals.name, {}, { rail: [{
+      kind: 'component', id: 'warning', type: 'kn.alert', componentVersion: '1.0.0',
+      props: { title: 'This discount needs a second look', tone: 'warning' }, slots: {}, events: {}, visibleWhen: 'discount > 10',
+    }] });
+    try {
+      await page.goto(viewPath(view));
+      const warning = page.getByText('This discount needs a second look');
+      await expect(page.getByTestId('field-discount')).toBeVisible();
+      await expect(warning).toHaveCount(0);
+      await page.getByTestId('field-discount').fill('12');
+      await expect(warning).toBeVisible();
+      await page.getByTestId('field-discount').fill('5');
+      await expect(warning).toHaveCount(0);
+    } finally { await dropView(page.request, view); }
   });
 });

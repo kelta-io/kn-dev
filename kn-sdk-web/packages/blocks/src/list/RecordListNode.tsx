@@ -39,7 +39,7 @@ import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { ColumnChooserPanel } from './ColumnChooser.tsx';
 import { FilterBuilderPanel } from './FilterBuilder.tsx';
 import { ListModeMenu } from './ListModePicker.tsx';
-import { apiErrorOf, CalendarBody, GalleryBody, KanbanBody, type Pager, TableBody } from './ModelBodies.tsx';
+import { apiErrorOf, CalendarBody, GalleryBody, KanbanBody, type Pager, SplitBody, TableBody } from './ModelBodies.tsx';
 import { BulkBar, BulkConfirm, BulkJob, ExportMenu, SelectionAnnouncer } from './Selection.tsx';
 import { isListMode } from './state.ts';
 import { ViewSelector } from './ViewSelector.tsx';
@@ -388,6 +388,8 @@ function ViewBody({
       );
     case 'gallery':
       return <GalleryBody body={body} pager={pager(model, dispatch, body.pagination)} />;
+    case 'split':
+      return <SplitBody body={body} pager={pager(model, dispatch, body.pagination)} dispatch={dispatch} />;
     case 'table':
       return (
         <TableBody
@@ -563,7 +565,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
                 </NativeSelect>
               </div>
             ) : null}
-            <DensityPicker />
+            {mode === 'split' ? null : <DensityPicker />}
             {mode === undefined || !isListMode(mode) ? null : (
               <ListModeMenu
                 value={mode}

@@ -13,7 +13,8 @@ const NOW: &str = "2026-03-31T12:00:00Z";
 /// Each block's props, of any type.
 fn props(key: &str) -> Value {
     let names: &[&str] = match key {
-        "kn.record-form" => &["collection", "id", "routes"],
+        "kn.record-form" => &["collection", "id", "routes", "summaryFields"],
+        "kn.alert" => &["title", "tone"],
         "kn.related-list" => &[
             "collection",
             "field",
@@ -53,7 +54,8 @@ fn entry(key: &str, slots: &[&str]) -> Value {
 
 pub(crate) fn catalog() -> Value {
     json!([
-        entry("kn.record-form", &["sections", "lines"]),
+        entry("kn.record-form", &["sections", "lines", "rail"]),
+        entry("kn.alert", &[]),
         entry("kn.related-list", &[]),
         entry("kn.wizard", &["steps"]),
         entry("kn.wizard-step", &["children"]),
@@ -70,6 +72,9 @@ pub(crate) fn manifest(lines: bool) -> Value {
             "blocks.form.lines.limit": "At most {count} lines",
             "blocks.form.lines.notChecked": "Not checked",
             "blocks.form.lines.savedEarlier": "An earlier save went through",
+            "blocks.form.summary.title": "Summary",
+            "blocks.form.summary.onSave": "Set when saved",
+            "blocks.detail.rail": "Related information",
             "blocks.related.count": "{count} rows"
         },
         "routes": [
@@ -279,6 +284,85 @@ pub(crate) fn open_wizard(edit: &Value) -> Page {
     page
 }
 
+/// The caller may not read an order's `secret`.
+fn summary_manifest() -> Value {
+    let mut manifest = manifest(true);
+    manifest["principal"]["permissions"]["fieldPermissions"] =
+        json!({"orders": {"secret": "HIDDEN"}});
+    manifest
+}
+
+/// A form with a summary, an alert in its rail and one grid (kn-dev spec p8/36 R42–R44).
+pub(crate) fn open_summary() -> Page {
+    let mut server = server(&edit());
+    let schema = &mut server
+        .get_mut("GET /api/collection-definitions/orders")
+        .expect("orders")
+        .1["data"]["attributes"];
+    schema["fields"] = json!([
+        {"name": "number", "type": "STRING", "displayName": "Number", "required": true},
+        {"name": "discount", "type": "INTEGER", "displayName": "Discount"},
+        {"name": "net", "type": "INTEGER", "displayName": "Net", "computed": true,
+            "readOnly": true},
+        {"name": "secret", "type": "STRING", "displayName": "Secret"}
+    ]);
+    let mut form = json!({"id": "form", "kind": "component", "type": "kn.record-form",
+    "componentVersion": "1.0.0", "props": form_props(), "events": {}, "slots": {
+        "rail": [{"id": "alert", "kind": "component", "type": "kn.alert",
+            "componentVersion": "1.0.0", "props": {"title": "Needs a second look",
+            "tone": "warning"}, "slots": {}, "events": {}, "visibleWhen": "discount > 10"}],
+        "lines": [{"id": "list", "kind": "component", "type": "kn.related-list",
+            "componentVersion": "1.0.0", "slots": {}, "events": {}, "props": {
+            "collection": "lines", "field": "order", "title": "Lines",
+            "columns": ["product", "qty"]}}]
+    }});
+    form["props"]["summaryFields"] = json!(["number", "discount", "net", "secret"]);
+    let grid = edit();
+    for (name, value) in grid.as_object().expect("edit") {
+        form["slots"]["lines"][0]["props"][name] = value.clone();
+    }
+    let mut page = page(server, summary_manifest());
+    page.send(json!({"kind": "open", "sizeClass": "regular",
+        "target": {"definition": {"schemaVersion": 1, "nodes": [form], "sources": {}, "state": {},
+            "actions": {}}, "name": "orders.new", "area": "app"}}));
+    page
+}
+
+/// R43, R44: live values, the server's own field, the grid's totals; a field the caller may not
+/// read is left out; the rail's alert follows a live value.
+#[test]
+fn summary_follows_the_form() {
+    let mut page = open_summary();
+    let card = |page: &Page| form(page)["summaryCard"].clone();
+    let labels: Vec<Value> = card(&page)["fields"]
+        .as_array()
+        .expect("fields")
+        .iter()
+        .map(|field| field["label"].clone())
+        .collect();
+    assert_eq!(labels, ["Number", "Discount", "Net"]);
+    assert_eq!(card(&page)["fields"][2]["value"]["text"], "Set when saved");
+    assert_ne!(form(&page)["rail"], json!(true));
+    number(&mut page, "A-1");
+    page.event(
+        "kn.record-form",
+        "change",
+        json!({"field": "discount", "value": "12"}),
+    );
+    add_line(&mut page, None, "Bolt", "2");
+    add_line(&mut page, None, "Nut", "3");
+    let shown = card(&page);
+    assert_eq!(shown["fields"][0]["value"]["text"], "A-1");
+    assert!(
+        shown["fields"][1]["value"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("12"))
+    );
+    assert_eq!(shown["totals"][0]["title"], "Lines");
+    assert_eq!(shown["totals"][0]["count"], "2 rows");
+    assert_eq!(form(&page)["rail"], json!(true));
+}
+
 /// `KN_WRITE_LINES_FIXTURES=1` writes the inputs of `render/models/kn.record-form.lines*.json`
 /// from these runs; `KN_WRITE_CORE_FIXTURES=1 KN_FIXTURE=record-form.lines` then records what
 /// the core does.
@@ -289,6 +373,25 @@ fn write_fixtures() {
     }
     let mut optional = edit();
     optional.as_object_mut().expect("edit").remove("minRows");
+
+    let mut page = open_summary();
+    number(&mut page, "A-1");
+    page.event(
+        "kn.record-form",
+        "change",
+        json!({"field": "discount", "value": "12"}),
+    );
+    add_line(&mut page, None, "Bolt", "2");
+    page.event(
+        "kn.record-form",
+        "change",
+        json!({"field": "discount", "value": "5"}),
+    );
+    write(
+        "summary",
+        "A form's side column (kn-dev spec p8/36 R42-R44): the summary fields with their live values, a server-only one as set when saved, then the draft grid's totals; an alert in the rail follows a live value.",
+        &page,
+    );
 
     let mut page = open(&edit());
     number(&mut page, "A-1");
@@ -395,8 +498,13 @@ fn write(name: &str, description: &str, page: &Page) {
         .iter()
         .map(|input| json!({"input": input, "expect": {}}))
         .collect();
+    let manifest = if name == "summary" {
+        summary_manifest()
+    } else {
+        manifest(true)
+    };
     let file = json!({"description": description, "runners": ["core"], "context": context(),
-        "manifest": manifest(true), "catalog": catalog(), "steps": steps});
+        "manifest": manifest, "catalog": catalog(), "steps": steps});
     let text = serde_json::to_string_pretty(&file).expect("json");
     std::fs::write(path, format!("{text}\n")).expect("written");
 }

@@ -5,10 +5,11 @@ import { MODES } from './list-shared.ts';
 export const listModePickerDescriptor: ComponentDescriptor = {
   key: 'kn.list-mode-picker',
   displayName: 'List mode picker',
-  description: "A menu of a list's modes: the table, the board, the calendar and the gallery. Controlled.",
+  description:
+    "A menu of a list's modes: the table, the split list, the board, the calendar and the gallery. Controlled.",
   category: 'data',
   icon: 'layout-grid',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -49,7 +50,7 @@ export const listModePickerDescriptor: ComponentDescriptor = {
     parts: [
       {
         id: 'mode-{name}',
-        description: 'A mode in the menu: table, kanban, calendar or gallery.',
+        description: 'A mode in the menu: table, split, kanban, calendar or gallery.',
       },
     ],
   },

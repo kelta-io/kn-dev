@@ -110,6 +110,9 @@ for (const id of VISUAL) {
       const ids = await storyIds(page);
       test.skip(!ids.includes(id), `no story ${id} yet`);
       await open(page, id, theme);
+      // A story taller than the window would be shot with its sticky bar over the content.
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.setViewportSize({ width: 1024, height: Math.max(768, height) });
       await expect(page.locator('#root')).toHaveScreenshot(`${id}-${theme}.png`);
     });
   }

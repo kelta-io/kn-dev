@@ -80,6 +80,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/formulas.spec.ts` | `core.formula.formula-fields`, `core.metadata.extended-field-types` |
 | `tests/field-protection.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
+| `tests/list-views.spec.ts` | `core.ui-meta.list-views` |
 | `tests/validation-rules.spec.ts` | `core.metadata.validation-rules`, `core.formula.prior-value` |
 | `tests/seal-rules.spec.ts` | `core.metadata.seal-rules` |
 | `tests/lifecycles.spec.ts` | `core.metadata.lifecycles` |
@@ -948,6 +949,9 @@ KN_PHASE=2 npx playwright test tests/jsonapi-conformance.spec.ts                
 ```
 
 ### Slice p2/15 (spec approved)
+
+`tests/list-views.spec.ts` and one case of `tests/picklists.spec.ts` are kn-dev spec p8/36's (`forSlice('p8/36')`): the split mode
+needs no field, and a picklist sorts by option order.
 
 `tests/picklists.spec.ts` adds nine black-box cases gated with `forSlice('p2/15')`.
 Typecheck/list validation only; not run against an implemented stack. Member/isolation case

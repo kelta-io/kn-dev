@@ -9,7 +9,7 @@ export const recordPagerDescriptor: ComponentDescriptor = {
     "Previous and Next over the record list of the view that writes the same state entry, in that list's own order (its view, filters, sort and page size), with the position. j and k do the same while focus is in the split view.",
   category: 'navigation',
   icon: 'arrow-right',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -36,6 +36,10 @@ export const recordPagerDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'kn-record-pager',
     parts: [
+      {
+        id: 'kn-record-pager-full-page',
+        description: "In a split list: the link to the record's own page.",
+      },
       { id: 'kn-record-pager-next', description: 'The record after, in the list order.' },
       { id: 'kn-record-pager-position', description: '"12 of 57", or why there is no order.' },
       { id: 'kn-record-pager-previous', description: 'The record before, in the list order.' },

@@ -24,6 +24,10 @@ describeDescriptors({
       selectable: "The selection column, bar and job panel are the shared core's list (kn-dev spec p8/26 R1).",
       limit: "The home section's first rows and its View all link are the shared core's list (kn-dev spec p8/27 R3).",
     },
+    'kn.record-form': {
+      summaryFields: "The side column's summary is the shared core's form (kn-dev spec p8/36 R42).",
+      rail: "The side column's own children are the shared core's form (kn-dev spec p8/36 R42).",
+    },
   },
   codeOnly: {
     'kn.json-schema-form': {

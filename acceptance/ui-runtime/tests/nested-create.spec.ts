@@ -1,8 +1,8 @@
 /** Draft P8.32 nested create: a parent and its lines saved in one request (specs/p8/32-nested-create.md, R4a-R18). No mocked replies. */
 import type { APIRequestContext, Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
-import { api, attributes, expect, object, signIn, test, type Json } from '../support/runtime';
-import { Owned, makeRecord, shellPath, update } from '../support/routing';
+import { api, attributes, definition, expect, object, path, signIn, test, type Json } from '../support/runtime';
+import { Owned, makeRecord, makeView, shellPath, update } from '../support/routing';
 
 /**
  * An order (`subject`, one record) and its lines: `parent` points at the order, `under` at a line
@@ -180,5 +180,47 @@ test.describe('P8.32 nested create', forSlice('p8/32'), () => {
     expect(orders).toHaveLength(1);
     expect(attributes({ data: orders[0] }).subject).toBe('Retried order');
     expect(await bySubject(request, family.child.collection, 'Retried line')).toHaveLength(1);
+  });
+});
+
+test.describe('P8.36 the summary of an order with lines', forSlice('p8/36'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  // R43: the card repeats the draft grid's totals, live.
+  test('the summary repeats the line totals', async ({ page, request }) => {
+    const parent = await makeRecord(request, owned);
+    const child = await makeRecord(request, owned);
+    for (const [attributes, target] of [
+      [{ name: 'parent', displayName: 'Parent', fieldType: 'LOOKUP' }, parent.collectionId],
+      [{ name: 'qty', displayName: 'Quantity', fieldType: 'INTEGER' }, undefined],
+    ] as const) {
+      const made = await api(request, 'POST', '/api/fields', { data: { type: 'fields', attributes, relationships: {
+        collectionId: { data: { type: 'collections', id: child.collectionId } },
+        ...(target === undefined ? {} : { referenceCollectionId: { data: { type: 'collections', id: target } } }) } } }, { timeout: 30_000 });
+      expect(made.status, JSON.stringify(made.body)).toBe(201);
+    }
+    const component = (id: string, type: string, componentVersion: string, props: Json, slots: Json = {}): Json =>
+      ({ kind: 'component', id, type, componentVersion, props, slots, events: {} });
+    const view = await makeView(request, owned, definition([component('form', 'kn.record-form', '1.7.0',
+      { collection: parent.collection, routes: { list: 'core.app.records', detail: 'core.app.record' }, summaryFields: ['subject'] },
+      { lines: [component('lines', 'kn.related-list', '1.0.0', { collection: child.collection, field: 'parent', title: 'Lines',
+        columns: ['subject', 'qty'], create: true, delete: true, totals: [{ measure: 'sum', field: 'qty' }, { measure: 'count' }] })] })]));
+    await signIn(page);
+    await page.goto(path(view.name));
+    const card = page.getByTestId('form-summary-card');
+    await orderSubject(page).fill('Summed order');
+    await expect(card.getByTestId('form-summary-subject')).toContainText('Summed order');
+    for (const [index, qty] of [[0, '2'], [1, '3']] as const) {
+      await page.getByTestId('related-add').click();
+      const line = page.getByTestId(`related-row-${index}`);
+      await line.getByTestId('field-subject').fill(`Line ${index}`);
+      await line.getByTestId('field-qty').fill(qty);
+      await page.getByTestId(`related-save-${index}`).click();
+    }
+    await expect(card).toContainText('Lines');
+    await expect(card).toContainText('2 rows');
+    await expect(card.getByTestId('form-summary-totals')).toContainText('5');
   });
 });

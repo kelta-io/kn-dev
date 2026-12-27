@@ -21,6 +21,7 @@ pub(crate) const ACCORDION: &str = "kn.accordion";
 pub(crate) const ACCORDION_ITEM: &str = "kn.accordion-item";
 pub(crate) const ALERT: &str = "kn.alert";
 pub(crate) const CARD: &str = "kn.card";
+pub(crate) const STAT: &str = "kn.stat";
 pub(crate) const PROGRESS: &str = "kn.progress";
 
 const LAYOUT_COLLAPSED: &str = "ui.layout.collapsed";
@@ -532,26 +533,24 @@ pub(crate) fn dismissed_with(stored: &Value, key: &str, at: &Value) -> Value {
 
 // ---- card ----
 
-pub(crate) fn card_model(env: &Env<'_>, props: &Map<String, Value>) -> Value {
+/// The one link of a block with `route` and `params`; null when the caller may not open it.
+fn route_link(env: &Env<'_>, props: &Map<String, Value>) -> Value {
     let params = props
         .get("params")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    crate::models::record_list::link(env, props.get("route").and_then(Value::as_str), params)
+}
+
+pub(crate) fn card_model(env: &Env<'_>, props: &Map<String, Value>) -> Value {
     let level = props
         .get("headingLevel")
         .and_then(Value::as_u64)
         .filter(|level| (2..=6).contains(level))
         .unwrap_or(3);
     object([
-        (
-            "link",
-            crate::models::record_list::link(
-                env,
-                props.get("route").and_then(Value::as_str),
-                params,
-            ),
-        ),
+        ("link", route_link(env, props)),
         ("headingLevel", Value::from(level)),
     ])
 }
@@ -705,6 +704,9 @@ pub(crate) fn model(
         ACCORDION_ITEM => item_model(controller, env, node, props),
         ALERT => alert_model(controller, env, node, props),
         CARD => card_model(env, props),
+        // Kn-dev spec p8/36 R36: a stat with a route links as a card does; the rest of its model
+        // is `models/stat.rs`.
+        STAT if props.contains_key("route") => object([("link", route_link(env, props))]),
         PROGRESS => progress_view(props, env, env.time_zone, env.locale),
         _ => return None,
     })
@@ -729,7 +731,7 @@ pub(crate) fn event(
         }
         ACCORDION_ITEM => item_event(controller, io, env, node, name),
         ALERT => alert_event(controller, io, env, node, props, name),
-        CARD => card_event(io, env, props, name),
+        CARD | STAT => card_event(io, env, props, name),
         _ => false,
     }
 }

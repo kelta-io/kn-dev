@@ -1382,6 +1382,20 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
             "seriesBy splits exactly one measure",
         );
     }
+    // Kn-dev spec p8/36 R39: only bars lie down.
+    if descriptor.key == "kn.chart"
+        && props.get("orientation").and_then(Value::as_str) == Some("horizontal")
+        && props
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != "bar")
+    {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            child(at, "orientation"),
+            "Only a bar chart is horizontal",
+        );
+    }
     media_rules(&descriptor.key, props, at, walk);
     if descriptor.key == crate::interval_tree::INTERVAL_TREE {
         crate::interval_tree::check(props, at, walk);

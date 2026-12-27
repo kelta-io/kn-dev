@@ -205,6 +205,20 @@ export async function dropView(request: APIRequestContext, view: TreeView | null
   expect([204, 404], 'owned view cleanup').toContain(removed.status);
 }
 
+/** A published view of one create form (`kn.record-form`) with `props` and `slots` added; `dropView` removes it. */
+export async function formView(request: APIRequestContext, collection: string, props: Record<string, unknown> = {}, slots: Record<string, unknown> = {}): Promise<TreeView> {
+  const name = `acc.form-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const made = await api(request, 'POST', '/api/ui-views', { data: { type: 'ui-views', attributes: {
+    name, displayName: 'Acceptance form', active: true, published: true, requiredPermission: null,
+    definition: { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [{
+      kind: 'component', id: 'form', type: 'kn.record-form', componentVersion: '1.7.0',
+      props: { collection, routes: { list: 'core.app.records', detail: 'core.app.record' }, ...props }, slots, events: {},
+    }] },
+  } } });
+  expect(made.status, `form view: ${made.text.slice(0, 300)}`).toBe(201);
+  return { id: String((made.body.data as { id: unknown }).id), name };
+}
+
 export function viewPath(view: TreeView): string {
   return tenantPath(`/app/views/${encodeURIComponent(view.name)}`);
 }

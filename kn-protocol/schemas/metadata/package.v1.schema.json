@@ -5094,6 +5094,17 @@
                 "type": "string",
                 "x-kn-order": 12
               },
+              "orientation": {
+                "default": "vertical",
+                "description": "Bars only: horizontal draws each label at the start of its bar and its value at the end, with no value axis.",
+                "enum": [
+                  "vertical",
+                  "horizontal"
+                ],
+                "title": "Orientation",
+                "type": "string",
+                "x-kn-order": 17
+              },
               "points": {
                 "description": "When set, each row is one series and its points are at this path.",
                 "items": {
@@ -5146,7 +5157,7 @@
                 "x-kn-order": 8
               },
               "seriesLabel": {
-                "description": "The path to a series' display text.",
+                "description": "The path to a series' display text. Default: the group's own label.",
                 "items": {
                   "type": [
                     "string",
@@ -5198,7 +5209,7 @@
                 "x-kn-order": 4
               },
               "xLabel": {
-                "description": "The path to the x value's display text.",
+                "description": "The path to the x value's display text. Default: the group's own label when the x value is a group key.",
                 "items": {
                   "type": [
                     "string",
@@ -5210,6 +5221,17 @@
                 "title": "X label",
                 "type": "array",
                 "x-kn-order": 5
+              },
+              "xOrder": {
+                "default": "source",
+                "description": "options: x values follow the picklist's option order, then unknown values, then none. Nothing changes for a field that is not a picklist.",
+                "enum": [
+                  "source",
+                  "options"
+                ],
+                "title": "X order",
+                "type": "string",
+                "x-kn-order": 18
               },
               "xType": {
                 "default": "category",
@@ -5290,7 +5312,7 @@
             ],
             "root": "kn-chart"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -11720,7 +11742,7 @@
             "module": "@kn/blocks",
             "name": "ListModePicker"
           },
-          "description": "A menu of a list's modes: the table, the board, the calendar and the gallery. Controlled.",
+          "description": "A menu of a list's modes: the table, the split list, the board, the calendar and the gallery. Controlled.",
           "displayName": "List mode picker",
           "events": [
             {
@@ -11731,6 +11753,7 @@
                   "calendar",
                   "gallery",
                   "kanban",
+                  "split",
                   "table"
                 ]
               }
@@ -11749,6 +11772,7 @@
                     "calendar",
                     "gallery",
                     "kanban",
+                    "split",
                     "table"
                   ]
                 },
@@ -11764,6 +11788,7 @@
                   "calendar",
                   "gallery",
                   "kanban",
+                  "split",
                   "table"
                 ],
                 "title": "Mode",
@@ -11777,13 +11802,13 @@
           "testIds": {
             "parts": [
               {
-                "description": "A mode in the menu: table, kanban, calendar or gallery.",
+                "description": "A mode in the menu: table, split, kanban, calendar or gallery.",
                 "id": "mode-{name}"
               }
             ],
             "root": "mode-switcher"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -14872,7 +14897,15 @@
                 "id": "record-activity"
               },
               {
-                "description": "Pending approval, with a lock icon while the approval locks updates.",
+                "description": "The approval strip under the header while a request is pending: the step, who asked, when and why.",
+                "id": "record-approval"
+              },
+              {
+                "description": "A decision's button; `data-key` names its record action.",
+                "id": "record-approval-action"
+              },
+              {
+                "description": "Outside a view, the pending approval's badge in place of the strip.",
                 "id": "record-approval-badge"
               },
               {
@@ -14898,7 +14931,7 @@
             ],
             "root": "record-detail"
           },
-          "version": "1.6.0"
+          "version": "1.7.0"
         },
         {
           "a11y": {
@@ -15384,6 +15417,17 @@
                 "title": "Slot assignments",
                 "type": "boolean",
                 "x-kn-order": 4
+              },
+              "summaryFields": {
+                "description": "Up to eight fields whose live values a summary card repeats beside the form, then each draft grid's totals. Beside the fields where there is room, under them otherwise.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Summary fields",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 6
               }
             },
             "required": [
@@ -15403,6 +15447,11 @@
               "description": "Draft grids under the fields: related lists whose rows are saved with the new record in one request. A form that edits draws none.",
               "multiple": true,
               "name": "lines"
+            },
+            {
+              "description": "A side column beside the fields, under the summary card; under the fields where there is no room. A block's `visibleWhen` reads the form's live values.",
+              "multiple": true,
+              "name": "rail"
             },
             {
               "description": "Replaces the flat fields: record sections holding record controls.",
@@ -15430,13 +15479,25 @@
                 "id": "form-fields"
               },
               {
+                "description": "The side column: the summary card, then the rail.",
+                "id": "form-rail"
+              },
+              {
+                "description": "The summary card.",
+                "id": "form-summary-card"
+              },
+              {
+                "description": "A summary field's live value.",
+                "id": "form-summary-{field}"
+              },
+              {
                 "description": "Saves the record.",
                 "id": "save-button"
               }
             ],
             "root": "record-form"
           },
-          "version": "1.6.0"
+          "version": "1.7.0"
         },
         {
           "a11y": {
@@ -15981,7 +16042,7 @@
               },
               "views": {
                 "default": false,
-                "description": "Turns on saved views, the filter builder (in place of `filters`), multi-sort, the column chooser, grouping and the board, calendar and gallery modes, with the state in the URL; default false.",
+                "description": "Turns on saved views, the filter builder (in place of `filters`), multi-sort, the column chooser, grouping and the split, board, calendar and gallery modes, with the state in the URL; default false.",
                 "title": "Saved views and modes",
                 "type": "boolean",
                 "x-kn-order": 9
@@ -16278,6 +16339,18 @@
                 "id": "select-row-{index}"
               },
               {
+                "description": "With `views`: the rows of the split mode, beside the chosen record (kn-dev spec p8/36 R23).",
+                "id": "split-list"
+              },
+              {
+                "description": "A split row's stage.",
+                "id": "split-row-badge-{index}"
+              },
+              {
+                "description": "A row of the split mode; it shows its record in the pane.",
+                "id": "split-row-{index}"
+              },
+              {
                 "description": "With `views`: the current view's menu, when the caller may change it.",
                 "id": "view-actions"
               },
@@ -16320,7 +16393,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.13.0"
+          "version": "1.14.0"
         },
         {
           "a11y": {
@@ -16536,6 +16609,10 @@
           "testIds": {
             "parts": [
               {
+                "description": "In a split list: the link to the record's own page.",
+                "id": "kn-record-pager-full-page"
+              },
+              {
                 "description": "The record after, in the list order.",
                 "id": "kn-record-pager-next"
               },
@@ -16550,7 +16627,7 @@
             ],
             "root": "kn-record-pager"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -19289,7 +19366,7 @@
         {
           "a11y": {
             "keyboard": [],
-            "notes": "The tile's accessible name reads its label, value and delta in that order. The trend has an arrow glyph and text.",
+            "notes": "The tile's accessible name reads its label, value, delta and caption in that order. The trend has an arrow glyph and text.",
             "pattern": "region"
           },
           "category": "data",
@@ -19308,6 +19385,14 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "caption": {
+                "description": "One line under the value.",
+                "maxLength": 500,
+                "title": "Caption",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 8
+              },
               "compare": {
                 "description": "The comparison value. Its failure hides only the delta.",
                 "maxLength": 100,
@@ -19484,6 +19569,27 @@
                 "x-kn-inline": true,
                 "x-kn-order": 0
               },
+              "params": {
+                "additionalProperties": {
+                  "type": "string",
+                  "x-kn-bindable": true
+                },
+                "title": "Route parameters",
+                "type": "object",
+                "x-kn-order": 10
+              },
+              "route": {
+                "description": "The label links here; a route the caller may not open draws no link.",
+                "title": "Route",
+                "type": "string",
+                "x-kn-order": 9,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
               "value": {
                 "description": "A number, a decimal string or null: usually a source binding.",
                 "maxLength": 100,
@@ -19495,6 +19601,17 @@
                 ],
                 "x-kn-bindable": true,
                 "x-kn-order": 1
+              },
+              "variant": {
+                "default": "tile",
+                "description": "plain: no border, background or padding, for a row of stats in a grid.",
+                "enum": [
+                  "tile",
+                  "plain"
+                ],
+                "title": "Look",
+                "type": "string",
+                "x-kn-order": 7
               }
             },
             "required": [
@@ -19513,12 +19630,20 @@
           "testIds": {
             "parts": [
               {
+                "description": "The line under the value.",
+                "id": "kn-stat-caption"
+              },
+              {
                 "description": "The delta: data-trend up, down or flat; data-tone positive, negative or neutral.",
                 "id": "kn-stat-delta"
               },
               {
                 "description": "The placeholder while the comparison reads.",
                 "id": "kn-stat-delta-loading"
+              },
+              {
+                "description": "The label: the one link, with a route.",
+                "id": "kn-stat-label"
               },
               {
                 "description": "The value is not a number.",
@@ -19531,7 +19656,7 @@
             ],
             "root": "kn-stat"
           },
-          "version": "1.4.0"
+          "version": "1.5.0"
         },
         {
           "a11y": {
@@ -47133,7 +47258,8 @@
             "table",
             "kanban",
             "calendar",
-            "gallery"
+            "gallery",
+            "split"
           ],
           "name": "mode",
           "required": true,
@@ -89117,7 +89243,7 @@
           ],
           "category": "ui",
           "default": {},
-          "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar or gallery. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
+          "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar, gallery or split. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
           "exposure": "client",
           "key": "ui.list.mode-choices",
           "label": "List modes",
@@ -89127,7 +89253,8 @@
                 "table",
                 "kanban",
                 "calendar",
-                "gallery"
+                "gallery",
+                "split"
               ]
             },
             "type": "object"
