@@ -86,7 +86,8 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
 
     await detail.goto(collection.name, positive);
     await expect(valueOf(page, 'Amount').locator('[data-tone]')).toHaveCount(0);
-    await expect(valueOf(page, 'Amount').locator('[data-icon]')).toHaveCount(0);
+    // The cell's own edit button draws a pencil; the value itself has no icon.
+    await expect(valueOf(page, 'Amount').locator('[data-icon]:not([data-icon="pencil"])')).toHaveCount(0);
   });
 
   test('a string bound to its flag shows it', async ({ page, data }) => {
@@ -105,7 +106,7 @@ test.describe('P8.14 value formats and display', forSlice('p8/14b'), () => {
       data: {
         type: 'list-views',
         attributes: {
-          name: `acc_p814_${Date.now()}`,
+          name: `acc-p814-${Date.now()}`,
           displayName: 'Compact',
           isDefault: true,
           columns: ['title', 'amount'],

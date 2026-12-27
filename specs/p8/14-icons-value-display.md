@@ -177,7 +177,7 @@ and cleared (C1, C2); a narrower display replaces member by member (R24).
 | R20, R30 | kn-ui-core `display::tests::{currency_code_precedence, stat_and_chart_take_currency_default}`; `acceptance/ui/tests/end-user/value-display.spec.ts › a money field shows its format` | kn-ui-core unit; black-box |
 | R21 | kn-ui-core `display::tests::{flag_from_string_value, flag_from_picklist_value, option_icon_wins, unknown_code_no_icon}` | kn-ui-core unit |
 | R22 | `acceptance/api/tests/value-display.spec.ts › a rule that does not check is refused at its pointer`; kn-core `core_metadata::value_display::tests::rule_reads_no_encrypted_field` | black-box; kn-core unit |
-| R23 | `kn-protocol/ui/conformance/render/models/kn.record-detail.display-rules.json` (first match wins, tone badge, a failing rule shows plain); kn-ui-core `display::tests::rule_compiles_once_per_session`; `acceptance/ui/tests/end-user/value-display.spec.ts › a rule gives a negative amount its icon and tone` | conformance; kn-ui-core unit; black-box |
+| R23 | `kn-protocol/ui/conformance/render/models/kn.record-detail.display-rules.json` (first match wins, tone badge, a failing rule shows plain); kn-ui-core `display::tests::rule_compiles_once_per_session`; `display::tests::a_rule_reads_a_money_amount`; `acceptance/ui/tests/end-user/value-display.spec.ts › a rule gives a negative amount its icon and tone` | conformance; kn-ui-core unit; black-box |
 | R24 | `acceptance/api/tests/value-display.spec.ts › a column display must name a column`; kn-ui-core `display::tests::narrower_member_replaces`; `acceptance/ui/tests/end-user/value-display.spec.ts › a list column's display overrides the field's` | black-box; kn-ui-core unit |
 | R25 | `kn-protocol/ui/conformance/render/models/kn.data-table.value-format.json`; `@kn/blocks` `FieldValue.test.tsx › draws the core's icon and tone`; kn-apple `RecordViewsTests › draws icon and tone` | conformance; unit |
 | R26 | kn-ui-core `models::record_form::tests::currency_control_has_affix`; `@kn/blocks` `CoreFieldControl.test.tsx › affix is drawn, typing is not reformatted` | unit |
@@ -261,7 +261,8 @@ The implementer's answers to what the rules above left open; each is in the code
   number, so it takes no `format`: R18's list for it is empty, and a `format` on it is
   `formatMismatch`.
 - **R23's client typing.** kn-ui-core types each field by its type's `storageType` in the
-  `field-types` catalog. A field whose type has no storage reads as text, so a numeric comparison
+  `field-types` catalog. `money` storage reads as `MONEY` (spec p10/03 R16), so a rule compares
+  `AMOUNT(amount)`. A field whose type has no storage reads as text, so a numeric comparison
   on it is false and the value shows plain.
 - **R24 in the record field.** `kn.record-field`'s `display` prop is merged over the field's
   before the record detail's own model runs; `kn.data-table`'s value-format column (1.4.0) formats

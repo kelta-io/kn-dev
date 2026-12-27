@@ -506,7 +506,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
     `<field>_currency_code`). Display: `built_in` shows it as kind `currency` in the value's own
     currency with the digits of the amount's own fraction (`1200` JPY, `1.234` KWD); in a
     `format`, the value's code replaces the format's `currency` (ignored; the server answers
-    `formatMismatch`) and `digits` never go below the amount's (`display::formatted`;
+    `formatMismatch`) and `digits` never go below the amount's, but `notation: compact`, which rounds, takes no floor (`display::formatted`;
     `display::tests::money_digits_from_the_value`). The control value is the parts `{amount,
     currency}` (texts, `fields::AMOUNT`/`CURRENCY`); the control model carries `money`:
     `{fixed, editable, currencies: [{code, symbol, name, exponent}], amount: {step, digits}|null,

@@ -105,10 +105,12 @@ test.describe('P8.15 related list line grid', forSlice('p8/15'), () => {
     await page.getByTestId('related-row-menu-0').click();
     await page.getByRole('menuitem', { name: 'Add under this row' }).click();
     await page.getByTestId('field-name').fill('Second part');
+    await page.getByTestId('field-name').press('Tab');
     const created = page.waitForResponse(
       (r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith(`/api/${grid?.lines.name}`),
     );
-    await page.getByTestId('field-name').press('Enter');
+    // R24: Enter saves from the row's last editable cell.
+    await page.getByTestId('field-quantity').press('Enter');
     const response = await created;
     expect(response.status()).toBe(201);
     const sent = response.request().postDataJSON() as { data: Resource };

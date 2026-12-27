@@ -35,6 +35,19 @@ describe('failedClientRules', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('types a money field as money (kn-dev spec p10/03 R16)', async () => {
+    const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    const evaluate = vi.fn().mockReturnValue(false);
+    await failedClientRules({
+      schema: { ...schema, fields: [field('fee', 'MONEY')] },
+      values: {},
+      create: true,
+      storageTypeOf: () => 'money',
+      load: async () => ({ compile, evaluate }) as never,
+    });
+    expect(compile.mock.calls[0]?.[1]).toMatchObject({ fee: { type: 'MONEY', nullable: true } });
+  });
+
   it('a prior-value rule is skipped', async () => {
     const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
     const evaluate = vi.fn().mockReturnValue(true);

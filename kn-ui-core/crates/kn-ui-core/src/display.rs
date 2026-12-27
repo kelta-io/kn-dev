@@ -355,14 +355,17 @@ fn formatted(
     let mut format = format.clone();
     // Spec p10/03 R34: a money value shows its amount in its own currency; the format's
     // `currency` is the value's, never its own, and its `digits` never drop below the amount's
-    // (a rounded money would display as exact).
+    // (a rounded money would display as exact). The compact notation rounds by design (`€1.2M`,
+    // spec p8/14 R14), so it keeps the format's own digits.
     let money = (formatter_of(field, types) == "money")
         .then(|| money_parts(value))
         .flatten();
     if let Some((amount, code)) = money {
-        let own = fraction_digits(amount);
-        let digits = format.get("digits").and_then(Value::as_u64).unwrap_or(0) as usize;
-        format["digits"] = Value::from(digits.max(own));
+        if str_of(&format, "notation") != Some("compact") {
+            let own = fraction_digits(amount);
+            let digits = format.get("digits").and_then(Value::as_u64).unwrap_or(0) as usize;
+            format["digits"] = Value::from(digits.max(own));
+        }
         if kind == "currency" {
             format["currency"] = Value::from(code);
         } else if let Some(members) = format.as_object_mut() {
