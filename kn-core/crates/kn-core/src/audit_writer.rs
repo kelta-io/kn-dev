@@ -17,11 +17,12 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use kn_audit::{AuditEnvelope, PlatformActor, Scope, check_received, digest, headers};
 use kn_db::{Db, TenantId, TenantScope};
-use kn_nats::headers::TENANT_ID;
+use kn_nats::headers::{OUTBOX_SEQ, TENANT_ID};
 use kn_nats::streams::KN_AUDIT;
 use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
 use kn_outbox::{Outbox, OutboxMessage, PartitionKey, Subject};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use core_tenancy::TenantRegistry;
@@ -94,12 +95,19 @@ const INSERT_PLATFORM_EVENT: &str = "INSERT INTO platform_audit_event (id, occur
      ON CONFLICT (id) DO NOTHING";
 
 const DEAD_TENANT: &str = "INSERT INTO event_dead_letter (id, tenant_id, consumer, stream, stream_seq, subject, event_id, \
-     headers, payload, deliveries, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
-     ON CONFLICT (tenant_id, consumer, stream, stream_seq) DO NOTHING";
+     headers, payload, deliveries, last_error, fingerprint) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+     ON CONFLICT (tenant_id, consumer, fingerprint) WHERE fingerprint IS NOT NULL DO UPDATE SET \
+     attempts = event_dead_letter.attempts + 1, last_attempt_at = now(), stream_seq = EXCLUDED.stream_seq, \
+     deliveries = EXCLUDED.deliveries, last_error = EXCLUDED.last_error \
+     WHERE event_dead_letter.stream_seq <> EXCLUDED.stream_seq";
 
 const DEAD_PLATFORM: &str = "INSERT INTO platform_event_dead_letter (id, consumer, stream, stream_seq, subject, event_id, \
-     headers, payload, deliveries, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
-     ON CONFLICT (consumer, stream, stream_seq) DO NOTHING";
+     headers, payload, deliveries, last_error, fingerprint) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+     ON CONFLICT (consumer, fingerprint) WHERE fingerprint IS NOT NULL DO UPDATE SET \
+     attempts = platform_event_dead_letter.attempts + 1, last_attempt_at = now(), stream_seq = EXCLUDED.stream_seq, \
+     deliveries = EXCLUDED.deliveries, last_error = EXCLUDED.last_error \
+     WHERE platform_event_dead_letter.stream_seq <> EXCLUDED.stream_seq";
 
 fn transient(error: impl std::fmt::Display) -> WorkFailure {
     WorkFailure::Transient(error.to_string())
@@ -464,6 +472,9 @@ impl AuditWriter {
 /// Files `letter` in `event_dead_letter` under `scope`, the tenant its consumer trusts, else in
 /// `platform_event_dead_letter`; `kn events dead` lists both (spec p2/11). The flow events
 /// consumer (spec p3/09 C6) files its letters here too.
+///
+/// A message refused before keeps its one row (spec p2/11 → One dead letter per refused event): a
+/// source re-publishes an event until it has a receipt, so a row per copy would never stop growing.
 pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter: &DeadLetter) -> Result<(), String> {
     let message = &letter.message;
     let headers = serde_json::to_value(
@@ -478,6 +489,7 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
     let seq = i64::try_from(message.stream_seq).unwrap_or(i64::MAX);
     let deliveries = i32::try_from(message.deliveries).unwrap_or(i32::MAX);
     let event_id = event_id_of(message);
+    let fingerprint = fingerprint(message);
     match scope {
         Some(scope) => {
             let mut tx = db
@@ -496,6 +508,7 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
                 .bind(message.payload.as_ref())
                 .bind(deliveries)
                 .bind(&letter.last_error)
+                .bind(fingerprint.as_slice())
                 .execute(tx.conn())
                 .await
                 .map_err(|e| e.to_string())?;
@@ -514,12 +527,38 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
                 .bind(message.payload.as_ref())
                 .bind(deliveries)
                 .bind(&letter.last_error)
+                .bind(fingerprint.as_slice())
                 .execute(tx.conn())
                 .await
                 .map_err(|e| e.to_string())?;
             tx.commit().await.map_err(|e| e.to_string())
         }
     }
+}
+
+/// What a dead letter is identified by: the SHA-256 of the message as its source sent it, each part
+/// behind its length. `Kelta-Outbox-Seq` is left out: the relay writes it anew on every publication.
+/// Every other header counts, so two different messages under one event id differ.
+fn fingerprint(message: &WorkMessage) -> [u8; 32] {
+    let mut headers: Vec<(String, &str)> = message
+        .headers
+        .iter()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case(OUTBOX_SEQ))
+        .map(|(name, value)| (name.to_ascii_lowercase(), value.as_str()))
+        .collect();
+    headers.sort_unstable();
+    let mut hash = Sha256::new();
+    let mut part = |bytes: &[u8]| {
+        hash.update((bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    };
+    part(message.subject.as_bytes());
+    part(&message.payload);
+    for (name, value) in &headers {
+        part(name.as_bytes());
+        part(value.as_bytes());
+    }
+    hash.finalize().into()
 }
 
 /// The tenant subject, header and envelope all name.

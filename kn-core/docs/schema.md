@@ -419,7 +419,7 @@ written only by the module host (`core_modules::principals`):
 | `audit_intake_key` | intake's retry key per edge item: digest, window, phase |
 | `audit_storage_usage` | per tenant, the stored bytes and rows the watermark reads, changed in the insert's transaction |
 | `audit_pending`, `platform_audit_pending` | the source's durable handoff: bytes, digest, lane, charge, next attempt |
-| `event_dead_letter`, `platform_event_dead_letter` | what the writer refused |
+| `event_dead_letter`, `platform_event_dead_letter` | what the writer refused, one row per refused message: `0439` adds `fingerprint` (the SHA-256 of subject, headers and payload, unique per consumer), `attempts` and `last_attempt_at`, so an event its source re-publishes adds no row. A row without a fingerprint (a module delivery's, or one from before `0439`) is keyed by its stream position in the tenant table |
 
 Stored bytes count each body plus a fixed 96 for its receipt, or 96 for an intake key. The schema
 `audit_queue` holds kn-outbox's five queue tables, written out in the migration, with its own

@@ -26,18 +26,19 @@ const PLATFORM_TX: &str = "events-dead";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
-const LIST: &str = "SELECT id, subject, event_id, deliveries, last_error, created_at::text FROM event_dead_letter \
-     ORDER BY created_at, id LIMIT $1";
-const LIST_PLATFORM: &str = "SELECT id, subject, event_id, deliveries, last_error, created_at::text \
-     FROM platform_event_dead_letter ORDER BY created_at, id LIMIT $1";
-const FIND: &str = "SELECT subject, headers, payload FROM event_dead_letter WHERE id = $1";
+const LIST: &str = "SELECT id, subject, event_id, deliveries, last_error, created_at::text, attempts, \
+     last_attempt_at::text FROM event_dead_letter ORDER BY created_at, id LIMIT $1";
+const LIST_PLATFORM: &str = "SELECT id, subject, event_id, deliveries, last_error, created_at::text, attempts, \
+     last_attempt_at::text FROM platform_event_dead_letter ORDER BY created_at, id LIMIT $1";
+const FIND: &str = "SELECT subject, headers, payload, attempts FROM event_dead_letter WHERE id = $1";
 const IS_MODULE: &str = "SELECT tenant_module_id IS NOT NULL FROM event_dead_letter WHERE id = $1";
-const FIND_PLATFORM: &str = "SELECT subject, headers, payload FROM platform_event_dead_letter WHERE id = $1";
-const DELETE: &str = "DELETE FROM event_dead_letter WHERE id = $1";
-const DELETE_PLATFORM: &str = "DELETE FROM platform_event_dead_letter WHERE id = $1";
+const FIND_PLATFORM: &str = "SELECT subject, headers, payload, attempts FROM platform_event_dead_letter WHERE id = $1";
+const DELETE: &str = "DELETE FROM event_dead_letter WHERE id = $1 AND attempts = $2";
+const DELETE_PLATFORM: &str = "DELETE FROM platform_event_dead_letter WHERE id = $1 AND attempts = $2";
 
-type Row = (Uuid, String, Option<Uuid>, i32, String, String);
-type Found = (String, Value, Vec<u8>);
+type Row = (Uuid, String, Option<Uuid>, i32, String, String, i32, Option<String>);
+/// Subject, headers, payload and `attempts`.
+type Found = (String, Value, Vec<u8>, i32);
 
 /// Every tenant's scope, oldest first.
 async fn scopes(db: &Db) -> Result<Vec<TenantScope>, BoxError> {
@@ -64,12 +65,16 @@ async fn list(db: &Db, limit: i64, out: &mut dyn Write) -> Result<bool, BoxError
     }
     rows.sort_by(|(_, a), (_, b)| (&a.5, a.0).cmp(&(&b.5, b.0)));
     rows.truncate(usize::try_from(limit).unwrap_or(0));
-    writeln!(out, "id\ttenant\tsubject\tevent\tdeliveries\tcreated_at\treason")?;
-    for (tenant, (id, subject, event, deliveries, error, created)) in &rows {
+    writeln!(
+        out,
+        "id\ttenant\tsubject\tevent\tdeliveries\tcreated_at\tattempts\tlast_attempt_at\treason"
+    )?;
+    for (tenant, (id, subject, event, deliveries, error, created, attempts, last)) in &rows {
         let event = event.map_or_else(|| "-".to_owned(), |e| e.to_string());
+        let last = last.as_deref().unwrap_or(created);
         writeln!(
             out,
-            "{id}\t{tenant}\t{subject}\t{event}\t{deliveries}\t{created}\t{error}"
+            "{id}\t{tenant}\t{subject}\t{event}\t{deliveries}\t{created}\t{attempts}\t{last}\t{error}"
         )?;
     }
     Ok(true)
@@ -101,26 +106,35 @@ async fn locate(db: &Db, id: Uuid) -> Result<Option<(Home, Found)>, BoxError> {
     Ok(None)
 }
 
-async fn delete(db: &Db, home: &Home, id: Uuid) -> Result<(), BoxError> {
-    match home {
+/// Deletes the row the command read, `attempts` included; answers whether it did. A refusal filed
+/// since then (a replayed copy the writer refuses at once lands on this same row) keeps the row: it is
+/// the only evidence of that copy.
+async fn delete(db: &Db, home: &Home, id: Uuid, attempts: i32) -> Result<bool, BoxError> {
+    let done = match home {
         Home::Platform => {
             let mut tx = db.begin_platform(PLATFORM_TX).await?;
-            sqlx::query(DELETE_PLATFORM).bind(id).execute(tx.conn()).await?;
+            let done = sqlx::query(DELETE_PLATFORM)
+                .bind(id)
+                .bind(attempts)
+                .execute(tx.conn())
+                .await?;
             tx.commit().await?;
+            done
         }
         Home::Tenant(scope) => {
             let mut tx = db
                 .begin_tenant(scope, kn_db::NodeBinding::root("kn-core:audit_writer/dead"))
                 .await?;
-            sqlx::query(DELETE).bind(id).execute(tx.conn()).await?;
+            let done = sqlx::query(DELETE).bind(id).bind(attempts).execute(tx.conn()).await?;
             tx.commit().await?;
+            done
         }
-    }
-    Ok(())
+    };
+    Ok(done.rows_affected() > 0)
 }
 
 async fn publish(nats: &kn_config::Nats, binary: &'static str, found: Found) -> Result<(), BoxError> {
-    let (subject, headers, payload) = found;
+    let (subject, headers, payload, _) = found;
     let mut map = HeaderMap::new();
     if let Value::Object(entries) = headers {
         for (name, value) in entries {
@@ -188,15 +202,18 @@ pub async fn run(
             {
                 replay_module(db, scope, id).await?;
             } else {
+                let attempts = found.3;
                 publish(nats, binary, found).await?;
-                delete(db, &home, id).await?;
+                if !delete(db, &home, id, attempts).await? {
+                    writeln!(out, "{id} was refused again and stays")?;
+                }
             }
             tracing::info!(target: "security", action = "event.dead-letter.replay", %id, "dead letter replayed");
             writeln!(out, "replayed {id}")?;
             Ok(true)
         }
         DeadCommand::Discard { id } => {
-            let Some((home, _)) = locate(db, id).await? else {
+            let Some((home, found)) = locate(db, id).await? else {
                 writeln!(out, "no dead letter {id}")?;
                 return Ok(false);
             };
@@ -208,11 +225,52 @@ pub async fn run(
                     core_modules::dead::discard(&mut tx, id).await?;
                     tx.commit().await?;
                 }
-                _ => delete(db, &home, id).await?,
+                _ => {
+                    if !delete(db, &home, id, found.3).await? {
+                        writeln!(out, "{id} was refused again since it was read: not discarded")?;
+                        return Ok(false);
+                    }
+                }
             }
             tracing::info!(target: "security", action = "event.dead-letter.discard", %id, "dead letter discarded");
             writeln!(out, "discarded {id}")?;
             Ok(true)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use uuid::Uuid;
+
+    use super::{Home, delete, locate};
+    use crate::audit::it::Fixture;
+
+    /// A replayed copy refused before the command's delete lands on the same row, which must stay.
+    #[sqlx::test(migrations = false)]
+    async fn a_delete_spares_a_row_refused_again(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = Fixture::new(pool, connect).await;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO platform_event_dead_letter (id, consumer, stream, stream_seq, subject, headers, payload, \
+             deliveries, last_error, fingerprint) VALUES ($1, 'c', 'S', 1, 's', '{}', '', 1, 'e', sha256('m'))",
+        )
+        .bind(id)
+        .execute(&mut f.tdb.admin().await)
+        .await
+        .unwrap();
+        let (home, found) = locate(&f.db, id).await.unwrap().unwrap();
+        assert!(matches!(home, Home::Platform));
+        sqlx::query("UPDATE platform_event_dead_letter SET attempts = attempts + 1")
+            .execute(&mut f.tdb.admin().await)
+            .await
+            .unwrap();
+        assert!(!delete(&f.db, &home, id, found.3).await.unwrap());
+        assert_eq!(f.count("SELECT count(*) FROM platform_event_dead_letter").await, 1);
+        assert!(delete(&f.db, &home, id, found.3 + 1).await.unwrap());
+        assert_eq!(f.count("SELECT count(*) FROM platform_event_dead_letter").await, 0);
     }
 }

@@ -82,6 +82,12 @@ Replay only once the cause is fixed. A row whose tenant did not agree is evidenc
 or a forged message: read it before you discard it. The pending record stays at its source until a
 receipt exists, so a discarded event that was genuine is published again by the pending pass.
 
+A refused event is re-published every `audit.pending.republish-seconds` and keeps its one row:
+`attempts` counts the refusals and `last_attempt_at` is the newest. Once the cause is fixed the pending
+pass stores the event by itself; the row stays until you replay (a no-op by then) or discard it. A
+replayed or discarded row that was refused again meanwhile is kept, and the command says so.
+Rows from before migration `0439` are one per refusal, so an old event may have many.
+
 ### Flow event triggers
 
 The audit writer also copies every stored event of a triggerable `event-types` entry to

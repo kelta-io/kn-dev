@@ -137,7 +137,8 @@ flowing.
   come through `POST /internal/audit-events` (`audit::intake`).
 - **Writer** (`audit_writer`). It checks the entry, the producer, the tenant, the schema version and
   the details; files anything it refuses as a dead letter (`event_dead_letter`, or
-  `platform_event_dead_letter` when the tenant cannot be trusted), never acks one away. It writes the
+  `platform_event_dead_letter` when the tenant cannot be trusted), never acks one away. A copy refused again raises the
+  `attempts` of its one row. It writes the
   platform row of a platform admin's action first, then the tenant row and the receipt: a receipt
   therefore implies both rows.
 - **Pending pass** (`audit::pending`). Reads receipts through `POST /internal/audit-receipts/lookup`,

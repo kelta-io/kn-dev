@@ -221,7 +221,7 @@ fn record_members(
 const DEAD: &str = "INSERT INTO event_dead_letter (id, tenant_id, consumer, stream, stream_seq, subject, event_id, \
      headers, payload, deliveries, last_error, tenant_module_id, subscription, event_type) \
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
-     ON CONFLICT (tenant_id, consumer, stream, stream_seq) DO NOTHING";
+     ON CONFLICT (tenant_id, consumer, stream, stream_seq) WHERE fingerprint IS NULL DO NOTHING";
 
 /// The metrics (C15).
 #[derive(Clone)]

@@ -177,7 +177,9 @@ subject, which has no tenant token.
   `payload bytea`, `deliveries integer`, `last_error text`, `created_at`. `UNIQUE (consumer,
   stream, stream_seq)`, and the insert is `ON CONFLICT DO NOTHING`, so a last delivery that is
   redelivered (the ack lost after the insert) writes one row. Written by the work consumer
-  runtime.
+  runtime. *Revised 2026-12-27:* a row is identified by the message's `fingerprint`, not its stream
+  position, and counts `attempts` (spec p2/11 → Durable transfer, stream and writer); a module
+  delivery's row (spec p4/05) keeps the stream position.
 - **Enqueue API** (`kn_outbox`):
 
   ```rust
