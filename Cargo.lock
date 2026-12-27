@@ -4320,6 +4320,7 @@ dependencies = [
  "kn-jose",
  "kn-routes",
  "kn-telemetry",
+ "kn-wire-id",
  "percent-encoding",
  "prettyplease 0.3.0",
  "quote",
