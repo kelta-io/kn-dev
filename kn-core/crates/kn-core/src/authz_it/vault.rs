@@ -2219,7 +2219,9 @@ async fn notify_relay_reads_are_audited_in_the_tenant(pool: PgPoolOptions, conne
         .await;
     let (status, _, body) = relay_read_with(&h, &json!({"tenantId": h.b.uuid()})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let rows = audited(&h, &h.b, &id, 4).await;
+    // The old window's `closed` and the new window's `first` are delivered separately, in either
+    // order: wait for both.
+    let rows = audited(&h, &h.b, &id, 5).await;
     let all = reads(&rows);
     let closed = all
         .iter()
