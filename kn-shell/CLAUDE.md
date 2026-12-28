@@ -109,7 +109,9 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 kn-dev root. There is one pnpm workspace and one `pnpm-lock.yaml`, at the root: install there. The
 `pnpm` lines run in `kn-shell/`, or from the root as `pnpm --filter kn-shell run <script>`. The
 image builds from the root, with the root as context (spec ops/monorepo D10;
-`Dockerfile.dockerignore` admits its inputs).
+`Dockerfile.dockerignore` admits its inputs). The shell declares `@kn/mfe-setup` as a workspace
+development dependency because its build emits both bundles. This makes edits to the setup
+package select the shell's tests and image through the affected-package dependency graph.
 
 ```bash
 pnpm install --frozen-lockfile   # at the kn-dev root
