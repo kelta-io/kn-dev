@@ -740,6 +740,8 @@ mod tests {
                 "KN_KMS_TOKEN",
                 "KN_KMS_CA_FILE",
                 "KN_ANALYTICS_REPLICA_URL",
+                // Kn-dev spec p6/14 R16: test stacks only; refused with a non-local issuer.
+                "KN_WEB_PUSH_STANDIN",
             ]
         );
         egress_roots_from(None).unwrap();

@@ -425,6 +425,8 @@ mod tests {
                 ("notify.email-messages.list", Auth::Required),
                 ("notify.email-messages.send", Auth::Required),
                 ("notify.notifications.send", Auth::Required),
+                ("notify.push-devices.list", Auth::Required),
+                ("notify.push-devices.register", Auth::Required),
                 ("notify.push-messages.get", Auth::Required),
                 ("notify.push-messages.send", Auth::Required),
                 ("notify.ses-feedback", Auth::Public),

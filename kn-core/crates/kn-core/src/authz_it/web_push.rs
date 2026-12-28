@@ -271,7 +271,8 @@ async fn web_enrollment_takes_only_the_edges_proof_of_an_app_member(pool: PgPool
             "service",
             json!({"amr": "service", "capp": null, "cexp": null, "cjti": null}),
         ),
-        ("delegated", json!({"amr": "delegated", "act": {"sub": Uuid::now_v7()}})),
+        ("delegated", json!({"amr": "delegated", "act": Uuid::now_v7()})),
+        ("impersonation", json!({"amr": "impersonation", "act": Uuid::now_v7()})),
         (
             "guest",
             json!({"sub": null, "amr": null, "nid": null, "aid": null, "capp": null, "cexp": null, "cjti": null}),
