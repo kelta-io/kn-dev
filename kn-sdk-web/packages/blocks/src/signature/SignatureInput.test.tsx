@@ -240,6 +240,7 @@ describe('kn.signature-input (view)', () => {
       'if-none-match': '*',
     });
     expect(complete?.path).toMatch(/\/attachments\/att-1\/completions$/);
+    await waitFor(() => expect(patches(harness.base)).not.toHaveLength(0));
     const [patch] = patches(harness.base);
     expect(patch?.headers.get('If-Match')).not.toBeNull();
     expect(patch?.body).toMatchObject({
@@ -271,7 +272,7 @@ describe('kn.signature-input (view)', () => {
     await userEvent.click(screen.getByTestId('kn-signature-sign'));
     await harness.settle();
     expect(harness.upload).toHaveBeenCalledTimes(2);
-    expect(patches(harness.base)).toHaveLength(1);
+    await waitFor(() => expect(patches(harness.base)).toHaveLength(1));
     expect(screen.queryByTestId('kn-signature-error')).toBeNull();
     expect(await screen.findByTestId('kn-signature-current')).toHaveTextContent(/Signed by Alex Example/);
   });
@@ -294,6 +295,7 @@ describe('kn.signature-input (view)', () => {
     const [ink] = harness.renderInk.mock.calls[0] as unknown as [Record<string, unknown>];
     expect(ink).toMatchObject({ text: 'Alex Example' });
     expect(ink.strokes).toBeUndefined();
+    await waitFor(() => expect(patches(harness.base)).not.toHaveLength(0));
     const [patch] = patches(harness.base);
     expect(patch?.body).toMatchObject({ data: { attributes: { details: { method: 'typed' } } } });
     expect(await screen.findByTestId('kn-signature-current')).toHaveTextContent(/Signed by Alex Example/);
