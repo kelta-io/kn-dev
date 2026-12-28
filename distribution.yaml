@@ -23,8 +23,8 @@ images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by dig
   kn-postgres-clock:  { digest: sha256:65f82f2fd831e4277d848d5d9a6979abb21c64dd8bb8d0f5f33fb553e02d309e, builtFrom: 018b8a1012d16fa814a275b8b6baff90c2c9ea10 }
   kn-shell:           { digest: sha256:1ab05253d2e6b0aff4a444edfe878e6b0467381a0853caa629d6feab26a97d41, builtFrom: 30e0b58923e2ed13de71fcc47522b04643b41f95 }
 modules:                     # out-of-tree modules: tag, commit, image by digest
-  kn-alerting:          { repo: kelta-io/kn-alerting, tag: v0.3.0, commit: b26fee71b46d7cb6191e7c64786815bd5247fa46, digest: sha256:f3016d045d6545deaaf686a989e37635612ab5eadfb69651d81f3b29996334a5 }
-  kn-alerting-previous: { repo: kelta-io/kn-alerting, tag: v0.2.3, commit: 5e80575ab1225adb7b2f991064384a9d7cb39fc2, digest: sha256:93ccc71ab6e7d52dcfbb379e3f1adc9e5c8d6d3d8d643b6ab51669319681731b }
+  kn-alerting:          { repo: kelta-io/kn-alerting, tag: v0.4.0, commit: 641d95cc713a4a3323f608f6e3a925a20f8a0a60, digest: sha256:ad91b2dc83f3079f3ce12cbe03cb1f4c0c605fca789678daeba2eb092bfdde9a }
+  kn-alerting-previous: { repo: kelta-io/kn-alerting, tag: v0.3.0, commit: b26fee71b46d7cb6191e7c64786815bd5247fa46, digest: sha256:f3016d045d6545deaaf686a989e37635612ab5eadfb69651d81f3b29996334a5 }
   kn-billing:           { repo: kelta-io/kn-billing, tag: v0.6.2, commit: 53167d3ef41ebad5f93c38e7557a6e5941507e5b, digest: sha256:2bf8587214e9de8ce2fa3a1a5e7af678e1c8cc56f724c4eaf03e6c33cd5af613 }
   kn-campaigns:         { repo: kelta-io/kn-campaigns, tag: v0.1.1, commit: 794775ad56623dc81b21188151c4e5c5152b9b2a, digest: sha256:080fc75681fd4493d36a56dac2a681b90e18b2184a4f7db8295fa08a4e810f75 }
   kn-support:           { repo: kelta-io/kn-support, tag: v0.4.0, commit: bcde50e25ea65350ff5a3a7c8718dd99bc9c2538, digest: sha256:419a1a8d587ba105f0935f2660eb0c93120295c3d9eb29f4ad3ee76d1f0085c4 }

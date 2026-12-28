@@ -281,8 +281,9 @@ fixed here.
   for a `MULTI_PICKLIST`, and `required` refuses only `null`. So `metadata`'s 16 KiB limit and
   `channels`' "at least one value" are not enforced by the platform. Slice 02's dispatcher treats
   an empty `channels` as no delivery (kn-alerting `.claude/docs/data-model.md`).
-- **C2–C6.** No `displayFieldId`: kn-billing's package sets none either, and the record pages show
-  the id.
+- **C2–C6.** Since 0.4.0 every collection has an `idPrefix` (spec p10/09), and each but
+  `kn_alerting_watches`, which has no text of its own, a `displayFieldId`: a reference to a target
+  shows its name.
 - **C10.** `kn.setup-tabs` takes at most 4 tabs, so the setup page has 4: Targets, Watches,
   Activity (alerts, deliveries and slots, one list each) and Watch caps. `kn.record-form` shows the
   collection's fields and cannot leave one out, so the new-watch form shows `member`, which the

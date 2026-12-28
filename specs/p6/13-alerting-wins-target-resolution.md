@@ -56,7 +56,7 @@ Craig approved the recommended designs on 2026-12-25. Both decisions are approve
 
 Update p6 README/inventory rows and `kn-alerting` package/README; document generic catalog grant configuration, accepted wire shapes, privacy, migration and operator jobs. Add the gate report only after checks run. No source member names, tokens, live catalog or tenant-specific code in committed fixtures.
 
-The reviewed 0.3.0 release and the 0.2.3 previous-module fixture are selected together with the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), 81 total alerting cases and 47 conformance passes. The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.
+kn-dev pins 0.4.0. The Phase 6 alerting group selects 87 cases: the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), §7's 7 (`KN_ALERTING_MEMBER_ROUTES=1`) and 69 of p6/01 and p6/02, with 45 conformance passes. The upgrade case is off (p6/02, As built). The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.
 
 ## 7. Amendment: member routes serve connected-app members (security)
 
@@ -82,4 +82,4 @@ The reviewed 0.3.0 release and the 0.2.3 previous-module fixture are selected to
 | A4 | kn-alerting `wins_routes::foreign_rows_answer_as_unknown_ids_and_write_nothing`, `::cross_owner_publication_denied_and_stale_write_is_conflict` |
 | A1–A5 | `acceptance/tenant-modules/kn-alerting/member-routes.spec.ts`: a portal member with an app-issued token records, publishes and withdraws a win and resolves a target; another member's watch, alert and win are `404`; a machine token is `403 MEMBER_REQUIRED` |
 
-The cases need kn-alerting 0.4.0. They run with `KN_ALERTING_MEMBER_ROUTES=1`. The gate sets `0`; the PR that pins that release sets `1`, with the gate's case count.
+The cases need kn-alerting 0.4.0. They run with `KN_ALERTING_MEMBER_ROUTES=1`. The gate sets `1` since kn-dev pins 0.4.0.
