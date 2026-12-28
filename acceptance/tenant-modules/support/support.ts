@@ -49,6 +49,7 @@ import {
   uninstallQuietly,
 } from './alerting';
 import { admin, call, create, isRecord, resourceOf, resourcesOf, show, until, update, type ApiResult, type Client, type Resource } from './api';
+import { storedId } from '../../support/wire';
 import { registerSecret } from './run-secrets';
 import { snsHeaders } from './sns-fixture';
 import { expect } from './test';
@@ -783,7 +784,9 @@ function base32(value: bigint, chars: number): string {
  * UUID in 26 Crockford base32 characters, then the first 64 bits of
  * `HMAC-SHA256(key, "kn-support/reply/v1\n" + tenantId + "\n" + threadId)` in 13.
  */
-export function replyAddress(local: string, domain: string, key: string, tenantId: string, threadId: string): string {
+export function replyAddress(local: string, domain: string, key: string, tenantWireId: string, threadWireId: string): string {
+  const tenantId = storedId('tnt', tenantWireId);
+  const threadId = storedId('sth', threadWireId);
   const mac = createHmac('sha256', Buffer.from(key, 'utf8')).update(`kn-support/reply/v1\n${tenantId.toLowerCase()}\n${threadId.toLowerCase()}`).digest();
   const thread = BigInt(`0x${threadId.replace(/-/g, '')}`);
   const tag = mac.readBigUInt64BE(0);

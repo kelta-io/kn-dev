@@ -287,7 +287,7 @@ timing is the case's.
 | R17 | `a member reads the alerts and deliveries of their own watch and no other's` (from 01) |
 | R17 | `deleting a watch deletes its alerts and deliveries` (from 01) |
 | R15 | `a second tenant's poller never alerts the first tenant's members` |
-| C1 | `the upgrade from the previous release preserves targets and watches` (off, `KN_ALERTING_UPGRADE=0`, until the previous release is 0.4.0 or later: As built) |
+| C1 | `the upgrade from the previous release preserves targets and watches` (`KN_ALERTING_UPGRADE=1`: As built) |
 
 ### Internal (kn-alerting)
 
@@ -321,9 +321,8 @@ timing is the case's.
 ### As built (2026-11-20)
 
 - **C1, the upgrade case (2026-12-28).** Core requires an `idPrefix` of every collection (spec
-  p10/09), and 0.4.0 is the first release that has them, so no release before it installs and
-  there is no upgrade to test. The PR that pins the release after 0.4.0 sets
-  `KN_ALERTING_UPGRADE=1` and adds the case to the gate's count.
+  p10/09), and 0.3.1 is the first release that has them, so no release before it installs. The gate
+  upgrades from the pinned `kn-alerting-previous`, 0.3.1, to 0.4.0.
 - **C9, the waiting opening.** The records API cannot compare two fields, so "`matchedEpisode` not
   equal to `episode`" is not a filter. The ingest's opening write sets `matchCursor` to the nil
   UUID (an active target only), a run clears it after C13's publish together with writing
