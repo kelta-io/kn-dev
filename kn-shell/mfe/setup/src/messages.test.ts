@@ -76,6 +76,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.documents.length.': ['short', 'medium', 'long', 'full'],
   'setup.documents.margin.': ['top', 'right', 'bottom', 'left'],
   'setup.documents.mark.': MARKS,
+  'setup.documents.newKind.': ['document', 'form'],
   'setup.documents.op.': OPERATORS,
   'setup.documents.region.': REGIONS,
   'setup.documents.source.': ['tenant', 'generator', 'field', 'fixed'],

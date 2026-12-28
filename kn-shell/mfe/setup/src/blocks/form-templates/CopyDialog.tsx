@@ -4,10 +4,10 @@ import { useApi } from '@kn/sdk/react';
 import { Button, Dialog, ErrorMessage, Field, Input, useT } from '@kn/ui';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { FORM_TEMPLATES } from '../../api.ts';
-import type { JsonObject } from '../documents/model.ts';
+import { deriveKey, type JsonObject } from '../documents/model.ts';
 import { problemsOfError } from '../documents/Preview.tsx';
 import { detailOf } from '../flows/model.ts';
-import { copyOf, deriveKey, textOf } from './model.ts';
+import { copyOf, textOf } from './model.ts';
 
 export function CopyDialog({
   item,

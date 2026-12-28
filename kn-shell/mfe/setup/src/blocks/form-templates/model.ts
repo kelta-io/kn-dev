@@ -640,18 +640,6 @@ export function copyOf(
   };
 }
 
-/** A template key made from its name: lower case, accents dropped, words joined by hyphens. */
-export function deriveKey(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^[^a-z]+/, '')
-    .slice(0, 63)
-    .replace(/-+$/, '');
-}
-
 export interface NewForm {
   readonly key: string;
   readonly label: string;

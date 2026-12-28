@@ -1650,7 +1650,7 @@
         "kind": "view",
         "ref": "core.document-templates.new"
       },
-      "title": "New document template",
+      "title": "New template",
       "permissions": [
         "CUSTOMIZE_APPLICATION"
       ],

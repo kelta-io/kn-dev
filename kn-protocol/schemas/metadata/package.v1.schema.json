@@ -8273,6 +8273,10 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "On the choice of kind: chooses the other kind.",
+                "keys": "Up, Down"
+              },
+              {
                 "action": "In a text field: creates the template.",
                 "keys": "Enter"
               }
@@ -8284,8 +8288,8 @@
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
-          "description": "Asks for a name, a collection and a key made from the name, creates an inactive document template whose body is one paragraph holding the name, and opens its editor. Shows each refusal at its field.",
-          "displayName": "New document template",
+          "description": "Asks what to make, a document or a form over an uploaded PDF, then a name, a collection and a key made from the name, and for a form its PDF and who signs it. Creates the inactive template and opens its editor. Shows each refusal at its field. Without `formEditRoute` it makes documents only.",
+          "displayName": "New template",
           "events": [],
           "icon": "file",
           "key": "kn.document-template-new",
@@ -8296,10 +8300,34 @@
             "additionalProperties": false,
             "properties": {
               "editRoute": {
-                "description": "The editor's route (`{id}`), opened after the create.",
+                "description": "The document editor's route (`{id}`), opened after a document is created.",
                 "title": "Edit route",
                 "type": "string",
                 "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "formEditRoute": {
+                "description": "The form editor's route (`{id}`), opened after a form is created. Without it the choice of kind is not shown.",
+                "title": "Form edit route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "formListRoute": {
+                "description": "Opened by Cancel while a form is chosen; the template list route without it.",
+                "title": "Form list route",
+                "type": "string",
+                "x-kn-order": 3,
                 "x-kn-ref": {
                   "by": "key",
                   "onDelete": "restrict",
@@ -8333,12 +8361,20 @@
           "testIds": {
             "parts": [
               {
+                "description": "Chooses what to make: `document` or `form`.",
+                "id": "document-new-kind-{kind}"
+              },
+              {
                 "description": "The template's name.",
                 "id": "document-new-name"
               },
               {
-                "description": "The collection whose records it prints.",
+                "description": "The collection whose records it is filled from.",
                 "id": "document-new-collection"
+              },
+              {
+                "description": "A form's PDF.",
+                "id": "form-new-pdf"
               },
               {
                 "description": "The key, made from the name until it is typed.",
@@ -8351,7 +8387,7 @@
             ],
             "root": "document-new"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -46669,7 +46705,7 @@
             "kind": "view",
             "ref": "core.document-templates.new"
           },
-          "title": "New document template"
+          "title": "New template"
         },
         {
           "area": "setup",
@@ -59017,9 +59053,27 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.newKind",
+          "locale": "en",
+          "text": "What do you want to make?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.newKind.document",
+          "locale": "en",
+          "text": "Design a document"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.newKind.form",
+          "locale": "en",
+          "text": "Use a PDF form"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.newTitle",
           "locale": "en",
-          "text": "New document template"
+          "text": "New template"
         },
         {
           "area": "setup",
@@ -59602,6 +59656,12 @@
           "key": "setup.forms.chooseBox",
           "locale": "en",
           "text": "Choose a field to edit it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.collectionHint",
+          "locale": "en",
+          "text": "The records this form is filled from."
         },
         {
           "area": "setup",
@@ -66652,12 +66712,14 @@
                 "type": "kn.page-header"
               },
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.1.0",
                 "events": {},
                 "id": "new",
                 "kind": "component",
                 "props": {
                   "editRoute": "core.document-templates.edit",
+                  "formEditRoute": "core.form-templates.edit",
+                  "formListRoute": "core.form-templates",
                   "listRoute": "core.document-templates"
                 },
                 "slots": {},
@@ -66668,8 +66730,8 @@
             "sources": {},
             "state": {}
           },
-          "description": "A new template: its name, collection and key; the editor opens after create.",
-          "displayName": "New document template",
+          "description": "A new document or PDF form template: its name, collection and key; the editor opens after create.",
+          "displayName": "New template",
           "name": "core.document-templates.new",
           "published": true,
           "systemView": true

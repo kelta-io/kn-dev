@@ -325,7 +325,9 @@ fn call_of<R>(request: R, settings: RenderSettings) -> RenderCall<R> {
 async fn a_form_and_an_inspection_cross() {
     let (sandbox, renderer) = sandbox_with(&bootstrap()).await;
     let base = RenderSettings::default();
-    let report = sandbox.render_form(&renderer, call_of(form_request("echo"), base)).await;
+    let report = sandbox
+        .render_form(&renderer, call_of(form_request("echo"), base))
+        .await;
     assert!(report.fuel_used > 0 && report.memory_peak > 0);
     let output = report.outcome.unwrap();
     assert_eq!(

@@ -4011,8 +4011,8 @@
     },
     {
       "name": "core.document-templates.new",
-      "displayName": "New document template",
-      "description": "A new template: its name, collection and key; the editor opens after create.",
+      "displayName": "New template",
+      "description": "A new document or PDF form template: its name, collection and key; the editor opens after create.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -4039,10 +4039,12 @@
             "kind": "component",
             "id": "new",
             "type": "kn.document-template-new",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "editRoute": "core.document-templates.edit",
-              "listRoute": "core.document-templates"
+              "listRoute": "core.document-templates",
+              "formEditRoute": "core.form-templates.edit",
+              "formListRoute": "core.form-templates"
             },
             "slots": {},
             "events": {}

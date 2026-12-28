@@ -8,7 +8,6 @@ import {
   checkboxGroups,
   choiceOffers,
   copyOf,
-  deriveKey,
   fallbackLabel,
   fieldName,
   fieldOf,
@@ -72,10 +71,6 @@ describe('names and labels', () => {
     );
     expect(needsLabel(named as JsonObject)).toBe(false);
     expect(needsLabel(unnamed as JsonObject)).toBe(true);
-  });
-  it('a key follows the template key grammar', () => {
-    expect(deriveKey('  Résumé (v2)! ')).toBe('resume-v2');
-    expect(deriveKey('2026 — Statement')).toBe('statement');
   });
 });
 
