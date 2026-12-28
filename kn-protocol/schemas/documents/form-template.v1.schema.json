@@ -90,13 +90,13 @@
       "description": "Days a signed form is kept from every delete (R33)."
     },
     "fileName": {
-      "$ref": "document-template.v1.schema.json#/$defs/fileName"
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName"
     },
     "locale": {
-      "$ref": "document-template.v1.schema.json#/$defs/locale"
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale"
     },
     "timeZone": {
-      "$ref": "document-template.v1.schema.json#/$defs/timeZone"
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone"
     },
     "fields": {
       "$ref": "#/$defs/fields"
@@ -330,7 +330,7 @@
           "description": "`number`, `money`: the most fraction digits."
         },
         "format": {
-          "$ref": "document-template.v1.schema.json#/$defs/format"
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/format"
         },
         "align": {
           "type": "string",
@@ -620,7 +620,7 @@
           "pattern": "^[a-z][a-z0-9-]{0,62}$"
         },
         "when": {
-          "$ref": "document-template.v1.schema.json#/$defs/condition",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/condition",
           "description": "p6/12's condition grammar; a `path` is a form field's name."
         },
         "field": {
@@ -755,7 +755,13 @@
           "type": "string",
           "maxLength": 63,
           "pattern": "^[a-z][a-z0-9_-]*$",
-          "description": "A `data` collection whose `flowAccess` is `write`."
+          "description": "A `data` collection whose `flowAccess` is `write`.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
         },
         "set": {
           "type": "object",

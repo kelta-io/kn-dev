@@ -154,7 +154,7 @@ impl FieldKeys {
     }
 }
 
-fn cipher(key: &[u8; 32]) -> Option<LessSafeKey> {
+pub(crate) fn cipher(key: &[u8; 32]) -> Option<LessSafeKey> {
     UnboundKey::new(&AES_256_GCM, key).ok().map(LessSafeKey::new)
 }
 

@@ -180,11 +180,18 @@ are driven by hand (`Epoch::Manual`, `Sandbox::tick`, a manual `Clock`). The one
 - QuickJS burns fuel faster than it fills memory: a JavaScript bomb at the default limits ends
   on `fuel`, not `memory`.
 
-## Renders (`render.rs`, kn-dev spec p6/12 C18, C21)
+## Renders (`render.rs`, kn-dev spec p6/12 C18, C21; spec p6/17 R27)
 
 The second entry point: `Sandbox::render(renderer, RenderCall)`, for first-party render guests of
 the world `kn:render/renderer` (kn-protocol `wit/kn-render/`). The document renderer is the one
 such guest (`crates/documents-render`, vendored in `core-documents`).
+
+The world has two more exports, for official PDF forms: `Sandbox::render_form(renderer,
+RenderCall<FormRequest>) -> RenderReport<FormOutput>` and `Sandbox::inspect(renderer,
+RenderCall<Vec<u8>>) -> RenderReport<Inspection>` (the request is the PDF's bytes). All three run
+through one `run_export`, so everything below holds for each; the caller picks the kind of slot.
+A hostile PDF can also end as `Stack`, `Memory`, `Fuel` or `Trap`, not only as the guest's
+`source` or `active` error.
 
 - **No import, twice.** `render::check` (wasmparser, no compile) refuses a component that is
   invalid, past the pool's per-component maxima or imports anything (the component's own

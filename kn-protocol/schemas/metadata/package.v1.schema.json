@@ -10275,6 +10275,325 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the header, the field list, the page tools, the selected box and its form.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a field that is not on the form: adds it. On a field: selects its box.",
+                "keys": "Enter"
+              },
+              {
+                "action": "On a box: moves it by one point.",
+                "keys": "ArrowLeft, ArrowRight, ArrowUp, ArrowDown"
+              },
+              {
+                "action": "On a box: resizes it by one point.",
+                "keys": "Shift+Arrow"
+              }
+            ],
+            "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): a box is placed with the arrow keys or as numbers. The page is one tab stop: the selected box, else its first. The selected box's position is in a polite live region; problems are announced at their fields.",
+            "pattern": "region"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Saves the changed members with If-Match and shows each refusal at its field.",
+          "displayName": "Form template editor",
+          "events": [],
+          "icon": "file",
+          "key": "kn.form-template-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "editRoute": {
+                "description": "The editor's route (`{id}`), opened after a copy; without it there is no Copy.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "listRoute": {
+                "description": "Opened by Back.",
+                "title": "Template list route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "template": {
+                "description": "The template's id.",
+                "title": "Template",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "template"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Saves the changed members with If-Match; disabled without changes.",
+                "id": "form-editor-save"
+              },
+              {
+                "description": "Shown while the draft differs from the saved version.",
+                "id": "form-editor-dirty"
+              },
+              {
+                "description": "Opens the copy dialog; disabled while the draft has changes.",
+                "id": "form-editor-copy"
+              },
+              {
+                "description": "The copy dialog.",
+                "id": "form-copy"
+              },
+              {
+                "description": "The copy's label.",
+                "id": "form-copy-name"
+              },
+              {
+                "description": "The copy's key, made from the label until it is typed.",
+                "id": "form-copy-key"
+              },
+              {
+                "description": "The copy's first available day.",
+                "id": "form-copy-from"
+              },
+              {
+                "description": "The copy's last available day.",
+                "id": "form-copy-until"
+              },
+              {
+                "description": "Creates the copy and opens its editor.",
+                "id": "form-copy-create"
+              },
+              {
+                "description": "Says a newer version was saved, with reload and overwrite.",
+                "id": "form-editor-conflict"
+              },
+              {
+                "description": "Loads the saved version, dropping the draft.",
+                "id": "form-editor-reload"
+              },
+              {
+                "description": "Saves the draft over the newer version.",
+                "id": "form-editor-overwrite"
+              },
+              {
+                "description": "The number of the save's or the preview's problems.",
+                "id": "form-editor-problem-count"
+              },
+              {
+                "description": "How many boxes a new edition left to check.",
+                "id": "form-editor-to-check"
+              },
+              {
+                "description": "The field list.",
+                "id": "form-editor-fields"
+              },
+              {
+                "description": "The fields whose PDF field the new edition no longer has.",
+                "id": "form-editor-gone"
+              },
+              {
+                "description": "The PDF's fields that are not on the form yet.",
+                "id": "form-editor-unmapped"
+              },
+              {
+                "description": "Adds one of them.",
+                "id": "form-editor-unmapped-field"
+              },
+              {
+                "description": "Adds all of them, but the checkboxes offered as one choice.",
+                "id": "form-editor-map-all"
+              },
+              {
+                "description": "Checkboxes that look like one choice, to confirm or keep separate.",
+                "id": "form-editor-choice-offer"
+              },
+              {
+                "description": "A field of the form, the signature or the date; selects its box.",
+                "id": "form-editor-field"
+              },
+              {
+                "description": "Adds a text field on the shown page and focuses its box.",
+                "id": "form-editor-add"
+              },
+              {
+                "description": "Places the date of signing.",
+                "id": "form-editor-add-date"
+              },
+              {
+                "description": "The page, with data-page.",
+                "id": "form-editor-page"
+              },
+              {
+                "description": "The page's image from core.",
+                "id": "form-editor-page-image"
+              },
+              {
+                "description": "The shown page of all pages.",
+                "id": "form-editor-page-number"
+              },
+              {
+                "description": "A box, with data-pointer, data-check and data-problem.",
+                "id": "form-editor-box"
+              },
+              {
+                "description": "The selected box's corner.",
+                "id": "form-editor-resize"
+              },
+              {
+                "description": "The box of a PDF field that is not on the form yet; adds it.",
+                "id": "form-editor-unmapped-box"
+              },
+              {
+                "description": "The selected box's page, position and size.",
+                "id": "form-editor-position"
+              },
+              {
+                "description": "The selected box's form, with data-field.",
+                "id": "form-editor-inspector"
+              },
+              {
+                "description": "Clears the selected field's check marks.",
+                "id": "form-editor-checked"
+              },
+              {
+                "description": "Removes the selected field.",
+                "id": "form-editor-remove"
+              },
+              {
+                "description": "The field's label.",
+                "id": "form-editor-label"
+              },
+              {
+                "description": "The field's name; a rename follows into the rules and the records.",
+                "id": "form-editor-name"
+              },
+              {
+                "description": "The field's type.",
+                "id": "form-editor-type"
+              },
+              {
+                "description": "The record field that fills it in, or the signer.",
+                "id": "form-editor-prefill"
+              },
+              {
+                "description": "Warns that a sensitive field needs a read permission.",
+                "id": "form-editor-unguarded"
+              },
+              {
+                "description": "A choice's options.",
+                "id": "form-editor-options"
+              },
+              {
+                "description": "A box as numbers.",
+                "id": "form-editor-place"
+              },
+              {
+                "description": "A box's distance from the left.",
+                "id": "form-editor-x"
+              },
+              {
+                "description": "The statement shown before the signature.",
+                "id": "form-editor-statement"
+              },
+              {
+                "description": "Uploads another PDF for this form.",
+                "id": "form-editor-new-edition"
+              },
+              {
+                "description": "The preview.",
+                "id": "form-editor-preview"
+              },
+              {
+                "description": "Searches the sample record.",
+                "id": "form-editor-sample-search"
+              },
+              {
+                "description": "The sample record.",
+                "id": "form-editor-sample"
+              },
+              {
+                "description": "Asks for the preview.",
+                "id": "form-editor-preview-run"
+              },
+              {
+                "description": "One previewed page image.",
+                "id": "form-editor-preview-page"
+              },
+              {
+                "description": "The fields whose sample text does not fit.",
+                "id": "form-editor-overflow"
+              },
+              {
+                "description": "The Rules tab.",
+                "id": "form-editor-rules"
+              },
+              {
+                "description": "Adds a rule.",
+                "id": "form-editor-add-rule"
+              },
+              {
+                "description": "The Records tab.",
+                "id": "form-editor-writes"
+              },
+              {
+                "description": "One record a signature creates.",
+                "id": "form-editor-write"
+              },
+              {
+                "description": "Adds a record.",
+                "id": "form-editor-add-write"
+              },
+              {
+                "description": "Sets another field of the record.",
+                "id": "form-editor-add-target"
+              },
+              {
+                "description": "The Settings tab.",
+                "id": "form-editor-settings"
+              },
+              {
+                "description": "The signer's path.",
+                "id": "form-editor-signer"
+              },
+              {
+                "description": "The fields whose writers choose who signs.",
+                "id": "form-editor-signer-fields"
+              }
+            ],
+            "root": "form-editor"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the expression, result type, Check formula and Preview controls.",
                 "keys": "Tab"
               },
@@ -46287,6 +46606,41 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Official PDF forms people fill in and sign: fields, rules, the signature and the records it creates",
+          "enabled": true,
+          "icon": "file",
+          "name": "core.form-templates",
+          "path": "/form-templates",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 36,
+          "target": {
+            "kind": "view",
+            "ref": "core.form-templates"
+          },
+          "title": "Form templates"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.form-templates.edit",
+          "path": "/form-templates/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.form-templates.edit"
+          },
+          "title": "Form template"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.themes.new",
           "path": "/themes/new",
@@ -58957,6 +59311,711 @@
         },
         {
           "area": "setup",
+          "key": "setup.forms.activeHint",
+          "locale": "en",
+          "text": "Only an active form can be started. Deactivating it also stops the review and the signature of its open forms."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addDate",
+          "locale": "en",
+          "text": "Add the date of signing"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addField",
+          "locale": "en",
+          "text": "Add a field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addOption",
+          "locale": "en",
+          "text": "Add an option"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addRule",
+          "locale": "en",
+          "text": "Add a rule"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addTarget",
+          "locale": "en",
+          "text": "Set another field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.addWrite",
+          "locale": "en",
+          "text": "Add a record"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.added",
+          "locale": "en",
+          "text": "New in this PDF"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.allChecked",
+          "locale": "en",
+          "text": "All checked"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.availableFrom",
+          "locale": "en",
+          "text": "Available from"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.availableUntil",
+          "locale": "en",
+          "text": "Available until"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.border",
+          "locale": "en",
+          "text": "Border"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.border.box",
+          "locale": "en",
+          "text": "Box"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.border.comb",
+          "locale": "en",
+          "text": "One cell per character"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.border.none",
+          "locale": "en",
+          "text": "None"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.box",
+          "locale": "en",
+          "text": "{name}. Arrow keys move the box, Shift and an arrow key resize it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.boxToCheck",
+          "locale": "en",
+          "text": "{name}, to check. Arrow keys move the box, Shift and an arrow key resize it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.boxesToCheck",
+          "locale": "en",
+          "text": {
+            "one": "{count} box changed or could not be followed in the new PDF. Check it before you save.",
+            "other": "{count} boxes changed or could not be followed in the new PDF. Check them before you save."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.canvasHint",
+          "locale": "en",
+          "text": "Choose a box, or drag on an empty part of the page to draw one."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.checkBox",
+          "locale": "en",
+          "text": "Check that this box is in the right place in the new PDF."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.checked",
+          "locale": "en",
+          "text": "It is right"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.choiceOffer",
+          "locale": "en",
+          "text": {
+            "one": "{count} checkbox looks like one choice.",
+            "other": "These {count} checkboxes look like one choice."
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.chooseBox",
+          "locale": "en",
+          "text": "Choose a field to edit it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.copy",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.copyHint",
+          "locale": "en",
+          "text": "Makes an inactive copy of the saved form for its next edition. Both can be available at the same time. Open the copy to upload the new PDF."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.copyTitle",
+          "locale": "en",
+          "text": "Copy this form"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.date",
+          "locale": "en",
+          "text": "Date of signing"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.dateHint",
+          "locale": "en",
+          "text": "Filled in when the form is signed"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.decimals",
+          "locale": "en",
+          "text": "Most decimal places"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.field",
+          "locale": "en",
+          "text": "Field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.gone",
+          "locale": "en",
+          "text": "Not in the new PDF"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.goneHint",
+          "locale": "en",
+          "text": "These fields were taken off the form. Rules and records may still name them."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.help",
+          "locale": "en",
+          "text": "Help"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.hintLength",
+          "locale": "en",
+          "text": "Last characters shown"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.keep",
+          "locale": "en",
+          "text": "Keep"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.keepDays",
+          "locale": "en",
+          "text": "Days a signed form is kept"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.keepSeparate",
+          "locale": "en",
+          "text": "Keep separate"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.key",
+          "locale": "en",
+          "text": "Key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.lines",
+          "locale": "en",
+          "text": "Lines"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.makeChoice",
+          "locale": "en",
+          "text": "Make one choice"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.map",
+          "locale": "en",
+          "text": "Add {name}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.mapAll",
+          "locale": "en",
+          "text": "Add all"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.max",
+          "locale": "en",
+          "text": "Largest value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.maxLength",
+          "locale": "en",
+          "text": "Most characters"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.min",
+          "locale": "en",
+          "text": "Smallest value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.mode",
+          "locale": "en",
+          "text": "The signer may"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.mode.editable",
+          "locale": "en",
+          "text": "Change the value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.mode.locked",
+          "locale": "en",
+          "text": "Only read the value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.name.grammar",
+          "locale": "en",
+          "text": "Start with a lower-case letter and use only letters and digits."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.name.taken",
+          "locale": "en",
+          "text": "Another field has this name."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.needsLabel",
+          "locale": "en",
+          "text": "Needs a label"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.newEdition",
+          "locale": "en",
+          "text": "Upload a new edition of this PDF"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.newField",
+          "locale": "en",
+          "text": "New field"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.newStatement",
+          "locale": "en",
+          "text": "I have read this form, and its contents are true and complete."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.nextPage",
+          "locale": "en",
+          "text": "Next page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.noSigner",
+          "locale": "en",
+          "text": "No field of this collection leads to a user, so nobody could sign. Add a reference to a user first."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.onForm",
+          "locale": "en",
+          "text": "On the form"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.option",
+          "locale": "en",
+          "text": "Option {number}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.options",
+          "locale": "en",
+          "text": "Options"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.overflow",
+          "locale": "en",
+          "text": "Sample text does not fit in: {fields}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.page",
+          "locale": "en",
+          "text": "Page {number}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pageNumber",
+          "locale": "en",
+          "text": "Page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pageOf",
+          "locale": "en",
+          "text": "Page {page} of {count}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pattern",
+          "locale": "en",
+          "text": "Pattern"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pdf",
+          "locale": "en",
+          "text": "PDF form"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pdfError",
+          "locale": "en",
+          "text": "The PDF could not be read."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pdfField",
+          "locale": "en",
+          "text": "PDF field: {name}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pdfHint",
+          "locale": "en",
+          "text": "The official PDF. A file that needs a password to open cannot be used."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.permission",
+          "locale": "en",
+          "text": "Permission to start this form"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.position",
+          "locale": "en",
+          "text": "{name}: page {page}, {x} from the left, {y} from the top, {width} × {height} points"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.prefill",
+          "locale": "en",
+          "text": "Filled in from"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.previewHint",
+          "locale": "en",
+          "text": "A sample record's values, and sample text where the signer writes. Protected values are shown as dots."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.previewStale",
+          "locale": "en",
+          "text": "The form changed after this preview."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.previousPage",
+          "locale": "en",
+          "text": "Previous page"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.protected",
+          "locale": "en",
+          "text": "This value is protected: it is never shown again after it is entered, only its last characters if you allow it."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.readPermission",
+          "locale": "en",
+          "text": "Permission to read signed forms"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.removeTarget",
+          "locale": "en",
+          "text": "Remove {name}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.required",
+          "locale": "en",
+          "text": "Required"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.ruleField",
+          "locale": "en",
+          "text": "Show the message at"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.ruleMessage",
+          "locale": "en",
+          "text": "Message"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.ruleName",
+          "locale": "en",
+          "text": "Rule name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.rules",
+          "locale": "en",
+          "text": "Rules"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.rulesHint",
+          "locale": "en",
+          "text": "A form cannot be signed while a rule's condition is true. The signer sees its message."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.sensitive",
+          "locale": "en",
+          "text": "Sensitive: show it only as a hint"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.showPreview",
+          "locale": "en",
+          "text": "Show preview"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signature",
+          "locale": "en",
+          "text": "Signature"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signatureHint",
+          "locale": "en",
+          "text": "Where the signer's signature goes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signer",
+          "locale": "en",
+          "text": "Signer"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signerFields",
+          "locale": "en",
+          "text": "Whoever may write these fields chooses who signs: {fields}. Restrict who may write them."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signerFills",
+          "locale": "en",
+          "text": "The signer fills it in"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source",
+          "locale": "en",
+          "text": "Gets"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source.answer",
+          "locale": "en",
+          "text": "An answer"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source.formDocument",
+          "locale": "en",
+          "text": "The form's id"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source.path",
+          "locale": "en",
+          "text": "A field of the record"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source.signedAt",
+          "locale": "en",
+          "text": "The time of signing"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.source.value",
+          "locale": "en",
+          "text": "A fixed value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.statement",
+          "locale": "en",
+          "text": "Statement shown before the signature"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.tabs",
+          "locale": "en",
+          "text": "Form template"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.toCheck",
+          "locale": "en",
+          "text": "Check"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.tools",
+          "locale": "en",
+          "text": "Page tools"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.checkbox",
+          "locale": "en",
+          "text": "Checkbox"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.choice",
+          "locale": "en",
+          "text": "Choice"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.date",
+          "locale": "en",
+          "text": "Date"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.money",
+          "locale": "en",
+          "text": "Money"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.number",
+          "locale": "en",
+          "text": "Number"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.type.text",
+          "locale": "en",
+          "text": "Text"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unguarded",
+          "locale": "en",
+          "text": "Anyone who can read the record could download this value. Set a permission to read signed forms in Settings."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unmapped",
+          "locale": "en",
+          "text": {
+            "one": "Not on the form yet ({count})",
+            "other": "Not on the form yet ({count})"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.writeCollection",
+          "locale": "en",
+          "text": "Create a record in"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.writes",
+          "locale": "en",
+          "text": "Records"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.writesHint",
+          "locale": "en",
+          "text": "Records created when the form is signed, together with the signed PDF. If one is refused, the form is not signed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.x",
+          "locale": "en",
+          "text": "From the left"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.y",
+          "locale": "en",
+          "text": "From the top"
+        },
+        {
+          "area": "setup",
           "key": "setup.modules.consent.accept",
           "locale": "en",
           "text": "I consent to this module and what it may do"
@@ -65483,6 +66542,91 @@
           "description": "One document template: its page, regions, blocks, live preview, settings and history.",
           "displayName": "Document template editor",
           "name": "core.document-templates.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "form-templates",
+                  "columnLayout": [
+                    {
+                      "field": "label"
+                    },
+                    {
+                      "field": "key"
+                    },
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "availableFrom"
+                    },
+                    {
+                      "field": "availableUntil"
+                    },
+                    {
+                      "field": "active"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.form-templates.edit",
+                    "list": "core.form-templates",
+                    "new": "core.document-templates.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The official PDF forms of this workspace: their collection, when they are available and whether they can be started.",
+          "displayName": "Form templates",
+          "name": "core.form-templates",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.form-templates.edit",
+                  "listRoute": "core.form-templates",
+                  "template": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.form-template-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One form template: its PDF with a box per field, rules, records, settings, history and preview.",
+          "displayName": "Form template editor",
+          "name": "core.form-templates.edit",
           "published": true,
           "systemView": true
         },

@@ -456,3 +456,74 @@ export function ConditionEditor({
     </div>
   );
 }
+
+const SOURCES = ['tenant', 'generator', 'field', 'fixed'] as const;
+
+/** Where the template's locale or time zone comes from. */
+export function PlaceSource({
+  member,
+  item,
+  update,
+  fields,
+}: {
+  readonly member: 'locale' | 'timeZone';
+  readonly item: JsonObject;
+  readonly update: (path: Path, value: Json | undefined) => void;
+  readonly fields: readonly { readonly path: string; readonly label: string }[];
+}): ReactNode {
+  const t = useT();
+  const value = isObject(item[member]) ? (item[member] as JsonObject) : {};
+  const source = typeof value.source === 'string' ? value.source : '';
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Labeled label={t(`setup.documents.${member}`)}>
+        <NativeSelect
+          value={source}
+          onChange={(event) => {
+            const next = event.target.value;
+            update(
+              [member],
+              next === ''
+                ? undefined
+                : next === 'field'
+                  ? { source: next, field: '' }
+                  : next === 'fixed'
+                    ? { source: next, value: '' }
+                    : { source: next },
+            );
+          }}
+        >
+          <option value="">{t('setup.documents.formatDefault')}</option>
+          {SOURCES.map((option) => (
+            <option key={option} value={option}>
+              {t(`setup.documents.source.${option}`)}
+            </option>
+          ))}
+        </NativeSelect>
+      </Labeled>
+      {source === 'field' ? (
+        <Labeled label={t('setup.documents.field')}>
+          <NativeSelect
+            value={String(value.field ?? '')}
+            onChange={(event) => update([member, 'field'], event.target.value)}
+          >
+            <option value="">{t('setup.documents.choose')}</option>
+            {fields.map((option) => (
+              <option key={option.path} value={option.path}>
+                {option.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </Labeled>
+      ) : null}
+      {source === 'fixed' ? (
+        <Labeled label={t('setup.documents.value')}>
+          <Input
+            value={String(value.value ?? '')}
+            onChange={(event) => update([member, 'value'], event.target.value)}
+          />
+        </Labeled>
+      ) : null}
+    </div>
+  );
+}

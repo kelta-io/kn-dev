@@ -25,7 +25,13 @@ interface Change {
   readonly to?: unknown;
 }
 
-const shown = (value: unknown): string => (value === undefined ? '' : JSON.stringify(value));
+/** The longest value a difference shows: a form template's `source` is megabytes of base64. */
+const SHOWN_MAX = 2000;
+
+const shown = (value: unknown): string => {
+  const text = value === undefined ? '' : JSON.stringify(value);
+  return text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}…` : text;
+};
 
 function VersionDiff({ path, version }: { readonly path: string; readonly version: number }): ReactNode {
   const t = useT();

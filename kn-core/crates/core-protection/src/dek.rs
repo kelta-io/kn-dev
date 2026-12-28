@@ -10,8 +10,10 @@ pub const PURPOSE_FIELD: &str = "field";
 /// The purpose of a vault DEK (spec p3/05): tenant credentials and, for the platform owner, the
 /// module signing keys, the certificate keys and the audit signing key (R38).
 pub const PURPOSE_VAULT: &str = "vault";
+/// Form documents (kn-dev spec p6/17 R31): answers, content, evidence and PDFs.
+pub const PURPOSE_DOCUMENTS: &str = "documents";
 /// The purposes core seals under, in code (R5): a domain-separation label, not tenant data.
-pub const PURPOSES: [&str; 2] = [PURPOSE_FIELD, PURPOSE_VAULT];
+pub const PURPOSES: [&str; 3] = [PURPOSE_FIELD, PURPOSE_VAULT, PURPOSE_DOCUMENTS];
 
 /// A DEK id: a UUIDv7, the 16 bytes an envelope's header carries (R7).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

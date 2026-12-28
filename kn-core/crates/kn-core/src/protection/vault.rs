@@ -46,7 +46,7 @@ const UNOPENABLE: &str = "unopenable";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultStatusLine {
-    /// Always `vault`.
+    /// `vault`, or `documents` for the sealed form documents (kn-dev spec p6/17 R31).
     pub scope: &'static str,
     /// The tenant; `None` for the platform's rows.
     pub tenant_id: Option<Uuid>,
@@ -66,7 +66,8 @@ impl VaultStatusLine {
     /// The plain-text line.
     pub fn text(&self) -> String {
         format!(
-            "vault {}{} key {} known {} rows {}",
+            "{} {}{} key {} known {} rows {}",
+            self.scope,
             self.tenant_id
                 .map_or_else(|| "platform".to_owned(), |tenant| format!("tenant {tenant}")),
             self.purpose

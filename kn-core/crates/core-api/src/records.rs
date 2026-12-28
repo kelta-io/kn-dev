@@ -1138,7 +1138,7 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http | Origin::Export | Origin::Atomic => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Http | Origin::Export | Origin::Atomic | Origin::Forms => projection.opening(keys.map(AsRef::as_ref), tenant),
             Origin::Tool(_) | Origin::Bulk(_) | Origin::Calculation(_) | Origin::Documents | Origin::Composed(_) => {
                 projection.withholding()
             }
@@ -1162,6 +1162,9 @@ enum Origin<'a> {
     /// `GET` with the request's include and sparse fieldset branches and labels, no page limits,
     /// and no sealed value opened.
     Documents,
+    /// A form document's read as its signer (kn-dev spec p6/17 R11, R32): as [`Self::Documents`],
+    /// but a sealed value is opened, as the signer's own `GET` opens it.
+    Forms,
     /// One write of a composed command, in a savepoint of the command's transaction (kn-dev spec
     /// p9/12 R9, R11: a provision's node and seeds): a request's write as its caller, every stage
     /// of `POST /{collection}`, with the id the command derived (a seed's UUIDv5) or a new one.
@@ -1248,6 +1251,7 @@ async fn admit<G: Gate>(
             | Origin::Bulk(_)
             | Origin::Calculation(_)
             | Origin::Documents
+            | Origin::Forms
             | Origin::Composed(_)
             | Origin::Atomic
     ) && !gate.permission_result(&caller, API_ACCESS)?
@@ -1258,7 +1262,7 @@ async fn admit<G: Gate>(
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) | Origin::Calculation(_) => Borrow::Bulk,
         Origin::Atomic => Borrow::Group,
-        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
+        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Forms | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
@@ -2576,6 +2580,7 @@ async fn perform<G: Gate>(
                 | Origin::Bulk(_)
                 | Origin::Calculation(_)
                 | Origin::Documents
+                | Origin::Forms
                 | Origin::Composed(_)
                 | Origin::Export
                 | Origin::Atomic => std::collections::BTreeMap::new(),
@@ -2608,6 +2613,7 @@ async fn perform<G: Gate>(
                 | Origin::Bulk(_)
                 | Origin::Calculation(_)
                 | Origin::Documents
+                | Origin::Forms
                 | Origin::Composed(_)
                 | Origin::Export
                 | Origin::Atomic => PageLimits {
@@ -2699,6 +2705,7 @@ async fn perform<G: Gate>(
             | Origin::Bulk(_)
             | Origin::Calculation(_)
             | Origin::Documents
+            | Origin::Forms
             | Origin::Composed(_)
             | Origin::Export = call.origin
             {
@@ -2868,7 +2875,7 @@ async fn perform<G: Gate>(
                 )
                 .await?;
             }
-            if matches!(call.origin, Origin::Http | Origin::Documents) {
+            if matches!(call.origin, Origin::Http | Origin::Documents | Origin::Forms) {
                 state
                     .gate
                     .label_relationships(tx, collection, std::slice::from_mut(&mut data))
@@ -4995,6 +5002,33 @@ pub async fn documents_read<G: Gate>(
     tx: &mut TenantTx<'_>,
     read: &DocumentsRead<'_>,
 ) -> Result<Value, ApiError> {
+    record_read(state, identity, ready, tx, read, Origin::Documents).await
+}
+
+/// **The record entry's part for a form document** (kn-dev spec p6/17 R11, R32): as
+/// [`documents_read`], but a sealed value the identity may read is opened. The caller never
+/// answers one: a protected value leaves core only as a hint, or in a review's and a signed PDF.
+///
+/// # Errors
+/// The route's answer: `404` for a record that does not exist or that the caller cannot read.
+pub async fn form_read<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    read: &DocumentsRead<'_>,
+) -> Result<Value, ApiError> {
+    record_read(state, identity, ready, tx, read, Origin::Forms).await
+}
+
+async fn record_read<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    read: &DocumentsRead<'_>,
+    origin: Origin<'_>,
+) -> Result<Value, ApiError> {
     let op = Op::Get(read.id.to_owned());
     let mut target = format!("/{}/api/{}/{}", read.slug, read.collection, read.id);
     if !read.params.is_empty() {
@@ -5025,7 +5059,7 @@ pub async fn documents_read<G: Gate>(
         name: read.collection,
         op: &op,
         params: &read.params,
-        origin: Origin::Documents,
+        origin,
         session: &session,
     };
     let mut fresh = Fresh::Registry;

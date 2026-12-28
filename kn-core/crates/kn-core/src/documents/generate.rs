@@ -554,6 +554,8 @@ pub(crate) fn render_error(failure: &RenderFailure, limits: &RenderLimits) -> Ap
                 core_wasm::render::ErrorKind::Font => "font",
                 core_wasm::render::ErrorKind::Image => "image",
                 core_wasm::render::ErrorKind::Trap => "trap",
+                core_wasm::render::ErrorKind::Source => "source",
+                core_wasm::render::ErrorKind::Active => "active",
             };
             let mut m = meta(&[("reason", json!(reason))]);
             if let Some(pointer) = &error.pointer {

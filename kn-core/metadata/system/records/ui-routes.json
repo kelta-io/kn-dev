@@ -1674,6 +1674,41 @@
       "sortOrder": 0
     },
     {
+      "name": "core.form-templates",
+      "path": "/form-templates",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.form-templates"
+      },
+      "title": "Form templates",
+      "description": "Official PDF forms people fill in and sign: fields, rules, the signature and the records it creates",
+      "icon": "file",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 36
+    },
+    {
+      "name": "core.form-templates.edit",
+      "path": "/form-templates/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.form-templates.edit"
+      },
+      "title": "Form template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.themes.new",
       "path": "/themes/new",
       "area": "setup",

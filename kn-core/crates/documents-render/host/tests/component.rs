@@ -12,6 +12,11 @@ use std::path::PathBuf;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine, InstanceAllocationStrategy, PoolingAllocationConfig, ResourceLimiter, Store};
 
+// The made-up PDFs of the renderer's own tests.
+#[path = "../../src/tests/pdf.rs"]
+#[allow(dead_code, reason = "the renderer's own tests use the rest")]
+mod pdf;
+
 wasmtime::component::bindgen!({ world: "renderer", path: "../wit" });
 
 // kn-core's `core_wasm::caps`: the per-instance maxima every guest of the pool must fit.
@@ -95,14 +100,34 @@ impl ResourceLimiter for Limits {
     }
 }
 
-struct Run {
-    result: Result<Output, RenderError>,
+struct Run<T = Output> {
+    result: Result<T, RenderError>,
     fuel: u64,
     peak: usize,
     wall: std::time::Duration,
 }
 
 fn run(engine: &Engine, component: &Component, request: Request) -> wasmtime::Result<Run> {
+    run_export(engine, component, |renderer, store| {
+        renderer.call_render(store, &request)
+    })
+}
+
+fn run_form(engine: &Engine, component: &Component, request: &FormRequest) -> wasmtime::Result<Run<FormOutput>> {
+    run_export(engine, component, |renderer, store| {
+        renderer.call_render_form(store, request)
+    })
+}
+
+fn run_inspect(engine: &Engine, component: &Component, pdf: &[u8]) -> wasmtime::Result<Run<Inspection>> {
+    run_export(engine, component, |renderer, store| renderer.call_inspect(store, pdf))
+}
+
+fn run_export<T>(
+    engine: &Engine,
+    component: &Component,
+    call: impl FnOnce(&Renderer, &mut Store<Limits>) -> wasmtime::Result<Result<T, RenderError>>,
+) -> wasmtime::Result<Run<T>> {
     let fuel = FUEL;
     let mut store = Store::new(
         engine,
@@ -119,7 +144,7 @@ fn run(engine: &Engine, component: &Component, request: Request) -> wasmtime::Re
     let linker: Linker<Limits> = Linker::new(engine);
     let renderer = Renderer::instantiate(&mut store, component, &linker)?;
     let started = std::time::Instant::now();
-    let result = renderer.call_render(&mut store, &request)?;
+    let result = call(&renderer, &mut store)?;
     let wall = started.elapsed();
     let fuel = fuel - store.get_fuel()?;
     Ok(Run {
@@ -201,7 +226,7 @@ fn the_renderer_lists_no_imports() {
     let engine = engine();
     let component = Component::new(&engine, &bytes).unwrap();
     assert_eq!(component.component_type().imports(&engine).count(), 0);
-    assert_eq!(component.component_type().exports(&engine).count(), 1);
+    assert_eq!(component.component_type().exports(&engine).count(), 3);
 }
 
 #[test]
@@ -262,12 +287,154 @@ fn fuel_ends_a_render() {
         },
     );
     store.limiter(|limits| limits);
-    store.set_fuel(1_000_000).unwrap();
+    // Instantiating the renderer alone takes about 12 M.
+    store.set_fuel(50_000_000).unwrap();
     store.set_epoch_deadline(u64::MAX / 2);
     let linker: Linker<Limits> = Linker::new(&engine);
     let renderer = Renderer::instantiate(&mut store, &component, &linker).unwrap();
     let trap = renderer.call_render(&mut store, &invoice(100)).unwrap_err();
     assert_eq!(trap.downcast_ref::<wasmtime::Trap>(), Some(&wasmtime::Trap::OutOfFuel));
+}
+
+fn form_request(source: Vec<u8>, items: serde_json::Value) -> FormRequest {
+    FormRequest {
+        source,
+        items: serde_json::json!({ "items": items }).to_string(),
+        signature: None,
+        fonts: vec![Font {
+            family: "noto-sans".to_owned(),
+            data: FONT.to_vec(),
+        }],
+        locale: "en_US".to_owned(),
+        now: "2026-12-28T10:15:00+01:00".to_owned(),
+        title: "Certificate".to_owned(),
+        output: OutputKind::Pdf(PdfOptions {
+            viewer_pages: 1,
+            dpi: 72,
+        }),
+    }
+}
+
+fn text_item(field: &str, y: f64, text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "field": field, "cells": null, "lines": 1, "align": "start",
+        "place": {"page": 1, "x": 60.0, "y": y, "width": 200.0, "height": 14.0},
+        "content": {"type": "value", "value": {"type": "text", "value": text}, "format": null}
+    })
+}
+
+/// Spec p6/17 R20, R27: a form's fields are listed, and values are placed in their boxes.
+#[test]
+fn a_form_is_inspected_and_rendered() {
+    let engine = engine();
+    let component = Component::new(&engine, component_bytes()).unwrap();
+    let source = pdf::Source::form(1, &[pdf::SCRIPTED_WIDGET]).bytes();
+
+    let inspected = run_inspect(&engine, &component, &source).unwrap();
+    eprintln!("inspect: {} fuel", inspected.fuel);
+    let inspection = inspected.result.unwrap();
+    assert_eq!((inspection.pages[0].width, inspection.pages[0].height), pdf::PAGE);
+    let field = &inspection.fields[0];
+    assert_eq!((field.name.as_str(), field.kind), ("name", PdfFieldKind::Text));
+    let widget = &field.widgets[0];
+    assert_eq!(
+        (widget.page, widget.x, widget.y, widget.width, widget.height),
+        (Some(1), 60.0, 40.0, 200.0, 20.0)
+    );
+    assert_eq!((widget.border, widget.on_value.as_deref()), (WidgetBorder::None, None));
+
+    let items = serde_json::json!([
+        text_item("name", 40.0, "#panic()"),
+        text_item("long", 60.0, &"W".repeat(100))
+    ]);
+    let request = form_request(source, items);
+    let first = run_form(&engine, &component, &request).unwrap();
+    eprintln!(
+        "form: {} fuel, {} MiB peak, {:?}",
+        first.fuel,
+        first.peak >> 20,
+        first.wall
+    );
+    let output = first.result.unwrap();
+    assert_eq!(output.overflow, ["long"]);
+    assert_eq!(
+        (output.page_count, output.pages.len(), output.warnings.len()),
+        (1, 1, 0)
+    );
+    let bytes = output.pdf.unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.7"));
+    assert!(!bytes.windows(10).any(|window| window == b"JavaScript"));
+
+    let second = run_form(&engine, &component, &request).unwrap();
+    assert_eq!(first.fuel, second.fuel, "fuel is deterministic");
+    assert_eq!(second.result.unwrap().pdf, Some(bytes));
+}
+
+/// Spec p6/17 R35: a form as full as a template may be fits the default fuel and memory.
+#[test]
+fn a_full_form_fits_the_default_fuel() {
+    let engine = engine();
+    let component = Component::new(&engine, component_bytes()).unwrap();
+    let items: Vec<serde_json::Value> = (0..500)
+        .map(|i| {
+            let long = "a text that shrinks as far as it can, and is still too long ".repeat(3);
+            let mut item = text_item(&format!("f{i}"), f64::from(i % 180), &long);
+            item["lines"] = serde_json::json!(1 + i % 2);
+            item
+        })
+        .collect();
+    let request = form_request(pdf::Source::default().bytes(), items.into());
+    let full = run_form(&engine, &component, &request).unwrap();
+    eprintln!(
+        "500 texts at every size: {} fuel, {} MiB peak, {:?}",
+        full.fuel,
+        full.peak >> 20,
+        full.wall
+    );
+    assert_eq!(full.result.unwrap().overflow.len(), 500);
+    assert!(full.fuel * 3 / 2 < FUEL && full.peak * 3 / 2 < MEMORY);
+}
+
+/// Spec p6/17 R2, R20: a source no form can use and one that smuggles a script are refused with
+/// their own kinds; what the reader itself cannot bear ends in the sandbox, as a trap.
+#[test]
+fn hostile_forms_end_in_the_sandbox() {
+    let engine = engine();
+    let component = Component::new(&engine, component_bytes()).unwrap();
+    let form = |source: Vec<u8>| run_form(&engine, &component, &form_request(source, serde_json::json!([])));
+    let kind = |run: Run<FormOutput>| run.result.unwrap_err().kind;
+
+    assert_eq!(kind(form(b"hello".to_vec()).unwrap()), ErrorKind::Source);
+    assert_eq!(kind(form(pdf::encrypted(true)).unwrap()), ErrorKind::Source);
+    assert!(form(pdf::encrypted(false)).unwrap().result.is_ok());
+    let damaged = run_inspect(&engine, &component, b"hello").unwrap();
+    assert_eq!(damaged.result.unwrap_err().kind, ErrorKind::Source);
+    let script = pdf::Source {
+        resources: "/Properties<</Q<</S/JavaScript/JS(x)>>>>".to_owned(),
+        ..pdf::Source::default()
+    };
+    assert_eq!(kind(form(script.bytes()).unwrap()), ErrorKind::Active);
+
+    // A page tree that holds itself, and an array nested 20 000 deep.
+    let looped = pdf::file(
+        "1.7",
+        &[
+            b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+            b"<</Type/Pages/Kids[2 0 R 2 0 R]/Count 9>>".to_vec(),
+        ],
+        "",
+    );
+    let nested = pdf::Source {
+        resources: "/Properties<</D 6 0 R>>".to_owned(),
+        extra: vec![format!("{}{}", "[".repeat(20_000), "]".repeat(20_000)).into_bytes()],
+        ..pdf::Source::default()
+    };
+    for (what, source) in [("a looped page tree", looped), ("a deep array", nested.bytes())] {
+        match form(source) {
+            Err(trap) => assert!(trap.downcast_ref::<wasmtime::Trap>().is_some(), "{what}: {trap:?}"),
+            Ok(run) => assert!(run.result.is_err(), "{what} was drawn"),
+        }
+    }
 }
 
 /// Spec p6/12 C39: the numbers `kn-core/docs/documents.md` records. An invoice of 1000 rows over

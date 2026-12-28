@@ -70,7 +70,10 @@ export function childOf(
   return undefined;
 }
 
-function useSchemas(names: readonly string[]): ReadonlyMap<string, CollectionSchema> {
+function useSchemas(names: readonly string[]): {
+  readonly map: ReadonlyMap<string, CollectionSchema>;
+  readonly pending: boolean;
+} {
   const client = useApi();
   const unique = [...new Set(names)].sort();
   const answers = useQueries({ queries: unique.map((name) => collectionSchemaQuery(client, name)) });
@@ -79,7 +82,7 @@ function useSchemas(names: readonly string[]): ReadonlyMap<string, CollectionSch
     const data = answers[index]?.data;
     if (data !== undefined) map.set(name, data);
   });
-  return map;
+  return { map, pending: answers.some((answer) => answer.isPending) };
 }
 
 /** A collection's schema, its value paths and its to-many paths. */
@@ -88,16 +91,20 @@ export function useCollectionPaths(collection: string) {
   const permissions = usePermissions();
   const root = useQuery({ ...collectionSchemaQuery(client, collection), enabled: collection !== '' });
   const schema = root.data;
-  const targets = useSchemas(
+  const { map: targets, pending } = useSchemas(
     schema === undefined
       ? []
       : readable(schema, permissions).flatMap((field) =>
           field.reference === undefined ? [] : [field.reference.target],
         ),
   );
-  const children = useSchemas((schema?.relatedLists ?? []).map((list) => list.collection));
+  const { map: children } = useSchemas((schema?.relatedLists ?? []).map((list) => list.collection));
   return {
     schema,
+    /** The collections the root's references reach, by name. */
+    targets,
+    /** Whether the root or a collection it references is still being read. */
+    loading: collection !== '' && (root.isPending || pending),
     values: schema === undefined ? [] : valuePaths(schema, targets, permissions),
     many: schema === undefined ? [] : manyPaths(schema, children),
     childOf: (path: string) => childOf(schema, children, path),
@@ -111,19 +118,22 @@ export function PathSelect({
   options,
   onChange,
   testId,
+  empty,
 }: {
   readonly label: string;
   readonly value: string;
   readonly options: readonly PathOption[];
   readonly onChange: (path: string) => void;
   readonly testId?: string;
+  /** What no choice means; "Choose…" when absent. */
+  readonly empty?: string;
 }): ReactNode {
   const t = useT();
   const known = options.some((option) => option.path === value);
   return (
     <Labeled label={label}>
       <NativeSelect value={value} onChange={(event) => onChange(event.target.value)} testId={testId}>
-        <option value="">{t('setup.documents.choose')}</option>
+        <option value="">{empty ?? t('setup.documents.choose')}</option>
         {known || value === '' ? null : <option value={value}>{value}</option>}
         {options.map((option) => (
           <option key={option.path} value={option.path}>

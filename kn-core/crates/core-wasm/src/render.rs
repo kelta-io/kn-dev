@@ -1,6 +1,9 @@
 //! Renders (kn-dev spec p6/12 C18, C21): the sandbox's second entry point, beside
 //! [`Sandbox::run`]. A render guest is first-party code of the world `kn:render/renderer`
-//! (kn-protocol `wit/kn-render/`): one export, `render`, and **no import**.
+//! (kn-protocol `wit/kn-render/`): three exports and **no import**. [`Sandbox::render`] makes a
+//! document from a template; [`Sandbox::render_form`] places items over an official PDF's pages and
+//! [`Sandbox::inspect`] lists a PDF's pages and form fields (spec p6/17 R27). All three run the same
+//! way:
 //!
 //! - **An empty linker.** [`Sandbox::compile_renderer`] links a renderer through a `Linker` that
 //!   holds nothing, so `instantiate_pre` fails on any import, and refuses a component whose type
@@ -34,8 +37,12 @@ use crate::state::Ticks;
 #[cfg(test)]
 mod tests;
 
-/// The world's one export.
+/// The export [`Sandbox::render`] calls.
 pub const EXPORT: &str = "render";
+/// The export [`Sandbox::render_form`] calls.
+pub const EXPORT_FORM: &str = "render-form";
+/// The export [`Sandbox::inspect`] calls.
+pub const EXPORT_INSPECT: &str = "inspect";
 
 // ----- The world's types (kn-protocol `wit/kn-render/render.wit`) -----
 
@@ -95,6 +102,16 @@ pub enum OutputKind {
     Preview(PreviewOptions),
 }
 
+impl OutputKind {
+    /// The bytes the page numbers of a preview carry.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Pdf(_) => 0,
+            Self::Preview(options) => options.pages.len() * 4,
+        }
+    }
+}
+
 /// `request`: everything a render reads.
 #[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lower)]
 #[component(record)]
@@ -122,24 +139,61 @@ impl Request {
     /// The bytes a request carries: what `wasm.render.max-input-bytes` bounds.
     #[must_use]
     pub fn bytes(&self) -> usize {
-        let fonts: usize = self.fonts.iter().map(|f| f.family.len() + f.data.len()).sum();
         let assets: usize = self
             .assets
             .iter()
             .map(|a| a.key.len() + a.media_type.len() + a.data.len())
             .sum();
-        let pages = match &self.output {
-            OutputKind::Pdf(_) => 0,
-            OutputKind::Preview(options) => options.pages.len() * 4,
-        };
         self.template.len()
             + self.values.len()
-            + fonts
+            + font_bytes(&self.fonts)
             + assets
             + self.locale.len()
             + self.time_zone.len()
             + self.now.len()
-            + pages
+            + self.output.bytes()
+    }
+}
+
+/// The bytes a request's fonts carry.
+fn font_bytes(fonts: &[Font]) -> usize {
+    fonts.iter().map(|f| f.family.len() + f.data.len()).sum()
+}
+
+/// `form-request`: everything a form render reads.
+#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lower)]
+#[component(record)]
+pub struct FormRequest {
+    /// The official PDF.
+    pub source: Vec<u8>,
+    /// What to place over its pages, JSON (`schemas/documents/form-render.v1.schema.json`).
+    pub items: String,
+    /// The drawn signature, a PNG.
+    pub signature: Option<Vec<u8>>,
+    /// Noto Sans.
+    pub fonts: Vec<Font>,
+    /// The document's locale.
+    pub locale: String,
+    /// The render's instant, a local date-time with its offset.
+    pub now: String,
+    /// The PDF's title.
+    pub title: String,
+    /// What to make.
+    pub output: OutputKind,
+}
+
+impl FormRequest {
+    /// The bytes a request carries: what `wasm.render.max-input-bytes` bounds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.source.len()
+            + self.items.len()
+            + self.signature.as_ref().map_or(0, Vec::len)
+            + font_bytes(&self.fonts)
+            + self.locale.len()
+            + self.now.len()
+            + self.title.len()
+            + self.output.bytes()
     }
 }
 
@@ -208,9 +262,168 @@ impl Output {
     /// The bytes an output carries: what `wasm.render.max-output-bytes` bounds.
     #[must_use]
     pub fn bytes(&self) -> usize {
-        let pages: usize = self.pages.iter().map(|p| 12 + p.png.len()).sum();
         let values: usize = self.values.iter().map(|v| v.pointer.len() + v.text.len()).sum();
-        self.pdf.as_ref().map_or(0, Vec::len) + pages + values + self.warnings.len() * 8
+        self.pdf.as_ref().map_or(0, Vec::len) + page_bytes(&self.pages) + values + self.warnings.len() * 8
+    }
+}
+
+/// The bytes an output's page images carry.
+fn page_bytes(pages: &[Page]) -> usize {
+    pages.iter().map(|p| 12 + p.png.len()).sum()
+}
+
+/// `form-output`.
+#[derive(Clone, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(record)]
+pub struct FormOutput {
+    /// The PDF, for a `pdf` request.
+    pub pdf: Option<Vec<u8>>,
+    /// The source's pages.
+    #[component(name = "page-count")]
+    pub page_count: u32,
+    /// The rasterized pages.
+    pub pages: Vec<Page>,
+    /// The names of the fields whose text does not fit its box, each once.
+    pub overflow: Vec<String>,
+    /// The warnings.
+    pub warnings: Vec<Warning>,
+}
+
+impl FormOutput {
+    /// The bytes an output carries: what `wasm.render.max-output-bytes` bounds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let overflow: usize = self.overflow.iter().map(String::len).sum();
+        self.pdf.as_ref().map_or(0, Vec::len) + page_bytes(&self.pages) + overflow + self.warnings.len() * 8
+    }
+}
+
+/// `page-size`: PDF points, as the page is displayed.
+#[derive(Clone, Copy, Debug, PartialEq, ComponentType, Lift)]
+#[component(record)]
+pub struct PageSize {
+    /// Its width.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+}
+
+/// `pdf-field-kind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(enum)]
+#[repr(u8)]
+pub enum PdfFieldKind {
+    /// Text.
+    #[component(name = "text")]
+    Text,
+    /// A checkbox.
+    #[component(name = "checkbox")]
+    Checkbox,
+    /// A radio group: one field, a widget per choice.
+    #[component(name = "radio")]
+    Radio,
+    /// A list or a combo box.
+    #[component(name = "choice")]
+    Choice,
+    /// A signature field.
+    #[component(name = "signature")]
+    Signature,
+    /// Anything else, a push button included.
+    #[component(name = "other")]
+    Other,
+}
+
+/// `widget-border`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ComponentType, Lift)]
+#[component(enum)]
+#[repr(u8)]
+pub enum WidgetBorder {
+    /// The widget draws none.
+    #[component(name = "none")]
+    None,
+    /// A frame.
+    #[component(name = "box")]
+    Box,
+    /// A frame with a cell per character.
+    #[component(name = "comb")]
+    Comb,
+}
+
+/// `widget`: one box of a PDF field, in points from the page's top left as it is displayed.
+#[derive(Clone, Debug, PartialEq, ComponentType, Lift)]
+#[component(record)]
+pub struct Widget {
+    /// Its page, from 1; none when no page holds it.
+    pub page: Option<u32>,
+    /// From the page's left.
+    pub x: f64,
+    /// From the page's top.
+    pub y: f64,
+    /// Its width.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+    /// A checkbox's or radio's value when it is on.
+    #[component(name = "on-value")]
+    pub on_value: Option<String>,
+    /// The border it draws.
+    pub border: WidgetBorder,
+}
+
+/// `pdf-field`.
+#[derive(Clone, Debug, PartialEq, ComponentType, Lift)]
+#[component(record)]
+pub struct PdfField {
+    /// Its full name.
+    pub name: String,
+    /// Its tooltip.
+    pub label: Option<String>,
+    /// What it takes.
+    pub kind: PdfFieldKind,
+    /// The most characters it takes.
+    #[component(name = "max-length")]
+    pub max_length: Option<u32>,
+    /// It must be filled.
+    pub required: bool,
+    /// It may not be changed.
+    #[component(name = "read-only")]
+    pub read_only: bool,
+    /// Its text has more than one line.
+    pub multiline: bool,
+    /// A `choice` field's options.
+    pub options: Vec<String>,
+    /// Its boxes.
+    pub widgets: Vec<Widget>,
+}
+
+/// `inspection`: a PDF's pages and form fields.
+#[derive(Clone, Debug, PartialEq, ComponentType, Lift)]
+#[component(record)]
+pub struct Inspection {
+    /// Every page, in order.
+    pub pages: Vec<PageSize>,
+    /// At most 2000, in the PDF's order.
+    pub fields: Vec<PdfField>,
+}
+
+impl Inspection {
+    /// The bytes an inspection carries: what `wasm.render.max-output-bytes` bounds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let fields: usize = self
+            .fields
+            .iter()
+            .map(|f| {
+                let options: usize = f.options.iter().map(String::len).sum();
+                let widgets: usize = f
+                    .widgets
+                    .iter()
+                    .map(|w| 40 + w.on_value.as_ref().map_or(0, String::len))
+                    .sum();
+                12 + f.name.len() + f.label.as_ref().map_or(0, String::len) + options + widgets
+            })
+            .sum();
+        self.pages.len() * 16 + fields
     }
 }
 
@@ -231,6 +444,72 @@ pub enum ErrorKind {
     /// The guest failed.
     #[component(name = "trap")]
     Trap,
+    /// A form's source PDF is damaged, needs a password, has no page or has layers.
+    #[component(name = "source")]
+    Source,
+    /// The finished form PDF holds active content.
+    #[component(name = "active")]
+    Active,
+}
+
+// ----- The exports -----
+
+/// One export of the world: its input, its output and what the limits count of each. Implemented
+/// for [`Request`], [`FormRequest`] and, for `inspect`, the PDF's bytes.
+trait Export: ComponentType + Lower + Send + Sync + 'static {
+    type Output: ComponentType + Lift + Send + Sync + 'static;
+
+    fn index(renderer: &Renderer) -> &ComponentExportIndex;
+    fn input_bytes(&self) -> usize;
+    fn output_bytes(output: &Self::Output) -> usize;
+}
+
+impl Export for Request {
+    type Output = Output;
+
+    fn index(renderer: &Renderer) -> &ComponentExportIndex {
+        &renderer.render
+    }
+
+    fn input_bytes(&self) -> usize {
+        self.bytes()
+    }
+
+    fn output_bytes(output: &Output) -> usize {
+        output.bytes()
+    }
+}
+
+impl Export for FormRequest {
+    type Output = FormOutput;
+
+    fn index(renderer: &Renderer) -> &ComponentExportIndex {
+        &renderer.render_form
+    }
+
+    fn input_bytes(&self) -> usize {
+        self.bytes()
+    }
+
+    fn output_bytes(output: &FormOutput) -> usize {
+        output.bytes()
+    }
+}
+
+impl Export for Vec<u8> {
+    type Output = Inspection;
+
+    fn index(renderer: &Renderer) -> &ComponentExportIndex {
+        &renderer.inspect
+    }
+
+    fn input_bytes(&self) -> usize {
+        self.len()
+    }
+
+    fn output_bytes(output: &Inspection) -> usize {
+        output.bytes()
+    }
 }
 
 /// `render-error`: closed, with no text.
@@ -341,12 +620,13 @@ impl RenderShare {
     }
 }
 
-/// One render's input.
-pub struct RenderCall {
+/// One render's input. `R` is what the export reads: a [`Request`], a [`FormRequest`], or the PDF's
+/// bytes for [`Sandbox::inspect`].
+pub struct RenderCall<R = Request> {
     /// A generation or a preview.
     pub kind: RenderKind,
     /// The request.
-    pub request: Request,
+    pub request: R,
     /// The render's effective limits.
     pub limits: RenderLimits,
     /// The tenant's share.
@@ -394,11 +674,12 @@ impl RenderFailure {
     }
 }
 
-/// What one render did.
+/// What one render did. `T` is what the export answers: an [`Output`], a [`FormOutput`] or an
+/// [`Inspection`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RenderReport {
+pub struct RenderReport<T = Output> {
     /// The output, or why there is none.
-    pub outcome: Result<Output, RenderFailure>,
+    pub outcome: Result<T, RenderFailure>,
     /// Fuel burned.
     pub fuel_used: u64,
     /// The most linear memory the guest held.
@@ -655,6 +936,8 @@ struct PastDeadline;
 pub struct Renderer {
     pre: InstancePre<RenderState>,
     render: ComponentExportIndex,
+    render_form: ComponentExportIndex,
+    inspect: ComponentExportIndex,
     digest: Digest,
     compiled_bytes: usize,
 }
@@ -681,8 +964,6 @@ impl Renderer {
     }
 }
 
-type RawResult = Result<Output, RenderError>;
-
 impl Sandbox {
     /// Compiles a render guest on the compile pool and links it through an empty linker. The
     /// compile of a large guest takes long (the document renderer's: about 30 s): a caller compiles
@@ -690,8 +971,8 @@ impl Sandbox {
     ///
     /// # Errors
     ///
-    /// A text naming what is wrong: [`check`]'s refusal, an import, a missing `render` export or
-    /// an engine error. Never code bytes.
+    /// A text naming what is wrong: [`check`]'s refusal, an import, a missing export or an engine
+    /// error. Never code bytes.
     pub async fn compile_renderer(self: &Arc<Self>, code: Arc<[u8]>) -> Result<Arc<Renderer>, String> {
         check(&code).map_err(|refusal| refusal.to_string())?;
         let sandbox = Arc::clone(self);
@@ -714,13 +995,17 @@ impl Sandbox {
         let pre = linker
             .instantiate_pre(&component)
             .map_err(|e| format!("the render guest does not link: {e:#}"))?;
-        let render = component
-            .get_export_index(None, EXPORT)
-            .ok_or_else(|| format!("the render guest has no export '{EXPORT}'"))?;
+        let export = |name: &str| {
+            component
+                .get_export_index(None, name)
+                .ok_or_else(|| format!("the render guest has no export '{name}'"))
+        };
         let image = component.image_range();
         Ok(Arc::new(Renderer {
             pre,
-            render,
+            render: export(EXPORT)?,
+            render_form: export(EXPORT_FORM)?,
+            inspect: export(EXPORT_INSPECT)?,
             digest: sha256(code),
             compiled_bytes: (image.end as usize).saturating_sub(image.start as usize),
         }))
@@ -741,6 +1026,34 @@ impl Sandbox {
     /// Runs one render. It never fails: a render that gives no output reports why. Dropping the
     /// future aborts the guest, and its slot and memory come back within an epoch tick.
     pub async fn render(self: &Arc<Self>, renderer: &Arc<Renderer>, call: RenderCall) -> RenderReport {
+        self.run_export(renderer, call).await
+    }
+
+    /// Draws an official PDF's pages with items placed over them (spec p6/17 R20, R27), exactly as
+    /// [`Self::render`] runs: the same slots, admission, limits and abort on drop.
+    pub async fn render_form(
+        self: &Arc<Self>,
+        renderer: &Arc<Renderer>,
+        call: RenderCall<FormRequest>,
+    ) -> RenderReport<FormOutput> {
+        self.run_export(renderer, call).await
+    }
+
+    /// Lists the pages and form fields of the PDF `call.request` (spec p6/17 R27); it draws
+    /// nothing. It runs exactly as [`Self::render`] does.
+    pub async fn inspect(
+        self: &Arc<Self>,
+        renderer: &Arc<Renderer>,
+        call: RenderCall<Vec<u8>>,
+    ) -> RenderReport<Inspection> {
+        self.run_export(renderer, call).await
+    }
+
+    async fn run_export<R: Export>(
+        self: &Arc<Self>,
+        renderer: &Arc<Renderer>,
+        call: RenderCall<R>,
+    ) -> RenderReport<R::Output> {
         let started = Instant::now();
         let mut report = RenderReport {
             outcome: Err(RenderFailure::InputTooLarge),
@@ -749,7 +1062,7 @@ impl Sandbox {
             slot_wait: Duration::ZERO,
             duration: Duration::ZERO,
         };
-        if call.request.bytes() > call.limits.input_bytes {
+        if call.request.input_bytes() > call.limits.input_bytes {
             return report;
         }
         let Some(permit) = self
@@ -802,19 +1115,19 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-struct Ran {
-    outcome: Result<Output, RenderFailure>,
+struct Ran<T> {
+    outcome: Result<T, RenderFailure>,
     fuel_used: u64,
     memory_peak: usize,
 }
 
-async fn execute(
+async fn execute<R: Export>(
     sandbox: Arc<Sandbox>,
     renderer: Arc<Renderer>,
-    request: Request,
+    request: R,
     limits: RenderLimits,
     permit: RenderPermit,
-) -> Ran {
+) -> Ran<R::Output> {
     let deadline_ticks = u64::try_from(limits.deadline.as_millis().div_ceil(u128::from(caps::EPOCH_TICK_MS)))
         .unwrap_or(u64::MAX)
         .max(1);
@@ -845,7 +1158,7 @@ async fn execute(
     let left = store.get_fuel().unwrap_or(0);
     let state = store.data();
     let outcome = match result {
-        Ok(Ok(output)) if output.bytes() > limits.output_bytes => Err(RenderFailure::OutputTooLarge),
+        Ok(Ok(output)) if R::output_bytes(&output) > limits.output_bytes => Err(RenderFailure::OutputTooLarge),
         Ok(Ok(output)) => Ok(output),
         Ok(Err(error)) => Err(RenderFailure::Guest(error)),
         Err(error) => Err(classify(&error, state.failure.as_ref())),
@@ -861,9 +1174,13 @@ async fn execute(
     ran
 }
 
-async fn call(store: &mut Store<RenderState>, renderer: &Renderer, request: Request) -> wasmtime::Result<RawResult> {
+async fn call<R: Export>(
+    store: &mut Store<RenderState>,
+    renderer: &Renderer,
+    request: R,
+) -> wasmtime::Result<Result<R::Output, RenderError>> {
     let instance = renderer.pre.instantiate_async(&mut *store).await?;
-    let func = instance.get_typed_func::<(Request,), (RawResult,)>(&mut *store, &renderer.render)?;
+    let func = instance.get_typed_func::<(R,), (Result<R::Output, RenderError>,)>(&mut *store, R::index(renderer))?;
     let (result,) = func.call_async(&mut *store, (request,)).await?;
     Ok(result)
 }

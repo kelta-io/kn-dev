@@ -1,0 +1,68 @@
+{
+  "items": [
+    {
+      "field": "name",
+      "place": { "page": 1, "x": 60, "y": 20, "width": 200, "height": 14 },
+      "cells": null,
+      "lines": 1,
+      "align": "start",
+      "content": { "type": "value", "value": { "type": "text", "value": "Ada Lovelace" }, "format": null }
+    },
+    {
+      "field": "number",
+      "place": { "page": 1, "x": 280, "y": 20, "width": 90, "height": 14, "border": "comb" },
+      "cells": 9,
+      "lines": 1,
+      "align": "start",
+      "content": { "type": "value", "value": { "type": "text", "value": "123456789" }, "format": null }
+    },
+    {
+      "field": "address",
+      "place": { "page": 1, "x": 60, "y": 40, "width": 200, "height": 36, "border": "box" },
+      "cells": null,
+      "lines": 3,
+      "align": "start",
+      "content": null
+    },
+    {
+      "field": "extra",
+      "place": { "page": 1, "x": 280, "y": 40, "width": 90, "height": 14, "border": "none" },
+      "cells": null,
+      "lines": 1,
+      "align": "end",
+      "content": {
+        "type": "value",
+        "value": { "type": "currency", "value": "25.5", "currency": "USD" },
+        "format": { "style": "currency", "display": "symbol" }
+      }
+    },
+    {
+      "field": "exempt",
+      "place": { "page": 1, "x": 280, "y": 60, "width": 8, "height": 8, "border": "box" },
+      "cells": null,
+      "lines": 1,
+      "align": "center",
+      "content": { "type": "mark" }
+    },
+    {
+      "field": null,
+      "place": { "page": 1, "x": 60, "y": 160, "width": 200, "height": 24 },
+      "cells": null,
+      "lines": 1,
+      "align": "start",
+      "content": { "type": "signature" }
+    },
+    {
+      "field": null,
+      "place": { "page": 1, "x": 280, "y": 165, "width": 90, "height": 14 },
+      "cells": null,
+      "lines": 1,
+      "align": "start",
+      "content": {
+        "type": "value",
+        "value": { "type": "date", "value": "2027-02-01" },
+        "format": { "style": "date", "length": "short" }
+      }
+    }
+  ]
+}

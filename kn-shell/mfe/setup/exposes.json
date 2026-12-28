@@ -415,5 +415,10 @@
     "kind": "block",
     "entry": "src/blocks/documents/index.ts",
     "export": "documentTemplateEditorBlock"
+  },
+  "kn.form-template-editor": {
+    "kind": "block",
+    "entry": "src/blocks/form-templates/index.ts",
+    "export": "formTemplateEditorBlock"
   }
 }

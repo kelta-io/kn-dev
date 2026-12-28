@@ -1,11 +1,12 @@
 //! kn's document renderer (kn-dev spec p6/12 C17-C20): a guest of the wasm sandbox that
-//! implements the world `kn:render/renderer@1.0.0` (kn-protocol `wit/kn-render/`) on Typst.
+//! implements the world `kn:render/renderer@1.1.0` (kn-protocol `wit/kn-render/`) on Typst.
 //!
 //! One call renders one template for one record's values: the template's block tree is compiled
 //! to Typst source (`compile`, with every text and value passed as a Typst input, never as
 //! source), formatted by locale with ICU4X's compiled CLDR data (`format`), laid out by Typst in a
 //! world with no file system, network, package or clock (`world`), and written as a PDF and PNG
-//! page images. The world imports nothing at all: kn-core instantiates it through an empty linker,
+//! page images. The other two exports are for official PDF forms (spec p6/17, `forms`): one places
+//! values over the pages of an uploaded PDF, one lists its pages and fields. The world imports nothing at all: kn-core instantiates it through an empty linker,
 //! so the render is a pure function of its request.
 //!
 //! The crate builds for `wasm32-unknown-unknown` as the component's core module; `host/` makes it
@@ -29,6 +30,7 @@ mod guest;
 pub mod compile;
 pub mod condition;
 pub mod format;
+pub mod forms;
 pub mod template;
 pub mod values;
 pub mod world;
@@ -154,6 +156,10 @@ pub enum ErrorKind {
     Image,
     /// The guest itself.
     Trap,
+    /// A form's source PDF is damaged, needs a password, has no page or has optional content.
+    Source,
+    /// The finished form PDF, read back, holds active content (spec p6/17 R20).
+    Active,
 }
 
 /// A failed render: a kind and the node's pointer, never a text (C18: a Typst diagnostic can
@@ -187,41 +193,19 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
     drop(request.template);
     drop(request.values);
 
-    let mut fonts = Vec::new();
-    for file in request.fonts {
-        let before = fonts.len();
-        fonts.extend(Font::iter(typst::foundations::Bytes::new(file.data)));
-        if fonts.len() == before {
-            return Err(RenderError::new(ErrorKind::Font));
-        }
-    }
-    if fonts.is_empty() {
-        return Err(RenderError::new(ErrorKind::Font));
-    }
-
-    let (date, time, offset) = parse_datetime(&request.now).ok_or_else(|| RenderError::new(ErrorKind::Layout))?;
+    let fonts = load_fonts(request.fonts)?;
+    let moment = Moment::new(&request.now)?;
     let formatter = Formatter::new(&request.locale);
     let compiled = compile(&template, &values, &formatter, &request.now)
         .map_err(|CompileError { pointer }| RenderError::at(ErrorKind::Layout, pointer))?;
     drop(values);
 
     let missing_glyphs = missing_glyphs(&fonts, &compiled.strings, &compiled.drawn);
-    let mut inputs = Dict::new();
-    inputs.insert(
-        Str::from("s"),
-        compiled
-            .strings
-            .iter()
-            .map(|s| Str::from(s.as_str()).into_value())
-            .collect::<Array>()
-            .into_value(),
-    );
+    let inputs = inputs(&compiled.strings);
     let assets: BTreeMap<String, Vec<u8>> = request.assets.into_iter().map(|a| (a.key, a.data)).collect();
     let images = compiled.images;
-    let today = Datetime::from_ymd(date.year().extended_year(), date.month().ordinal, date.day_of_month().0)
-        .ok_or_else(|| RenderError::new(ErrorKind::Layout))?;
     let spans = compiled.spans;
-    let world = RenderWorld::new(compiled.source, inputs, fonts, assets, today);
+    let world = RenderWorld::new(compiled.source, inputs, fonts, assets, moment.today);
 
     let document: PagedDocument = typst::compile(&world).output.map_err(|errors| {
         let pointer = errors
@@ -244,24 +228,9 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
 
     match request.output {
         OutputKind::Pdf { viewer_pages, dpi } => {
-            let timestamp = typst::foundations::Datetime::from_ymd_hms(
-                date.year().extended_year(),
-                date.month().ordinal,
-                date.day_of_month().0,
-                time.hour.number(),
-                time.minute.number(),
-                time.second.number(),
-            )
-            .and_then(|datetime| typst_pdf::Timestamp::new_local(datetime, offset));
-            let options = typst_pdf::PdfOptions {
-                ident: Smart::Auto,
-                creator: Smart::Custom(Some(format!("kn documents-render {}", env!("CARGO_PKG_VERSION")))),
-                timestamp,
-                ..typst_pdf::PdfOptions::default()
-            };
-            let pdf = typst_pdf::pdf(&document, &options).map_err(|_| RenderError::new(ErrorKind::Layout))?;
-            let numbers: Vec<u32> = (1..=viewer_pages.min(MAX_VIEWER_PAGES).min(page_count)).collect();
-            let pages = rasterize(&document, &numbers, dpi)?;
+            let pdf =
+                typst_pdf::pdf(&document, &moment.pdf_options()).map_err(|_| RenderError::new(ErrorKind::Layout))?;
+            let pages = rasterize(&document, &viewer_page_numbers(viewer_pages, page_count), dpi)?;
             Ok(Output {
                 pdf: Some(pdf),
                 page_count,
@@ -271,12 +240,7 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
             })
         }
         OutputKind::Preview { pages, dpi } => {
-            let numbers: Vec<u32> = pages
-                .into_iter()
-                .filter(|n| (1..=page_count).contains(n))
-                .take(MAX_PREVIEW_PAGES)
-                .collect();
-            let pages = rasterize(&document, &numbers, dpi)?;
+            let pages = rasterize(&document, &preview_page_numbers(pages, page_count), dpi)?;
             Ok(Output {
                 pdf: None,
                 page_count,
@@ -286,6 +250,83 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
             })
         }
     }
+}
+
+/// The request's fonts. A file with no font in it, or no file at all, is a `font` error.
+fn load_fonts(files: Vec<FontFile>) -> Result<Vec<Font>, RenderError> {
+    let mut fonts = Vec::new();
+    for file in files {
+        let before = fonts.len();
+        fonts.extend(Font::iter(typst::foundations::Bytes::new(file.data)));
+        if fonts.len() == before {
+            return Err(RenderError::new(ErrorKind::Font));
+        }
+    }
+    if fonts.is_empty() {
+        return Err(RenderError::new(ErrorKind::Font));
+    }
+    Ok(fonts)
+}
+
+/// `sys.inputs`: every text of a render, which the generated source reads as `s.at(i)` (C19).
+fn inputs(strings: &[String]) -> Dict {
+    let mut inputs = Dict::new();
+    inputs.insert(
+        Str::from("s"),
+        strings
+            .iter()
+            .map(|s| Str::from(s.as_str()).into_value())
+            .collect::<Array>()
+            .into_value(),
+    );
+    inputs
+}
+
+/// The request's `now`, for Typst and the PDF.
+struct Moment {
+    today: Datetime,
+    timestamp: Option<typst_pdf::Timestamp>,
+}
+
+impl Moment {
+    fn new(now: &str) -> Result<Self, RenderError> {
+        let (date, time, offset) = parse_datetime(now).ok_or_else(|| RenderError::new(ErrorKind::Layout))?;
+        let (year, month, day) = (date.year().extended_year(), date.month().ordinal, date.day_of_month().0);
+        let today = Datetime::from_ymd(year, month, day).ok_or_else(|| RenderError::new(ErrorKind::Layout))?;
+        let timestamp = Datetime::from_ymd_hms(
+            year,
+            month,
+            day,
+            time.hour.number(),
+            time.minute.number(),
+            time.second.number(),
+        )
+        .and_then(|datetime| typst_pdf::Timestamp::new_local(datetime, offset));
+        Ok(Self { today, timestamp })
+    }
+
+    fn pdf_options(&self) -> typst_pdf::PdfOptions {
+        typst_pdf::PdfOptions {
+            ident: Smart::Auto,
+            creator: Smart::Custom(Some(format!("kn documents-render {}", env!("CARGO_PKG_VERSION")))),
+            timestamp: self.timestamp,
+            ..typst_pdf::PdfOptions::default()
+        }
+    }
+}
+
+/// The pages a PDF render rasterizes for the viewer.
+fn viewer_page_numbers(viewer_pages: u32, page_count: u32) -> Vec<u32> {
+    (1..=viewer_pages.min(MAX_VIEWER_PAGES).min(page_count)).collect()
+}
+
+/// The pages a preview rasterizes: those asked for that exist.
+fn preview_page_numbers(pages: Vec<u32>, page_count: u32) -> Vec<u32> {
+    pages
+        .into_iter()
+        .filter(|n| (1..=page_count).contains(n))
+        .take(MAX_PREVIEW_PAGES)
+        .collect()
 }
 
 /// The pages `numbers` as PNG images at `dpi` (48 to 200), lowered per page so a page stays

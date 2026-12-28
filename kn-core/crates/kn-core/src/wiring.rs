@@ -695,7 +695,12 @@ mod tests {
     fn documents_permissions_are_not_service_grantable() {
         let core = core_model::package::core().unwrap();
         let permissions = &core.records_of("permissions").unwrap().records;
-        for (name, delegation) in [("GENERATE_DOCUMENTS", true), ("DELETE_DOCUMENTS", false)] {
+        for (name, delegation) in [
+            ("GENERATE_DOCUMENTS", true),
+            ("DELETE_DOCUMENTS", false),
+            // Kn-dev spec p6/17 R8.
+            ("START_FORM_DOCUMENTS", true),
+        ] {
             let row = permissions
                 .iter()
                 .find(|row| row["name"] == serde_json::json!(name))
@@ -725,6 +730,7 @@ mod tests {
                 "System Administrator"
             ]
         );
+        assert_eq!(holders("START_FORM_DOCUMENTS"), holders("GENERATE_DOCUMENTS"));
         assert_eq!(holders("DELETE_DOCUMENTS"), ["System Administrator"]);
     }
 

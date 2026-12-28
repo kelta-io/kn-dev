@@ -99,7 +99,7 @@ const SHAPES: [(&str, &str); 9] = [
 ];
 
 /// The field types no document shows (C6).
-const NOT_MERGEABLE: [&str; 4] = ["JSON", "ARRAY", "GEOLOCATION", "ENTITLEMENTS"];
+pub(crate) const NOT_MERGEABLE: [&str; 4] = ["JSON", "ARRAY", "GEOLOCATION", "ENTITLEMENTS"];
 
 /// The limits one check reads, from the tenant's settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,7 +231,7 @@ impl Model {
 
 /// Where a path starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Start {
+pub(crate) enum Start {
     /// The template's root record.
     Root,
     /// A table's row: the table's `source` pointer.
@@ -240,7 +240,7 @@ enum Start {
 
 /// What a path is used for.
 #[derive(Clone, Debug, PartialEq)]
-enum Use {
+pub(crate) enum Use {
     /// A `field` inline, with its `format`.
     Field(Option<Value>),
     /// A `richText` block.
@@ -257,12 +257,12 @@ enum Use {
 
 /// One path the template names.
 #[derive(Clone, Debug)]
-struct PathUse {
+pub(crate) struct PathUse {
     /// The JSON pointer of the path value, under `/data/attributes`.
-    pointer: String,
-    path: String,
-    start: Start,
-    used: Use,
+    pub(crate) pointer: String,
+    pub(crate) path: String,
+    pub(crate) start: Start,
+    pub(crate) used: Use,
 }
 
 /// What a walk of the item finds.
@@ -506,11 +506,11 @@ impl Walked {
 
 // ---- The checks ------------------------------------------------------------------------------
 
-fn error(pointer: &str, code: &str, message: impl Into<String>) -> FieldError {
+pub(crate) fn error(pointer: &str, code: &str, message: impl Into<String>) -> FieldError {
     FieldError::new(pointer, code, message)
 }
 
-fn too_complex(pointer: &str, reason: &str, limit: u64) -> FieldError {
+pub(crate) fn too_complex(pointer: &str, reason: &str, limit: u64) -> FieldError {
     let mut meta = Map::new();
     meta.insert("reason".into(), json!(reason));
     meta.insert("limit".into(), json!(limit));
@@ -523,7 +523,7 @@ fn too_complex(pointer: &str, reason: &str, limit: u64) -> FieldError {
 }
 
 /// How a path ended.
-enum End<'m> {
+pub(crate) enum End<'m> {
     /// At a field of a collection.
     Field(&'m Collection, &'m Field),
     /// At a to-one relationship (a reference field) with nothing after it.
@@ -533,17 +533,21 @@ enum End<'m> {
 }
 
 /// A resolved path: where it ends and its hops (the include path's segments).
-struct Resolved<'m> {
-    end: End<'m>,
-    hops: Vec<String>,
+pub(crate) struct Resolved<'m> {
+    pub(crate) end: End<'m>,
+    pub(crate) hops: Vec<String>,
     /// `(collection, field)` of every field the path reads: each to-one hop's reference field,
     /// a to-many hop's child reference field, and the end.
-    fields: Vec<(String, String)>,
+    pub(crate) fields: Vec<(String, String)>,
 }
 
 /// Walks `path` from `start`. A to-many hop anywhere but the last segment is refused; whether
 /// a to-many end is allowed is the caller's (only a table's `source` ends in one).
-fn resolve<'m>(model: &'m Model, start: &'m Collection, path: &str) -> Result<Resolved<'m>, (&'static str, String)> {
+pub(crate) fn resolve<'m>(
+    model: &'m Model,
+    start: &'m Collection,
+    path: &str,
+) -> Result<Resolved<'m>, (&'static str, String)> {
     let segments: Vec<&str> = path.split('.').collect();
     let mut collection = start;
     let mut hops = Vec::new();
@@ -617,17 +621,36 @@ fn resolve<'m>(model: &'m Model, start: &'m Collection, path: &str) -> Result<Re
 
 /// Whether a document may never show `field` of `collection`: encrypted, secret, server-only, a
 /// companion of an encrypted field, or a formula or rollup whose dependencies reach one (C6).
-fn protected(model: &Model, collection: &Collection, field: &Field) -> bool {
-    fn plain(collection: &Collection, field: &Field) -> bool {
-        field.spec.encrypted
-            || field.spec.server_only
-            || field.spec.classification == Some(core_model::Classification::Secret)
+pub(crate) fn protected(model: &Model, collection: &Collection, field: &Field) -> bool {
+    reaches(model, collection, field, |field| encrypted(field) || secret(field))
+}
+
+/// Whether a value of `field` is stored encrypted.
+pub(crate) fn encrypted(field: &Field) -> bool {
+    field.spec.encrypted
+}
+
+/// Whether a value of `field` is never served at all.
+pub(crate) fn secret(field: &Field) -> bool {
+    field.spec.server_only || field.spec.classification == Some(core_model::Classification::Secret)
+}
+
+/// Whether `field` of `collection` is, or is made from, a field `holds` is true for: itself, the
+/// field it is a companion of, or a formula's or rollup's dependencies.
+pub(crate) fn reaches(
+    model: &Model,
+    collection: &Collection,
+    field: &Field,
+    holds: impl Fn(&Field) -> bool + Copy,
+) -> bool {
+    let plain = |collection: &Collection, field: &Field| {
+        holds(field)
             || field
                 .companion_of
                 .as_deref()
                 .and_then(|owner| collection.field(owner))
-                .is_some_and(|owner| owner.spec.encrypted)
-    }
+                .is_some_and(holds)
+    };
     if plain(collection, field) {
         return true;
     }
@@ -659,7 +682,7 @@ fn protected(model: &Model, collection: &Collection, field: &Field) -> bool {
             .filter_map(|name| collection.field(name))
             .any(|dependency| {
                 plain(collection, dependency)
-                    || dependency.spec.rollup.is_some() && protected(model, collection, dependency)
+                    || dependency.spec.rollup.is_some() && reaches(model, collection, dependency, holds)
             });
     }
     if let Some(rollup) = &field.spec.rollup {
@@ -670,14 +693,14 @@ fn protected(model: &Model, collection: &Collection, field: &Field) -> bool {
             .field
             .as_deref()
             .and_then(|name| child.field(name))
-            .is_some_and(|aggregated| protected(model, child, aggregated));
+            .is_some_and(|aggregated| reaches(model, child, aggregated, holds));
     }
     false
 }
 
 /// What a value of `field` is to the formatter (C12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ValueKind {
+pub(crate) enum ValueKind {
     Number,
     Currency,
     Date,
@@ -686,7 +709,7 @@ enum ValueKind {
     Text,
 }
 
-fn kind_of(field: &Field) -> ValueKind {
+pub(crate) fn kind_of(field: &Field) -> ValueKind {
     match field.spec.type_key.as_str() {
         "MONEY" => return ValueKind::Currency,
         "PICKLIST" | "MULTI_PICKLIST" | "RICH_TEXT" => return ValueKind::Text,
@@ -702,7 +725,7 @@ fn kind_of(field: &Field) -> ValueKind {
 }
 
 /// The `format` problem of a value of `kind`, if any (C12).
-fn format_problem(kind: ValueKind, format: Option<&Value>) -> Option<&'static str> {
+pub(crate) fn format_problem(kind: ValueKind, format: Option<&Value>) -> Option<&'static str> {
     let style = format.and_then(|f| f.get("style")).and_then(Value::as_str);
     match (kind, style) {
         (ValueKind::Boolean, Some("boolean")) => None,
@@ -721,7 +744,7 @@ fn format_problem(kind: ValueKind, format: Option<&Value>) -> Option<&'static st
 }
 
 /// The record API operator of a template operator (spec p2/03).
-fn operator(op: &str) -> Option<Operator> {
+pub(crate) fn operator(op: &str) -> Option<Operator> {
     Some(match op {
         "eq" => Operator::Eq,
         "ne" => Operator::Neq,
@@ -963,7 +986,7 @@ fn problems(
     errors
 }
 
-fn not_mergeable(pointer: &str, field: &Field, protected: bool) -> FieldError {
+pub(crate) fn not_mergeable(pointer: &str, field: &Field, protected: bool) -> FieldError {
     if protected {
         let mut meta = Map::new();
         meta.insert("reason".into(), json!("protected"));
@@ -1066,7 +1089,15 @@ impl Rules {
         builder
             .validator(TEMPLATES, NAME, Arc::new(Self(settings.clone())))
             .validator(assets::ASSETS, assets::NAME, assets)
-            .delete_guard("fields", FIELD_GUARD, Arc::new(FieldGuard))
+            .delete_guard(
+                "fields",
+                FIELD_GUARD,
+                Arc::new(FieldGuard {
+                    templates: TEMPLATES,
+                    noun: "document template",
+                    used: fields_used,
+                }),
+            )
     }
 
     async fn validate_item(
@@ -1121,8 +1152,16 @@ pub const FIELD_GUARD: &str = "document-template-field";
 /// A field a template reads, by any path, cannot be deleted while the template names it:
 /// `409 IN_USE` naming the template (C6). The template's fields are references the reference
 /// guard cannot see (a path's hops resolve through the metadata), so this guard reads them.
+/// Form templates have the same guard (kn-dev spec p6/17).
 #[derive(Clone, Copy, Debug)]
-pub struct FieldGuard;
+pub struct FieldGuard {
+    /// The config type whose items name fields.
+    pub templates: &'static str,
+    /// What an item is called in the answer.
+    pub noun: &'static str,
+    /// The `(collection, field)` pairs an item names.
+    pub used: fn(&Model, &Map<String, Value>) -> BTreeSet<(String, String)>,
+}
 
 impl DeleteGuard for FieldGuard {
     fn check<'a>(
@@ -1146,7 +1185,7 @@ impl DeleteGuard for FieldGuard {
                 return Ok(());
             };
             let (Some(collections), Some(templates)) =
-                (context.registry.get("collections"), context.registry.get(TEMPLATES))
+                (context.registry.get("collections"), context.registry.get(self.templates))
             else {
                 return Ok(());
             };
@@ -1164,12 +1203,12 @@ impl DeleteGuard for FieldGuard {
             let used = (name.to_owned(), field.to_owned());
             if let Some(key) = items
                 .iter()
-                .find(|item| fields_used(&model, item).contains(&used))
+                .find(|item| (self.used)(&model, item).contains(&used))
                 .and_then(|item| item.get("key").and_then(Value::as_str))
             {
                 return Err(WriteError::Conflict {
                     code: "IN_USE",
-                    detail: format!("fields '{name}.{field}' is used by document template '{key}'"),
+                    detail: format!("fields '{name}.{field}' is used by {} '{key}'", self.noun),
                     meta: Map::new(),
                 });
             }

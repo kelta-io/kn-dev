@@ -37,7 +37,7 @@ The settings (`documents.*`, C35) are seeded in `core_settings::seed`; the two p
 | Part | Where |
 |---|---|
 | Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
-| The contract: one export, no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.0.0`) |
+| The contract: three exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.1.0`) |
 | The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
 | The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
 | The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |

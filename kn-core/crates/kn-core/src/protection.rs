@@ -101,7 +101,7 @@ pub enum ProtectionCommand {
         /// The platform's keys.
         #[arg(long)]
         platform: bool,
-        /// Only this purpose (`field` or `vault`).
+        /// Only this purpose (`field`, `vault` or `documents`).
         #[arg(long)]
         purpose: Option<String>,
     },
@@ -350,8 +350,8 @@ async fn one_tenant(db: &Db, slug: Option<&str>) -> Result<Option<Uuid>, BoxErro
     }
 }
 
-/// The DEK ids among `ids` that still have a row sealed under them in `tenant`'s columns or vault
-/// (R26): the counts `status` prints.
+/// The DEK ids among `ids` that still have a row sealed under them in `tenant`'s columns, vault or
+/// form documents /// (R26): the counts `status` prints.
 pub(crate) async fn keys_in_use(
     db: &Db,
     base: &FieldTypeCatalog,
@@ -364,7 +364,8 @@ pub(crate) async fn keys_in_use(
     };
     let slug = found.slug.clone();
     let lines = status_lines(db, base, keys, Some(&slug)).await?;
-    let vault = vault::status_lines(db, keys, Some(&slug)).await?;
+    let mut vault = vault::status_lines(db, keys, Some(&slug)).await?;
+    vault.extend(documents::status_lines(db, keys, Some(&slug)).await?);
     let used = |key_id: Option<&str>, rows: i64| {
         rows > 0 && key_id.and_then(vault::parse_dek).is_some_and(|id| ids.contains(&id))
     };
@@ -641,6 +642,18 @@ pub async fn status(
             .map_err(|e| format!("{e:?}"))?;
         vault_current.insert(owner.tenant_id_public(), dek.0.simple().to_string());
     }
+    // Kn-dev spec p6/17 R31: the form documents, for the tenants that sealed one.
+    let document_lines = documents::status_lines(db, keys, slug).await?;
+    let mut documents_current: BTreeMap<Uuid, String> = BTreeMap::new();
+    for tenant in document_lines.iter().filter_map(|line| line.tenant_id) {
+        if !documents_current.contains_key(&tenant) {
+            let dek = keys
+                .current_dek(Owner::Tenant(tenant), core_protection::PURPOSE_DOCUMENTS)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            documents_current.insert(tenant, dek.0.simple().to_string());
+        }
+    }
     for line in &lines {
         if json {
             writeln!(out, "{}", serde_json::to_string(line)?)?;
@@ -658,7 +671,7 @@ pub async fn status(
             )?;
         }
     }
-    for line in &vault_lines {
+    for line in vault_lines.iter().chain(&document_lines) {
         if json {
             writeln!(out, "{}", serde_json::to_string(line)?)?;
         } else {
@@ -672,6 +685,9 @@ pub async fn status(
             && vault_lines
                 .iter()
                 .all(|line| vault_current.get(&line.tenant_id) == Some(&line.key_id))
+            && document_lines.iter().all(|line| {
+                line.tenant_id.and_then(|tenant| documents_current.get(&tenant)) == Some(&line.key_id)
+            })
         {
             Outcome::Done
         } else {
@@ -819,6 +835,7 @@ async fn rewrap_of(
             tx.commit().await?;
             remaining += left;
         }
+        remaining += documents::rewrap(db, keys, &tenant, limit, out).await?;
     }
     remaining += vault::rewrap(db, keys, slug, limit, out).await?;
     writeln!(out, "rows off the current key: {remaining}")?;
@@ -931,6 +948,7 @@ pub mod keys;
 pub mod kms;
 pub mod metrics;
 pub mod module_keys;
+pub mod documents;
 pub mod vault;
 
 #[cfg(test)]
