@@ -342,12 +342,28 @@ users never bypass read-only, protected-record or other metadata guards.
   eligible only at exactly its compiled generation. Publication atomically checks the current
   ticket, all watermarks and that no competing bundle has been installed. A different head,
   loss of readiness, competing installation or exhausted retry discards the candidate and
-  admission remains governed by the ordinary follower. Refresh, recovery and established
-  tenants retain their existing publication lifecycle and request deadlines.
+  admission remains governed by the ordinary follower. Refresh and recovery retain their
+  existing publication lifecycle and request deadlines.
   The state-machine tests cover newer generations, superseded tickets, competing publication
   and loss; `authz_it::lifecycle_builds::committed_seed_event_storm_loads_and_compiles_once_per_head`
   supersedes the real initial seed build and asserts a single full compilation at the matching
   committed head.
+
+- **Installed bundle reuse during a committed burst (Craig approved 2026-12-28, Phase 5).**
+  The initial-publication retry let the all-in-one gate create its tenant inside the existing
+  30-second CLI deadline. The split gate still timed out; a fresh split diagnostic returned
+  `201` in 61.9 seconds and recorded 234 complete authorization input loads across the replicas.
+  When an ordinary same-head delivery has an obsolete ticket and an installed complete bundle,
+  it may retry revalidation at most three times. Each retry requires a strictly newer ticket in
+  the same ready follower epoch, a matching installed generation and served metadata, and all
+  watermarks. It reads authoritative head and routable status after obtaining that ticket and
+  atomically revalidates only at the matching generation with all publication fences current.
+  A different head, incomplete bundle, mismatch, follower loss or exhausted retry uses the
+  ordinary full rebuild/refusal path. Every notification still invalidates and gets its echo.
+  `snapshot::tests::same_head_revalidation_preserves_complete_value_and_rejects_stale_tickets`
+  and `::reuse_cannot_cross_loss_or_restore_partial_or_changed_metadata` cover the retry barriers;
+  the real `committed_seed_event_storm_loads_and_compiles_once_per_head` regression supersedes
+  both the initial-build and a subsequent installed-bundle ticket and asserts one full compile.
 
 ### Read/write integration and partial evaluation
 

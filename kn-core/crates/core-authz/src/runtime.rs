@@ -163,6 +163,9 @@ pub struct TenantAuthorization {
     /// a test can supersede the build the way a config event would.
     #[cfg(any(test, feature = "testing"))]
     mid_build: std::sync::Mutex<Option<BuildHook>>,
+    /// Test seam: supersedes an ordinary delivery ticket after its authoritative head read.
+    #[cfg(any(test, feature = "testing"))]
+    mid_revalidation: std::sync::Mutex<Option<BuildHook>>,
     #[cfg(any(test, feature = "testing"))]
     full_builds: std::sync::Mutex<BTreeMap<TenantId, u64>>,
 }
@@ -171,8 +174,9 @@ pub struct TenantAuthorization {
 /// sweep of still-closed tenants runs this many passes, before the newer observations own them.
 const RESYNC_ATTEMPTS: u32 = 3;
 const RESYNC_SWEEPS: u32 = 3;
+const SAME_HEAD_RETRIES: u32 = 3;
 
-/// The test seam of [`TenantAuthorization::on_build`].
+/// Test seam for the ordinary build and delivery revalidation paths.
 #[cfg(any(test, feature = "testing"))]
 #[derive(Clone)]
 struct BuildHook(std::sync::Arc<dyn Fn(TenantId) + Send + Sync>);
@@ -256,6 +260,8 @@ impl TenantAuthorization {
             #[cfg(any(test, feature = "testing"))]
             mid_build: Default::default(),
             #[cfg(any(test, feature = "testing"))]
+            mid_revalidation: Default::default(),
+            #[cfg(any(test, feature = "testing"))]
             full_builds: Default::default(),
         }
     }
@@ -271,6 +277,14 @@ impl TenantAuthorization {
     #[cfg(any(test, feature = "testing"))]
     pub fn on_build(&self, hook: impl Fn(TenantId) + Send + Sync + 'static) {
         if let Ok(mut slot) = self.mid_build.lock() {
+            *slot = Some(BuildHook(std::sync::Arc::new(hook)));
+        }
+    }
+
+    /// Installs a test hook after the ordinary delivery's head read, before revalidation.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn on_delivery_revalidation(&self, hook: impl Fn(TenantId) + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.mid_revalidation.lock() {
             *slot = Some(BuildHook(std::sync::Arc::new(hook)));
         }
     }
@@ -584,7 +598,14 @@ impl TenantAuthorization {
         if !status.is_routable() {
             return Ok(false);
         }
-        if self.snapshots.revalidate_complete(ticket, head) {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.mid_revalidation.lock().ok().and_then(|slot| slot.clone());
+            if let Some(BuildHook(hook)) = hook {
+                hook(scope.id());
+            }
+        }
+        if self.revalidate_delivery(scope, ticket, head).await? {
             return Ok(true);
         }
         // A mismatch is not permission to reuse an old bundle. Only the first complete value
@@ -594,6 +615,35 @@ impl TenantAuthorization {
         } else {
             self.rebuild(scope).await
         }
+    }
+
+    /// A same-head ordinary delivery can be superseded by the next committed notification
+    /// while reading SQL. Reuse only the installed complete value under a fresh ticket, with
+    /// a new authoritative head/status read after taking it. A different durable head or an
+    /// observed loss leaves the ordinary full rebuild/refusal path to resolve the delivery.
+    async fn revalidate_delivery(
+        &self,
+        scope: &TenantScope,
+        mut ticket: crate::snapshot::BuildTicket,
+        head: Generation,
+    ) -> Result<bool, Refused> {
+        if self.snapshots.revalidate_complete(ticket, head) {
+            return Ok(true);
+        }
+        for _ in 0..SAME_HEAD_RETRIES {
+            let Some(next) = self.snapshots.begin_complete_retry(ticket, head) else {
+                return Ok(false);
+            };
+            let (observed, status) = crate::loader::head(&self.db, scope).await?;
+            if observed != head || !status.is_routable() {
+                return Ok(false);
+            }
+            if self.snapshots.revalidate_complete(next, observed) {
+                return Ok(true);
+            }
+            ticket = next;
+        }
+        Ok(false)
     }
 
     /// Loads and validates one complete bundle. An invalidation during either await or pure
@@ -710,7 +760,7 @@ impl TenantAuthorization {
         bundle: Arc<Bundle>,
     ) -> Result<bool, Refused> {
         let mut observed_head = version.generation;
-        for _ in 0..3 {
+        for _ in 0..SAME_HEAD_RETRIES {
             if self
                 .snapshots
                 .publish_initial_complete(ticket, version, observed_head, Arc::clone(&bundle))

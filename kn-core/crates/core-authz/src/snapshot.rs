@@ -305,6 +305,35 @@ impl<T> Snapshots<T> {
         })
     }
 
+    /// Retickets an obsolete same-head revalidation for the currently installed complete value.
+    /// A fresh authoritative head and routable status must be read after this ticket is taken;
+    /// [`Self::revalidate_complete`] then checks the publication barriers again.
+    pub(crate) fn begin_complete_retry(&self, previous: BuildTicket, head: Generation) -> Option<BuildTicket> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready || state.epoch != previous.epoch {
+            return None;
+        }
+        let tenant = state.tenants.get(&previous.tenant)?;
+        let installed = tenant.installed.as_ref()?;
+        if tenant.build_epoch <= previous.build_epoch
+            || tenant.build_epoch == u64::MAX
+            || head < previous.watermark
+            || head < tenant.watermark
+            || installed.metadata.generation != head
+            || installed.epoch != previous.epoch
+            || !installed.complete
+            || tenant.served_metadata != Some(installed.metadata)
+        {
+            return None;
+        }
+        Some(BuildTicket {
+            tenant: previous.tenant,
+            epoch: state.epoch,
+            watermark: tenant.watermark,
+            build_epoch: tenant.build_epoch,
+        })
+    }
+
     /// Records the actual served registry pair. A change immediately closes authorization
     /// until the matching complete snapshot is published.
     pub fn metadata_served(&self, tenant: TenantId, metadata: MetadataVersion) {
@@ -737,11 +766,27 @@ mod tests {
         assert_eq!(snapshots.with_current(tenant, pair, |_| ()), None);
         assert!(snapshots.revalidate_complete(ticket, pair.generation));
         assert_eq!(snapshots.with_current(tenant, pair, |v| v.as_ptr()), Some(pointer));
+        assert!(snapshots.begin_complete_retry(ticket, pair.generation).is_none());
         snapshots.invalidate(tenant, pair.generation);
         assert!(!snapshots.revalidate_complete(ticket, pair.generation));
+        let retry = snapshots.begin_complete_retry(ticket, pair.generation).unwrap();
+        assert_eq!(snapshots.with_current(tenant, pair, |_| ()), None);
+        assert!(!snapshots.revalidate_complete(retry, Generation::new(5).unwrap()));
+        snapshots.invalidate(tenant, pair.generation);
+        assert!(!snapshots.revalidate_complete(retry, pair.generation));
+        let retry_again = snapshots.begin_complete_retry(retry, pair.generation).unwrap();
+        assert!(snapshots.revalidate_complete(retry_again, pair.generation));
+        assert_eq!(snapshots.with_current(tenant, pair, |v| v.as_ptr()), Some(pointer));
+        snapshots.invalidate(tenant, pair.generation);
         let pending = snapshots.begin_build(tenant).unwrap();
         snapshots.invalidate(tenant, Generation::new(5).unwrap());
         assert!(!snapshots.revalidate_complete(pending, pair.generation));
+        assert!(snapshots.begin_complete_retry(pending, pair.generation).is_none());
+        assert!(
+            snapshots
+                .begin_complete_retry(pending, Generation::new(5).unwrap())
+                .is_none()
+        );
         let current = snapshots.begin_build(tenant).unwrap();
         assert!(!snapshots.revalidate_complete(current, pair.generation));
     }
@@ -809,20 +854,30 @@ mod tests {
         assert!(snapshots.publish_complete(first, pair, true));
         snapshots.invalidate(tenant, pair.generation);
         let before_loss = snapshots.begin_build(tenant).unwrap();
+        snapshots.invalidate(tenant, pair.generation);
+        let retry = snapshots.begin_complete_retry(before_loss, pair.generation).unwrap();
         snapshots.follower_lost();
         assert!(!snapshots.revalidate_complete(before_loss, pair.generation));
+        assert!(!snapshots.revalidate_complete(retry, pair.generation));
+        assert!(snapshots.begin_complete_retry(before_loss, pair.generation).is_none());
         let recovery = snapshots.recovery_ticket().unwrap();
         assert!(snapshots.resume(recovery));
+        assert!(snapshots.begin_complete_retry(before_loss, pair.generation).is_none());
         let after_loss = snapshots.begin_build(tenant).unwrap();
         assert!(!snapshots.revalidate_complete(after_loss, pair.generation));
         assert!(snapshots.publish_complete(after_loss, pair, true));
         snapshots.metadata_served(tenant, metadata(4, 2));
         assert!(!snapshots.revalidate_complete(after_loss, pair.generation));
+        snapshots.invalidate(tenant, pair.generation);
+        assert!(snapshots.begin_complete_retry(after_loss, pair.generation).is_none());
         snapshots.metadata_served(tenant, pair);
-        assert!(snapshots.publish(after_loss, pair, true));
+        let partial = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish(partial, pair, true));
         assert!(
-            !snapshots.revalidate_complete(after_loss, pair.generation),
+            !snapshots.revalidate_complete(partial, pair.generation),
             "partial publication is not complete"
         );
+        snapshots.invalidate(tenant, pair.generation);
+        assert!(snapshots.begin_complete_retry(partial, pair.generation).is_none());
     }
 }

@@ -491,6 +491,20 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
             }
         });
     }
+    let reuse_superseded = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (weak, reuse_superseded) = (Arc::downgrade(&replica), Arc::clone(&reuse_superseded));
+        replica.on_delivery_revalidation(move |observed| {
+            if observed == tenant {
+                let replica = weak.upgrade().unwrap();
+                // The first compiled value is already installed. A concurrent observation
+                // supersedes the next same-head revalidation after its authoritative read.
+                if replica.full_build_count(tenant) == 1 && !reuse_superseded.swap(true, Ordering::SeqCst) {
+                    replica.invalidate(tenant, core_authz::snapshot::Generation::default());
+                }
+            }
+        });
+    }
     let mut relevant = 0;
     for receipt in &receipts {
         if let Some(delivery) = core_events::local_echo(receipt)
@@ -511,10 +525,14 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
         superseded.load(Ordering::SeqCst),
         "the initial build ticket was superseded"
     );
+    assert!(
+        reuse_superseded.load(Ordering::SeqCst),
+        "a subsequent installed-bundle revalidation ticket was superseded"
+    );
     assert_eq!(
         replica.full_build_count(tenant),
         1,
-        "the same-head retry and subsequent seed rows must reuse the complete compilation"
+        "initial publication and superseded same-head revalidation must use one complete compilation"
     );
     let before = replica.snapshot(tenant).unwrap().version;
     replica.load_all().await.unwrap();
