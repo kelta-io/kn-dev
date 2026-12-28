@@ -1,6 +1,6 @@
 # P6.17 — Form documents: fill, sign and keep a PDF form through the API (security)
 
-> **Status:** ⚪ Draft (2026-12-28). No code, contract file or acceptance case is written yet. Craig decided §5's questions on 2026-12-28.
+> **Status:** ⚪ Draft (2026-12-28). No code, contract file or acceptance case is written yet. Spike S1 passed on 2026-12-28 (§4). Craig decided §5's questions on 2026-12-28.
 > **Security slice:** it opens encrypted fields into a PDF, accepts signatures, parses uploaded PDFs, writes records as a
 > named user and decides who downloads a signed form. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer
 > bot reviews the spec.
@@ -68,7 +68,7 @@ tenant's counsel decides that. Nothing about this form is in code (rule 0, rule 
 | # | Rule |
 |---|---|
 | R1 | **`form-templates` is a config type** (core system collection, `kind: config`, natural key `key`, `idPrefix` `fte`), with the attributes of → Contract A. It has what every config type has: history, revert, plan/apply, export, packages, MCP config tools and CLI. Read `VIEW_SETUP`, write `CUSTOMIZE_APPLICATION`. `source` is in `listOmit`. `runAs`, `writes`, `signer`, `permission` and `readPermission` are access attributes (`x-kn-access`), and a save by a delegated caller is always inactive (`DelegatedDraft`), as for flows. It is a type of its own beside `document-templates`, whose layout is a block tree with a required `body`. |
-| R2 | **The source** is standard base64 of a PDF, at most `documents.forms.max-source-bytes` decoded and `documents.forms.max-pages` pages. A save parses it **in the sandboxed renderer only** (R27). Not a PDF, damaged, or encrypted: `400 formSourceUnreadable`. Too large: `400 formSourceTooLarge`, `meta.reason` `bytes` or `pages`. |
+| R2 | **The source** is standard base64 of a PDF, at most `documents.forms.max-source-bytes` decoded and `documents.forms.max-pages` pages. A save parses it **in the sandboxed renderer only** (R27). The save also draws the blank form of R25, because a file can be readable and still fail to draw. Not a PDF, damaged, without pages, needing a password to open, with optional content (layers), or not drawable: `400 formSourceUnreadable`. A file locked only against editing opens without a password and is accepted. Too large: `400 formSourceTooLarge`, `meta.reason` `bytes` or `pages`. |
 | R3 | **Fields.** Names are unique in the template (`400 formFieldDuplicate`). Every `place` lies on an existing page and inside it (`400 formPlaceInvalid`). A `choice` has 2–50 options with unique values. A `mode: locked` field needs a `prefill` (`400 formLockedWithoutPrefill`). At most `documents.forms.max-fields` fields. |
 | R4 | **`prefill`** is a to-one path of the template's collection, checked as p6/12 C5 and C6 check a path, except that it **may** reach an `encrypted` field. It may not reach a `secret` or server-only field (`400 documentFieldNotMergeable`, `meta.reason: secret`). The path's type must fit the form field's (`400 formPrefillType`): `text` takes any scalar, formatted as p6/12 C12; `number`, `money`, `date` and `checkbox` take their own kind; `choice` takes a value equal to an option's `value`, any other value prefills nothing. |
 | R5 | **Protected fields are guarded.** A template with a `sensitive` field whose `prefill` does not reach an encrypted field needs a `readPermission`, else `400 formSensitiveUnguarded`: without either, any reader of the record could download the value. A `prefill` through a formula or rollup over an encrypted field counts as reaching it. |
@@ -96,7 +96,7 @@ tenant's counsel decides that. Nothing about this form is in code (rule 0, rule 
 | R17 | **Content** is RFC 8785 canonical JSON of the form document's id, template key and version, source SHA-256, every field's final value, the statement, the signer's id, the locale and time zone, and a random 32-byte **salt**. `contentDigest` is its SHA-256. The salt keeps the digest safe to log: without it, a short number could be guessed from the digest by someone who knows the other answers. |
 | R18 | **Who may review and sign.** The signer, in person: assertion `amr` `oidc`, or `amr` `app` of an active connected app with `signsDocuments: true` (a new access attribute, default `false`, only on a `firstParty` app; it joins `APP_SWITCHES`, so turning it on needs what p5/08 C3a asks). A PAT, a delegated caller, an impersonation, a service principal and any other app are `403 SIGNATURE_NOT_ALLOWED`. The routes refuse them; `x-kn-agent: never` only keeps the tools out of the catalog. |
 | R19 | **Signing:** `POST /api/form-reviews/{id}/signature` with the challenge, the `contentDigest`, `statementAccepted: true`, the signer's typed `name`, a `method` (`typed` or `drawn`) and, for `drawn`, a PNG of at most `documents.forms.max-signature-bytes`. A wrong or expired challenge, an ended review or another digest is `409 FORM_REVIEW_ENDED`, one answer for all; a repeat of the request that signed is R24. `statementAccepted` other than `true` is `400`. The app must show the review's `statement` directly before the signature; core records that text as shown, and cannot check the screen. |
-| R20 | **The signed PDF is made by core**, from the frozen content, never taken from the client. The signature goes in its place and the date of signing in `datePlace`, in the document's time zone. Core adds nothing else to the page: no stamp, no certificate. The PDF has no form fields, scripts, actions, attachments or links. |
+| R20 | **The signed PDF is made by core**, from the frozen content, never taken from the client. The signature goes in its place and the date of signing in `datePlace`, in the document's time zone. Core adds nothing else to the page: no stamp, no certificate. The PDF has no form fields, scripts, actions, attachments or links: the renderer reads each finished form PDF back and refuses one that has, since a hostile source can hide them in a page's resources. |
 | R21 | **One transaction, checked again.** Rendering happens first, with no transaction open. Then one transaction locks the form document's row and checks again: the status, that this review is the live one, the challenge and its expiry, the template is active, the signer path still reaches the signer, and the signer still reads the record. It stores the document and the evidence, marks the form `signed`, deletes the review, writes the records of R22 and enqueues the events. Answering, reviewing and deleting lock the same row, so of two racing requests one wins and the other gets its ordinary `409`. Any failure stores nothing, and the review stays usable until it expires. |
 | R22 | **Writes.** Each of the template's `writes` (at most 10) creates one record in a `data` collection through the record entry, inside R21's transaction, **as the template's `runAs` user bound at the root record's org node**, with validation, field security, defaults, record events and triggers as for any create. `set` maps a target field to a form answer, a path of the root record (its value as frozen at review, read as the signer), a constant, `signedAt` or the form document's id. Any refusal, a `runAs` user who is inactive or has no assignment that reaches the node included, fails the signature with one answer, `422 FORM_WRITE_REFUSED`. The signer learns no more. The cause (the write's index and the refusal's code) goes to the audit event `form-document.write-refused`. |
 | R23 | **Checked when the template is saved:** each `set` names a writable field whose type takes its source; the collection's `flowAccess` is `write` (p3/06 C12); `runAs` is an active user whose every grant the saving admin holds (p3/02's `RunAsCovered`, which `form-templates` joins); a protected form field may be written **only** to an `encrypted` field (`400 formWriteUnprotected`); and a record path in `set` may not reach an encrypted field, by the same closure. `writes` without `runAs` is `400 formRunAsRequired`. |
@@ -108,7 +108,7 @@ tenant's counsel decides that. Nothing about this form is in code (rule 0, rule 
 |---|---|
 | R25 | **The blank form.** `GET /api/form-documents/{id}/blank` answers every page of the source with no values, instructions and worksheets included, to whoever may read the form document. Core renders it, so it carries no script of the uploaded file. |
 | R26 | **The signed PDF is a p6/12 document** with `kind: form`: the same list, `GET /documents/{id}/file`, audit, byte budget and delete. It keeps no page images (`viewerPages: 0`). |
-| R27 | **PDFs are parsed only in the sandbox.** The renderer guest gains a second export, `inspect(pdf) -> pages, fields`, and `render` takes a PDF as an asset for form pages. The guest still imports nothing (p6/12 C18). kn-core never parses a PDF outside it, and the shell shows page images from core, never the uploaded file. |
+| R27 | **PDFs are parsed only in the sandbox.** The renderer guest gains a second export, `inspect(pdf) -> pages, fields`, and `render` takes a PDF as an asset for form pages and names the fields whose text does not fit. The guest still imports nothing (p6/12 C18). kn-core never parses a PDF outside it, and the shell shows page images from core, never the uploaded file. |
 | R28 | **Who reads what.** (a) *A form document's status*, template, signer and times: the signer, or a user who may read the record and holds the template's `permission` (`START_FORM_DOCUMENTS` when it has none). Anyone else: `404`. (b) *A signed PDF*: the signer, while they may read the record; or a reader who passes C24, every prefill path counting as a field used, encrypted ones included, **and** holds the `readPermission` of the revision it was signed under **and** of the current template, each when set. So a person who may not see the number on the record cannot read it in the PDF, and loosening a template never opens forms already signed. (c) *`values`*: before signing, the signer only; after it, whoever (b) admits, with `signature`. Protected values are R13's hints for everyone, always. |
 | R29 | **The flow tool `form.start`** (`flow-tools`, `kind: core`): input `{template, record, collection?}`, output `{id, status, signer, created}`. An open form is returned with `created: false`, not an error, so a retried step is safe. No tool answers, reviews or signs. |
 | R30 | **Audit.** `form-document.started`, `.opened` (a signer's read, once per `documents.audit.view-window-seconds`), `.answered` (field names only), `.reviewed`, `.signed`, `.write-refused`, `.deleted`. `signed` carries the template and version, the record, the method, the app, `contentDigest` and the document's id. No event carries a value, the challenge, the typed name or a file. `form-document.signed` is triggerable, as `document.generated` is (p6/12 C37). |
@@ -123,7 +123,7 @@ tenant's counsel decides that. Nothing about this form is in code (rule 0, rule 
 | # | Rule |
 |---|---|
 | R36 | **One New page for both kinds.** `/document-templates/new` asks what to make: **Design a document** or **Use a PDF form**. It then asks for a name, the collection (a picker) and, for a form, the PDF. The key is made from the name and can be edited. **Create** saves an inactive template and opens its editor. A new document template starts with one paragraph holding its name. Today this page is the generated config form: 16 raw members, `body` among them, which an admin can only fill by writing the block tree as JSON; p6/12's editor opens only for a template that already exists. |
-| R37 | **`kn.form-template-editor`**: the page image with a box per field, a field list with unmapped ones first, and the chosen field's form (label, type, prefill picker, editable or locked, required, limits, sensitive). It adds, moves and resizes boxes by pointer and by keyboard, places the signature and the date, and has tabs for rules, writes, settings and history. Field names and boxes come from R27's inspection. Radio boxes that share one PDF field become one `choice`. |
+| R37 | **`kn.form-template-editor`**: the page image with a box per field, a field list with unmapped ones first, and the chosen field's form (label, type, prefill picker, editable or locked, required, limits, sensitive). It adds, moves and resizes boxes by pointer and by keyboard, places the signature and the date, and has tabs for rules, writes, settings and history. Field names and boxes come from R27's inspection. Radio boxes that share one PDF field become one `choice`. Checkboxes whose names differ only in their last index and whose on values all differ are offered as one `choice`, which the admin confirms: many official forms draw "choose one" this way. A PDF often has no usable label, so the admin writes it. |
 | R38 | **Preview** renders the PDF for a sample record with prefilled values, and sample text in the signer's boxes. A protected value is drawn as `•` characters, whatever the admin may read. |
 | R39 | **A new edition.** Uploading another PDF keeps each mapped field whose PDF field name still exists, on its new box, and lists the rest as added or gone. Every changed box is marked for the admin to check, and nothing is saved until they save. The usual path for a yearly form is a **copy** under a new key with its own availability window, so both editions can be open at the turn of the year. |
 
@@ -154,7 +154,8 @@ members, as `documents.yaml`. `x-kn-caller: member`, `x-kn-tree: reach`; the two
 A field: `name` (`^[a-z][a-zA-Z0-9]{0,62}$`), `label`, `help`, `type` (`text`, `number`, `money`, `date`, `checkbox`,
 `choice`), `pdfField` (the PDF's own name, for R39), `place` (a `choice` has one per option), `prefill`, `mode` (`editable`,
 `locked`), `required`, `sensitive`, `hintLength`, `maxLength`, `pattern`, `min`, `max`, `decimals`, `format`, `align`, `lines`.
-A `place` is `{page, x, y, width, height}`: 1-based page, PDF points from the page's top left as it is displayed. `pattern` is an RFC 9485 regular
+A `place` is `{page, x, y, width, height, border}`: 1-based page, PDF points from the page's top left as it is displayed. `border` is
+`none` (default), `box` or `comb` (one cell per character of `maxLength`): some forms draw a box with the PDF field, not the page, and it would be lost. `pattern` is an RFC 9485 regular
 expression, so the app and core agree on it. Text shrinks
 to 6 pt to fit; text that still does not fit is a review problem, never cut.
 
@@ -202,7 +203,7 @@ to 6 pt to fit; text that still does not fit is a review problem, never cut.
 | GET | `/api/form-reviews/{id}/file` | R18 | `application/pdf`, unsigned |
 | POST | `/api/form-reviews/{id}/signature` | R18 | `201 form-signatures` with the relationships `formDocument` and `document`, both in `included`; `200` on a replay |
 | GET | `/api/documents/{id}/file` | R28(b) | p6/12's route: the signed PDF |
-| POST | `/api/form-template-inspections` | `CUSTOMIZE_APPLICATION` | `201`, not stored: pages with sizes and images, and the PDF's fields |
+| POST | `/api/form-template-inspections` | `CUSTOMIZE_APPLICATION` | `201`, not stored: every page's size, the PDF's fields, and images of the pages asked for (`pages`, at most 10; default the first) |
 | POST | `/api/form-template-previews` | `CUSTOMIZE_APPLICATION`, read of the record | `201`, not stored: page images (R38) |
 
 Routes that render (reviews, the signature, previews) and the inspection get `timeouts.readMs` 30 000, as `core.documents.generate`.
@@ -269,7 +270,7 @@ maximum in one whole-tree apply, or about 140 the size of the worked example's.
 | # | Call | Why |
 |---|---|---|
 | C1 | **In core, in p6/12's crate and routes.** | It reads as its caller, writes through the record entry and issues p6/12 documents. p6/12 C1's reasons hold. |
-| C2 | **Text is placed on the official page; the PDF's own form is not filled.** The renderer draws each source page as a Typst image and places the values over it. | Typst 0.15.1 embeds PDF pages, and the vendored guest already links its reader (`hayro` in `documents-render/Cargo.lock`), so no engine is added. Values stay inputs, never source (p6/12 C19). Scripts, XFA data and usage-rights signatures of the uploaded file cannot survive, because only page content is drawn. |
+| C2 | **Text is placed on the official page; the PDF's own form is not filled.** The renderer draws each source page as a Typst image and places the values over it. | Typst 0.15.1 embeds PDF pages, and the vendored guest already links its reader (`hayro` in `documents-render/Cargo.lock`), so no engine is added. Values stay inputs, never source (p6/12 C19). Scripts, XFA data and usage-rights signatures of the uploaded file cannot survive, because only page content is drawn and the result is checked (R20). Exported untagged, and as PDF 2.0 when the source is. |
 | C3 | **A review step before the signature.** | The signer must see exactly what they sign, and the server must know they were offered it. A signature sent with the answers would prove neither. |
 | C4 | **Core renders; the app never uploads a signed PDF.** | An uploaded file could differ from the answers. |
 | C5 | **`writes` runs as a named user, in the signing transaction.** | As the signer, the signer would need create access to the target collection and could write it without signing anything. As a flow after the event, a signed form could exist with no record. `runAs` with `RunAsCovered` is the rule flows already have. |
@@ -277,10 +278,11 @@ maximum in one whole-tree apply, or about 140 the size of the worked example's.
 | C7 | **The app offers profile corrections itself.** An answer never changes the record it was prefilled from. | A corrected legal name often needs its own check. The app can `PATCH` the record as the user. |
 | C8 | **Form PDFs are encrypted, p6/12's are not.** | Only these may hold an encrypted field's value. Moving all documents to sealed storage is its own change. |
 
-**Spike before the build (S1).** In `core-wasm`, with an 8-page official form: pages look the same as the source at 200 dpi, text
-stays selectable, no annotation or script is carried over, and size, fuel, memory and time fit p6/12's limits. Also `inspect` on
-three real forms: names, boxes, radio groups. **If embedding fails,** the fallback is a content-stream overlay in the same guest;
-no rule of §2 changes. The results go in `kn-core/docs/documents.md` before the contract is written.
+**Spike S1: go** (2026-12-28; numbers and the rules it sets in [`kn-core/docs/documents.md`](../../kn-core/docs/documents.md) → Spike S1).
+The 8-page worked example, filled, takes 0.30 G of fuel, 16 MiB and 29 ms, against limits of 80 G, 384 MiB and 10 s. Its pages match
+the source at 200 dpi, all text stays selectable, and no annotation or script is carried over. `inspect` read ten real forms, and
+the guest still imports nothing. The fallback, a content-stream overlay, was not needed. Page images are the cost (2.3 G each at
+96 dpi), so an inspection returns at most 10. The spike changed R2, R20, R27, R37, `place`, the inspection route and C2.
 
 | Not built | Why, and the seam |
 |---|---|
@@ -293,7 +295,7 @@ no rule of §2 changes. The results go in `kn-core/docs/documents.md` before the
 | Mailing the form | `documents.mailing` is its own row. |
 | Uploaded evidence, virus scan, text recognition | kn-files' area, not this slice. |
 | A fill or sign screen in the shell | Craig, 2026-12-28. The contract is enough for one. |
-| Accessible (tagged) output PDF | The app's own form is the accessible path. S1 records what tagging survives. |
+| Accessible (tagged) output PDF | The app's own form is the accessible path. S1: no tagging of the source survives. |
 
 ## 5. Questions, decided (Craig, 2026-12-28)
 
@@ -329,7 +331,7 @@ small PDFs made for the tests; no official form is committed.
 | R17 | `core_documents::forms::tests::{canonical_content, digest_is_salted}` |
 | R18 | `F › sign › a PAT, a delegate, an impersonation and an unlisted app neither review nor sign`; `kn_core::authz_it::form_documents::who_may_sign`; `core_authz::hooks` test for `APP_SWITCHES` |
 | R19, R24 | `F › sign › a used, wrong or expired challenge has one answer`; `› a repeated signature is replayed once` |
-| R20 | `F › sign › the signed PDF has no form fields, scripts or links`; `documents_render::tests::form_page_carries_no_active_content` |
+| R20 | `F › sign › the signed PDF has no form fields, scripts or links`; `documents_render::tests::{form_page_carries_no_active_content, script_in_page_resources_is_refused}` |
 | R21, R22 | `F › writes › the record and the PDF are stored together`; `› a refused record leaves the form unsigned and names no cause`; `kn_core::authz_it::form_documents::{sign_is_atomic, sign_races_sign_answer_review_and_delete, write_runs_at_the_records_node}` |
 | R23 | `F › writes › an admin cannot name a user with more rights`; `› a protected answer needs an encrypted field`; `› an encrypted record path, or a formula over one, is refused` |
 | R25, R26 | `F › read › the blank form has every page`; `› the signed form is in the record's documents` |

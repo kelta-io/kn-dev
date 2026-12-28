@@ -254,3 +254,73 @@ config types; spec p6/12's build notes record each):
 the spec asked for a build without it. It stays, unreachable: a plugin needs a `.wasm` file, and
 the `World` serves none (only sniffed PNG and JPEG assets), and the compiler never writes `plugin`.
 Leaving it out would need a Typst fork.
+
+## Spike S1: official PDF pages in the renderer (spec p6/17)
+
+**Go.** The guest can draw each page of an uploaded PDF as an image, place text and a signature over it,
+and list the PDF's form fields. It still imports nothing. The fallback (a content-stream overlay) was not
+tried, because embedding did not fail. The build must follow the seven rules at the end of this section.
+
+Measured 2026-12-28 on an Apple M5 Pro with a throwaway copy of `documents-render` that had two more
+exports, a form render and `inspect`. It ran as in C39's record: wasmtime with kn-core's pool maxima, an
+empty linker, 80 G of fuel and 384 MiB. It did not run inside a kn-core process. The machine was busy, so
+wall times are upper estimates; fuel and memory do not depend on load.
+
+**Cost.** Every field filled, no page images unless stated:
+
+| Source | Pages | Source → PDF bytes | Fuel | Peak memory | Wall |
+|---|---|---|---|---|---|
+| The 8-page official form (Form W-4, 2027), blank | 8 | 230 832 → 87 193 | 0.18 G | 15 MiB | 17 ms |
+| The same, 98 fields filled | 8 | 230 832 → 94 587 | 0.30 G | 16 MiB | 29 ms |
+| The same, with 8 page images at 96 dpi | 8 | the same bytes | 18.9 G | 54 MiB | 1.2 s |
+| One page image of it at 200 dpi | 1 | – | 4.7–10.0 G | 62 MiB | 0.6–1.1 s |
+| Form I-9, 128 fields | 4 | 524 095 → 566 160 | 0.52 G | 20 MiB | 49 ms |
+| Form 1040, 207 fields | 2 | 279 773 → 98 044 | 0.36 G | 18 MiB | 35 ms |
+| A publication near the source size limit, blank | 48 | 1 776 844 → 1 549 828 | 1.6 G | 30 MiB | 0.11 s |
+| A publication over the limit, blank | 72 | 3 389 552 → 1 879 476 | 4.4 G | 51 MiB | 0.25 s |
+
+`inspect` took 0.02–0.12 G and at most 16 MiB on the forms. Page images are the whole cost: about 2.3 G each
+at 96 dpi, twice a text page's. Fifty of them would need about 117 G, over the default fuel.
+
+**The component** grows by 24 KB, to 38 389 265 bytes. The PDF reader is already linked; naming `hayro-syntax`
+as a direct dependency adds one line to the lock file. Serial compile is unchanged (19.0 s here for both).
+
+**Same page.** Source against the drawn blank form at 200 dpi, annotations off in both:
+
+- Quartz, every page of six forms (23 pages): no channel differs by more than 3 of 255.
+- PDFium, the first 12 pages of eleven documents: at most 0.011 % of a page's pixels differ by more than 64, on glyph edges.
+- A rotated page and a cropped page also match, and text placed from `inspect`'s boxes lands in them.
+- The guest's own page images differ from Quartz on glyph edges only, as two rasterizers do (about 4 % of pixels on
+  page 1). They were compared by eye.
+
+**Text** stays selectable, the placed text included. PDFium finds every word of eleven documents (about 67 000
+words), in the same order.
+
+**Nothing active is carried over from the real forms.** The W-4 has 98 widgets, 3 scripts and XFA, and the
+I-9 has 24 scripts and 21 links. None is in the output, nor is an annotation, action or form field.
+
+**Fields.** Ten real forms: every widget was found, with its page and its box. Names are unique. Real radio groups were
+read from two (VA 21-526EZ, 6 groups; VA 10182, 2 groups), each box with its own value.
+
+### What broke, and the rule for the build
+
+| Found | Rule |
+|---|---|
+| Only page content is drawn. What a form draws with its widgets is lost: on the I-9 one checkbox's square, on the 1040 the comb boxes of the bank numbers. | The editor's page image is core's, so the admin sees what is missing. A place can have a `border` (`box` or `comb`), offered from the widget's own border. |
+| The page's resources are copied with everything they reach. A made-up file whose resources point at its own page carried that page's script into the output. It is dead data, but it is a script in the file. | After the export the guest reads its own PDF and refuses one with an action, annotation, embedded file, optional-content group or PostScript object. In the spike it caught all three such files and passed the ten real forms. It costs under 0.12 G on a form. Match on `Type`, `Subtype` and `S`, not on resource names. |
+| Hidden layers become visible: the catalog that hides them is not copied. | Refuse a source with optional content (`has_optional_content_groups`). The same check catches it. None of the forms has any. |
+| Four made-up files pass `inspect`, then fail when drawn: a stack overflow, a panic in `hayro-write`, a 600 MB stream that hits the memory limit (13 G of fuel, 1.0 s), and one with no pages, which gives an empty page. Each stayed in the sandbox. | A template's save draws the blank form, not only `inspect`, and a trap is the same `400` as a damaged file. No pages is refused. |
+| A PDF 2.0 source is refused by the exporter, whose default is 1.7. | Export as 2.0 when the source is 2.0. Tried: it works. |
+| A file locked only by an owner password (no password to open it) opens and draws, and the reader does not say it was encrypted. One that needs a password to open is refused. | The spec now says so. |
+| With tagging on, as p6/12 exports, Apple's PDFKit no longer finds running headers and footers (`Form W-4`, `Page 1 of 4`): the source marks them as artifacts. PDFium does. With tagging off both find every word. | Export forms with `tagged: false` (tried in the native build only). No tagging of the source survives either way. |
+
+**Radio groups.** The IRS forms have none. Their "choose one" boxes are separate checkboxes with names that differ
+in the last index and with different on values (`c1_1[0]`, `c1_1[1]`, `c1_1[2]`: `1`, `2`, `3`). In all 19 such sets the
+values were distinct; four sets on the VA forms that share a name but not a choice repeat one value. That tells them apart
+well enough for a suggestion, not for a silent merge: the spike did not check each set's meaning on the page.
+
+**Labels.** The IRS forms and New York's IT-2104 carry no tooltips, and their field names mean nothing (`f1_01[0]`); the I-9,
+California's DE 4 and the VA forms describe every field. The editor cannot count on a label from the PDF.
+
+**Fitting.** Shrinking to 6 pt works in the guest, but a value that still does not fit wraps out of its box. The guest must
+report it, since only the guest can measure text.
