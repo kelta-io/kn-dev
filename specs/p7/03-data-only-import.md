@@ -27,32 +27,34 @@ There is no reference behavior to keep: the old platform has no importer. "Basis
 |---|---|---|
 | R1 | The plan names its target kind, `new` or `configured`. `new` keeps every P7.01 rule. The kind is part of the plan digest, so a run cannot change kind on resume. | P7.01 R16 |
 | R2 | `plan`, `import` and `verify` on a configured target require the tenant to be `SUSPENDED`. Any other status is refused with `TARGET_NOT_SUSPENDED` before any write. Every import transaction re-reads the status under a lock that a status change also takes, so a reactivation cannot interleave with a batch. | p1/06 C3 |
-| R3 | `import` is refused with `TARGET_NOT_QUIET` while the tenant has a queued or running job, a waiting or running flow run, or an undelivered module event. Schedules already skip a tenant that is not routable; work queued before the suspension does not. | P7.01 R7; p3/01 |
+| R3 | `import` is refused with `TARGET_NOT_QUIET` while the tenant has a queued or running job, a waiting or running flow run, or an undelivered module event. Schedules already skip a tenant that is not routable; work queued before the suspension does not. The deadline job of a flow run that has ended does not count: it does nothing. The check reads the database: an undelivered event is an unpublished outbox row. An event already in the stream that no consumer has read yet is not visible to it, so the operator lets the tenant go quiet before the suspension. | P7.01 R7; p3/01 |
 | R4 | Every target collection the mapping names is empty at the first import batch, except rows listed under R9. A collection that holds other rows is refused with `TARGET_NOT_EMPTY`. The converter never updates or deletes a row it did not create. | P7.01 R6 |
-| R5 | The target's configuration is bound by digest: the plan records the digest of every target collection, field, unique constraint and module version it uses. A later difference is refused with `TARGET_CHANGED`. | P7.01 R16 |
+| R5 | The target's configuration is bound by digest: the plan records the digest of every target collection, field, unique constraint and module version it uses. A later difference is refused with `TARGET_CHANGED`. The plan report gives both digests as one `approval`, and `import` takes exactly that value. The artifact holds the mapping file's digest; another file is refused with `MAPPING_CHANGED`. | P7.01 R16 |
 | R6 | **Every source item has a disposition.** The mapping gives each source table with rows, and each of the tenant's own collections with rows, exactly one of `import`, `reconfigured`, `reloaded`, `retired`. A table with rows and no disposition blocks the plan with `UNMAPPED_SOURCE`. An empty table needs none. | P7.01 R4, R17 |
 | R7 | Each disposition other than `import` carries a reason. The report lists its row count. `reconfigured` means the new configuration replaces these rows. `reloaded` means a job fetches the data again from its own source. `retired` means the data is dropped, and needs a named approver in the plan. | P7.01 §3 |
-| R8 | For an `import` table, every source column with a non-null value is mapped or listed as dropped with a reason. An unlisted one blocks with `UNMAPPED_COLUMN`. Every required target field without a default is mapped. | P7.01 R3 |
+| R8 | For an `import` table, every source column with a non-null value is mapped or listed as dropped with a reason. An unlisted one blocks with `UNMAPPED_COLUMN`. A column R17 protects is not listed: it never leaves the source, and the report counts the rows that had one. Every required target field without a default is mapped (`REQUIRED_FIELD_UNMAPPED`). `orgNode` cannot be mapped: an imported record sits at the root node, or at its master's. | P7.01 R3 |
 | R8a | An `import` table may skip rows by a listed value of one column, with a reason. A row whose required reference names a skipped row blocks, unless its table states `onSkipped: skip`. The report counts both. | P7.01 R17 |
 | R9 | A source row may bind to an existing target row instead of creating one, only in a collection the mapping marks `bind`, by an exact match on one unique target field or on every field of one unique constraint. No match and more than one match both block. Profiles bind this way. A user never does: a source user whose email or username already exists in the target blocks. | P7.01 R5, R10 |
-| R10 | An id is mapped once (UUIDv7) and every reference to it is rewritten through the map. A reference to a row that was not imported blocks, unless the mapping states `onMissing: null` for that field and the target field is optional. The report counts each one. | P7.01 R5 |
-| R11 | **Imported rows keep their author and dates.** `createdBy`, `updatedBy`, `createdAt` and `updatedAt` are the source's, with user ids mapped. An author who is not an imported user becomes null. A collection whose `ownerField` is `createdBy` therefore gives each member their own rows back. If such a row would lose its owner, it blocks. | P7.01 R7; p1/03 C27 |
-| R12 | **An import triggers nothing.** Imported rows publish no `record.*` event, run no flow, module subscription, webhook, notification or calculation, and are exempt from plan limits. They do run the ordinary shape, type, required, unique and reference checks. | P7.01 R7 |
+| R10 | An id is mapped once (UUIDv7) and every reference to it is rewritten through the map. A reference to a row that was not imported blocks with `REFERENCE_NOT_IMPORTED`, unless the mapping states `onMissing: null` for that field and the target field is optional. The report counts each one. | P7.01 R5 |
+| R11 | **Imported rows keep their author and dates.** `createdBy`, `updatedBy`, `createdAt` and `updatedAt` are the source's, with user ids mapped. An author who is not an imported user becomes null. A collection whose `ownerField` is `createdBy` therefore gives each member their own rows back. If such a row would lose its owner, it blocks. A row with only one of its dates takes that one for both; a row with none takes the snapshot's time. The report counts the rows without an author and without a date of their own. | P7.01 R7; p1/03 C27 |
+| R12 | **An import triggers nothing.** Imported rows publish no `record.*` event, run no flow, module subscription, webhook, notification or calculation, and are exempt from plan limits. An imported user's profile assignment is still written to the audit log. They do run the ordinary shape, type, required, unique and reference checks. | P7.01 R7 |
 | R13 | Imported rows reach search and derived values: after the last batch the converter requests the ordinary reindex and rollup rebuild, and `verify` waits for both. | P7.01 §3 stage 5 |
 | R14 | A module's `writableBy: module` collection accepts imported rows only from the converter, and only in a configured target that has the module version the plan names. | p4/12 C32; P7.01 R15 |
 | R15 | Users, passwords, password history and access tokens go through the P7.01 identity mapper (R10–R12), not through the mapping file. The mapping file supplies only the profile binding. A source profile with users and no binding blocks. | P7.01 R10–R12 |
 | R16 | A mapped profile never gives a user more than the mapping states: the plan report lists, per source profile, the user count and the target profile, for approval. `MANAGE_TENANTS` is never carried over. | P7.01 R18 |
-| R17 | Credentials, tokens, sessions, one-time codes and push subscriptions cannot be mapped to an ordinary field. The converter holds a closed list of these columns; naming one in a mapping is refused with `PROTECTED_COLUMN`. | P7.01 R14, R22 |
+| R17 | Credentials, tokens, sessions, one-time codes and push subscriptions cannot be mapped to an ordinary field. The converter holds a closed list of these columns; naming one in a mapping is refused with `PROTECTED_COLUMN`, and the export leaves them out. | P7.01 R14, R22 |
 | R18 | Import runs in batches. Each batch commits its rows, their identity receipts and its checkpoint in one transaction. After a crash, the same command continues from the checkpoint and creates no duplicate. | P7.01 R16 |
 | R19 | `verify` reads the target back independently, reverses the id map and compares every imported row with its mapped source row, authors and dates included. It checks that source count = imported + bound + skipped per table. One difference fails the run. | P7.01 R17 |
 | R20 | The tenant can be reactivated only once `verify` has passed. While a run is claimed and unverified, `SUSPENDED → ACTIVE` is refused with `409` `IMPORT_IN_PROGRESS`. | P7.01 R19 |
-| R21 | `abandon` ends a run without success. It leaves the tenant suspended for good: it can then only be decommissioned, and the rehearsal starts again on a new tenant. | P7.01 R16, §3 stage 6 |
-| R22 | **The import holds back pending work.** A target row is written in the state the mapping gives it, and the converter fills no field the mapping leaves out. A module that queues work by a field of its row (a cursor, a due time) therefore finds none. The plan report lists every optional target field left empty, and every source value an `enum` changes. | P7.01 R7, R15 |
-| R23 | The mapping file and every report stay out of kn-dev. The file names a tenant's collections and is that tenant's own private file. The report has counts, codes and digests only. | P7.01 R22; rule 0 |
+| R21 | `abandon` ends a run without success. It leaves the tenant suspended for good: it can then only be decommissioned, and the rehearsal starts again on a new tenant. It deletes the access tokens the run imported: a token's hash is unique across tenants, and the new tenant takes the same ones. While another tenant still holds one, `import` refuses with `ACCESS_TOKEN_EXISTS`. | P7.01 R16, §3 stage 6 |
+| R22 | **The import holds back pending work.** A target row is written in the state the mapping gives it, and the converter fills no field the mapping leaves out: an optional one stays null, whatever its default. A required one with a default, and an auto-number, take the target's own value; the report lists those apart. A module that queues work by a field of its row (a cursor, a due time) therefore finds none. The plan report lists every optional target field left empty, and every source value an `enum` changes. | P7.01 R7, R15 |
+| R23 | The mapping file and every report stay out of kn-dev. The file names a tenant's collections and is that tenant's own private file. The report has counts, codes, digests, the ids of target fields and profiles, and the positions of refused columns and rows only. A source table of the tenant's own appears by its ordinal. | P7.01 R22; rule 0 |
 
 A mapping may also target the platform's own `email-suppressions` collection, so a suppressed address stays suppressed. That is the only system collection it may name; the converter holds the list, and any other is refused with `TARGET_NOT_ALLOWED`.
 
 ### The mapping file
+
+The mapping is read at the export, since only the tables it imports leave the source. The order of a run is `export`, `plan`, `import --approval`, `verify`.
 
 One JSON document, checked against a schema in the converter crate (`contracts/data-mapping.schema.json`). It has data only: no expressions, no scripts, no SQL. A field takes its value from one of a closed set of sources:
 
@@ -108,6 +110,7 @@ The approved decisions of P7.01 §5 stand, and so do its synthetic-only gates: t
 | Translating source configuration | The other target kind's work: P7.01 and [P7.02](02-collection-field-record-types.md) |
 | File bytes | Needs an object-store reader and its own review. A mapped file reference without its bytes blocks. |
 | Topping up a target after the first import | Rehearse again on a new tenant. The final import runs from a frozen source. |
+| Values in a ledger collection, and in file, money, encrypted and other multi-part fields | Refused at the plan (`TARGET_NOT_SUPPORTED`, `TARGET_FIELD_UNSUPPORTED`). Each needs its own mapping rule. |
 | Record history and audit logs | `retired` by default, with the count in the report. A tenant that needs them needs a further slice. |
 
 ## 5. Decisions for Craig
@@ -120,7 +123,7 @@ Craig approved all three as recommended on 2026-12-27.
 
 ## 6. Test map
 
-All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/migration/tests/data-import.spec.mjs`; the other tests are kn-core integration tests (`kn-core/src/tenancy/it.rs`) or unit tests.
+All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/migration/tests/data-import.spec.mjs`; the other tests are kn-core integration tests (`kn-core/src/authz_it/data_import.rs`) or unit tests. The acceptance target is kn-core's own service in a test process, so "signs in" there means kn-core's half: the stored hash verifies the old password, the internal token lookup finds the old token, and calls carry an assertion for that user. kn-identity and the edge are not started. "No module event" is shown by the record stream that feeds every module delivery.
 
 | Rules | Test | Where |
 |---|---|---|
@@ -134,7 +137,7 @@ All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/m
 | R9 | `data: binding needs exactly one match`, `data: an existing user blocks` | acceptance |
 | R10 | `data: references are rewritten and a dangling one blocks` | acceptance |
 | R11, C3 | `data: a member still owns their old rows after the import` (signs in and edits one); `import_keeps_author_and_dates`; `an_ownerless_row_blocks` | acceptance; kn-core |
-| R12, C3 | `data: an import starts no flow and delivers no module event`; `only_the_converter_can_use_import_mode` | acceptance; kn-core |
+| R12, C3 | `data: an import starts no flow and delivers no module event`; `only_the_converter_can_use_import_mode` | acceptance; core-authz source scan |
 | R13 | `data: imported rows are found by search and counted by rollups` | acceptance |
 | R14 | `a_module_collection_takes_converter_rows_only_at_the_planned_version` | kn-core |
 | R15, R16 | `data: an old password and an old access token still work`, `data: an unbound profile with users blocks` | acceptance |
@@ -150,6 +153,7 @@ All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/m
 ## 7. Contracts touched
 
 - `kn-core/crates/kn-migrate-from-kelta/contracts/data-mapping.schema.json` (new, private to the tool).
+- `contracts/report.schema.json` gains the `dataImport` part, the `abandon` operation and the place of a refusal.
 - The encrypted artifact gains the datasets an `import` disposition names, so its version advances.
 - `kn-protocol`: the tenant status change documents `409` `IMPORT_IN_PROGRESS`. No new route.
 - A kn-core migration: the target kind and batch checkpoints on the migration journal.
