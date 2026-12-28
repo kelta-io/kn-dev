@@ -1453,13 +1453,21 @@ pub(crate) fn related_list_answered(
         if let Some(parent) = parent_id(controller, &detail) {
             related_answer(controller, io, env, node, "", &related, &parent, reply);
         }
+        if related.grid.active()
+            && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
+        {
+            line_grid::give_draft(controller, io, env, node, &ctx);
+        }
         return;
     }
     if related.grid.active()
         && let Some(ctx) = grid_ctx(controller, env, node, &related, &detail)
     {
         match line_grid::answered(controller, io, env, node, &ctx, step, reply) {
-            Some(true) => return,
+            Some(true) => {
+                line_grid::give_draft(controller, io, env, node, &ctx);
+                return;
+            }
             Some(false) => {
                 // A level refused its `include`: everything reads again without it.
                 controller.set_local(io, node, "plain", Value::Bool(true));

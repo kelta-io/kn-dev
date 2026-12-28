@@ -263,6 +263,10 @@ pub(crate) struct Controller {
     pub(crate) limits: Limits,
     state_schemas: Map<String, Value>,
     state: Map<String, Value>,
+    /// The state as the view opened, so only what moved from it is a draft (`drafts.rs`).
+    initial: Map<String, Value>,
+    /// What the tree before this one held unsaved, by node, until each block takes its own back.
+    drafts: BTreeMap<String, drafts::NodeDraft>,
     entries: BTreeMap<String, SourceEntry>,
     order: Vec<String>,
     reads: Vec<Read>,
@@ -464,6 +468,8 @@ impl Controller {
             limits,
             state_schemas,
             state,
+            initial: Map::new(),
+            drafts: BTreeMap::new(),
             entries,
             order,
             reads: Vec::new(),
@@ -510,6 +516,7 @@ impl Controller {
             patterns: Patterns::default(),
         };
         controller.initialize(env);
+        controller.initial = controller.state.clone();
         controller.drawers.nodes = controller
             .nodes
             .iter()
@@ -1790,6 +1797,7 @@ impl Controller {
             }
             self.blocks.insert(node.clone(), BTreeMap::new());
             crate::models::blocks::start(self, io, env, node, key, props);
+            self.restore_block(io, env, node, key);
             moved = true;
         }
         moved
@@ -4146,6 +4154,7 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
         .collect()
 }
 
+pub(crate) mod drafts;
 mod drawer;
 mod labels;
 pub(crate) mod split;

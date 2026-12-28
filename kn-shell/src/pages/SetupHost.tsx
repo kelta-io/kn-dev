@@ -4,7 +4,8 @@
 // `core.chrome.setup` through the ordinary render route, before the first setup render, and mounts
 // the view around the router's outlet (the `kn.outlet` block).
 //
-// - The catalog replaces the shell's copy (data wins); a moved `messagesVersion` re-reads it. A
+// - The catalog replaces the shell's copy (data wins); a moved `messagesVersion` re-reads it, and
+//   the mounted screen draws the new text in place: a page in use is never rebuilt for copy. A
 //   failed first read shows `view-error` with Retry, never a blank screen.
 // - The chrome view is a setup session of the shared core (kn-dev spec p2/46): the core reads,
 //   admits and re-admits it at each `ui.manifest.recheck-seconds` tick (R11), so a moved
@@ -15,6 +16,7 @@
 // - Safe mode reads the package's catalog and view, with no watch (the core's `safeMode` context).
 import { CoreView, type RootFailure, ViewError, ViewLoading } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
+import { I18nProvider, type Messages, useLocale, useMessages } from '@kn/ui';
 import type { TreeStore } from '@kn/ui-core';
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { uiPaths } from '../boot/safeMode.ts';
@@ -75,6 +77,18 @@ function useMessageCatalog(): { readonly state: CatalogState; readonly version: 
     return () => reader.abort();
   }, [api, safeMode, messagesVersion, replaceMessages, attempt]);
   return { state, version, retry };
+}
+
+/**
+ * The app's catalog under a new identity at each `version`. The catalog is one object that changes
+ * in place, so a provider holding it never tells its readers: a new identity makes every `useT`
+ * caller draw the new text while it stays mounted. A proxy, not a copy: a bundle's messages added
+ * later are read too.
+ */
+function useCopy(version: number): Messages {
+  const messages = useMessages();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a moved `version` is a new identity.
+  return useMemo(() => new Proxy(messages, {}), [messages, version]);
 }
 
 /** `ui.manifest.recheck-seconds` as milliseconds: default 60, ceiling 300 (spec p2/29). */
@@ -168,6 +182,8 @@ function FailedChrome({ onFailed }: { readonly onFailed: () => void }): ReactNod
 export function SetupHost(): ReactNode {
   const { settings } = useShell();
   const catalog = useMessageCatalog();
+  const messages = useCopy(catalog.version);
+  const locale = useLocale();
   const opened = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [broken, setBroken] = useState(false);
@@ -202,11 +218,11 @@ export function SetupHost(): ReactNode {
     );
   }
   return (
-    <>
+    <I18nProvider messages={messages} {...(locale === undefined ? {} : { locale })}>
       {broken ? <SetupFallbackFrame /> : null}
       <div hidden={broken} className="contents">
-        <ChromeSession key={`${attempt}:${catalog.version}`} opened={opened} onOpened={onOpened} onBroken={onBroken} />
+        <ChromeSession key={attempt} opened={opened} onOpened={onOpened} onBroken={onBroken} />
       </div>
-    </>
+    </I18nProvider>
   );
 }

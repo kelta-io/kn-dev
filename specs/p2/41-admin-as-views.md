@@ -353,10 +353,11 @@ rule 3 holds: registries still mutate only in their handler.
 
 ### Setup views and the watch
 
-p2/29's annex §5 gates a live view on an acknowledged watch, refuses polling, and unmounts on every
-invalidation. Those rules protect a view showing data to an end user. Applied as written they would stop
+p2/29's annex §5 gates a live view on an acknowledged watch, refuses polling, and, when this was
+written, unmounted on every invalidation. Those rules protect a view showing data to an end user. Applied as written they would stop
 every setup screen while the socket is down and destroy a wizard on any config event, so views of area
-`setup` take these narrower rules. App views keep §5 unchanged.
+`setup` take these narrower rules. App views keep §5, which since 2026-12-28 gives a drawn app view
+D10's 10 seconds too (p2/46 R40).
 
 - **Socket down or watch unavailable.** A setup view may paint on a fresh HTTP admission alone, with no
   ack. The host re-admits by render at each tick. A tick that does not answer `200` closes the gate: a
@@ -375,7 +376,8 @@ every setup screen while the socket is down and destroy a wizard on any config e
   (the replica lost its proof of currency: it reloaded a stream it reads, which may stand in for an access
   change it missed); `view.unavailable` (the replica cannot watch the view now, as while its authorization
   converges); and a render read or tick that answers `503`, a timeout or a network failure. On each, the
-  old tree stays and the view is re-admitted: at once after a `resync` or `view.unavailable`, then after a
+  old tree stays and the view is re-admitted: at once after a `resync` or `view.unavailable`, as after a
+  lost socket or a renewed token (which are not uncertain here: D8 lets it stand unwatched), then after a
   backoff from 500 ms, doubling, after each such failure. `view.unavailable` also watches the view again
   after the same backoff. Only a `200` ends the uncertainty: an equal `contentHash` changes nothing, and a
   new definition replaces the tree. A `404` or `view.denied` unmounts at once, any other failure (a `500`,
@@ -386,7 +388,8 @@ every setup screen while the socket is down and destroy a wizard on any config e
   sign-in session, route name, route params, view and node id, outside the tree. A token refresh keeps the
   sign-in session. After a re-admission for the same key, the block takes its draft back. A deny, a change
   of principal, session or tenant, or any navigation discards them. A draft holds only what this user typed, so re-showing it reveals nothing the server
-  would withhold. R17's secrets are never drafts: a close loses them.
+  would withhold. R17's secrets are never drafts: a close loses them. Blocks drawn by the shared core keep
+  theirs in the core, by the same rules (p2/46 R40a).
 - **Safe mode has no watch.** Its views are package content, and `view.subscribe` would read the tenant's
   rows. It re-admits by its own render at each tick.
 

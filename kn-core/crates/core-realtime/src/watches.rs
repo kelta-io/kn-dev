@@ -58,8 +58,9 @@ pub enum Effect {
     Access,
     /// Ends the setup watches with [`Reason::Access`].
     SetupAccess,
-    /// A user row changed: every app watch ends with [`Reason::Access`]; a setup watch only
-    /// when it is that user's, or the id is unknown (spec p2/41 R28).
+    /// A user row changed: that user's own watches end with [`Reason::Access`], every watch when
+    /// the id is unknown. Another user's row decides nothing about this one's admission (spec
+    /// p2/29 annex §5, p2/41 R28).
     User(Option<Uuid>),
 }
 
@@ -79,10 +80,9 @@ pub fn effect(collection: &str, id: Option<Uuid>) -> Effect {
 ///
 /// A setup watch (spec p2/41 → Setup views and the watch, R28) closes only on its own inputs:
 /// this view, the principal, profile and grants, the permission catalog, tenant status,
-/// `ui-routes`, and C, L and G. A pending watch is treated as an app watch: its area is not
-/// known yet.
+/// `ui-routes`, and C, L and G. A pending watch takes every reason either area's would: its
+/// view and area are not known yet.
 fn reason(effect: Effect, watch: &Watch, user: Uuid) -> Option<Reason> {
-    let setup = watch.admitted.is_some_and(|admitted| admitted.setup);
     match effect {
         Effect::None => None,
         Effect::View(None) | Effect::Inputs => Some(Reason::Refresh),
@@ -95,7 +95,7 @@ fn reason(effect: Effect, watch: &Watch, user: Uuid) -> Option<Reason> {
             Some(admitted) if !admitted.setup => None,
             _ => Some(Reason::Access),
         },
-        Effect::User(Some(changed)) if setup && changed != user => None,
+        Effect::User(Some(changed)) if changed != user => None,
         Effect::User(_) => Some(Reason::Access),
     }
 }
@@ -486,15 +486,6 @@ mod tests {
         watches.on_change(tenant, effect("ui-views", Some(Uuid::now_v7())));
         assert!(frames(&queue).is_empty(), "the setup watch stays open");
 
-        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
-        frames(&queue);
-        watches.on_change(tenant, effect("users", Some(Uuid::now_v7())));
-        assert_eq!(
-            reasons(&queue),
-            [(json!(app), json!("access"))],
-            "an app watch keeps annex §5"
-        );
-
         watches.on_change(tenant, effect("users", Some(user)));
         assert_eq!(reasons(&queue), [(json!(setup), json!("access"))]);
         for (collection, expected) in [
@@ -511,6 +502,24 @@ mod tests {
         frames(&queue);
         watches.on_reload(None, "setting-platform-values");
         assert_eq!(reasons(&queue), [(json!(setup), json!("refresh"))], "G");
+    }
+
+    /// Spec p2/29 annex §5: a change to one user ends that user's watches, a pending one included,
+    /// and nobody else's; one that names no user ends every watch.
+    #[test]
+    fn a_user_change_ends_only_that_users_watches() {
+        let (watches, queue, tenant, user) = watches();
+        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
+        frames(&queue);
+        watches.on_change(tenant, effect("users", Some(Uuid::now_v7())));
+        assert!(frames(&queue).is_empty(), "another user's change");
+        watches.on_change(tenant, effect("users", Some(user)));
+        assert_eq!(reasons(&queue), [(json!(app), json!("access"))]);
+
+        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
+        frames(&queue);
+        watches.on_change(tenant, effect("users", None));
+        assert_eq!(reasons(&queue), [(json!(app), json!("access"))]);
     }
 
     #[test]

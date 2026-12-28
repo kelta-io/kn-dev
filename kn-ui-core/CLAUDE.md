@@ -117,12 +117,17 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   (default 60, at most 300) reads it again with the tree in place. A `503`, a timeout or a network
   failure keeps the tree and backs off (500 ms, doubling, unjittered) within a 10 s bound that
   only a `200` clears.
-- **Watches** (spec p2/46 R40, p2/41 R28). An app view waits for its ack; `view.unavailable`
-  clears it and watches again after a backoff (500 ms, doubling to 10 s, reset by an ack). A setup
-  view reads beside its watch, re-reads every recheck tick with the tree in place, keeps its tree
-  on `view.unavailable` (it asks for a watch again, with a read in place, after the same backoff)
-  and re-reads in place on
-  `view.invalidated` `refresh` or `resync`; `access` and `view.denied` unmount. A root
+- **Watches** (spec p2/46 R40, p2/41 R28). An app view waits for its ack, then reads. A drawn view
+  keeps its tree on `view.invalidated` `refresh` or `resync`, `view.unavailable`, `disconnected` and
+  `credentialsLost` while a fresh watch and render decide (`readmit`): an app view for at most 10 s
+  from the first of them (`bound`, `bound_over`). `view.unavailable` watches again after a backoff
+  (500 ms, doubling to 10 s, reset by an ack). `access` and `view.denied` unmount. A setup view reads
+  beside its watch and re-reads every recheck tick with the tree in place.
+- **Drafts** (R40a, `controller/drafts.rs`). `halt` takes what the user typed and `mount` gives it
+  back to the block of the same node, type and record; a denial or a `404` drops it. A new model
+  that holds typed state joins `draft_of` and takes it back where its reads settle. A write-only
+  field is never kept.
+- **Root errors.** A root
   `VIEW_UNAVAILABLE` (not a local target's, but a record page's) is `retryable`: `$retry` on `$root`
   opens the view again.
 - **Conditional record blocks** (kn-dev spec p8/24, `models/record_when.rs`). A component

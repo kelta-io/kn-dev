@@ -324,9 +324,10 @@ Route permissions are checked first (`RowPage`); the render read is the view's o
 two intersect.
 
 - The core reads, admits, watches and re-admits the view (kn-dev spec p2/46 R37, R40): an app
-  view waits for the ack, then reads its render; any closing event (`view.invalidated`,
-  `view.denied`, `view.unavailable`, `resync`, a lost socket or token) clears the tree before any
-  repaint and re-admits under a fresh watch (after `view.unavailable`, after a backoff). A setup
+  view waits for the ack, then reads its render. An access change (`view.invalidated` with
+  `access`), `view.denied` and `resync` clear the tree before any repaint. A lost socket or token,
+  `refresh`, `resync` as a reason and `view.unavailable` keep the drawn tree while a fresh watch and
+  render decide, for at most 10 s. What the user typed comes back when a view is rebuilt (R40a). A setup
   view reads beside its watch and is re-read every `ui.manifest.recheck-seconds` (default 60,
   ceiling 300) with its tree in place; it keeps the tree through `view.unavailable`, `refresh` and
   `resync` (kn-dev spec p2/41 R28). The provider gives the core the effective `client` settings as

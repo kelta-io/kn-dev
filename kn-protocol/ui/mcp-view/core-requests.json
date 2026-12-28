@@ -11402,6 +11402,61 @@
       ]
     ]
   ],
+  "realtime/access.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
   "realtime/denied.json": [
     [],
     [
@@ -11448,7 +11503,33 @@
         []
       ]
     ],
-    []
+    [],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ]
   ],
   "realtime/manifest-changed.json": [
     [],
@@ -11491,6 +11572,157 @@
         []
       ]
     ],
+    []
+  ],
+  "realtime/recheck-bound.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ]
+  ],
+  "realtime/recheck-refused.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    []
+  ],
+  "realtime/reconnected.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/items",
+        [
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "20"
+          ],
+          [
+            "fields[items]",
+            "name"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [],
     []
   ],
   "realtime/setup-resync.json": [
@@ -11560,6 +11792,8 @@
         ]
       ]
     ],
+    [],
+    [],
     [],
     [],
     [],

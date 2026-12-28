@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::admission::{ServedCatalog, refusals};
 use crate::check::{DEFAULT_LIMITS, Limits, limits_of, source_refs};
+use crate::controller::drafts::Drafts;
 use crate::controller::{Controller, Env};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
@@ -63,8 +64,9 @@ struct Admitted {
     content_hash: String,
 }
 
-/// A safe-mode view's re-admission timers, by effect id (R37): at most one of `tick` and
-/// `reread` runs; `bound` runs while the admission is uncertain, and only a `200` clears it.
+/// A drawn view's re-admission timers, by effect id (R37, R40): at most one of `tick` (safe mode
+/// and setup only) and `reread` runs; `bound` runs while the admission is uncertain, and only a
+/// `200` clears it.
 #[derive(Default)]
 struct Readmit {
     tick: Option<u64>,
@@ -130,11 +132,25 @@ struct Session {
     /// The wait before the next watch after a `view.unavailable` (R40): 500 ms, doubling up to
     /// 10 s, back to 500 ms at an ack, so a server that keeps refusing is not asked in a loop.
     rewatch_delay: u64,
+    /// What the user typed in the tree that closed, for the next one admitted (R40a). A denial
+    /// drops it; it goes with the session.
+    drafts: Option<Drafts>,
 }
 
 impl Session {
     fn id(&self) -> String {
         format!("s{}", self.number)
+    }
+
+    /// Whether a tree is drawn that an uncertain admission may keep (R40).
+    fn drawn(&self) -> bool {
+        self.phase == Phase::Open && self.controller.is_some()
+    }
+
+    /// Whether the view reads its render only behind an acknowledged watch (annex §5): every app
+    /// view, never a setup or a safe-mode one.
+    fn watched(&self) -> bool {
+        !self.setup && !self.safe
     }
 
     /// Whether a root `VIEW_UNAVAILABLE` may answer next time: a read failed (a view's, or a
@@ -625,6 +641,7 @@ impl UiCore {
                 ..Readmit::default()
             },
             rewatch_delay: READMIT_BACKOFF_MS,
+            drafts: None,
         };
         if session.read_only {
             self.io.read_only.insert(session.number);
@@ -937,10 +954,20 @@ impl UiCore {
 
     fn fail(&mut self, index: usize, phase: Phase) {
         self.end_watch(index);
-        self.sessions[index].phase = phase;
+        self.closed(index, phase);
     }
 
-    /// Ends the session's generation: its watch, its reads and its tree.
+    /// The closed session draws `phase`; one the caller may not see keeps no draft (R40a).
+    fn closed(&mut self, index: usize, phase: Phase) {
+        let session = &mut self.sessions[index];
+        session.phase = phase;
+        if phase == Phase::NotFound {
+            session.drafts = None;
+        }
+    }
+
+    /// Ends the session's generation: its watch, its reads and its tree. What the user typed waits
+    /// for the next one.
     fn halt(&mut self, index: usize, unsubscribe: bool) {
         if unsubscribe {
             self.end_watch(index);
@@ -953,6 +980,7 @@ impl UiCore {
             for names in holds.values() {
                 controller.release(&mut self.io, names);
             }
+            session.drafts = Some(controller.take_drafts()).filter(|drafts| !drafts.is_empty());
             controller.stop(&mut self.io);
         }
         session.admitted = None;
@@ -1088,11 +1116,8 @@ impl UiCore {
                         // A later generation has its own watch.
                     } else if session.phase == Phase::Watching {
                         self.admit(index);
-                    } else if session.setup
-                        && session.phase == Phase::Open
-                        && session.subscription.is_none()
-                    {
-                        // A drawn setup view asks for its watch again and re-reads in place.
+                    } else if session.drawn() && session.subscription.is_none() {
+                        // A drawn view asks for its watch again and re-reads in place.
                         self.admit(index);
                         self.sessions[index].phase = Phase::Open;
                     }
@@ -1212,9 +1237,8 @@ impl UiCore {
         if self.sessions[index].generation != generation {
             return;
         }
-        // A safe-mode or setup view's tick: the drawn tree stays while the answer decides (R37).
-        let recheck = (self.sessions[index].safe || self.sessions[index].setup)
-            && self.sessions[index].controller.is_some();
+        // A drawn view's re-admission: its tree stays while the answer decides (R37, R40).
+        let recheck = self.sessions[index].controller.is_some();
         let Some(body) = reply.ok_body() else {
             if matches!(reply, Reply::Failed(Failure::Cancelled)) {
                 return;
@@ -1233,7 +1257,7 @@ impl UiCore {
         };
         let Some(view) = admitted_view(body, &self.sessions[index].view, &self.served) else {
             if recheck {
-                self.close_as(index, Phase::Error);
+                self.refuse(index, Phase::Error);
             } else {
                 self.fail(index, Phase::Error);
             }
@@ -1248,8 +1272,15 @@ impl UiCore {
                 .admitted
                 .as_ref()
                 .is_some_and(|admitted| admitted.content_hash == view.content_hash);
-            if !same {
+            let watched = session.watched();
+            if let Some(controller) = session.controller.as_mut().filter(|_| same) {
+                // The same definition under limits that may have moved.
+                controller.limits = view.limits;
+            } else {
+                // An app view's watch is the one this answer was read behind: it goes on.
+                let watch = session.subscription.take().filter(|_| watched);
                 self.halt(index, false);
+                self.sessions[index].subscription = watch;
                 self.sessions[index].generation += 1;
                 self.sessions[index].portal = view.portal;
                 self.mount(
@@ -1260,7 +1291,9 @@ impl UiCore {
                     None,
                 );
             }
-            self.schedule_tick(index);
+            if !watched {
+                self.schedule_tick(index);
+            }
             return;
         }
         let rechecked = self.sessions[index].safe || self.sessions[index].setup;
@@ -1314,6 +1347,9 @@ impl UiCore {
             session.preview,
             &env,
         );
+        if let Some(drafts) = session.drafts.take() {
+            controller.give_drafts(drafts);
+        }
         if let Some(resource) = session.prime.take() {
             controller.prime_collection(&resource);
         }
@@ -1359,28 +1395,107 @@ impl UiCore {
     /// network failure reads again after a backoff within the bound, anything else is the error.
     fn readmit_failed(&mut self, index: usize, reply: &Reply) {
         let status = reply.error_status();
-        if status == Some(404) {
-            self.close_as(index, Phase::NotFound);
+        let phase = match status {
+            Some(404) => Some(Phase::NotFound),
+            Some(503) => None,
+            _ => (!matches!(reply, Reply::Failed(_))).then_some(Phase::Error),
+        };
+        if let Some(phase) = phase {
+            self.refuse(index, phase);
             return;
         }
-        if !matches!(reply, Reply::Failed(_)) && status != Some(503) {
-            self.close_as(index, Phase::Error);
-            return;
-        }
+        self.bound(index);
         let number = self.sessions[index].number;
-        if self.sessions[index].readmit.bound.is_none() {
-            let cont = TimerCont::Readmit { session: number };
-            self.sessions[index].readmit.bound =
-                Some(self.io.timer(number, READMIT_BOUND_MS, cont));
-        }
         let delay = self.sessions[index].readmit.delay;
         self.sessions[index].readmit.delay = (delay * 2).min(READMIT_BOUND_MS);
         let cont = TimerCont::Readmit { session: number };
         self.sessions[index].readmit.reread = Some(self.io.timer(number, delay, cont));
     }
 
-    /// One of a safe-mode view's timers fired: the bound closes it as the error; a tick or a
-    /// backoff reads the render again.
+    /// The admission is uncertain: the bound runs from the first such event, never restarted.
+    fn bound(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        if session.readmit.bound.is_none() {
+            let number = session.number;
+            let cont = TimerCont::Readmit { session: number };
+            session.readmit.bound = Some(self.io.timer(number, READMIT_BOUND_MS, cont));
+        }
+    }
+
+    /// A drawn view's admission became uncertain (R40): it asks for a fresh watch and admission
+    /// with its tree in place. A render read already out was asked before the event, so its answer
+    /// proves nothing and is withdrawn.
+    fn readmit(&mut self, index: usize, host: bool) {
+        // The event ended the watch, but for one asked for since: a lost socket is told once per
+        // watch of the tab, and that one may still be queued in the host.
+        let session = &mut self.sessions[index];
+        if !host || session.acked {
+            session.subscription = None;
+        }
+        self.end_watch(index);
+        self.withdraw_render(index);
+        if self.sessions[index].watched() {
+            self.bound(index);
+        }
+        self.admit(index);
+        self.sessions[index].phase = Phase::Open;
+    }
+
+    fn withdraw_render(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        session.readmit.reread = None;
+        let number = session.number;
+        let reads: Vec<u64> = self
+            .io
+            .pending
+            .iter()
+            .filter(|(_, pending)| {
+                matches!(&pending.kind, PendingKind::Http(HttpCont::Render { session, .. })
+                    if *session == number)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in reads {
+            self.io.cancel(id);
+        }
+    }
+
+    /// The bound ran out with no `200` (R40): an app view closes. One still waiting for its watch's
+    /// ack, or to ask for a watch again, keeps doing so and opens when that answers; one whose
+    /// render read keeps failing waits for its Retry.
+    fn bound_over(&mut self, index: usize) {
+        if !self.sessions[index].watched() {
+            self.close_as(index, Phase::Error);
+            return;
+        }
+        let session = &mut self.sessions[index];
+        let refused = session.subscription.is_none();
+        let waiting = session.subscription.take_if(|_| !session.acked);
+        self.end_watch(index);
+        self.close_as(index, Phase::Error);
+        self.sessions[index].subscription = waiting;
+        if refused {
+            self.sessions[index].phase = Phase::Watching;
+            self.rewatch(index);
+        }
+    }
+
+    /// The next watch, after the session's backoff (500 ms, doubling to 10 s, reset by an ack),
+    /// never at once.
+    fn rewatch(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        let delay = session.rewatch_delay;
+        session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
+        let number = session.number;
+        let cont = TimerCont::Rewatch {
+            session: number,
+            generation: session.generation,
+        };
+        self.io.timer(number, delay, cont);
+    }
+
+    /// One of a drawn view's timers fired: the bound closes it; a tick or a backoff reads the
+    /// render again.
     fn readmit_fired(&mut self, id: u64, number: u64) {
         let Some(index) = self.index_of(number) else {
             return;
@@ -1391,7 +1506,7 @@ impl UiCore {
         }
         let readmit = &mut session.readmit;
         if readmit.bound == Some(id) {
-            self.close_as(index, Phase::Error);
+            self.bound_over(index);
             return;
         }
         if readmit.tick == Some(id) {
@@ -1428,6 +1543,14 @@ impl UiCore {
         }
     }
 
+    /// A re-admission's own refusal: the drawn view closes at once, an app view's watch with it.
+    fn refuse(&mut self, index: usize, phase: Phase) {
+        if self.sessions[index].watched() {
+            self.end_watch(index);
+        }
+        self.close_as(index, phase);
+    }
+
     /// Unmounts a drawn view: its reads and controller end, a new generation draws `phase`.
     fn close_as(&mut self, index: usize, phase: Phase) {
         self.halt(index, false);
@@ -1437,7 +1560,7 @@ impl UiCore {
             ..Readmit::default()
         };
         session.generation += 1;
-        session.phase = phase;
+        self.closed(index, phase);
     }
 
     /// R43: an answered `401` ends every session; nothing is retried.
@@ -1499,64 +1622,48 @@ impl UiCore {
                 }
                 session.acked = true;
                 session.rewatch_delay = READMIT_BACKOFF_MS;
-                if !session.setup && matches!(session.phase, Phase::Watching | Phase::Error) {
+                // A drawn app view that is uncertain reads behind its new watch, as a first one does.
+                let uncertain = session.drawn() && session.readmit.bound.is_some();
+                let waits = matches!(session.phase, Phase::Watching | Phase::Error);
+                if !session.setup && (waits || uncertain) {
                     self.read_render(index);
                 }
                 continue;
             }
             if kind == "view.denied" {
                 self.halt(index, !host);
-                let session = &mut self.sessions[index];
-                session.generation += 1;
-                session.phase = Phase::NotFound;
-                continue;
-            }
-            if !host && kind == "view.unavailable" && session.setup {
-                // A setup view paints on its read alone (kn-dev spec p2/41 R28): it keeps its tree
-                // and asks for a watch again, with a read in place, after the session's backoff
-                // (500 ms, doubling to 10 s, reset by an ack), never at once.
-                session.subscription = None;
-                let delay = session.rewatch_delay;
-                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
-                let cont = TimerCont::Rewatch {
-                    session: session.number,
-                    generation: session.generation,
-                };
-                let number = session.number;
-                self.io.timer(number, delay, cont);
+                self.sessions[index].generation += 1;
+                self.closed(index, Phase::NotFound);
                 continue;
             }
             if !host && kind == "view.unavailable" {
-                // The server cannot watch the view now: clear it, and watch again after the
-                // session's backoff, never at once (R40).
-                self.halt(index, true);
-                let session = &mut self.sessions[index];
-                session.generation += 1;
-                session.phase = Phase::Watching;
-                let delay = session.rewatch_delay;
-                session.rewatch_delay = (delay * 2).min(READMIT_BOUND_MS);
-                let cont = TimerCont::Rewatch {
-                    session: session.number,
-                    generation: session.generation,
-                };
-                let number = session.number;
-                self.io.timer(number, delay, cont);
+                // The server cannot watch the view now: ask again after the backoff, never at
+                // once. A drawn view keeps its tree meanwhile (an app view within the bound), and
+                // so does a setup view still reading, which paints on its read alone (kn-dev spec
+                // p2/41 R28).
+                if session.setup {
+                    session.subscription = None;
+                } else if session.drawn() {
+                    session.subscription = None;
+                    self.withdraw_render(index);
+                    self.bound(index);
+                } else {
+                    self.halt(index, true);
+                    let session = &mut self.sessions[index];
+                    session.generation += 1;
+                    session.phase = Phase::Watching;
+                }
+                self.rewatch(index);
                 continue;
             }
-            let in_place = matches!(str_of(frame, "reason"), Some("refresh" | "resync"));
-            if !host
-                && kind == "view.invalidated"
-                && in_place
-                && session.setup
-                && session.phase == Phase::Open
-                && session.controller.is_some()
-            {
-                // A setup view re-reads in place on `refresh` or `resync` (kn-dev spec p2/41 R28):
-                // a new watch and a read with the tree drawn, as at a tick; a failed read keeps it
-                // within the bound (D10). `access` and every other reason unmount.
-                session.subscription = None;
-                self.admit(index);
-                self.sessions[index].phase = Phase::Open;
+            // A lost socket or token, a changed definition and a replica's lost proof say nothing
+            // about this caller's access: the drawn tree stays while a fresh admission decides
+            // (R40). `access` and every other reason unmount first.
+            let uncertain = host
+                || (kind == "view.invalidated"
+                    && matches!(str_of(frame, "reason"), Some("refresh" | "resync")));
+            if uncertain && session.drawn() {
+                self.readmit(index, host);
                 continue;
             }
             if host || matches!(kind, "view.invalidated" | "resync") {
@@ -2229,3 +2336,6 @@ mod manifest_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod draft_tests;
