@@ -39,7 +39,7 @@ fn payload() -> Payload<'static> {
     .unwrap()
 }
 fn policy() -> ProviderPolicy {
-    ProviderPolicy::new(&[ORIGIN], &[]).unwrap()
+    ProviderPolicy::synthetic(&[ORIGIN], &[]).unwrap()
 }
 fn sub() -> Subscription {
     Subscription::checked(ENDPOINT.into(), UA.into(), AUTH.into(), policy().origins()).unwrap()
@@ -112,7 +112,10 @@ fn independent_receiver_decrypts_closed_payload_and_fresh_attempts() {
         "/a\\b",
         "/a?x=1",
         "/a#frag",
+        "",
+        "items/42",
     ] {
+        assert!(!is_path(route), "{route}");
         assert!(Payload::new(Uuid::from_u128(42), "a", "b", route).is_err());
     }
     assert!(Payload::new(Uuid::from_u128(42), "a", &"x".repeat(4000), "/dashboard").is_err());
@@ -237,9 +240,10 @@ async fn enrollment_preflight_and_delivery_rebind_fail_closed() {
         Err(Error::Destination)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    // Wrong exact origin and unopened production provider list refuse before lookup.
+    // An origin that is not on the reviewed list is refused before any lookup.
     assert!(
-        ProviderPolicy::production(&[])
+        Providers::reviewed()
+            .policy(&[])
             .unwrap()
             .enrollment(&egress, ENDPOINT.into(), UA.into(), AUTH.into())
             .await
@@ -277,7 +281,7 @@ async fn enrollment_preflight_and_delivery_rebind_fail_closed() {
                 .is_err()
         );
     }
-    let extended = ProviderPolicy::new(&[ORIGIN], &["8.8.8.0/24".into()]).unwrap();
+    let extended = ProviderPolicy::synthetic(&[ORIGIN], &["8.8.8.0/24".into()]).unwrap();
     let (egress, _) = resolver(&[&["8.8.8.8"]]);
     assert!(
         extended

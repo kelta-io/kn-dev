@@ -152,6 +152,7 @@ GET /{slug}/api/admin/search-indexes
 POST /{slug}/api/admin/search-reindexes
 GET /{slug}/api/admin/search-reindexes/{id}
 POST /internal/vault/capabilities/{key}/reads
+POST /internal/vault/web-push/enrollments
 POST /{slug}/api/module-credential-reads
 GET /{slug}/api/credential-tests
 POST /{slug}/api/credential-tests

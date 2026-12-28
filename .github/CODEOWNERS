@@ -23,6 +23,10 @@
 /compose/llm-stand-in/ @cklinker
 # spec p10/12: the test-only overlay supplies the LLM provider hostname on the stack network (R38)
 /compose/overlays/llm.yaml @cklinker
+# spec p6/14: the push service stand-in and its test-only CA: what the Phase 6 test stacks' browser push trusts and calls (R16)
+/compose/push-stand-in/ @cklinker
+# spec p6/14: puts the push service stand-in on the stack network under the one origin the test stacks may push to (R16)
+/compose/push-stand-in.yaml @cklinker
 # spec p10/17: test-only PostgreSQL replication and monitor roles used to exercise replica health (R34)
 /compose/analytics-replica/ @cklinker
 # spec p10/17: test-only standby and role configuration (R34)
@@ -283,6 +287,12 @@
 /kn-core/crates/core-metadata/src/writable_by.rs @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
 /kn-sdk-rust/crates/kn-service/src/assertion.rs @cklinker
+# spec p6/14: the browser enrollment body and digest that kn-notify forwards and core verifies against the edge's assertion (A1-A8)
+/kn-sdk-rust/crates/kn-service/src/assertion/web_enrollment.rs @cklinker
+# spec p6/14: the live member, assignment and app reads an enrollment is decided on, under their locks (A3)
+/kn-core/crates/core-identity-data/src/browser_enrollment.rs @cklinker
+# spec p6/14: the SECURITY DEFINER read of the egress deny list and the push switch that core checks an enrollment against (A6)
+/kn-core/crates/kn-core/migrations/0441_web_push_provider_policy.sql @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
 /kn-sdk-rust/crates/kn-service/src/internal.rs @cklinker
 # spec rule 10: kn-config's lib.rs parses the key material: KN_ASSERTION_PUBLIC_KEYS and KN_INTERNAL_TOKEN.

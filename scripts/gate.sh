@@ -436,6 +436,21 @@ cmd_run() {
     export KN_GATE_CLI_PINNED_FILES
     content_env+=(-e KN_GATE_CLI_PINNED_FILES)
   fi
+  # Phase 6 (spec p6/14 R16): the browser push stand-in's program, leaf, key and root, by content for
+  # compose/overlays/p6.gate.yaml and compose/overlays/split.p6.gate.yaml.
+  if ((PHASE >= 6)); then
+    local variable source content
+    for variable in KN_GATE_PUSH_STAND_IN_SERVER=compose/push-stand-in/server.mjs \
+        KN_GATE_PUSH_STAND_IN_CERT=compose/push-stand-in/certs/push-stand-in.test-only.pem \
+        KN_GATE_PUSH_STAND_IN_KEY=compose/push-stand-in/certs/push-stand-in-key.test-only.pem \
+        KN_GATE_PUSH_STAND_IN_ROOT=compose/push-stand-in/certs/root.test-only.pem; do
+      source="${variable#*=}" variable="${variable%%=*}"
+      content="$(cat "$ROOT/$source")" || die "cannot read $source" 2
+      printf -v "$variable" '%s' "$content"
+      export "${variable?}"
+      content_env+=(-e "$variable")
+    done
+  fi
   # Phase 9 (spec p9/14 C5): Pebble's published test root, which core trusts for Pebble's directory,
   # by content for compose/overlays/p9.gate.yaml and compose/overlays/split.p9.gate.yaml; the runner
   # (env.sh kn-org-tree) fetches the root of the certificates Pebble issues with it.
@@ -531,6 +546,8 @@ cmd_run() {
     phase_env+=(-e KN_GATE_RUNNER_CONTAINER)
     phase_env+=(-e KEYCLOAK_URL=https://keycloak:8443 -e RELAY_MAILPIT_URL=http://mailpit-relay:8025)
   fi
+  # The browser push stand-in's admin API on the stack's network (compose/push-stand-in.yaml).
+  if ((PHASE >= 6)); then phase_env+=(-e PUSH_STAND_IN_URL=http://push-stand-in:8080); fi
   # P6.16's test provider recorder forwards billing to the stack's stripe-mock and exposes
   # session evidence only inside the runner. The Phase 6 gate overlay names this runner alias.
   if ((PHASE >= 6)); then

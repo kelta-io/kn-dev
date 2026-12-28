@@ -173,6 +173,7 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
             body: &body,
             route: "records.detail",
             params: &params,
+            web_path: "/items/42",
         },
         &EventContext::default(),
     )
@@ -254,5 +255,68 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
             .await
             .unwrap();
     assert_eq!(parts, (None, None), "a terminal push keeps no content");
+    tx.commit().await.unwrap();
+}
+
+/// Kn-dev spec p6/14 R6, R10, R11: a browser makes its member reachable only while Web Push is
+/// usable, and a gone answer deletes only the enrollment it was about.
+#[sqlx::test(migrations = false)]
+async fn a_gone_browser_is_pruned_by_its_revision(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const WEB_APP: &str = "kca_00000000000000000000000001";
+    let stack = setup(pool, connect).await;
+    let (ada, bob) = (user(&stack, &stack.a).await, user(&stack, &stack.a).await);
+    let (id, first, second) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let kid = vec![7u8; 16];
+    let mut envelope = b"KV\x02".to_vec();
+    envelope.extend_from_slice(&kid);
+    envelope.extend_from_slice(&[9u8; 28]);
+    let mut admin = stack.tdb.admin().await;
+    sqlx::query("INSERT INTO notify.push_device(id,tenant_id,user_id,platform,environment,app_id,locale,web_revision,web_key_version,web_origin,web_public_key,web_endpoint_digest,web_envelope,web_kid) VALUES($1,$2,$3,'web','production',$4,'de',$5,'v1','https://app.example.test',$6,$7,$8,$9)")
+        .bind(id).bind(stack.a.id().as_uuid()).bind(ada).bind(WEB_APP).bind(first)
+        .bind("BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU")
+        .bind("a".repeat(43)).bind(&envelope).bind(&kid)
+        .execute(&mut admin).await.unwrap();
+    // The predicates alone isolate: RLS is off here.
+    let mut tx = predicate_only_tx(&stack.db, &stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
+    assert!(reachable(&mut tx, ada, true).await.unwrap());
+    assert!(!reachable(&mut tx, ada, false).await.unwrap());
+    assert!(!reachable(&mut tx, bob, true).await.unwrap());
+    assert!(
+        targets(&mut tx, ada).await.unwrap().is_empty(),
+        "no native device"
+    );
+    assert_eq!(
+        device_locale(&mut tx, ada).await.unwrap().as_deref(),
+        Some("de")
+    );
+    let sent_to = web_targets(&mut tx, ada).await.unwrap().remove(0);
+    assert_eq!((sent_to.id, sent_to.web_revision), (id, first));
+    tx.commit().await.unwrap();
+    let mut other = predicate_only_tx(&stack.db, &stack.b, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
+    assert!(!reachable(&mut other, ada, true).await.unwrap());
+    assert!(!prune_web(&mut other, ada, &sent_to).await.unwrap());
+    other.commit().await.unwrap();
+    // The browser signs up again while the send is out: the old answer deletes nothing.
+    sqlx::query("UPDATE notify.push_device SET web_revision=$2 WHERE id=$1")
+        .bind(id)
+        .bind(second)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let mut tx = stack
+        .db
+        .begin_tenant(&stack.a, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
+    assert!(!prune_web(&mut tx, ada, &sent_to).await.unwrap());
+    let current = web_targets(&mut tx, ada).await.unwrap().remove(0);
+    assert_eq!(current.web_revision, second);
+    assert!(!prune_web(&mut tx, bob, &current).await.unwrap());
+    assert!(prune_web(&mut tx, ada, &current).await.unwrap());
+    assert!(!reachable(&mut tx, ada, true).await.unwrap());
     tx.commit().await.unwrap();
 }

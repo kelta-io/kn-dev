@@ -11,14 +11,19 @@ info:
     answered. A sender with `SEND_PUSH` queues a push to one user (`push-messages`): kn-notify
     renders a stored template and delivers it to each of the recipient's devices through APNs
     with token-based auth and the `apns` platform credential of the device's app id, or to an
-    Android device through FCM HTTP v1 with the `fcm-service-account` credential (kn-dev spec p10/13 R40, R41). A device
-    APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted.
+    Android device through FCM HTTP v1 with the `fcm-service-account` credential (kn-dev spec p10/13 R40, R41), or to a
+    browser through its push service, encrypted and signed with the app's own key (kn-dev spec p6/14 R11). A device
+    APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted, as is a browser whose
+    push service answers `404` or `410`.
 
     Browser devices have a separate closed registration shape: `platform: web`, `appId`,
     `keyVersion`, `locale`, and `subscription` with `endpoint`, `p256dh`, and `auth`. The signed
-    connected app must match the requested app. Browser enrollment is staged and returns
-    `409 PUSH_DISABLED` until the protected enrollment boundary and approved provider origins
-    are complete; no subscription is stored by this route yet. Existing browser metadata and
+    connected app must match the requested app. The subscription must be at one of
+    the platform's push services: any other is `422` `PUSH_PROVIDER_UNSUPPORTED` at
+    `/data/attributes/subscription`, which names no address, and the app says push is not
+    available in this browser. A `keyVersion` that is not the app's current key is `409`
+    `PUSH_KEY_STALE`: read `web-push-keys` and subscribe again. A request sent twice is `409`
+    `PUSH_ENROLLMENT_REPLAY`. The body is at most 64 KiB, unencoded. Browser metadata and
     consent revocation are restricted to the signed active member and exact app, including
     while push delivery is disabled. Responses contain no subscription material.
 

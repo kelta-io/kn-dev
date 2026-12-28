@@ -3533,6 +3533,7 @@ mod user_entitlements;
 mod users;
 mod vault;
 mod views;
+mod web_push;
 mod webhooks;
 
 /// Kn-dev spec p9/09 R4: email domains are the root's; the body is in [`email_domains`].

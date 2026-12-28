@@ -1,4 +1,6 @@
 //! Validated tenant Web Push VAPID bindings (kn-dev p6/14 R1, R7).
+pub mod provider;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use p256::elliptic_curve::sec1::ToSec1Point;
 use serde::{Deserialize, Serialize};
@@ -562,6 +564,21 @@ impl Enrollment {
         crate::seal(keys, &self.slot(), &plaintext, 4096)
             .await
             .map_err(|_| EnrollmentError::Seal)
+    }
+    /// Seal a new enrollment with its already-prepared active vault DEK. The enrollment
+    /// authority uses this under database fences so no provider call occurs inside the transaction.
+    pub fn seal_cached(
+        &self,
+        keys: &core_protection::FieldKeys,
+        subscription: &Subscription,
+    ) -> Result<crate::Sealed, EnrollmentError> {
+        if Self::digest(self.tenant, &self.app_id, subscription) != self.endpoint_digest {
+            return Err(EnrollmentError::ReEnrollmentRequired);
+        }
+        let plaintext = kn_config::Secret::new(
+            serde_json::json!({"endpoint":subscription.endpoint.expose(),"p256dh":subscription.p256dh.expose(),"auth":subscription.auth.expose()}),
+        );
+        crate::seal_cached(keys, &self.slot(), &plaintext, 4096).map_err(|_| EnrollmentError::Seal)
     }
     /// Open under the exact persisted slot, then reseal under the current vault DEK. Rotation
     /// preserves the exact plaintext and binding even when a VAPID key has been retired or the

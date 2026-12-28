@@ -30095,6 +30095,55 @@
         },
         {
           "audit": true,
+          "category": "vault",
+          "description": "A live connected-app member committed a one-shot signed browser enrollment with the exact current tenant VAPID credential. No subscription or credential proof is stored in the audit event.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "deviceId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "keyVersion": {
+                "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+                "type": "string"
+              },
+              "result": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "moved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "keyVersion",
+              "deviceId",
+              "result"
+            ],
+            "type": "object"
+          },
+          "displayName": "Browser push enrolled",
+          "lane": "ordinary",
+          "name": "vault-credential.web-enrolled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.web-enrolled"
+        },
+        {
+          "audit": true,
           "category": "audit",
           "description": "An armed core.audit.retention run deleted the tenant's audit entries older than its cutoff (kn-dev spec p3/04 C10). Written once per run that deleted rows; a dry run writes none.",
           "detailsSchema": {

@@ -50,7 +50,7 @@ The tenant's vault counts also include protected browser devices (`notify.push_d
 0014, P6.14). Rewrap preserves the enrollment revision and metadata. An unreadable browser device
 stays counted and blocks destruction of its DEK; output names only the tenant and device id.
 Recovery requires restoring its exact envelope or an authorized device revocation followed by
-fresh browser enrollment, when that public path is available.
+fresh browser enrollment.
 
 The module signing keys print `vault platform purpose module-signing key <kid> known <bool> rows
 <n>` (JSON: `"purpose":"module-signing"`, `tenantId` null). `rewrap` re-seals them under each ring's

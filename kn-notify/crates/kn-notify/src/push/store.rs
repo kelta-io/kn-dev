@@ -200,11 +200,25 @@ pub async fn unregister_web(
         .bind(tx.tenant().as_uuid()).bind(user).bind(app_id).bind(id).execute(tx.conn()).await?.rows_affected() == 1)
 }
 
-/// The locale of the recipient's newest device, if any.
+/// Whether `user` has a device a push can reach (kn-dev spec p10/13 R17). Browsers count while Web
+/// Push is usable, `browsers` (kn-dev spec p6/14 R10).
+pub async fn reachable(tx: &mut TenantTx<'_>, user: Uuid, browsers: bool) -> Result<bool, Error> {
+    let tenant = tx.tenant().as_uuid();
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND ($3 OR platform<>'web'))",
+    )
+    .bind(tenant)
+    .bind(user)
+    .bind(browsers)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// The locale of the recipient's newest device, a browser included, if any.
 pub async fn device_locale(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<String>, Error> {
     let tenant = tx.tenant().as_uuid();
     Ok(sqlx::query_scalar(
-        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform<>'web' ORDER BY updated_at DESC,id DESC LIMIT 1",
+        "SELECT locale FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 ORDER BY updated_at DESC,id DESC LIMIT 1",
     )
     .bind(tenant)
     .bind(user)
@@ -226,7 +240,37 @@ pub struct Target {
     pub platform: String,
 }
 
-/// The recipient's devices, for delivery.
+/// One browser a send reaches (kn-dev spec p6/14 R11): the identity core opens it by, never its
+/// subscription.
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct WebTarget {
+    /// The device's row.
+    pub id: Uuid,
+    /// The connected app it enrolled through.
+    pub app_id: String,
+    /// The enrollment this attempt sends to.
+    pub web_revision: Uuid,
+}
+
+/// The recipient's browsers, for delivery.
+pub async fn web_targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<WebTarget>, Error> {
+    Ok(sqlx::query_as("SELECT id,app_id,web_revision FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND platform='web' ORDER BY created_at,id")
+        .bind(tx.tenant().as_uuid()).bind(user).fetch_all(tx.conn()).await?)
+}
+
+/// Deletes a browser its push service called gone, only while it still holds the enrollment that
+/// was sent to: a browser enrolled again since, or now another member's, stays.
+pub async fn prune_web(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    target: &WebTarget,
+) -> Result<bool, Error> {
+    Ok(sqlx::query("DELETE FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND app_id=$3 AND id=$4 AND web_revision=$5 AND platform='web'")
+        .bind(tx.tenant().as_uuid()).bind(user).bind(&target.app_id).bind(target.id).bind(target.web_revision)
+        .execute(tx.conn()).await?.rows_affected() == 1)
+}
+
+/// The recipient's native devices, for delivery.
 pub async fn targets(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Target>, Error> {
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
@@ -287,10 +331,12 @@ pub struct New<'a> {
     pub title: &'a Secret<String>,
     /// The rendered text part.
     pub body: &'a Secret<String>,
-    /// The route a tap opens.
+    /// The route a tap opens in a native app.
     pub route: &'a str,
     /// Its params.
     pub params: &'a Value,
+    /// The path a tap opens in the tenant's own web app (kn-dev spec p6/14 R14).
+    pub web_path: &'a str,
 }
 
 /// Inserts the message and its ID-only work in the caller's transaction.
@@ -301,10 +347,10 @@ pub async fn enqueue(
     context: &EventContext,
 ) -> Result<PendingReceipt, Error> {
     let tenant = tx.tenant().as_uuid();
-    sqlx::query("INSERT INTO notify.push_message(id,tenant_id,recipient,sent_by,template_key,locale,template_version,title,body,route,params) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+    sqlx::query("INSERT INTO notify.push_message(id,tenant_id,recipient,sent_by,template_key,locale,template_version,title,body,route,params,web_path) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
         .bind(input.id).bind(tenant).bind(input.recipient).bind(input.sent_by).bind(input.template_key)
         .bind(input.locale).bind(input.version).bind(input.title.expose()).bind(input.body.expose())
-        .bind(input.route).bind(input.params)
+        .bind(input.route).bind(input.params).bind(input.web_path)
         .execute(tx.conn()).await?;
     let event = PlatformEvent::new(QUEUED, Some(tenant), context, Queued { push_id: input.id });
     let subject = Subject::new(format!("{QUEUED}.{tenant}")).map_err(|_| Error::Queue)?;
@@ -393,6 +439,8 @@ pub struct Attempt {
     pub route: String,
     /// Its params.
     pub params: Value,
+    /// The path a tap opens in a browser (kn-dev spec p6/14 R14).
+    pub web_path: String,
     /// The inbox row a tap marks read (spec p10/13 R35), when the send wrote one.
     pub inbox_id: Option<Uuid>,
     /// The collapse key (R36, R42).
@@ -419,7 +467,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row = sqlx::query("SELECT status,attempts,recipient,template_key,title,body,route,params,inbox_id,collapse_key,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.push_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row = sqlx::query("SELECT status,attempts,recipient,template_key,title,body,route,params,web_path,inbox_id,collapse_key,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.push_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -464,6 +512,7 @@ pub async fn claim(
                 ),
                 route: row.try_get("route")?,
                 params: row.try_get("params")?,
+                web_path: row.try_get("web_path")?,
                 inbox_id: row.try_get("inbox_id")?,
                 collapse_key: row.try_get("collapse_key")?,
             })))
@@ -482,6 +531,12 @@ pub enum Failure {
     Rejected,
     /// APNs or the network failed (retried).
     Temporary,
+    /// The title and body are empty or do not fit a browser push (permanent; kn-dev spec p6/14 R15).
+    WebPayload,
+    /// Every browser's push service refused the push (permanent).
+    WebRejected,
+    /// A browser's push service or the network failed (retried).
+    WebTemporary,
     /// The tenant's app URL is not configured (permanent).
     NoWorkspace,
     /// The last attempt failed.
@@ -491,19 +546,29 @@ pub enum Failure {
 impl Failure {
     /// Retried with the backoff.
     pub fn retryable(self) -> bool {
-        matches!(self, Self::CredentialUnavailable | Self::Temporary)
+        matches!(
+            self,
+            Self::CredentialUnavailable | Self::Temporary | Self::WebTemporary
+        )
     }
     /// The stored `lastError`.
     pub fn diagnostic(self) -> &'static str {
         match self {
             Self::CredentialRefused => {
-                "CREDENTIAL_UNAVAILABLE: No active apns credential is bound to the app"
+                "CREDENTIAL_UNAVAILABLE: No active credential serves the device's app"
             }
             Self::CredentialUnavailable => {
                 "CREDENTIAL_UNAVAILABLE: The vault did not answer; the attempt is retried"
             }
             Self::Rejected => "APNS_REJECTED: APNs refused the notification",
             Self::Temporary => "APNS_TEMPORARY: APNs or the network failed; the attempt is retried",
+            Self::WebPayload => {
+                "WEB_PUSH_PAYLOAD: The title and body are empty or do not fit a browser push"
+            }
+            Self::WebRejected => "WEB_PUSH_REJECTED: The push service refused the notification",
+            Self::WebTemporary => {
+                "WEB_PUSH_TEMPORARY: The push service or the network failed; the attempt is retried"
+            }
             Self::NoWorkspace => "WORKSPACE_NOT_CONFIGURED: The tenant's app URL is not configured",
             Self::AttemptsExhausted => "ATTEMPTS_EXHAUSTED: Every attempt failed",
         }

@@ -1,12 +1,12 @@
 # P6.14 — Browser Web Push and consented alert delivery (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25. Tenant/app key custody and public discovery foundation implemented; protected enrollment registry, guarded transport and signed device API admission/ownership staged; protected enrollment writes, worker delivery, client integration and gate evidence pending. The [delivery increment](#delivery-increment-draft-2026-12-28) (R10–R19) is a draft for review.
+> **Status:** 🟡 Browser enrollment (A1–A8) and delivery (R10–R16) built; see the test map below. Alerting as the first sender (R17–R19) and the gate evidence remain. Design approved by Craig on 2026-12-25; the [delivery increment](#delivery-increment-2026-12-28) follows Q4 of [P7.04](../p7/04-push-and-media-at-the-move.md).
 > **Repos:** kn-notify, kn-core (vault), kn-protocol, kn-alerting, kn-dev (acceptance).
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `PushRepository.java`, `DevicesController` and Web Push sender; KN p8/02 R52–54 and p10/13 R39–42. The currently pinned source already has the p10/13 channel architecture with APNs and FCM; this is the remaining Web Push provider and alerting consumer, not a second notification system.
 
 ## 1. Scope
 
-See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment. Public browser enrollment and provider enablement remain pending.
+See [P6.14 signed browser enrollment authority](14-browser-enrollment-authority.md) for the exact route, proof, current-credential admission, replay and audit contract approved by Craig on 2026-12-26. Independent security-spec review checks are captured in the amendment.
 
 `notify.push`, `alerting.availability-matcher`. Browser subscriptions are real tenant data and
 must either continue with their original VAPID key or explicitly re-enroll; the converter may not
@@ -192,9 +192,9 @@ inactive member, service and same-tenant peer cases are refused, and a staged PO
 registry unchanged. This is local evidence; the required production gate has not run.
 
 
-## Delivery increment (draft, 2026-12-28)
+## Delivery increment (2026-12-28)
 
-What is still missing once enrollment writes land (the [enrollment amendment](14-browser-enrollment-authority.md),
+What the increment adds to the enrollment writes (the [enrollment amendment](14-browser-enrollment-authority.md),
 A1–A8): sending, the payload's route, the stand-in, and alerting as the first sender. The choice of push
 services is Q4 of [P7.04](../p7/04-push-and-media-at-the-move.md). R10–R19 refine R4–R9; where they
 differ, these win.
@@ -207,7 +207,7 @@ differ, these win.
 | R13 | **Only core opens a subscription.** For one send the worker asks core for a device it names by tenant, member, device id and revision. Core answers the opened subscription, the key's public properties and the private key as secrets, `no-store`. It answers `404` when the device, revision, member, app or key is no longer valid, or the key was deactivated. A retiring key still sends (R7). Nothing else of the row is returned, and each read counts as a use of the credential under the existing read windows (p3/05 C19). | New capability `notify.web-push-delivery` beside `notify.web-push`, behind the internal token and the internal route rules. The worker keeps both secrets for one attempt only, in `Secret<T>`. |
 | R14 | **Where a tap goes.** The `push` part of a message template gains the optional `webPath`: a template source that renders to a path in the tenant's own app, such as `/items/{{ id }}`. The result must pass the transport's path rule (root-relative; no scheme, host, query, fragment, dot segment or encoded separator). An empty, missing or refused result is `/`; the message still goes. Native devices ignore it and keep `route` and `params`. | p10/13 R9: the `push` row of `notification-channels` lists `webPath`; it is stored with the push message. The browser payload's fields are unchanged: `messageId`, `title`, `body`, `route`. |
 | R15 | **A push is short-lived.** The time a push service may hold a message is the setting `notify.push.web.ttl-seconds` (platform, tier, tenant; 0–86400, default 3600). A message whose title and body do not fit the transport's limit is `FAILED` once, and is not retried. | An alert that arrives hours late is noise (p6/02 C10). |
-| R16 | **The stand-in replaces the real services, and cannot run in production.** The bootstrap value `KN_WEB_PUSH_STANDIN` holds one HTTPS origin and a CA file. When it is set, that origin is the **whole** provider list, so a test stack can never call a real push service. The process refuses to start (exit `78`) when it is set and the host of `KELTA_AUTH_ISSUER_URI` is not `localhost`, a loopback address, or a name under `.localhost` or `.test`. Only that origin may resolve to a private address. | This narrows R5's "never a production bypass" to a checked condition. The stand-in is a small service of `compose/`: it makes subscriptions, decrypts what it receives, checks the signature, and answers `201`, `404`, `410`, `429` or `503` on request. |
+| R16 | **The stand-in replaces the real services, and cannot run in production.** The bootstrap value `KN_WEB_PUSH_STANDIN` holds one HTTPS origin and a CA file. When it is set, that origin is the **whole** provider list, so a test stack can never call a real push service. The process refuses to start (exit `78`) when it is set and the host of `KELTA_AUTH_ISSUER_URI` is not `localhost`, a loopback address, or a name under `.localhost` or `.test`. Only that origin may resolve to a private address. | This narrows R5's "never a production bypass" to a checked condition. The stand-in's CA is trusted for that origin only and joins no shared bundle. The stand-in is a small service of `compose/` on the pinned Node image: it makes subscriptions, decrypts what it receives, checks the signature, and answers `201`, `404`, `410`, `429` or `503` on request. |
 | R17 | **Alerting offers push.** `push` joins the values of `kn_alerting_watches.channels` and `kn_alerting_deliveries.channel`. The default stays `["email"]`. The channel settings accept it, and their defaults stay `["email"]`: a tenant whose plan key lists push sends it, and a missing answer never does (p6/02 C11). | kn-alerting, a minor version. The upgrade adds values and drops nothing. |
 | R18 | **How alerting sends it.** Email keeps the `send` operation. Push calls `notify` of `kn-notify.send` v4 with the member's id, `channels: ["push"]`, the same template key and variables, the alert as `record`, and the delivery's id as the idempotency key. The manifest requires v4. The packaged template gains a `push` part (`title`, `body`, no `webPath`) and the category of R19. The outcome comes from the one `push` delivery in the answer: `QUEUED`, `SENDING`, `SENT` or `DELIVERED` is `sent`; `NO_DESTINATION` is `skipped`, `no-device`; `PREFERENCE` is `skipped`, `preference`; `CHANNEL_DISABLED`, `NO_PROVIDER` or `NO_TEMPLATE_PART` is `skipped`, `channel-unavailable`; `FREQUENCY_CAP` is `skipped`, `frequency-cap`; `FAILED` is `failed`, `unavailable`. Errors map as for email, and `Notify.RecipientInactive` is `skipped`, `member-inactive`. | p6/02 C10 step 3 changes: a member without an email address still gets a push. The email and the push of one alert are separate deliveries, so one failing never stops the other. |
 | R19 | **An alert is on by default for push.** The packaged template belongs to a category that the package ships, `availability-alerts`, not mandatory, not urgent, with defaults `email: true`, `push: true` and every other channel `false`. | Without it every push is `SKIPPED` `PREFERENCE`: the `push` channel's own default is off, and so are `activity` and `marketing`. A member can still turn the category off, and quiet hours hold a push until they end. |
@@ -216,6 +216,8 @@ differ, these win.
 
 - A browser that has not signed up again gets nothing. That is why P7.03 adds email to such a watch.
 - `sent` means the notification service took the message, as it does for email. It is no proof of arrival.
+- A message is sent once one of the member's devices took it, as for native devices (p8/02). A browser
+  whose push service was busy at that moment is not asked again; it is when no device took the message.
 - Microsoft Edge on Windows is not served (P7.04 Q4).
 - A tenant that edited the alert template keeps its own on the upgrade, without a push part. Its push
   deliveries are `skipped`, `channel-unavailable`, until an administrator adds one.
@@ -224,9 +226,9 @@ differ, these win.
 
 | Rules | Test | Where |
 |---|---|---|
-| R10, R11 | `web-push.spec.ts › a member whose only device is a browser gets one push`; `› a gone browser is removed and the others still get it`; `› a re-enrolled browser survives the old revision's 410` | `acceptance/api` |
+| R10, R11 | `web-push.spec.ts › a member whose only device is a browser gets one push`; `› a gone browser is removed and the others still get it`; `› a busy push service is asked again when no device took the message`; `› a re-enrolled browser survives the old revision's 410` | `acceptance/api` |
 | R12 | `web-push.spec.ts › a subscription at an unlisted service is 422 and stores nothing`; `provider::tests::the_list_is_three_exact_origins` | black-box; unit |
-| R13 | `kn_core::authz_it::vault::{web_push_delivery_opens_only_the_named_revision, web_push_delivery_refuses_a_deactivated_key, web_push_delivery_needs_the_internal_token}` | kn-core |
+| R13 | `kn_core::authz_it::web_push::{web_push_delivery_opens_only_the_named_revision, web_push_delivery_refuses_a_deactivated_key, web_push_delivery_needs_the_internal_token}` | kn-core |
 | R14 | `web-push.spec.ts › the payload carries the template's path`; `render::tests::a_bad_web_path_becomes_root` | black-box; unit |
 | R15 | `web-push.spec.ts › the time to live is the setting's`; `worker::tests::an_oversized_browser_message_fails_once` | black-box; unit |
 | R16 | `config::tests::{the_standin_replaces_the_list, the_standin_is_refused_on_a_public_issuer}` | unit |

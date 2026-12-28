@@ -21,6 +21,79 @@ pub const RELAY_CAPABILITY: &str = "notify.relay";
 pub const APNS_CAPABILITY: &str = "notify.apns";
 /// The vault capability that reads an `fcm-service-account` credential (kn-dev spec p10/13 R40).
 pub const FCM_CAPABILITY: &str = "notify.fcm";
+/// Core's capability that opens one browser for one send (kn-dev spec p6/14 R13).
+pub const WEB_PUSH_DELIVERY_CAPABILITY: &str = "notify.web-push-delivery";
+
+/// Sanitized response from the dedicated enrollment owner. No private request/response data is
+/// retained in an error, and an unrecognized old/new-Core response fails closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnrollmentError {
+    Unauthorized,
+    Refused,
+    Invalid,
+    Unsupported,
+    Disabled,
+    Stale,
+    Replay,
+    Limit,
+    Unavailable,
+}
+
+/// The complete browser-safe metadata returned by the protected registry owner.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct EnrollmentReceipt {
+    pub id: Uuid,
+    pub key_version: String,
+    pub locale: String,
+    pub created_us: i64,
+    pub updated_us: i64,
+    pub created: bool,
+}
+
+/// The enrollment one browser send names (kn-dev spec p6/14 R13).
+pub(crate) struct WebDevice<'a> {
+    pub tenant: Uuid,
+    pub member: Uuid,
+    pub device: Uuid,
+    pub revision: Uuid,
+    pub app_id: &'a str,
+}
+
+/// One opened browser, for one send. No `Debug`: it holds the subscription and the private key.
+pub(crate) struct WebDelivery {
+    pub subscription: core_vault::web_push::Subscription,
+    pub key: core_vault::web_push::Properties,
+    pub private_key: Secret<String>,
+}
+
+/// The `notify.web-push-delivery` answer.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WebDeliveryAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: Value,
+    secret: WebDeliverySecret,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WebDeliverySecret {
+    #[serde(deserialize_with = "secret")]
+    private_key: Secret<String>,
+    subscription: WebSubscription,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebSubscription {
+    #[serde(deserialize_with = "secret")]
+    endpoint: Secret<String>,
+    #[serde(deserialize_with = "secret")]
+    p256dh: Secret<String>,
+    #[serde(deserialize_with = "secret")]
+    auth: Secret<String>,
+}
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -680,6 +753,124 @@ impl Client {
             .filter(|p| p.app_id == app_id && p.state == KeyState::Current)
             .ok_or(VaultError::Refused(Refusal::Unavailable))
     }
+    /// Opens one browser for one send through core's `notify.web-push-delivery` capability (kn-dev
+    /// spec p6/14 R13). Core's `404` (the device, member, app or key is no longer valid) is a
+    /// refusal; the subscription is checked against `origins` again. Nothing is kept or logged.
+    pub(crate) async fn web_push_delivery(
+        &self,
+        device: &WebDevice<'_>,
+        origins: &[String],
+        timeout: Duration,
+    ) -> Result<WebDelivery, VaultError> {
+        use core_vault::web_push::{Properties, Subscription, TYPE};
+        let body = serde_json::json!({
+            "tenantId": device.tenant,
+            "memberId": device.member,
+            "deviceId": device.device,
+            "revision": device.revision,
+        })
+        .to_string();
+        let bytes = zeroize::Zeroizing::new(
+            self.capability_read(WEB_PUSH_DELIVERY_CAPABILITY, body, timeout)
+                .await?,
+        );
+        let answer: WebDeliveryAnswer =
+            serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        let refused = VaultError::Refused(Refusal::Unavailable);
+        if answer.credential_type != TYPE {
+            return Err(refused);
+        }
+        let key = Properties::parse(&answer.properties)
+            .filter(|key| key.app_id == device.app_id)
+            .ok_or(refused)?;
+        let WebSubscription {
+            endpoint,
+            p256dh,
+            auth,
+        } = answer.secret.subscription;
+        let subscription = Subscription::checked(
+            endpoint.expose().clone(),
+            p256dh.expose().clone(),
+            auth.expose().clone(),
+            origins,
+        )
+        .ok_or(refused)?;
+        Ok(WebDelivery {
+            subscription,
+            key,
+            private_key: answer.secret.private_key,
+        })
+    }
+    /// Forward the exact original proof and body, never a synthesized identity or a preflight
+    /// boolean. This is the single route where the shared internal token accompanies this proof.
+    pub(crate) async fn web_push_enroll(
+        &self,
+        assertion: &reqwest::header::HeaderValue,
+        bytes: axum::body::Bytes,
+        request_id: &str,
+        timeout: Duration,
+    ) -> Result<EnrollmentReceipt, EnrollmentError> {
+        if timeout.is_zero() {
+            return Err(EnrollmentError::Unavailable);
+        }
+        let url = self
+            .url(&["internal", "vault", "web-push", "enrollments"])
+            .map_err(|_| EnrollmentError::Unavailable)?;
+        let mut assertion = assertion.clone();
+        assertion.set_sensitive(true);
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/vnd.api+json")
+                .header(
+                    kn_service::assertion::web_enrollment::FORWARDED_HEADER,
+                    assertion,
+                )
+                .header(kn_service::REQUEST_ID_HEADER, request_id)
+                .body(bytes)
+                .send()
+                .await
+                .map_err(|_| EnrollmentError::Unavailable)?;
+            let status = response.status().as_u16();
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                .await
+                .map_err(|_| EnrollmentError::Unavailable)?;
+            if matches!(status, 200 | 201) {
+                let receipt: EnrollmentReceipt =
+                    serde_json::from_slice(&bytes).map_err(|_| EnrollmentError::Unavailable)?;
+                if receipt.created != (status == 201)
+                    || receipt.id.is_nil()
+                    || receipt.created_us <= 0
+                    || receipt.updated_us < receipt.created_us
+                {
+                    return Err(EnrollmentError::Unavailable);
+                }
+                return Ok(receipt);
+            }
+            let refused: Value =
+                serde_json::from_slice(&bytes).map_err(|_| EnrollmentError::Unavailable)?;
+            let code = refused
+                .pointer("/errors/0/code")
+                .and_then(Value::as_str)
+                .ok_or(EnrollmentError::Unavailable)?;
+            Err(match (status, code) {
+                (401, "UNAUTHORIZED") => EnrollmentError::Unauthorized,
+                (403, "FORBIDDEN") => EnrollmentError::Refused,
+                (400, "INVALID_PAYLOAD") => EnrollmentError::Invalid,
+                (422, "PUSH_PROVIDER_UNSUPPORTED") => EnrollmentError::Unsupported,
+                (409, "PUSH_DISABLED") => EnrollmentError::Disabled,
+                (409, "PUSH_ENROLLMENT_REPLAY") => EnrollmentError::Replay,
+                (409, "PUSH_KEY_STALE") => EnrollmentError::Stale,
+                (409, "PUSH_DEVICE_LIMIT") => EnrollmentError::Limit,
+                _ => EnrollmentError::Unavailable,
+            })
+        })
+        .await
+        .map_err(|_| EnrollmentError::Unavailable)?
+    }
+
     /// One connector call through core's `POST /internal/notify/connector-calls` (kn-dev spec
     /// p10/13 R6, D3): the tenant is in the body, the caller is fixed as `kn-notify`, the
     /// delivery id is the idempotency key (R55) and the correlation lets the receipt find the
@@ -770,6 +961,12 @@ impl Client {
                     .map(|error| Refusal::of(&error.code))
                     .unwrap_or(Refusal::Unavailable);
                 return Err(VaultError::Refused(code));
+            }
+            // This capability refuses with one `404`; any other route's is an older core's.
+            if status == reqwest::StatusCode::NOT_FOUND
+                && capability == WEB_PUSH_DELIVERY_CAPABILITY
+            {
+                return Err(VaultError::Refused(Refusal::Unavailable));
             }
             if status != reqwest::StatusCode::OK {
                 return Err(VaultError::Unavailable);
@@ -1221,6 +1418,100 @@ mod tests {
             Client::new(base, Secret::new("test-token".to_owned())).unwrap(),
             task,
         )
+    }
+
+    /// Kn-dev spec p6/14 A1: core gets the caller's own assertion and the exact bytes beside the
+    /// internal token, and each of its refusals keeps its meaning; any other answer is unavailable.
+    #[tokio::test]
+    async fn an_enrollment_forwards_the_original_proof_and_body() {
+        use axum::{extract::State, http::StatusCode, response::IntoResponse as _, routing::post};
+        type Seen = std::sync::Arc<std::sync::Mutex<Vec<(axum::http::HeaderMap, Vec<u8>)>>>;
+        type Shared = (Seen, StatusCode, String);
+        let error = |code: &str| format!(r#"{{"errors":[{{"code":"{code}"}}]}}"#);
+        let id = Uuid::now_v7();
+        let receipt = |created: bool| {
+            format!(
+                r#"{{"id":"{id}","keyVersion":"v1","locale":"en","createdUs":1,"updatedUs":2,"created":{created}}}"#
+            )
+        };
+        for (status, body, expected) in [
+            (201, receipt(true), Ok(true)),
+            (200, receipt(false), Ok(false)),
+            (200, receipt(true), Err(EnrollmentError::Unavailable)),
+            (
+                401,
+                error("UNAUTHORIZED"),
+                Err(EnrollmentError::Unauthorized),
+            ),
+            (403, error("FORBIDDEN"), Err(EnrollmentError::Refused)),
+            (400, error("INVALID_PAYLOAD"), Err(EnrollmentError::Invalid)),
+            (
+                422,
+                error("PUSH_PROVIDER_UNSUPPORTED"),
+                Err(EnrollmentError::Unsupported),
+            ),
+            (409, error("PUSH_DISABLED"), Err(EnrollmentError::Disabled)),
+            (
+                409,
+                error("PUSH_ENROLLMENT_REPLAY"),
+                Err(EnrollmentError::Replay),
+            ),
+            (409, error("PUSH_KEY_STALE"), Err(EnrollmentError::Stale)),
+            (409, error("PUSH_DEVICE_LIMIT"), Err(EnrollmentError::Limit)),
+            (
+                409,
+                error("SOMETHING_NEW"),
+                Err(EnrollmentError::Unavailable),
+            ),
+            (404, error("NOT_FOUND"), Err(EnrollmentError::Unavailable)),
+            (
+                503,
+                "not json".to_owned(),
+                Err(EnrollmentError::Unavailable),
+            ),
+        ] {
+            let seen = Seen::default();
+            let app = axum::Router::new()
+                .route(
+                    "/internal/vault/web-push/enrollments",
+                    post(
+                        |State((seen, status, body)): State<Shared>,
+                         headers: axum::http::HeaderMap,
+                         bytes: axum::body::Bytes| async move {
+                            seen.lock().unwrap().push((headers, bytes.to_vec()));
+                            (status, body).into_response()
+                        },
+                    ),
+                )
+                .with_state((seen.clone(), StatusCode::from_u16(status).unwrap(), body));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let served = tokio::spawn(async move { axum::serve(listener, app).await });
+            let client = Client::new(base, Secret::new("test-token".to_owned())).unwrap();
+            let raw: &[u8] = b"{ \"data\": 1 }";
+            let answer = client
+                .web_push_enroll(
+                    &reqwest::header::HeaderValue::from_static("the.original.assertion"),
+                    axum::body::Bytes::from_static(raw),
+                    "request-1",
+                    Duration::from_secs(5),
+                )
+                .await
+                .map(|receipt| receipt.created);
+            served.abort();
+            assert_eq!(answer, expected, "{status}");
+            let seen = seen.lock().unwrap();
+            let [(headers, bytes)] = seen.as_slice() else {
+                panic!("one request")
+            };
+            assert_eq!(bytes, raw, "the bytes are not serialized again");
+            assert_eq!(headers["authorization"], "Bearer test-token");
+            assert_eq!(
+                headers[kn_service::assertion::web_enrollment::FORWARDED_HEADER],
+                "the.original.assertion"
+            );
+            assert!(!headers.contains_key(kn_service::assertion::HEADER));
+        }
     }
 
     /// Kn-dev spec p4/15 C6: the override is fetched instead of core's route, with the token.

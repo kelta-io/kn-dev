@@ -98,6 +98,8 @@ pub fn service(
     let loaded = Arc::new(AtomicBool::new(false));
     // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
     let trace_keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
+    // The push services browsers enroll at and are sent through (kn-dev spec p6/14 R12, R16).
+    let web_push = push::web_push::Channel::new(config.web_push.clone(), &config.tls_roots);
     let api = api::Api::new_gated(
         db.clone(),
         outbox.clone(),
@@ -108,6 +110,7 @@ pub fn service(
         admission.live(),
         config.tls_roots.clone(),
         keys.clone(),
+        web_push.clone(),
     );
     let mut routes = api::public(api.clone());
     if topology == config::Topology::AllInOne {
@@ -158,6 +161,7 @@ pub fn service(
                 settings.clone(),
                 core.clone(),
                 &config.tls_roots,
+                web_push,
             )
             .task(),
         )

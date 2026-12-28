@@ -283,6 +283,7 @@ fn guest_admission_never_applies() {
         credential: None,
         client_ip: None,
         host_node: None,
+        web_enrollment: None,
         resource: None,
         app: None,
         binding: None,

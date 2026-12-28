@@ -12,6 +12,7 @@
 //!   internal API (R19, R20, C14, C20).
 
 pub mod assignments;
+pub mod browser_enrollment;
 pub mod connected_apps;
 pub mod me;
 pub mod pats;

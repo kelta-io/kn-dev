@@ -505,6 +505,10 @@ fn direct_store_reads_are_the_checked_list() {
             // and projected as the install's principal reads it now
             // (`record_tools::principal_projection`).
             "kn-core/src/module_deliveries.rs",
+            // Kn-dev spec p6/14 A3, A7: `web_push_store::list`, the signed member's own browsers of
+            // the signed app, read back in the enrollment's transaction for its answer (id, key
+            // version, locale, times). It reads no record.
+            "kn-core/src/vault/web_enrollment.rs",
         ])
     );
 }
@@ -727,6 +731,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
             // caller's own, ids and names only) and the binding's liveness checks.
             "core-identity-data/src/assignments.rs",
+            // Kn-dev spec p6/14 A6: the member lock of a browser enrollment and the live grant,
+            // app and assignment behind its token, compared in SQL. It reads no token, password
+            // or record field, and none of it is served.
+            "core-identity-data/src/browser_enrollment.rs",
             // Kn-dev spec p5/11: whether a named profile may be a signup profile (its id only);
             // nothing is served.
             "core-identity-data/src/connected_apps.rs",
@@ -1089,6 +1097,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // returns current public key metadata to its own app or opens the exact delivery
             // key version internally. No connected-app secret or record field is served.
             "kn-core/src/vault/web_push.rs",
+            // Kn-dev spec p6/14 A1-A8: the enrollment authority: its receipts (nonce, commitment,
+            // expiry), the database clock, the tenant's routability and the push service policy.
+            // Its answer is the member's own device, never subscription material.
+            "kn-core/src/vault/web_enrollment.rs",
             // Kn-dev spec p6/14 R2/R3/R7: the existing notification device registry, exact
             // tenant/member/app and enrollment revision, protected opaque envelope and DEK
             // count. No browser subscription material leaves this storage owner.

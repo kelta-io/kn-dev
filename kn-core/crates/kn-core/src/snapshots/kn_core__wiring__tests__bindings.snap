@@ -96,6 +96,7 @@ connectors delete-guard connector-audit
 credential-types validator vault-type-rules
 credential-types validator reference-guard
 credential-types delete-guard reference-guard
+credentials pre-lock web-push-app-fence
 credentials access vault-consent
 credentials validator vault-rules
 credentials validator webhook-secret-rules

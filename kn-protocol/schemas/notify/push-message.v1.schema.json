@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/push-message.v1.schema.json",
   "title": "Push message v1 (the push-messages resource)",
-  "description": "One push notification to one user's devices (kn-dev spec p8/02 R52, R53), as kn-notify's `/api/notify/push-messages` answers it. A send renders a stored template (core's `message-templates`): the title is the rendered subject and the body the rendered text part, in the send's `locale`, else the recipient's newest device's locale, then the tenant's defaults. It is queued through the outbox and moves to `SENDING`, then `SENT` (at least one device accepted it, or the recipient has none: `delivered` 0) or `FAILED`. The payload carries only the title, the body, the template key as `thread-id`, and `kn: {workspace, notificationId, route, params}`: never a variable or record data. The rendered parts and variables are never served. `lastError` is a code (`CREDENTIAL_UNAVAILABLE`, `APNS_REJECTED`, `APNS_TEMPORARY` (a timeout or a failed connection too), `WORKSPACE_NOT_CONFIGURED`, `ATTEMPTS_EXHAUSTED`) followed by `: ` and a static explanation. `$defs/create` is the send request, `$defs/document` a one-resource answer.",
+  "description": "One push notification to one user's devices (kn-dev spec p8/02 R52, R53), as kn-notify's `/api/notify/push-messages` answers it. A send renders a stored template (core's `message-templates`): the title is the rendered subject and the body the rendered text part, in the send's `locale`, else the recipient's newest device's locale, then the tenant's defaults. It is queued through the outbox and moves to `SENDING`, then `SENT` (at least one device accepted it, or the recipient has none: `delivered` 0) or `FAILED`. The payload carries only the title, the body, the template key as `thread-id`, and `kn: {workspace, notificationId, route, params}`: never a variable or record data; a browser's carries `messageId`, the title, the body and `route`, a path in the workspace's app. The rendered parts and variables are never served. `lastError` is a code (`CREDENTIAL_UNAVAILABLE`, `APNS_REJECTED`, `APNS_TEMPORARY` (a timeout or a failed connection too), `WEB_PUSH_PAYLOAD` (the text does not fit a browser push), `WEB_PUSH_REJECTED`, `WEB_PUSH_TEMPORARY`, `WORKSPACE_NOT_CONFIGURED`, `ATTEMPTS_EXHAUSTED`) followed by `: ` and a static explanation. `$defs/create` is the send request, `$defs/document` a one-resource answer.",
   "type": "object",
   "required": [
     "type",
@@ -51,7 +51,7 @@
         "delivered": {
           "type": "integer",
           "minimum": 0,
-          "description": "The devices APNs accepted the push for on the attempt that sent it."
+          "description": "The devices whose push service accepted the push on the attempt that sent it."
         },
         "lastError": {
           "type": [
