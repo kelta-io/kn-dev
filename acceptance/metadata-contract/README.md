@@ -64,7 +64,10 @@ cycle. kn-core's unit tests check both (spec §6).
 A slice that makes a type writable adds a builder to `support/builders.ts`: `prepare` creates what
 a valid create needs and returns a fresh valid `POST /api/<type>` body on each call, and `cleanup`
 deletes what it made. `config-types.spec.ts › every writable config type has a builder` fails until
-it does. A type whose writes are read-only needs nothing here.
+it does. A type whose writes are read-only needs nothing here. The positive validator case checks
+that the matching tenant-item count increases using the items API's pagination total. It retains a
+ten-minute aggregate bound for all writable types, including their setup and cleanup; the suite's
+individual HTTP deadlines and complete item-validation cases still apply.
 
 ## Inventory rows
 
