@@ -19,7 +19,7 @@ use crate::io::{
 use crate::json::{
     canonical, is_binding, is_safe_integer, js_number, members, object, own_value, str_of, text_of,
 };
-use crate::values::value_problem;
+use crate::values::{Patterns, value_problem};
 
 /// What a binding resolved to. Missing or denied data stays missing; nothing coerces it.
 #[derive(Debug, Clone, PartialEq)]
@@ -335,6 +335,8 @@ pub(crate) struct Controller {
     /// `$formula` bindings compiled by expression and input types (R45); `None` for one that does
     /// not compile. At most [`MAX_COMPILED`]: past it the cache starts again.
     formulas: std::cell::RefCell<BTreeMap<String, Option<core_formula::CompiledFormula>>>,
+    /// The compiled patterns of its schemas (kn-dev spec p8/37 R17b).
+    pub(crate) patterns: Patterns,
 }
 
 /// The compiled formula handles one view keeps (R45).
@@ -505,6 +507,7 @@ impl Controller {
             read_only: false,
             messages: None,
             formulas: std::cell::RefCell::new(BTreeMap::new()),
+            patterns: Patterns::default(),
         };
         controller.initialize(env);
         controller.drawers.nodes = controller
@@ -1668,7 +1671,7 @@ impl Controller {
         let Some(schema) = self.state_schemas.get(name) else {
             return false;
         };
-        if value_problem(schema, &value).is_some() {
+        if value_problem(&self.patterns, schema, &value).is_some() {
             return false;
         }
         self.state.insert(name.to_owned(), value);
@@ -1693,7 +1696,7 @@ impl Controller {
         let valid = entries.iter().all(|(name, value)| {
             self.state_schemas
                 .get(name)
-                .is_some_and(|schema| value_problem(schema, value).is_none())
+                .is_some_and(|schema| value_problem(&self.patterns, schema, value).is_none())
         });
         if !valid {
             return false;

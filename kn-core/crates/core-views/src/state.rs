@@ -4,6 +4,7 @@
 use core_formula::ValueType;
 use serde_json::{Map, Value};
 
+use crate::pattern::Patterns;
 use crate::value::{Mismatch, check};
 use crate::{Report, child, forbidden};
 
@@ -143,9 +144,9 @@ fn object(members: &Map<String, Value>, pointer: &str, depth: u64, limit: u64, r
 }
 
 /// The mismatches of `value` against an entry's schema.
-pub(crate) fn mismatches(schema: &Value, value: &Value, pointer: &str) -> Vec<Mismatch> {
+pub(crate) fn mismatches(patterns: &Patterns, schema: &Value, value: &Value, pointer: &str) -> Vec<Mismatch> {
     let mut out = Vec::new();
-    check(schema, value, pointer, &mut |_, _, _| false, &mut out);
+    check(patterns, schema, value, pointer, &mut |_, _, _| false, &mut out);
     out
 }
 

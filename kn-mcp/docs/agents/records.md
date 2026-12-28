@@ -26,8 +26,9 @@ A record is a JSON:API resource:
 `create_record` takes `attributes` (values by field name) and `relationships` (reference fields
 by name, each the target record's id). `update_record` takes either or both and changes only
 what you send; `null` empties a value or a relationship. Read the collection's schema first
-(`describe_collection`, or the resource `kn://collections/{name}`): it names every field, its
-type, which fields are required and which are read-only.
+(`describe_collection`, compact by default; `detail: "full"` or the resource
+`kn://collections/{name}` for all of it): it names every field, its type, which fields are required
+and which are read-only.
 
 ## Reading one record
 

@@ -337,6 +337,14 @@ impl<'call> PlatformClient<'call> {
 }
 
 impl PlatformClient<'_> {
+    /// The SHA-256 of the token this client sends (kn-dev spec p8/37 R9): two calls with one
+    /// digest carry one token, so a module may key a cache of what that token reads by it. The
+    /// digest is not the token and cannot be sent as one; a renewed token has another digest.
+    pub fn authority_digest(&self) -> [u8; 32] {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(self.token.expose().as_bytes()).into()
+    }
+
     /// The deadline of the next request: the least of `api_timeout` and the time left before the
     /// call's (or the task's) deadline.
     pub fn timeout(&self) -> Duration {
@@ -638,11 +646,30 @@ impl PlatformClient<'_> {
         segments: &[&str],
         query: &[(String, String)],
     ) -> Result<Answer, ClientError> {
+        self.request_answer_within(method, segments, query, MAX_ANSWER_BYTES)
+            .await
+    }
+
+    /// [`Self::request_answer`] reading at most `max_bytes` of the answer (never more than
+    /// [`MAX_ANSWER_BYTES`]; kn-dev spec p8/37 R19d): a larger one is refused by its
+    /// `Content-Length`, or stops being read there ([`ClientError::TooLarge`] either way).
+    ///
+    /// # Errors
+    /// As [`Self::request_answer`].
+    pub async fn request_answer_within(
+        &self,
+        method: Method,
+        segments: &[&str],
+        query: &[(String, String)],
+        max_bytes: usize,
+    ) -> Result<Answer, ClientError> {
         let mut url = self.url(segments)?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let inbound = self.exchange(method, url, None, None).await?;
+        let inbound = self
+            .exchange_with(method, url, None, None, JSON_API, max_bytes.min(MAX_ANSWER_BYTES))
+            .await?;
         let header = |name: http::header::HeaderName| {
             inbound
                 .headers
@@ -2024,6 +2051,52 @@ mod tests {
             .map(|request| request.uri.clone())
             .collect();
         assert_eq!(uris, ["/acme/api/orders/redirect", "/acme/api/orders/big"]);
+    }
+
+    /// Kn-dev spec p8/37 R9: one digest per token, another for another token, never the token.
+    #[tokio::test]
+    async fn the_authority_digest_is_not_the_token() {
+        let client = |token: &str| {
+            let ctx = test_context(api("http://127.0.0.1:1"), Some(token), Some("acme"), None);
+            ctx_client(&ctx).authority_digest()
+        };
+        let digest = client("header.payload.signature");
+        assert_eq!(digest, client("header.payload.signature"));
+        assert_ne!(digest, client("header.payload.signature2"));
+        assert_eq!(
+            digest.to_vec(),
+            <sha2::Sha256 as sha2::Digest>::digest(b"header.payload.signature").to_vec()
+        );
+        assert!(!String::from_utf8_lossy(&digest).contains("payload"));
+    }
+
+    /// Kn-dev spec p8/37 R19d: an answer is read only to the bound given, with a length and
+    /// without one; a bound over the client's cap is the cap.
+    #[tokio::test]
+    async fn an_answer_is_read_only_to_the_given_bound() {
+        let (base, _) = serve(Arc::new(|request| {
+            if request.uri.contains("huge") {
+                vec![b' '; MAX_ANSWER_BYTES + 1].into_response()
+            } else if request.uri.contains("chunked") {
+                let chunks = (0..10).map(|_| Ok::<_, std::io::Error>(vec![b' '; 100]));
+                axum::body::Body::from_stream(futures::stream::iter(chunks)).into_response()
+            } else {
+                jsonapi(200, json!({"data": "x".repeat(200)}))
+            }
+        }))
+        .await;
+        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let client = ctx_client(&ctx);
+        let read = async |path: &str, max| {
+            client
+                .request_answer_within(Method::GET, &["orders", path], &[], max)
+                .await
+        };
+        assert!(matches!(read("sized", 100).await, Err(ClientError::TooLarge)));
+        assert!(matches!(read("chunked", 999).await, Err(ClientError::TooLarge)));
+        assert_eq!(read("chunked", 1_000).await.unwrap().status, StatusCode::OK);
+        assert!(read("sized", 1_000).await.unwrap().body.is_some());
+        assert!(matches!(read("huge", usize::MAX).await, Err(ClientError::TooLarge)));
     }
 
     /// Kn-dev spec p8/08 R15a: `request_answer` answers the status and exactly `ETag`,

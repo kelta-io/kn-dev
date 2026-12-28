@@ -18,6 +18,9 @@
  * - `renderInk`, `scan`, `locate`, `recordAction` and `focus` are absent: their blocks are excluded
  *   (R9), the context offers no capability, and a read-only session turns a record action inert.
  *
+ * On its first open the View also calls `view_open` (kn-dev spec p8/37 R19a), whose answers its
+ * relay gate hands to the reads equal to them, once each.
+ *
  * The View sends no `ui/message`, no `ui/update-model-context` and no `tools/call` of another
  * tool: `guardBridge` refuses them, so no record data reaches the model's context through it.
  */
@@ -25,8 +28,11 @@ import type { AnswerResult, Host, HttpEffect } from '@kn/ui-core';
 import { type Bridge, BridgeError } from './bridge.ts';
 import type { ViewRoute } from './manifest.ts';
 
-/** The one tool the View calls. */
+/** The tool every read of the View goes through but the first open's. */
 export const RELAY_TOOL = 'view_request';
+/** The first open's reads in one call (kn-dev spec p8/37 R16). */
+export const OPEN_TOOL = 'view_open';
+const VIEW_TOOLS: readonly unknown[] = [RELAY_TOOL, OPEN_TOOL];
 
 /** The requests the View sends to the host. */
 export const VIEW_REQUESTS: readonly string[] = ['ui/initialize', 'tools/call', 'ui/open-link'];
@@ -35,13 +41,13 @@ export const VIEW_NOTIFICATIONS: readonly string[] = ['ui/notifications/initiali
 
 /**
  * The bridge the View's parts get: a request other than `VIEW_REQUESTS`, a `tools/call` of a tool
- * other than `view_request`, or a notification other than `VIEW_NOTIFICATIONS` is never sent.
+ * other than `VIEW_TOOLS`, or a notification other than `VIEW_NOTIFICATIONS` is never sent.
  */
 export function guardBridge(bridge: Bridge): Bridge {
   return {
     request(method, params, signal) {
       const tool = (params as { name?: unknown } | null)?.name;
-      if (!VIEW_REQUESTS.includes(method) || (method === 'tools/call' && tool !== RELAY_TOOL)) {
+      if (!VIEW_REQUESTS.includes(method) || (method === 'tools/call' && !VIEW_TOOLS.includes(tool))) {
         return Promise.reject(new Error(`the View does not send ${method}`));
       }
       return bridge.request(method, params, signal);
@@ -225,6 +231,67 @@ export const DEFAULT_RELAYS_IN_FLIGHT = 4;
 export const FIRST_HOLD_MS = 1_000;
 export const LONGEST_HOLD_MS = 30_000;
 
+/** What `view_open` is asked with (`view-open.v1` `$defs/input`). */
+export interface ViewOpening {
+  readonly definition: unknown;
+  readonly params: unknown;
+  readonly routes: unknown;
+  readonly origin: string;
+  readonly context: {
+    readonly now: string;
+    readonly timeZone: string;
+    readonly locale: string;
+    readonly sizeClass: string;
+    readonly weekStart: number;
+  };
+}
+
+/** The first reads' answers by [`readKey`]. */
+export type Primed = Map<string, AnswerResult>;
+
+/** What makes two `GET`s one read: the path and the ordered query. */
+function readKey(path: unknown, query: unknown): string {
+  return JSON.stringify([path, query]);
+}
+
+/** How much longer than `view-open-wait-ms` the View waits for its `view_open` (R19b). */
+export const OPEN_GRACE_MS = 1_000;
+
+/**
+ * Kn-dev spec p8/37 R19a, R19b: calls `view_open` and gives its answers. An unknown tool, a
+ * refusal, a failure, another contract version or no answer in `waitMs` plus 1 s gives none, so
+ * every read goes through `view_request`; the person sees nothing of it.
+ */
+export async function openReads(
+  bridge: Bridge,
+  opening: ViewOpening,
+  waitMs: number,
+  clock: Clock = REAL_CLOCK,
+): Promise<Primed> {
+  const primed: Primed = new Map();
+  const late = new AbortController();
+  const timeout = new Promise<null>((resolve) => {
+    clock.later(() => {
+      resolve(null);
+      late.abort();
+    }, waitMs + OPEN_GRACE_MS);
+  });
+  const called = bridge
+    .request('tools/call', { name: OPEN_TOOL, arguments: { ...opening } }, late.signal)
+    .catch(() => null);
+  const result = (await Promise.race([called, timeout])) as { isError?: unknown; structuredContent?: unknown } | null;
+  const { contractVersion, answers } = (result?.structuredContent ?? {}) as {
+    contractVersion?: unknown;
+    answers?: unknown;
+  };
+  if (result === null || result?.isError === true || contractVersion !== 1 || !Array.isArray(answers)) return primed;
+  for (const answer of answers as { path?: unknown; query?: unknown }[]) {
+    const relayed = relayAnswer(answer);
+    if ('status' in relayed) primed.set(readKey(answer.path, answer.query), relayed);
+  }
+  return primed;
+}
+
 /** What the relay gate needs of time; tests give a fake. */
 export interface Clock {
   now(): number;
@@ -248,6 +315,10 @@ interface Waiting {
  * to a pending one (path and ordered query) joins it. A busy refusal (`429` or `503`) holds every
  * new relay for its `Retry-After`, or 1 s doubling to 30 s when it names none; any answered relay
  * resets that. Nothing is re-sent: the core re-reads.
+ *
+ * Kn-dev spec p8/37 R19a: while the first open is primed ([`prime`]), its reads wait for the
+ * `view_open` answers; a read equal to one takes it, once, and every other is relayed. Once those
+ * reads have settled, what is left of the answers is dropped.
  */
 export class RelayGate {
   private limit = DEFAULT_RELAYS_IN_FLIGHT;
@@ -257,6 +328,8 @@ export class RelayGate {
   private holdUntil = 0;
   private refusals = 0;
   private timer = false;
+  /** The first open's answers, null until they arrive; no member once it settled. */
+  private primed: { answers: Primed | null; used: boolean } | null = null;
 
   constructor(
     private readonly bridge: Bridge,
@@ -272,6 +345,55 @@ export class RelayGate {
     this.pump();
   }
 
+  /** The first open's reads wait for `answers`, which never rejects. */
+  prime(answers: Promise<Primed>): void {
+    const primed: { answers: Primed | null; used: boolean } = { answers: null, used: false };
+    this.primed = primed;
+    void answers.then((arrived) => {
+      primed.answers = arrived;
+      if (this.primed === primed) this.pump();
+    });
+  }
+
+  /** Ends the first open: every read from now on is relayed. */
+  unprime(): void {
+    if (this.primed === null) return;
+    this.primed = null;
+    this.pump();
+  }
+
+  /** Whether the first open has not settled. */
+  get opening(): boolean {
+    return this.primed !== null;
+  }
+
+  /** Hands each waiting read its primed answer; false while the answers are awaited. */
+  private takePrimed(): boolean {
+    const primed = this.primed;
+    if (primed === null) return true;
+    if (primed.answers === null) return false;
+    for (const waiting of [...this.queue]) {
+      primed.used = true;
+      const answer = primed.answers.get(waiting.key);
+      if (answer === undefined) continue;
+      primed.answers.delete(waiting.key);
+      this.queue.splice(this.queue.indexOf(waiting), 1);
+      if (waiting.aborted !== undefined) waiting.signal.removeEventListener('abort', waiting.aborted);
+      waiting.resolve(answer);
+    }
+    return true;
+  }
+
+  /** The first open has settled once it has read and nothing it asked for is still out. */
+  private settleOpen(): void {
+    const primed = this.primed;
+    if (primed === null || !primed.used || this.inFlight > 0 || this.queue.length > 0) return;
+    // An answer's follow-up reads are asked for before the next task.
+    this.clock.later(() => {
+      if (this.primed === primed && this.inFlight === 0 && this.queue.length === 0) this.primed = null;
+    }, 0);
+  }
+
   /** Relays pending now (sent and not yet answered). */
   get sending(): number {
     return this.inFlight;
@@ -280,7 +402,7 @@ export class RelayGate {
   /** One `GET` through the gate, as the core's answer. */
   relay(effect: HttpEffect, signal: AbortSignal): Promise<AnswerResult> {
     if (signal.aborted) return Promise.resolve({ failure: 'cancelled' });
-    const key = JSON.stringify([effect.path, effect.query]);
+    const key = readKey(effect.path, effect.query);
     const joined = this.pending.get(key);
     if (joined !== undefined) return cancellable(joined, signal);
     return new Promise((resolve) => {
@@ -297,6 +419,12 @@ export class RelayGate {
   }
 
   private pump(): void {
+    if (!this.takePrimed()) return;
+    this.send();
+    this.settleOpen();
+  }
+
+  private send(): void {
     const now = this.clock.now();
     if (now < this.holdUntil) {
       if (!this.timer) {

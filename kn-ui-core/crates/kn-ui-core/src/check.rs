@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use crate::json::{is_binding, is_safe_integer, is_token, members};
-use crate::values::value_problem;
+use crate::values::{Patterns, value_problem};
 
 /// A nesting no bounded view has, refused before a recursive walk could exhaust the stack.
 pub(crate) const MAX_WALK_DEPTH: usize = 256;
@@ -322,7 +322,7 @@ pub(crate) fn is_split_state(prop: &Value, value: &Value) -> bool {
 }
 
 /// Whether one node breaks its component's contract: props, slots and events.
-pub(crate) fn contract_broken(node: &Value, entry: &Value) -> bool {
+pub(crate) fn contract_broken(patterns: &Patterns, node: &Value, entry: &Value) -> bool {
     let props = node.get("props").and_then(Value::as_object);
     let schema = entry.get("props").unwrap_or(&Value::Null);
     let declared = schema.get("properties").and_then(Value::as_object);
@@ -344,7 +344,7 @@ pub(crate) fn contract_broken(node: &Value, entry: &Value) -> bool {
         if binding_misplaced(prop, value)
             || (!has_binding(value)
                 && !is_split_state(prop, value)
-                && value_problem(prop, value).is_some())
+                && value_problem(patterns, prop, value).is_some())
         {
             return true;
         }

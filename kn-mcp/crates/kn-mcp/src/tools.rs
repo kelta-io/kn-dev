@@ -239,6 +239,12 @@ async fn run(
             let _ = document;
             ToolResult::ok(json!({"deleted": {"type": collection, "id": id}}))
         }
+        // Kn-dev spec p8/37 R20, R22: the compact form, unless the call asks for all of it.
+        Ok(document) if tool == DESCRIBE_COLLECTION && string(arguments, "detail") != "full" => {
+            let attributes = document.pointer("/data/attributes");
+            let compact = crate::compact::of(attributes.unwrap_or(&Value::Null));
+            sized(ToolResult::ok(compact), max_bytes, RECORD_HINT)
+        }
         Ok(document) => sized(ToolResult::ok(document), max_bytes, RECORD_HINT),
         Err(error) => platform_error(error, max_bytes, RECORD_HINT),
     }
@@ -491,6 +497,8 @@ pub(crate) mod tests {
     pub(crate) struct Fake {
         pub(crate) requests: Mutex<Vec<ApiCall>>,
         answers: Mutex<Vec<Result<Value, ApiError>>>,
+        /// The answers of these paths, before [`Self::answers`].
+        at: Mutex<std::collections::BTreeMap<String, Result<Value, ApiError>>>,
         /// The answers of [`Api::bytes`], in order, and the bound of each call.
         blobs: Mutex<Vec<Result<kn_module::client::ModuleBytes, ApiError>>>,
         pub(crate) bounds: Mutex<Vec<usize>>,
@@ -501,9 +509,15 @@ pub(crate) mod tests {
             Self {
                 requests: Mutex::new(Vec::new()),
                 answers: Mutex::new(answers.into_iter().rev().collect()),
+                at: Mutex::default(),
                 blobs: Mutex::new(Vec::new()),
                 bounds: Mutex::new(Vec::new()),
             }
+        }
+
+        /// Every request of `path` (its segments joined with `/`) gets `answer`.
+        pub(crate) fn answer_at(&self, path: &str, answer: Result<Value, ApiError>) {
+            self.at.lock().unwrap().insert(path.to_owned(), answer);
         }
 
         /// A platform whose [`Api::bytes`] answers `blobs`, in order.
@@ -518,7 +532,11 @@ pub(crate) mod tests {
 
     impl Api for Fake {
         fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>> {
+            let path = call.segments.join("/");
             self.requests.lock().unwrap().push(call);
+            if let Some(answer) = self.at.lock().unwrap().get(&path).cloned() {
+                return Box::pin(async move { answer });
+            }
             let answer = self
                 .answers
                 .lock()
@@ -839,7 +857,7 @@ pub(crate) mod tests {
         let past = harness.post(&list, Some(now() - 1)).await;
         assert!(message_of(&past).get("error").is_some(), "{:?}", past.body);
         assert_eq!(harness.api_requests(), 0);
-        // A deadline 400 ms away: the request starts, and the answer comes at the deadline,
+        // A deadline 400 ms away: the first reads start together (kn-dev spec p8/37 R4), and the answer comes at the deadline,
         // long before the API's 5 s.
         let started = std::time::Instant::now();
         let near = harness.post(&list, Some(now() + 400)).await;
@@ -850,7 +868,7 @@ pub(crate) mod tests {
             started.elapsed()
         );
         assert!(message.get("error").is_some(), "{message}");
-        assert_eq!(harness.api_requests(), 1);
+        assert_eq!(harness.api_requests(), 5);
         // Without a deadline claim the same request waits for the API.
         let fast = Harness::start(30_000, std::time::Duration::from_millis(10)).await;
         let answered = fast.post(&list, None).await;
@@ -1222,7 +1240,10 @@ pub(crate) mod tests {
         .with_config_types(&crate::catalog::tests::types_document(&[(
             "flows", true, true,
         )]))
-        .with_max_seed_records(max_seed_records)
+        .with_bounds(crate::catalog::Limits {
+            max_seed_records,
+            ..crate::catalog::Limits::default()
+        })
     }
 
     fn found(ids: &[&str]) -> Result<Value, ApiError> {
@@ -1468,6 +1489,7 @@ pub(crate) mod tests {
             "1.0.0",
             &crate::metrics::Metrics::global(),
             None,
+            &crate::transport::Host::default(),
         )
         .await;
         answer["result"]["tools"]
@@ -1543,6 +1565,7 @@ pub(crate) mod tests {
             "1.0.0",
             &crate::metrics::Metrics::global(),
             None,
+            &crate::transport::Host::default(),
         )
         .await;
         assert_eq!(
@@ -1611,6 +1634,7 @@ pub(crate) mod tests {
             "1.0.0",
             &crate::metrics::Metrics::global(),
             None,
+            &crate::transport::Host::default(),
         )
         .await;
         assert_eq!(
@@ -1656,5 +1680,174 @@ pub(crate) mod tests {
             "no_such_tool",
             &|_| Some(Scope::Reach)
         ));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // The compact `describe_collection` (kn-dev spec p8/37 R20–R22)
+    // ---------------------------------------------------------------------------------------------
+
+    /// What core serves an admin for a collection of 40 fields (kn-core `request_cpu.rs`'s `c001`).
+    const FORTY: &str = include_str!("../testdata/collection-definition-40.json");
+
+    async fn described(document: &Value, detail: Option<&str>) -> Value {
+        let fake = Fake::new(Vec::new());
+        fake.answer_at("collection-definitions/orders", Ok(document.clone()));
+        let mut arguments = json!({"collection": "orders"});
+        if let Some(detail) = detail {
+            arguments["detail"] = json!(detail);
+        }
+        let result = run_tool(&fake, DESCRIBE_COLLECTION, arguments).await;
+        assert!(!result.is_error, "{:?}", result.structured);
+        result.structured
+    }
+
+    fn definition_of(fields: Value, properties: Value) -> Value {
+        json!({"data": {"type": "collection-definitions", "id": "orders", "attributes": {
+            "name": "orders", "displayName": "Orders", "displayField": null, "schemaHash": "h",
+            "fields": fields, "schema": {"type": "object", "properties": properties}}}})
+    }
+
+    /// R20, R22: the members, one statement of each operator list, at most 12 KB and 40% of the
+    /// whole document for 40 fields; `full` is that document.
+    #[tokio::test]
+    async fn compact_schema_shape_and_size() {
+        let whole: Value = serde_json::from_str(FORTY).unwrap();
+        let compact = described(&whole, None).await;
+        assert_eq!(compact, described(&whole, Some("compact")).await);
+        let mut members: Vec<&String> = compact.as_object().unwrap().keys().collect();
+        members.sort_unstable();
+        let mut expected = [
+            "name",
+            "displayName",
+            "displayField",
+            "schemaHash",
+            "schema",
+            "operators",
+            "relatedLists",
+        ];
+        expected.sort_unstable();
+        assert_eq!(members, expected);
+        let served = &whole["data"]["attributes"];
+        assert_eq!(compact["schemaHash"], served["schemaHash"]);
+        let properties = compact["schema"]["properties"].as_object().unwrap();
+        // The fixture's 40 fields and the served audit times.
+        assert_eq!(properties.len(), 42);
+        assert!(!compact["schema"].to_string().contains("x-kn-operators"));
+        let operators = compact["operators"].as_object().unwrap();
+        for field in served["fields"].as_array().unwrap() {
+            let kind = field["type"].as_str().unwrap();
+            let name = field["name"].as_str().unwrap();
+            let names: Vec<&Value> = field["operators"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|operator| &operator["name"])
+                .collect();
+            let said = operators.get(name).unwrap_or(&operators[kind]);
+            assert_eq!(*said, json!(names), "{name}");
+        }
+        let (small, large) = (compact.to_string().len(), whole.to_string().len());
+        eprintln!("compact {small} bytes of {large}");
+        assert!(small <= 12 * 1024, "{small} bytes");
+        assert!(small * 100 <= large * 40, "{small} of {large} bytes");
+        assert_eq!(described(&whole, Some("full")).await, whole);
+        let fake = Fake::new(Vec::new());
+        let other = json!({"collection": "orders", "detail": "all"});
+        let refused = run_tool(&fake, DESCRIBE_COLLECTION, other).await;
+        assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
+    }
+
+    /// R20: `operators` has the list most fields of a type share, and each other field's own.
+    #[tokio::test]
+    async fn a_field_with_its_own_operators_is_named() {
+        let of = |names: &[&str]| -> Value {
+            names
+                .iter()
+                .map(|name| json!({"name": name, "operand": "value"}))
+                .collect()
+        };
+        let field = |name: &str, kind: &str, names: &[&str]| json!({"name": name, "type": kind, "operators": of(names)});
+        let document = definition_of(
+            json!([
+                field("secret", "STRING", &[]),
+                field("title", "STRING", &["eq", "contains"]),
+                field("code", "STRING", &["eq", "contains"]),
+                field("parent", "LOOKUP", &["eq", "ancestors-of"]),
+                {"name": "odd", "type": "JSON"},
+            ]),
+            json!({}),
+        );
+        let compact = described(&document, None).await;
+        assert_eq!(
+            compact["operators"],
+            json!({"STRING": ["eq", "contains"], "secret": [], "LOOKUP": ["eq", "ancestors-of"]})
+        );
+        assert_eq!(compact["relatedLists"], json!([]));
+    }
+
+    /// R21: every member `kn://docs/collections` explains, on a property that has it, is in the
+    /// compact answer.
+    #[tokio::test]
+    async fn every_documented_member_survives() {
+        let guide = include_str!("../../../docs/agents/collections.md");
+        let table = guide.split("## What a property says").nth(1).unwrap();
+        let members: Vec<&str> = table
+            .lines()
+            .skip_while(|line| !line.starts_with("|---"))
+            .skip(1)
+            .take_while(|line| line.starts_with('|'))
+            .flat_map(|line| {
+                let cell = line.split('|').nth(1).unwrap();
+                cell.split('`').skip(1).step_by(2)
+            })
+            .collect();
+        assert!(members.len() >= 16, "{members:?}");
+        for expected in [
+            "type",
+            "x-kn-ref",
+            "derive",
+            "applicableWhen",
+            "deprecated",
+            "title",
+        ] {
+            assert!(members.contains(&expected), "{expected}");
+        }
+        let property: Map<String, Value> = members
+            .iter()
+            .map(|member| ((*member).to_owned(), json!({"said": member})))
+            .collect();
+        let document = definition_of(json!([]), json!({"title": property}));
+        let compact = described(&document, None).await;
+        assert_eq!(compact["schema"]["properties"]["title"], json!(property));
+    }
+
+    /// R21: what only the `fields` entry says is carried to the property; what a property says
+    /// itself stands, a `false` flag is not said, and no property is added.
+    #[tokio::test]
+    async fn derive_condition_and_deprecated_are_carried() {
+        let derive = json!({"expression": "a + 1", "editable": true});
+        let document = definition_of(
+            json!([
+                {"name": "net", "type": "DOUBLE", "derive": derive, "applicableWhen": "a > 1",
+                    "deprecated": true, "readOnly": true, "unique": true, "immutable": true},
+                {"name": "plain", "type": "STRING", "derive": null, "deprecated": false,
+                    "unique": false, "immutable": false},
+                {"name": "own", "type": "STRING", "deprecated": true},
+                {"name": "createdAt", "type": "DATETIME", "deprecated": true},
+            ]),
+            json!({"net": {"title": "Net"}, "plain": {"title": "Plain"},
+                "own": {"deprecated": false}}),
+        );
+        let compact = described(&document, None).await;
+        assert_eq!(
+            compact["schema"]["properties"],
+            json!({
+                "net": {"title": "Net", "derive": derive, "applicableWhen": "a > 1",
+                    "deprecated": true, "readOnly": true, "x-kn-unique": true,
+                    "x-kn-immutable": true},
+                "plain": {"title": "Plain"},
+                "own": {"deprecated": false},
+            })
+        );
     }
 }

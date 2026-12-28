@@ -487,6 +487,33 @@ impl InFlight {
             }
         }
     }
+
+    /// A slot for `caller` as [`InFlight::acquire`] gives one, but only when both bounds have room
+    /// now (kn-dev spec p8/37 R19d): it never waits and holds nothing when it answers `None`.
+    pub fn try_acquire(&self, caller: Option<(Uuid, String)>, per_caller: Option<usize>) -> Option<Slot> {
+        let limits = self.limits();
+        let mut held = self.0.held();
+        if limits.per_process.is_some_and(|bound| held.process >= bound) {
+            return None;
+        }
+        let caller = match (caller, per_caller.or(limits.per_caller)) {
+            (Some(key), Some(bound)) => {
+                if held.callers.get(&key).copied().unwrap_or(0) >= bound {
+                    return None;
+                }
+                *held.callers.entry(key.clone()).or_default() += 1;
+                Some(key)
+            }
+            _ => None,
+        };
+        held.process += 1;
+        drop(held);
+        Some(Slot {
+            limiter: Some(self.0.clone()),
+            caller,
+            process: true,
+        })
+    }
 }
 
 /// One held slot: released when dropped. Move it into the answer with [`Slot::hold`] so it is
@@ -1216,6 +1243,26 @@ pub(crate) mod tests {
             })
             .build()
             .unwrap()
+    }
+
+    /// Kn-dev spec p8/37 R19d: a slot without waiting, counted as `acquire`'s are.
+    #[tokio::test]
+    async fn try_acquire_takes_a_free_slot_or_nothing() {
+        let (_sender, receiver) = tokio::sync::watch::channel(limits(Some(3), Some(2), 60_000));
+        let limiter = InFlight::new(receiver);
+        let one = || Some((Uuid::from_u128(1), "one".to_owned()));
+        let two = || Some((Uuid::from_u128(1), "two".to_owned()));
+        let first = limiter.acquire(one(), None).await.unwrap();
+        let second = limiter.try_acquire(one(), None).unwrap();
+        assert!(limiter.try_acquire(one(), None).is_none(), "the caller's bound");
+        assert_eq!(limiter.in_flight(), 2, "a refusal holds nothing");
+        assert_eq!(limiter.acquire(one(), None).await.unwrap_err(), Busy::Caller);
+        let other = limiter.try_acquire(two(), Some(5)).unwrap();
+        assert!(limiter.try_acquire(two(), Some(5)).is_none(), "the process's bound");
+        drop(second);
+        let again = limiter.try_acquire(one(), None).unwrap();
+        drop((first, other, again));
+        assert_eq!(limiter.in_flight(), 0);
     }
 
     /// Kn-dev spec p8/21 R11: a caller over its bound is refused at once; a call over the process

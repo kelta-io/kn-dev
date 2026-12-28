@@ -1,5 +1,5 @@
 # The Phase 8 gate cases: the p8 MCP slices' black-box cases (kn-dev specs p8/08, p8/10, p8/11,
-# p8/12, p8/17). Not cumulative, grouped as p6.yaml is (spec p6/11 C1–C3): each entry selects its
+# p8/12, p8/17, p8/37). Not cumulative, grouped as p6.yaml is (spec p6/11 C1–C3): each entry selects its
 # slices' cases by their `@p8-NN` tags, so no earlier phase's case runs here. Read by
 # scripts/gate.sh (KN_GATE_PHASE=8, KN_GATE_GROUPS) through `verdict.mjs plan` and by verdict.mjs.
 # Schema: schema/gate-list.schema.json; check with
@@ -22,7 +22,7 @@ phase: 8
 topologies: [all-in-one, split]
 env: { KN_PHASE: "8" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 groups:
-  mcp-views:     { slices: [p8/08, p8/10, p8/11, p8/17], needs: [], why: "kn-mcp's view app: show_view, saved views and record pages, view checks, view authoring" }
+  mcp-views:     { slices: [p8/08, p8/10, p8/11, p8/17, p8/37], needs: [], why: "kn-mcp's view app: show_view, saved views and record pages, view checks, view authoring, and the fast path (narrow catalogs, view_open, compact schemas)" }
   mcp-transport: { slices: [p8/12], needs: [], why: "kn-mcp's 2026-07-28 transport" }
 notGated:
   - { slice: p8/05, why: "kn-mcp's operation tools are built except C9 (spec p8/05); not in this list's first groups" }
@@ -31,8 +31,8 @@ notGated:
   - { slice: p8/09, why: "metrics are built (spec p8/09); its kn-mcp cases are not in this list's first groups" }
 suites:                                # in run order
   # kn-mcp's view app (p8/08, with p8/11's three cases in its describe), saved views and record
-  # pages (p8/10) and view authoring (p8/17): the protocol cases and the view app drawn in Chromium.
-  - { id: kn-mcp-views, group: mcp-views, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p8-08|@p8-10|@p8-11|@p8-17", cases: 103, timeout: 1800 }
+  # pages (p8/10), view authoring (p8/17) and the fast path (p8/37): the protocol cases and the view app drawn in Chromium.
+  - { id: kn-mcp-views, group: mcp-views, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p8-08|@p8-10|@p8-11|@p8-17|@p8-37", cases: 121, timeout: 1800 }
   # The 2026-07-28 transport (p8/12), in mcp.spec.ts.
   - { id: kn-mcp-transport, group: mcp-transport, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p8-12", cases: 17, timeout: 900 }
 exclude:

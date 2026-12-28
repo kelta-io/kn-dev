@@ -1,9 +1,11 @@
 //! The automation, approval, search and module-action tools' catalog (kn-dev spec p5/16 C10–C17):
-//! built per request beside the record tools' [`Catalog`], with no cache. [`Automation::read`]
-//! adds to the record catalog's reads `GET /api/me` (the caller's id), the flows the caller may
+//! built per request beside the record tools' [`Catalog`], from the parts [`crate::parts`] reads
+//! for the call (kn-dev spec p8/37 R1, R2): `GET /api/me` (the caller's id), the flows the caller may
 //! launch (`GET /api/launchable-flows`, up to `max-flows`, for every caller: kn-dev spec p8/19
 //! R21), and, unless `max-action-tools` is `0`, the direct actions the caller may call
-//! (`GET /api/module-actions`, up to that bound). Nothing is kept after the request.
+//! (`GET /api/module-actions`, up to that bound).
+
+use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
@@ -168,6 +170,15 @@ pub struct Action {
 }
 
 impl Action {
+    /// The actions of `resources` (`module-actions`), the first `max` by key kept.
+    pub fn list(resources: &[Value], max: usize) -> Vec<Self> {
+        let mut actions: Vec<Self> = resources.iter().filter_map(Self::of).collect();
+        actions.sort_by(|a, b| a.key.cmp(&b.key));
+        actions.dedup_by(|a, b| a.key == b.key);
+        actions.truncate(max);
+        actions
+    }
+
     fn of(resource: &Value) -> Option<Self> {
         let key = resource.get("id").and_then(Value::as_str)?.to_owned();
         let attributes = resource.get("attributes")?;
@@ -217,46 +228,55 @@ fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
+/// The flows the caller may launch, by name, at most `max-flows`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Flows {
+    /// The flows.
+    pub list: Vec<Flow>,
+    /// The caller may launch more.
+    pub truncated: bool,
+}
+
+impl Flows {
+    /// The flows of `resources` (`launchable-flows`), the first `max` by name kept.
+    pub fn of(resources: &[Value], max: usize) -> Self {
+        let mut list: Vec<Flow> = resources.iter().filter_map(Flow::of).collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list.dedup_by(|a, b| a.name == b.name);
+        let truncated = list.len() > max;
+        list.truncate(max);
+        Self { list, truncated }
+    }
+}
+
 /// This slice's part of the caller's catalog.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Automation {
     /// The meet holds `MANAGE_WORKFLOWS`.
     workflows: bool,
-    flows: Vec<Flow>,
-    flows_truncated: bool,
+    flows: Arc<Flows>,
     /// The caller's user id (`GET /api/me`).
-    caller: Option<String>,
+    caller: Option<Arc<str>>,
     /// The user collections the caller may edit (`submit_for_approval`'s enum).
     edit_collections: Vec<String>,
-    actions: Vec<Action>,
+    actions: Arc<Vec<Action>>,
     max_wait_seconds: u64,
 }
 
 impl Automation {
-    /// The catalog of the answers: `workflows` (the meet holds `MANAGE_WORKFLOWS`), the flows the
-    /// caller may launch (`launchable-flows` resources), the caller's id, the record catalog (for
-    /// the edit collections) and the `module-actions` resources, bounded by `limits`.
-    pub fn of(
-        workflows: bool,
-        flows: &[Value],
-        caller: Option<String>,
+    /// The catalog of the parts a call read (kn-dev spec p8/37 R1): the caller's id, the flows
+    /// they may launch and the direct actions they may call, beside the record catalog (the meet's
+    /// `MANAGE_WORKFLOWS` and the edit collections). A part the call did not need is empty.
+    pub fn from_parts(
         catalog: &Catalog,
-        actions: &[Value],
+        caller: Option<Arc<str>>,
+        flows: Arc<Flows>,
+        actions: Arc<Vec<Action>>,
         limits: Limits,
     ) -> Self {
-        let mut listed: Vec<Flow> = flows.iter().filter_map(Flow::of).collect();
-        listed.sort_by(|a, b| a.name.cmp(&b.name));
-        listed.dedup_by(|a, b| a.name == b.name);
-        let flows_truncated = listed.len() > limits.max_flows;
-        listed.truncate(limits.max_flows);
-        let mut actions: Vec<Action> = actions.iter().filter_map(Action::of).collect();
-        actions.sort_by(|a, b| a.key.cmp(&b.key));
-        actions.dedup_by(|a, b| a.key == b.key);
-        actions.truncate(limits.max_action_tools);
         Self {
-            workflows,
-            flows: listed,
-            flows_truncated,
+            workflows: catalog.holds_system(MANAGE_WORKFLOWS),
+            flows,
             caller,
             edit_collections: catalog
                 .enum_of(UPDATE_RECORD)
@@ -268,41 +288,35 @@ impl Automation {
         }
     }
 
-    /// Reads this slice's part of the catalog through `api` (C10), after the record catalog.
-    ///
-    /// # Errors
-    /// The platform's [`ApiError`] of `GET /api/me` or the launchable-flows read. A failed
-    /// module-actions read leaves the action tools out and keeps every other tool.
-    pub async fn read(api: &dyn Api, catalog: &Catalog, limits: Limits) -> Result<Self, ApiError> {
-        let me = api.send(ApiCall::get(&["me"], Vec::new())).await?;
-        let caller = me
-            .pointer("/data/id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let workflows = catalog.holds_system(MANAGE_WORKFLOWS);
-        // Kn-dev spec p8/19 R21: every caller's launchable flows, the server's one rule.
-        let flows = launchable_flows(api, limits.max_flows).await?;
-        let actions = if limits.max_action_tools == 0 {
-            Vec::new()
-        } else {
-            match pages(
-                api,
-                &["module-actions"],
-                Vec::new(),
-                limits.max_action_tools,
+    /// The catalog of a caller below the root whose automation reads are refused (kn-dev spec
+    /// p9/06 R54): no flow, no action and no run tool.
+    pub fn refused(catalog: &Catalog, limits: Limits) -> Self {
+        Self {
+            workflows: false,
+            ..Self::from_parts(catalog, None, Arc::default(), Arc::default(), limits)
+        }
+    }
+
+    /// The catalog of the platform's answers: `workflows` (the meet holds `MANAGE_WORKFLOWS`),
+    /// the `launchable-flows` and `module-actions` resources, bounded by `limits`.
+    pub fn of(
+        workflows: bool,
+        flows: &[Value],
+        caller: Option<String>,
+        catalog: &Catalog,
+        actions: &[Value],
+        limits: Limits,
+    ) -> Self {
+        Self {
+            workflows,
+            ..Self::from_parts(
+                catalog,
+                caller.map(Arc::from),
+                Arc::new(Flows::of(flows, limits.max_flows)),
+                Arc::new(Action::list(actions, limits.max_action_tools)),
+                limits,
             )
-            .await
-            {
-                Ok(actions) => actions,
-                Err(error) => {
-                    tracing::warn!(error = ?error, "the module actions could not be read; the action tools are left out");
-                    Vec::new()
-                }
-            }
-        };
-        Ok(Self::of(
-            workflows, &flows, caller, catalog, &actions, limits,
-        ))
+        }
     }
 
     /// The caller's user id.
@@ -312,7 +326,7 @@ impl Automation {
 
     /// The launchable flow `name`.
     pub fn flow(&self, name: &str) -> Option<&Flow> {
-        self.flows.iter().find(|flow| flow.name == name)
+        self.flows.list.iter().find(|flow| flow.name == name)
     }
 
     /// Whether the meet holds `MANAGE_WORKFLOWS`: the run tools, and a launch answered whole.
@@ -365,7 +379,12 @@ impl Automation {
         if RUN_TOOL_NAMES.contains(&name) && !self.workflows {
             return None;
         }
-        let flows: Vec<&str> = self.flows.iter().map(|flow| flow.name.as_str()).collect();
+        let flows: Vec<&str> = self
+            .flows
+            .list
+            .iter()
+            .map(|flow| flow.name.as_str())
+            .collect();
         let flow = json!({"type": "string", "enum": flows, "description": "The flow's name."});
         let page = json!({
             "type": "object",
@@ -488,7 +507,7 @@ impl Automation {
     fn record_rules(&self) -> Vec<Value> {
         let mut by_collection: std::collections::BTreeMap<&str, Vec<&str>> =
             std::collections::BTreeMap::new();
-        for flow in &self.flows {
+        for flow in &self.flows.list {
             if let Some(collection) = flow.collection.as_deref() {
                 by_collection
                     .entry(collection)
@@ -514,7 +533,7 @@ impl Automation {
         let read_only =
             json!({"readOnlyHint": true, "idempotentHint": true, "openWorldHint": false});
         let write = json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false});
-        let cut_note = if self.flows_truncated {
+        let cut_note = if self.flows.truncated {
             " The list of flows is cut: only the first by name are named."
         } else {
             ""
@@ -618,7 +637,7 @@ fn action_schema(action: &Action) -> Value {
 /// Kn-dev spec p8/19 R21: `GET /api/launchable-flows?sort=name&page[size]=200`, following
 /// `links.next` (`page[after]`, the last id of the page) until there are more than `max` (one
 /// more than the bound tells a full list from a cut one) or the last page.
-async fn launchable_flows(api: &dyn Api, max: usize) -> Result<Vec<Value>, ApiError> {
+pub(crate) async fn launchable_flows(api: &dyn Api, max: usize) -> Result<Vec<Value>, ApiError> {
     let mut out: Vec<Value> = Vec::new();
     let mut after: Option<String> = None;
     while out.len() <= max {
@@ -651,7 +670,7 @@ async fn launchable_flows(api: &dyn Api, max: usize) -> Result<Vec<Value>, ApiEr
 
 /// Every resource of `segments` with `query`, `page[size]=200`, page by page until there are more
 /// than `max` (one more than the bound tells a full list from a cut one) or the last page.
-async fn pages(
+pub(crate) async fn pages(
     api: &dyn Api,
     segments: &[&str],
     query: Vec<(String, String)>,
@@ -684,6 +703,8 @@ async fn pages(
 pub(crate) mod tests {
     use super::*;
     use crate::catalog::tests::definition;
+    use crate::metrics::Metrics;
+    use crate::parts::{Bounds, Needs, Source};
     use crate::tools::tests::Fake;
 
     pub(crate) fn permissions(system: &[&str], objects: Value) -> Value {
@@ -748,6 +769,39 @@ pub(crate) mod tests {
             actions,
             limits,
         )
+    }
+
+    /// The automation catalog `fake`'s caller gets from the parts of `needs`, read after an index
+    /// and permissions of `catalog`'s caller.
+    async fn read(fake: &Fake, system: &[&str], limits: Limits) -> Automation {
+        let bounds = Bounds {
+            catalog: crate::catalog::Limits::default(),
+            automation: limits,
+        };
+        let needs = Needs {
+            me: true,
+            flows: true,
+            actions: true,
+            ..Needs::INDEX
+        };
+        fake.answer_at("collection-definitions", Ok(json!({"data": []})));
+        fake.answer_at(
+            "me/permissions",
+            Ok(json!({"data": {"attributes": permissions(system, json!({}))}})),
+        );
+        let metrics = Metrics::global();
+        let source = Source::new(fake, bounds, crate::tree::Reach::ROOT, &metrics);
+        let read = source.read(needs, None).await.unwrap().automation;
+        fake.requests.lock().unwrap().retain(|call| {
+            call.segments[0] != "collection-definitions" && call.segments != ["me", "permissions"]
+        });
+        // The reads are sent together: in the order of their names here.
+        fake.requests.lock().unwrap().sort_by_key(|call| {
+            ["me", "launchable-flows", "module-actions"]
+                .iter()
+                .position(|p| *p == call.segments[0])
+        });
+        read
     }
 
     fn names(automation: &Automation) -> Vec<String> {
@@ -816,10 +870,7 @@ pub(crate) mod tests {
             page(&[("f-2", "beta")], false),
             Ok(json!({"data": []})),
         ]);
-        let member_catalog = record_catalog(&[]);
-        let read = Automation::read(&fake, &member_catalog, Limits::default())
-            .await
-            .unwrap();
+        let read = read(&fake, &[], Limits::default()).await;
         assert!(!read.workflows());
         assert_eq!(read.flow("beta").unwrap().id, "f-2");
         assert!(read.tool(RUN_FLOW).is_some());
@@ -848,16 +899,15 @@ pub(crate) mod tests {
             page(&[("f-1", "alpha"), ("f-2", "beta")], true),
             Ok(json!({"data": []})),
         ]);
-        let cut = Automation::read(
+        let cut = super::tests::read(
             &fake,
-            &member_catalog,
+            &[],
             Limits {
                 max_flows: 1,
                 ..Limits::default()
             },
         )
-        .await
-        .unwrap();
+        .await;
         assert!(cut.flow("alpha").is_some());
         assert!(cut.flow("beta").is_none());
         let sent = fake.requests.lock().unwrap().clone();
@@ -958,18 +1008,16 @@ pub(crate) mod tests {
             .filter(|name| name.contains('.'))
             .collect();
         assert_eq!(listed, ["acme.first", "mm.mid"]);
-        let catalog = record_catalog(&[]);
         let fake = Fake::new(vec![Ok(json!({"data": {"type": "users", "id": "u-1"}}))]);
-        let off = Automation::read(
+        let off = read(
             &fake,
-            &catalog,
+            &[],
             Limits {
                 max_action_tools: 0,
                 ..Limits::default()
             },
         )
-        .await
-        .unwrap();
+        .await;
         assert!(names(&off).iter().all(|name| !name.contains('.')));
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent.len(), 2, "{sent:?}");
@@ -981,7 +1029,6 @@ pub(crate) mod tests {
     /// spec p8/19 R21) and the module actions; a failed module-actions read keeps the rest.
     #[tokio::test]
     async fn reads_me_flows_and_actions() {
-        let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
         let fake = Fake::new(vec![
             Ok(json!({"data": {"type": "users", "id": "u-9"}})),
             Ok(json!({"data": [flow("f-1", "alpha")], "links": {"self": "x", "next": null}})),
@@ -990,9 +1037,7 @@ pub(crate) mod tests {
                 errors: Vec::new(),
             }),
         ]);
-        let read = Automation::read(&fake, &catalog, Limits::default())
-            .await
-            .unwrap();
+        let read = read(&fake, &[MANAGE_WORKFLOWS], Limits::default()).await;
         assert_eq!(read.caller(), Some("u-9"));
         assert!(read.flow("alpha").is_some());
         assert!(read.tool(RUN_FLOW).is_some());

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
-use super::{Harness, definition, definitions_path, read, resource_id};
+use super::{Harness, api_path, definition, definitions_path, read, resource_id};
 
 const PROFILE: &str = "Ticket Readers";
 const MEMBER: &str = "reader@tenant-a.example.com";
@@ -337,4 +337,157 @@ async fn deprecated_is_served_and_drawn_into_the_document(pool: PgPoolOptions, c
     assert_eq!(get_one["deprecated"], json!(true), "{get_one}");
     let current_get = &document["paths"]["/api/current_orders/{id}"]["get"];
     assert!(current_get.get("deprecated").is_none(), "{current_get}");
+}
+
+/// Kn-dev spec p8/37 R6: the index fieldset, and one the `collections` rows alone cannot answer.
+const INDEX: &str = "fields[collection-definitions]=name,displayName,systemCollection";
+const LONG: &str = "fields[collection-definitions]=name,displayName,systemCollection,schemaHash";
+
+/// The long way's document of the same request, as the index read must serve it: without the
+/// attribute that made it long, there and in the page links.
+fn as_index(mut long: Value) -> Value {
+    for item in long["data"].as_array_mut().unwrap() {
+        let removed = item["attributes"].as_object_mut().unwrap().remove("schemaHash");
+        assert!(
+            removed.is_some_and(|hash| hash.is_string()),
+            "the long way built a schema"
+        );
+    }
+    let text = long.to_string();
+    let text = text.replace(",schemaHash", "").replace("%2CschemaHash", "");
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Kn-dev spec p8/37 R6: the index read's document (resources, order, paging, `meta`, links) is
+/// the long way's, for a root caller, one below the root and a delegated one.
+#[sqlx::test(migrations = false)]
+async fn index_read_equals_the_full_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = super::module_installs::Fixture::new(pool, connect, &[]).await;
+    let h = &f.h;
+    let t = &h.b;
+    let acting = super::module_installs::Version {
+        id: "ix-acting",
+        version: "1.0.0",
+        files: vec![],
+        permissions: json!({"system": [], "objects": [],
+            "delegated": {"objects": [{"collection": "orders", "actions": ["read"]}]}}),
+    };
+    let body = definition("orders", json!([{"name": "title", "type": "STRING"}]));
+    let (status, body) = h
+        .call(Method::POST, &definitions_path(t, None), t, Some(t.admin), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, via) = f.acting_install(&acting).await;
+    let north = h.region_node(t, "North").await;
+    let (reader, binding) = h.reader_at("index@tenant-b.example.com", north).await;
+
+    let mut totals = Vec::new();
+    for query in [
+        "",
+        "&page[size]=7&page[number]=2",
+        "&sort=-name&page[size]=5",
+        "&filter[name][in]=orders,users,missing",
+        "&page[number]=99",
+    ] {
+        let rest = |fields: &str| format!("collection-definitions?{fields}{query}");
+        let (index, long) = (rest(INDEX), rest(LONG));
+        let (status, short) = h.get(&api_path(t, &index), t, t.admin).await;
+        assert_eq!(status, StatusCode::OK, "{short}");
+        let (_, full) = h.get(&api_path(t, &long), t, t.admin).await;
+        assert_eq!(short, as_index(full), "root: {query}");
+        totals.push(short["meta"]["page"].clone());
+
+        let (status, below, _) = h.read_bound(binding, reader, &index).await;
+        assert_eq!(status, StatusCode::OK, "{below}");
+        let (_, full, _) = h.read_bound(binding, reader, &long).await;
+        assert_eq!(below, as_index(full), "below the root: {query}");
+        if query.is_empty() {
+            assert!(
+                below["data"].as_array().unwrap().len() < short["data"].as_array().unwrap().len(),
+                "the root's own collections are left out below it"
+            );
+        }
+
+        let (status, delegated) = f.delegated(t.admin, via, Method::GET, &api_path(t, &index), None).await;
+        assert_eq!(status, StatusCode::OK, "{delegated}");
+        let (_, full) = f.delegated(t.admin, via, Method::GET, &api_path(t, &long), None).await;
+        assert_eq!(delegated, as_index(full), "delegated: {query}");
+    }
+    assert_ne!(totals[0], totals[1], "the pages differ");
+}
+
+/// `path` answered while another transaction holds `field` locked,
+/// or the statement that waits for them.
+async fn while_fields_are_locked(h: &Harness, user: Uuid, path: &str) -> Result<(StatusCode, Value), String> {
+    let mut admin = h.tdb.admin().await;
+    for statement in ["BEGIN", "LOCK TABLE field IN ACCESS EXCLUSIVE MODE"] {
+        sqlx::query(statement).execute(&mut admin).await.unwrap();
+    }
+    let mut request = std::pin::pin!(h.get(path, &h.a, user));
+    let mut watch = h.tdb.admin().await;
+    let answer = tokio::select! {
+        answer = &mut request => Ok(answer),
+        waiting = async {
+            loop {
+                let waiting: Option<String> = sqlx::query_scalar(
+                    "SELECT a.query FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid \
+                     WHERE a.datname = current_database() AND NOT l.granted LIMIT 1",
+                )
+                .fetch_optional(&mut watch)
+                .await
+                .unwrap();
+                match waiting {
+                    Some(query) => break query,
+                    None => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+                }
+            }
+        } => Err(waiting),
+    };
+    sqlx::query("ROLLBACK").execute(&mut admin).await.unwrap();
+    answer
+}
+
+/// Kn-dev spec p8/37 R6: the index read reads no field: it answers while `field` is locked, and
+/// the long way waits.
+#[sqlx::test(migrations = false)]
+async fn index_read_loads_no_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = |fields: &str| format!("/{}/api/collection-definitions?{fields}", h.a.slug);
+    // Not the admin: some of their permissions serve copies of fields, which every request of theirs
+    // checks before any read (spec p2/24), this one included.
+    let user = h.user(&h.a, "index@example.test", "Standard User").await;
+    // The first request of a process loads what every request uses.
+    let (status, body) = h.get(&path(LONG), &h.a, user).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = while_fields_are_locked(&h, user, &path(INDEX))
+        .await
+        .unwrap_or_else(|waiting| panic!("the index read waits for a field: {waiting}"));
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body["data"].as_array().unwrap().is_empty());
+    assert!(while_fields_are_locked(&h, user, &path(LONG)).await.is_err());
+}
+
+/// Kn-dev spec p8/37 R6: one more field or an `include` is answered the long way, with what it
+/// asked for.
+#[sqlx::test(migrations = false)]
+async fn a_wider_fieldset_or_include_reads_the_definitions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let base = format!("/{}/api/collection-definitions?filter[name][in]=users", h.a.slug);
+    let (_, wide) = h.get(&format!("{base}&{LONG}"), &h.a, h.a.admin).await;
+    assert!(wide["data"][0]["attributes"]["schemaHash"].is_string(), "{wide}");
+    let (_, included) = h
+        .get(&format!("{base}&{INDEX}&include=fieldRecords"), &h.a, h.a.admin)
+        .await;
+    assert!(!included["included"].as_array().unwrap().is_empty(), "{included}");
+    let (_, related) = h
+        .get(
+            &format!("{base}&fields[collection-definitions]=name,fieldRecords"),
+            &h.a,
+            h.a.admin,
+        )
+        .await;
+    assert!(
+        related["data"][0]["relationships"]["fieldRecords"].is_object(),
+        "{related}"
+    );
 }

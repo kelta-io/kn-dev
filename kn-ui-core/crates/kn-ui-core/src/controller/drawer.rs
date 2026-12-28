@@ -806,7 +806,7 @@ impl Controller {
         match (self.open_state_of(panel), value) {
             (Some(state), Some(value)) => {
                 let schema = self.state_schemas.get(state)?;
-                value_problem(schema, &Value::from(value))
+                value_problem(&self.patterns, schema, &Value::from(value))
                     .is_none()
                     .then(|| (panel.to_owned(), Some(value.to_owned())))
             }

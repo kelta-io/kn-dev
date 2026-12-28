@@ -4246,7 +4246,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4257,6 +4257,8 @@ dependencies = [
  "core-views",
  "futures",
  "http",
+ "jiff",
+ "jiff-tzdb",
  "jsonschema",
  "kn-config",
  "kn-conformance",
@@ -4269,6 +4271,7 @@ dependencies = [
  "kn-service",
  "kn-settings",
  "kn-telemetry",
+ "kn-ui-core",
  "opentelemetry",
  "reqwest",
  "serde",

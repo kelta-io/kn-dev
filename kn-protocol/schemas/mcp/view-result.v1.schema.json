@@ -52,6 +52,12 @@
               "minimum": 1,
               "maximum": 16,
               "description": "The most `view_request` calls the View has pending at once, across all its sessions (R3): the install's `max-view-relays-in-flight`, never above its `max-in-flight-per-caller`."
+            },
+            "viewOpenWaitMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Kn-dev spec p8/37 R19b: the install's `view-open-wait-ms`; the View waits 1 s more for its `view_open`, then reads through `view_request`. 0: this install has no `view_open`. Absent (an older kn-mcp): 1500."
             }
           }
         }

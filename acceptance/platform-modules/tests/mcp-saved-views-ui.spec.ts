@@ -59,6 +59,11 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
       },
     });
     expect(lookup.status, show(lookup)).toBe(201);
+    // A related list is the parent's own choice (spec p8/23 R3).
+    const listed = await call(request, admin, "PATCH", `/api/collections/${parent.id}`, {
+      data: { type: "collections", id: parent.id, attributes: { relatedLists: [{ collection: child.name, field: "parent" }] } },
+    });
+    expect(listed.status, show(listed)).toBe(200);
     const made = await call(request, admin, "POST", `/api/${parent.name}`, { data: { type: parent.name, attributes: { title: "Acme order" } } });
     expect(made.status, show(made)).toBe(201);
     recordId = resourceOf(made).id;
@@ -168,7 +173,7 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
     const hosted = await host(page, request, await record(request));
     const tab = hosted.view.getByRole("tab", { name: "More" });
     await expect(tab).toBeVisible({ timeout: DRAWN_MS });
-    await expect.poll(() => relays(hosted), { timeout: DRAWN_MS }).toBeGreaterThan(0);
+    await expect.poll(() => hosted.proxied.length, { timeout: DRAWN_MS }).toBeGreaterThan(0);
     await page.waitForTimeout(1_000);
     const before = relays(hosted);
     await tab.click();

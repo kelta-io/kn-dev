@@ -23,7 +23,14 @@ mod tests {
     /// The pointers of every mismatch.
     fn mismatches(props: &Value) -> Vec<String> {
         let mut out: Vec<Mismatch> = Vec::new();
-        check(&record_form_props(), props, "", &mut |_, _, _| false, &mut out);
+        check(
+            &crate::pattern::Patterns::default(),
+            &record_form_props(),
+            props,
+            "",
+            &mut |_, _, _| false,
+            &mut out,
+        );
         out.into_iter().map(|mismatch| mismatch.pointer).collect()
     }
 

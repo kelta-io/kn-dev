@@ -30,7 +30,12 @@ export type Relay = (args: {
   | BridgeError
   | Promise<{ readonly isError?: boolean; readonly structuredContent: unknown } | BridgeError>;
 
+/** What the fake host answers a `view_open` with (kn-dev spec p8/37 R19); without one it is unknown. */
+export type Open = (args: Record<string, unknown>) => unknown;
+
 export interface FakeHost extends Bridge {
+  /** The `view_open` calls' arguments, in order. */
+  readonly opened: Record<string, unknown>[];
   readonly sent: Sent[];
   /** The `view_request` calls, in order. */
   readonly relayed: { method: string; path: string; query?: [string, string][] }[];
@@ -41,11 +46,14 @@ export interface FakeHost extends Bridge {
 export function fakeHost(
   relay: Relay,
   hostContext: unknown = { theme: 'light', locale: 'en-US', timeZone: 'UTC' },
+  open?: Open,
 ): FakeHost {
   const listeners = new Map<string, Set<(params: unknown) => void>>();
   const sent: Sent[] = [];
   const relayed: FakeHost['relayed'] = [];
+  const opened: FakeHost['opened'] = [];
   return {
+    opened,
     sent,
     relayed,
     async request(method, params) {
@@ -54,6 +62,11 @@ export function fakeHost(
       if (method === 'ui/open-link') return {};
       if (method === 'tools/call') {
         const call = params as { name: string; arguments: FakeHost['relayed'][number] };
+        if (call.name === 'view_open' && open !== undefined) {
+          const input = (params as { arguments: Record<string, unknown> }).arguments;
+          opened.push(input);
+          return open(input);
+        }
         if (call.name !== 'view_request') throw new BridgeError(-32601, 'no such tool');
         relayed.push(call.arguments);
         const answer = await relay(call.arguments);
@@ -83,6 +96,11 @@ export function fakeHost(
 /** A `view_request` result (`view-result.v1` `$defs/relayResult`). */
 export function relayed(status: number, body: unknown = null, headers: Record<string, string> = {}) {
   return { structuredContent: { status, headers, body } };
+}
+
+/** A `view_open` result (`view-open.v1` `$defs/result`). */
+export function openedWith(answers: readonly unknown[], complete = true) {
+  return { content: [], structuredContent: { contractVersion: 1, answers, complete } };
 }
 
 /** `show_view`'s result for `definition`. */

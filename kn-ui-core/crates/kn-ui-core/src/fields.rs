@@ -662,12 +662,11 @@ fn js_number_of(text: &str) -> Option<f64> {
 }
 
 /// The server's pattern syntax is fancy-regex; a pattern `regex` cannot compile (a lookaround, a
-/// backreference) is left to the server.
+/// backreference), or whose compiled form is over the bound (kn-dev spec p8/37 R17b), is left to the
+/// server.
 pub(crate) fn matches_pattern(pattern: &str, text: &str) -> bool {
-    match regex::Regex::new(&format!("^(?:{pattern})$")) {
-        Ok(compiled) => compiled.is_match(text),
-        Err(_) => true,
-    }
+    crate::values::bounded_regex(&format!("^(?:{pattern})$"))
+        .is_none_or(|compiled| compiled.is_match(text))
 }
 
 fn number_of(field: &Value, name: &str) -> Option<f64> {

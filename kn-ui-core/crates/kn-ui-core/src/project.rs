@@ -17,7 +17,7 @@ use crate::models::date_range::date_range_model;
 use crate::models::interval_tree::interval_tree_model;
 use crate::models::property_list::property_list_model;
 use crate::models::stat::{Compare, stat_model};
-use crate::values::value_problem;
+use crate::values::{Patterns, value_problem};
 
 /// The keys whose `change` event writes the view state entry their `state` prop names.
 pub(crate) const STATE_INPUTS: [&str; 3] = ["kn.text-input", "kn.choice-input", "kn.record-input"];
@@ -348,11 +348,11 @@ enum Value3 {
 }
 
 /// Whether `schema` names null among its values: a schema that says nothing of its type does not.
-fn takes_null(schema: &Value) -> bool {
+fn takes_null(patterns: &Patterns, schema: &Value) -> bool {
     ["type", "anyOf", "enum", "const"]
         .iter()
         .any(|keyword| schema.get(*keyword).is_some())
-        && value_problem(schema, &Value::Null).is_none()
+        && value_problem(patterns, schema, &Value::Null).is_none()
 }
 
 /// `resolveValue`: every binding a prop schema allows, resolved. A binding that finds null where
@@ -363,7 +363,9 @@ fn resolve_value(context: &Context<'_, '_>, schema: &Value, value: &Value) -> Va
     }
     if is_binding(value) {
         return match context.controller.resolve(value, context.env) {
-            Resolved::Value(Value::Null) if value_problem(schema, &Value::Null).is_some() => {
+            Resolved::Value(Value::Null)
+                if value_problem(&context.controller.patterns, schema, &Value::Null).is_some() =>
+            {
                 Value3::Value(None)
             }
             Resolved::Value(value) => Value3::Value(Some(value)),
@@ -449,13 +451,15 @@ fn resolve_props(context: &Context<'_, '_>, entry: &Value, node: &Value) -> Outc
             Value3::Error => return Outcome::Binding,
             Value3::Pending => pending = true,
             Value3::Value(None) => {
-                if required.contains(&name.as_str()) && takes_null(&schema) {
+                if required.contains(&name.as_str())
+                    && takes_null(&context.controller.patterns, &schema)
+                {
                     props.insert(name.clone(), Value::Null);
                 }
             }
             Value3::Value(Some(resolved)) => {
                 if !is_split_state(&schema, &resolved)
-                    && value_problem(&schema, &resolved).is_some()
+                    && value_problem(&context.controller.patterns, &schema, &resolved).is_some()
                 {
                     return Outcome::Invalid;
                 }
@@ -537,7 +541,7 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
     };
     let controller = context.controller;
     let sources = controller.source_map();
-    let broken = contract_broken(node, entry)
+    let broken = contract_broken(&context.controller.patterns, node, entry)
         || state_refs_broken(node, entry, &controller.state_map())
         || source_refs_broken(node, entry, sources);
     let id = str_of(node, "id").unwrap_or_default().to_owned();

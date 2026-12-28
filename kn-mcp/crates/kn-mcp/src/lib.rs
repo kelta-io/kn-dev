@@ -6,16 +6,20 @@
 //! database (C20).
 pub mod automation;
 pub mod automation_tools;
+pub mod cache;
 pub mod catalog;
 pub mod cli;
+mod compact;
 pub mod components;
 pub mod config;
 pub mod config_schema;
 pub mod config_tools;
 pub mod metrics;
 pub mod migrate;
+pub mod open;
 pub mod operations;
 pub mod package;
+pub mod parts;
 pub mod platform;
 pub mod resources;
 pub mod schema_deref;
@@ -75,6 +79,7 @@ pub fn service(
         CORE_TIMEOUT,
     )?);
     let settings = settings::McpSettings::new(Settings::new(layers, settings::fallback_registry()));
+    let catalogs = cache::CatalogCache::new(settings.cache_limits(), metrics::Metrics::global());
     let tenants = Arc::new(wiring::CoreTenants::new(
         config.core_url.clone(),
         bootstrap.internal_token.clone(),
@@ -89,9 +94,12 @@ pub fn service(
         mcp: {
             let settings = settings.clone();
             let limiter = settings.in_flight();
+            let cores = open::ViewCores::new(settings.view_cores());
             transport::Mcp::new(&package::version())
                 .with_origin(move || settings.platform().public_base_url())
                 .with_in_flight(limiter)
+                .with_cache(catalogs.clone())
+                .with_view_cores(cores)
         },
         tenants,
         refresh: Mutex::new(Some(refresh)),
@@ -99,7 +107,19 @@ pub fn service(
     });
     let mut service = Service::new(SERVICE_NAME, wiring::routes(parts.clone()))
         .timings(wiring::timings(&settings))
-        .before_ready_task(wiring::config_task(nats.clone(), settings, keys, loaded))
+        .before_ready_task(wiring::config_task(
+            nats.clone(),
+            settings.clone(),
+            keys,
+            loaded,
+            &catalogs,
+        ))
+        .background_task(wiring::catalog_config_task(
+            nats.clone(),
+            &settings,
+            catalogs.clone(),
+        ))
+        .background_task(wiring::catalog_task(nats.clone(), &settings, catalogs))
         .startup_task(wiring::module_task(parts))
         .health_check(wiring::health(nats.clone()))
         .shutdown_step(wiring::shutdown(nats));
@@ -110,6 +130,9 @@ pub fn service(
     }
     Ok(service)
 }
+
+#[cfg(test)]
+mod fixture;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -278,9 +301,49 @@ mod tests {
                 "max-listed-views",
                 "list-ttl-ms",
                 "max-in-flight-per-caller",
-                "max-view-relays-in-flight"
+                "max-view-relays-in-flight",
+                "max-view-open-reads",
+                "view-open-wait-ms",
+                "max-listed-collection-names"
             ]
         );
+        // Kn-dev spec p8/37 C5: the package's defaults are the ones `Settings::of` falls back to,
+        // and it reads both ends of each range.
+        let fallback = crate::transport::Settings::default();
+        let read = |values: &Value| {
+            let s = crate::transport::Settings::of(values.as_object().unwrap());
+            (
+                s.max_view_open_reads as u64,
+                s.view_open_wait_ms,
+                s.max_listed_collection_names as u64,
+            )
+        };
+        let packaged = core_modules::module_settings::defaults(&definitions);
+        assert_eq!(
+            read(&serde_json::json!(packaged)),
+            read(&serde_json::json!({}))
+        );
+        assert_eq!(read(&serde_json::json!({})), (40, 1_500, 60));
+        assert_eq!(fallback.max_view_open_reads, 40);
+        for end in ["minimum", "maximum"] {
+            let at = |key: &str| {
+                let d = definitions.iter().find(|d| d.key == key).unwrap();
+                d.schema[end].as_u64().unwrap()
+            };
+            let ends = (
+                at("max-view-open-reads"),
+                at("view-open-wait-ms"),
+                at("max-listed-collection-names"),
+            );
+            assert_eq!(
+                read(&serde_json::json!({
+                    "max-view-open-reads": ends.0,
+                    "view-open-wait-ms": ends.1,
+                    "max-listed-collection-names": ends.2
+                })),
+                ends
+            );
+        }
         // Kn-dev spec p8/12 C7, Q3: 0–3600000 ms, a minute by default, as `Settings::of` reads it;
         // its presence makes the install a 2026 one (C11).
         assert_eq!(

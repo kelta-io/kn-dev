@@ -267,16 +267,31 @@ impl RouteCall {
         let Some(limiter) = &self.in_flight else {
             return Ok(crate::Slot::unbounded());
         };
-        let caller = match (self.context().tenant_id(), self.caller()) {
-            (Some(tenant), Some(caller)) => Some((tenant, caller.sub)),
-            _ => None,
-        };
-        limiter.acquire(caller, per_caller).await.map_err(|busy| {
+        limiter.acquire(self.slot_owner(), per_caller).await.map_err(|busy| {
             Box::new(
                 RouteAnswer::json(busy.status(), &refuse(busy))
                     .header(header::RETRY_AFTER, HeaderValue::from_static("1")),
             )
         })
+    }
+
+    /// Whose per-caller bound counts this call.
+    fn slot_owner(&self) -> Option<(uuid::Uuid, String)> {
+        match (self.context().tenant_id(), self.caller()) {
+            (Some(tenant), Some(caller)) => Some((tenant, caller.sub)),
+            _ => None,
+        }
+    }
+
+    /// One more slot for this call, as [`Self::admit`] takes one, when both bounds have room now
+    /// (kn-dev spec p8/37 R19d): a call that sends several platform requests at once counts each.
+    /// It never waits; `None` holds nothing. A module without a limiter always gets
+    /// [`crate::Slot::unbounded`].
+    pub fn try_admit(&self, per_caller: Option<usize>) -> Option<crate::Slot> {
+        match &self.in_flight {
+            Some(limiter) => limiter.try_acquire(self.slot_owner(), per_caller),
+            None => Some(crate::Slot::unbounded()),
+        }
     }
 
     /// The request's method.

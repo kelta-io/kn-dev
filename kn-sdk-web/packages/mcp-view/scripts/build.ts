@@ -5,21 +5,26 @@
  * commit and the sizes. The DEFLATE is fflate's, pure JS: `node:zlib`'s output depends on the host
  * (its zlib picks code paths by CPU), so a macOS build would differ from CI's Linux one.
  *
- *   node scripts/build.ts            # writes built/ and kn-protocol/ui/mcp-view/catalog.json
+ *   node scripts/build.ts            # writes built/ and kn-protocol/ui/mcp-view/*.json
  *   node scripts/build.ts --check    # rebuilds in memory; fails on a diff or over the budget
+ *
+ * Kn-dev spec p8/37 C7: kn-mcp runs the same core for `view_open`, so the build also writes what the
+ * View's core loads (`core-catalog.json`) and what the committed WASM asks for over the render corpus
+ * (`core-requests.json`), which kn-mcp's tests compare with the native core's requests.
  *
  * Over R7's budget the build fails: the budget is re-decided with Craig, never raised here.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { deflateSync } from 'fflate';
 import { build, type Plugin, type Rolldown } from 'vite';
-import { canonicalJson, catalogRecords } from '../src/catalog.ts';
+import initCore, { UiCore } from '../../ui-core/wasm/kn_ui_core_wasm.js';
+import { canonicalJson, catalogRecords, coreCatalog } from '../src/catalog.ts';
 import { encodeSheet } from '../src/icon-sheet-encode.ts';
 import { clientSettingDefaults, type SettingDefinition } from '../src/manifest.ts';
 
@@ -27,7 +32,8 @@ const here = dirname(import.meta.filename);
 const pkg = join(here, '..');
 const repo = join(pkg, '../../..');
 const BUILT = join(pkg, 'built');
-const PROTOCOL_CATALOG = join(repo, 'kn-protocol/ui/mcp-view/catalog.json');
+const PROTOCOL = join(repo, 'kn-protocol/ui/mcp-view');
+const CORPUS = join(repo, 'kn-protocol/ui/conformance/render');
 const WASM = join(pkg, '../ui-core/wasm/kn_ui_core_wasm_bg.wasm');
 
 /** R7's budget. */
@@ -197,6 +203,39 @@ export function documentOf(parts: {
   ].join('\n');
 }
 
+interface Fixture {
+  readonly catalog: unknown;
+  readonly manifest: unknown;
+  readonly context: unknown;
+  readonly steps: readonly { readonly now?: string; readonly input: unknown }[];
+}
+
+/** Each corpus fixture's `GET`s, `[path, query]` by step, as the committed WASM asks for them. */
+export async function coreRequests(): Promise<Record<string, unknown>> {
+  await initCore({ module_or_path: readFileSync(WASM) });
+  const requests: Record<string, unknown> = {};
+  const names = readdirSync(CORPUS, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.json'));
+  for (const name of names.sort()) {
+    const fixture = JSON.parse(readFileSync(join(CORPUS, name), 'utf8')) as Fixture;
+    const core = new UiCore(
+      JSON.stringify(fixture.catalog),
+      JSON.stringify(fixture.manifest),
+      JSON.stringify(fixture.context),
+    );
+    requests[name] = fixture.steps.map((step) =>
+      (
+        JSON.parse(core.handle(JSON.stringify(step.input), step.now)) as {
+          effects: { kind: string; method?: string; path?: string; query?: unknown }[];
+        }
+      ).effects
+        .filter((effect) => effect.kind === 'http' && effect.method === 'GET')
+        .map(({ path, query }) => [path, query]),
+    );
+    core.free();
+  }
+  return requests;
+}
+
 function sha256(text: string | Buffer): string {
   return createHash('sha256').update(text).digest('hex');
 }
@@ -218,6 +257,10 @@ function sourceCommit(): string {
 export interface Built {
   readonly html: string;
   readonly catalog: string;
+  /** `core-catalog.json`: the compiled entries and the client settings the View's core loads. */
+  readonly coreCatalog: string;
+  /** `core-requests.json`. */
+  readonly coreRequests: string;
   readonly manifest: Record<string, unknown>;
 }
 
@@ -246,7 +289,13 @@ export async function buildAll(): Promise<Built> {
     budget: BUDGET,
     uiCoreWasm: sha256(wasm),
   };
-  return { html, catalog, manifest };
+  return {
+    html,
+    catalog,
+    coreCatalog: canonicalJson({ catalog: coreCatalog(), settings: clientSettings() }),
+    coreRequests: canonicalJson(await coreRequests()),
+    manifest,
+  };
 }
 
 /** The budget problems of a build, none when it fits. */
@@ -259,6 +308,15 @@ export function budgetProblems(manifest: Built['manifest']): string[] {
     problems.push(`view.html is ${sizes.brotliBytes} bytes brotli, over ${BUDGET.brotliBytes}`);
   }
   return problems;
+}
+
+/** The files kn-protocol holds of a build, by name. */
+function protocolFiles(built: Built): [string, string][] {
+  return [
+    ['catalog.json', built.catalog],
+    ['core-catalog.json', built.coreCatalog],
+    ['core-requests.json', built.coreRequests],
+  ];
 }
 
 /** The manifest without the commit it was built at: what a check compares. */
@@ -286,7 +344,9 @@ if (process.argv[1] === import.meta.filename) {
     const stale = [
       read(join(BUILT, 'view.html')) !== built.html ? 'built/view.html' : null,
       read(join(BUILT, 'catalog.json')) !== built.catalog ? 'built/catalog.json' : null,
-      read(PROTOCOL_CATALOG) !== built.catalog ? 'kn-protocol/ui/mcp-view/catalog.json' : null,
+      ...protocolFiles(built).map(([name, text]) =>
+        read(join(PROTOCOL, name)) === text ? null : `kn-protocol/ui/mcp-view/${name}`,
+      ),
       committed === null || comparable(JSON.parse(committed)) !== comparable(built.manifest)
         ? 'built/manifest.json'
         : null,
@@ -297,18 +357,18 @@ if (process.argv[1] === import.meta.filename) {
       const out = process.env.KN_MCP_VIEW_OUT;
       mkdirSync(out, { recursive: true });
       writeFileSync(join(out, 'view.html'), built.html);
-      writeFileSync(join(out, 'catalog.json'), built.catalog);
+      for (const [name, text] of protocolFiles(built)) writeFileSync(join(out, name), text);
       writeFileSync(join(out, 'manifest.json'), canonicalJson(built.manifest));
     }
     if (stale.length > 0) process.exitCode = 1;
   } else {
     mkdirSync(BUILT, { recursive: true });
-    mkdirSync(dirname(PROTOCOL_CATALOG), { recursive: true });
+    mkdirSync(PROTOCOL, { recursive: true });
     writeFileSync(join(BUILT, 'view.html'), built.html);
     writeFileSync(join(BUILT, 'catalog.json'), built.catalog);
     writeFileSync(join(BUILT, 'manifest.json'), canonicalJson(built.manifest));
-    writeFileSync(PROTOCOL_CATALOG, built.catalog);
-    console.log('wrote built/view.html, built/catalog.json, built/manifest.json, kn-protocol/ui/mcp-view/catalog.json');
+    for (const [name, text] of protocolFiles(built)) writeFileSync(join(PROTOCOL, name), text);
+    console.log('wrote built/ and kn-protocol/ui/mcp-view/');
   }
   for (const problem of problems) console.error(`over R7's budget: ${problem}`);
   if (problems.length > 0) process.exitCode = 1;

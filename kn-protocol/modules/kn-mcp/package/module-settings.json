@@ -182,6 +182,39 @@
         "maximum": 16
       },
       "default": 4
+    },
+    {
+      "key": "max-view-open-reads",
+      "displayName": "Most reads when a view opens",
+      "description": "The most reads view_open sends for one view before it answers (kn-dev spec p8/37 R19); the view reads the rest itself. 0 stops offering view_open, so a view reads everything itself.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "default": 40
+    },
+    {
+      "key": "view-open-wait-ms",
+      "displayName": "Longest wait when a view opens",
+      "description": "How long view_open reads for one view before it answers with what it has, in milliseconds (kn-dev spec p8/37 R19).",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 1500
+    },
+    {
+      "key": "max-listed-collection-names",
+      "displayName": "Most collection names per tool",
+      "description": "The most collection names a tool lists for its collection argument (kn-dev spec p8/37 R23). Over it, the tool says that list_collections names them; the call checks the name either way.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 60
     }
   ]
 }

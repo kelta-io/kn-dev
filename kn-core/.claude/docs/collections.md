@@ -73,6 +73,13 @@ adds what the shell's catalog blocks need in the same call (kn-protocol `collect
 `immutable` and the client-side checks of `constraints`, renamed and present only when set:
 `minLength`, `maxLength`, `pattern`, `minValue` → `minimum`, `maxValue` → `maximum`.
 
+The list `GET /{slug}/api/collection-definitions` has a cheap form (kn-dev spec p8/37 R6): when
+`fields[collection-definitions]` names only `name`, `displayName` and `systemCollection`
+(`collection_schema::INDEX_ATTRIBUTES`) and there is no `include`, the page is answered from the
+active `collections` rows alone (`ActiveCollections::index`): no field, reference or related list is read and no
+schema built. The document equals the same request answered the long way. Add an attribute to
+`INDEX_ATTRIBUTES` only if that row alone holds it.
+
 Both routes serve one `collection-definitions` resource (spec p2/40): `id` the collection's
 `name`, attributes the schema above, relationships `collection` (the `collections` record) and
 `fieldRecords` (its `fields` records, in field order; `fields` is already an attribute), `links.self`

@@ -13,17 +13,20 @@ below are relative to `kn-mcp/` unless they start at the kn-dev root. The approv
 [slice 10](../specs/p8/10-mcp-saved-views.md) (saved views and record pages),
 [slice 12](../specs/p8/12-mcp-2026-07-28.md) (MCP 2026-07-28 beside the 2025 revisions),
 [slice 17](../specs/p8/17-mcp-view-authoring.md) (view authoring: the component catalog, draft
-record pages, the plan's view and field checks) and
+record pages, the plan's view and field checks),
 [slice 21](../specs/p8/21-mcp-load-bounds.md) (load bounds: the View opens once per material change,
-per-caller and per-process in-flight bounds).
+per-caller and per-process in-flight bounds) and
+[slice 37](../specs/p8/37-mcp-fast-path.md) (the fast path: narrow catalog reads, the catalog cache,
+`view_open`, compact schemas).
 
 kn-mcp is an MCP server (Streamable HTTP, stateless) for AI agents that act as the signed-in
-user: record tools, config tools and their resources generated per request from the caller's view
+user: record tools, config tools and their resources generated from the caller's view
 of the tenant. It is a **`tenant`-tier native distribution module** on `kn-module` (spec C1, C6): a tenant
 admin installs it like any module version, core calls its one route `mcp` (an `sse` route,
 `actsFor: caller`) at its native address for that install (C2), and every tool reaches the
-platform API at `KN_MODULE_API_BASE` with the caller's delegated token (C11–C14). It keeps no
-state between requests, holds no tenant data and opens no database in `serve` (C20).
+platform API at `KN_MODULE_API_BASE` with the caller's delegated token (C11–C14). It needs no
+session: any replica answers any call. Between requests it keeps only the parts of a caller's catalog
+(the cache, below), never a record; it opens no database in `serve` (C20).
 
 **A new operation tool is a tag, not code.** Tag the operation's `x-kn-agent` with a `gate` and a
 `toolset` in kn-protocol, regenerate (`pnpm --filter kn-protocol run check`), and kn-mcp lists it on
@@ -45,11 +48,16 @@ one waits for Craig's review.
 |---|---|---|
 | `crates/kn-mcp/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`mcp`), `SERVICE_NAMES`, `BUILD`; the package tests (`version_files`, `route_table_only_grows`, `module_settings_parse` (with `max-seed-records` and `list-ttl-ms`), `instructions_fit_the_route_settings_bound`, `openapi_versions_match`) | C6, C17, C20; p5/15 C13; p8/12 §7 |
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL` and the `kn-module` variables; `KN_MODULE_API_BASE` required in split, the edge's own listener in `kn`; `KN_MODULE_BASE_URL` and any `KN_MCP_*` refused), `Config`, `Topology`, the native `ModuleConfig` (JWKS defaults to core's internal module-call JWKS) | C3, C20, C21 |
-| `src/settings.rs` | the platform settings it reads: `platform.public-base-url` (the issuer when `KN_MODULE_ISSUER` is unset), `service.*`, `events.*`, `telemetry.*`, and its own two (p8/21 C3, the package's `platform/setting-definitions.json`, seeded by `migrate`): `mcp.max-in-flight` (1–1024, 32) and `mcp.max-in-flight-wait-ms` (0–10000, 2000), turned into `InFlightLimits` only in `McpSettings::apply` (a `watch` the limiter reads); every other knob is a module setting (C17) | C20; p8/21 C3, R7 |
-| `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-mcp`), the route paths `/modules/kn-mcp/routes` and `…/routes/` (`GET`, `POST`), the config task (`module-signing-keys` and the settings), the module task, `CoreTenants`, health, the NATS drain | C3, C20 |
-| `src/transport.rs` | Streamable HTTP, stateless, in two eras (p8/12): `VERSIONS` (every version served, `2026-07-28` first) and `LEGACY_VERSIONS` (the 2025 ones `initialize` negotiates; `LATEST` is the newest of them); `parse` in C3's order (`405`/`406`/`415`, the body, `era_of`: `initialize` is 2025's, an unserved header `-32022`, a `_meta` version the header does not match `-32020`, a `2026-07-28` header 2026's, then the 2026 envelope checks and `MODERN_METHODS`' `404` `-32601`); `header_text` (the `=?base64?…?=` form); `Settings::served` (no `list-ttl-ms` in `route.settings`: a 2025-only install, C11); `answer_all` (`server/discover`, `subscriptions/listen`'s two events, `complete`: `resultType` and `serverInfo` merged into `_meta`, `ttlMs` and `cacheScope: private` on the lists and reads); `Mcp::new(version)`, `Mcp::register(builder)`; the log lines `mcp request refused` (status, `parse`'s fixed reason, `code`, `era`, and for `-32022` `requested`'s version shape: `RefusalLog`), `mcp message accepted`, `mcp request answered` (in the `mcp.request` span: method, era, tool; `duration_ms`, `outcome`, the error's code only) and `mcp catalog read` (`duration_ms`, `collections`); p8/21's bounds: after `parse`, `call.admit` takes an in-flight slot (`max-in-flight-per-caller`, else `429` `MCP_BUSY_CALLER`; the process bound, else `503` `MCP_BUSY` after the wait; JSON-RPC `-32000`, `Retry-After: 1`), held by the event stream; `ShedLog` writes one `mcp request shed` per caller per second; `Settings::view_relays_in_flight` (`max-view-relays-in-flight` capped by the caller bound) goes to `show_view`'s `limits` | C8, C9; p8/12 C1–C12; p8/21 R6–R9, R12 |
+| `src/settings.rs` | the platform settings it reads: `platform.public-base-url` (the issuer when `KN_MODULE_ISSUER` is unset), `service.*`, `events.*`, `telemetry.*`, and its own (p8/21 C3, p8/37 C4, the package's `platform/setting-definitions.json`, seeded by `migrate`): `mcp.max-in-flight` (1–1024, 32) and `mcp.max-in-flight-wait-ms` (0–10000, 2000), turned into `InFlightLimits` only in `McpSettings::apply` (a `watch` the limiter reads), and p8/37's `mcp.catalog-cache-max-bytes` (0–268435456, 67108864), `mcp.catalog-cache-max-age-seconds` (0–3600, 60; 0 of either turns the cache off) and `mcp.max-view-cores` (1–16, 2), each its own `watch`; every other knob is a module setting (C17) | C20; p8/21 C3, R7 |
+| `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-mcp`), the route paths `/modules/kn-mcp/routes` and `…/routes/` (`GET`, `POST`), the config task (`module-signing-keys` and the settings), the cache's two followers (p8/37 R11–R12: its own `KN_CONFIG` subscription for `cache::CONFIG_NAMES` and `KN_INVAL`, both with `with_discarded`; they alone drop entries), the module task, `CoreTenants`, health, the NATS drain | C3, C20 |
+| `src/transport.rs` | Streamable HTTP, stateless, in two eras (p8/12): `VERSIONS` (every version served, `2026-07-28` first) and `LEGACY_VERSIONS` (the 2025 ones `initialize` negotiates; `LATEST` is the newest of them); `parse` in C3's order (`405`/`406`/`415`, the body, `era_of`: `initialize` is 2025's, an unserved header `-32022`, a `_meta` version the header does not match `-32020`, a `2026-07-28` header 2026's, then the 2026 envelope checks and `MODERN_METHODS`' `404` `-32601`); `header_text` (the `=?base64?…?=` form); `Settings::served` (no `list-ttl-ms` in `route.settings`: a 2025-only install, C11); `answer_all` (`server/discover`, `subscriptions/listen`'s two events, `complete`: `resultType` and `serverInfo` merged into `_meta`, `ttlMs` and `cacheScope: private` on the lists and reads); `Mcp::new(version)`, `Mcp::register(builder)`; the log lines `mcp request refused` (status, `parse`'s fixed reason, `code`, `era`, and for `-32022` `requested`'s version shape: `RefusalLog`), `mcp message accepted`, `mcp request answered` (in the `mcp.request` span: method, era, tool; `duration_ms`, `outcome`, the error's code only) and `mcp catalog read` (`duration_ms`, `collections`, `parts`, `cached`); a refusal that rests on a kept part reads the call's parts afresh once and decides again (`decide`, p8/37 R10); p8/21's bounds: after `parse`, `call.admit` takes an in-flight slot (`max-in-flight-per-caller`, else `429` `MCP_BUSY_CALLER`; the process bound, else `503` `MCP_BUSY` after the wait; JSON-RPC `-32000`, `Retry-After: 1`), held by the event stream; `ShedLog` writes one `mcp request shed` per caller per second; `Settings::view_relays_in_flight` (`max-view-relays-in-flight` capped by the caller bound) goes to `show_view`'s `limits` | C8, C9; p8/12 C1–C12; p8/21 R6–R9, R12 |
 | `src/platform.rs` | the platform API seam over `kn-module`'s `PlatformClient` (the delegated token, the deadline); `Base` (`Api`: `/api/…`; `Tenant`: the issuer base `/{slug}/…` through `request_path`, never `/{slug}/modules/`; `Module`: `/{slug}/modules/{module}{path}`, `GET` only, through `module_get`, and `Api::bytes` through `module_bytes` for a binary answer), `tenant_path` | C11, C13, C18; p8/06 R7, R17; p8/05 C9 |
-| `src/catalog.rs` | the per-request catalog: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; spec p5/16's tools follow, from `automation.rs`), `Limits`, the reads (definitions with the sparse fieldset `DEFINITION_FIELDS`, permissions, and `GET /api/admin/config/types` for a config reader only), each tool's schema, enums and annotations; `agent_readable` (a system collection tagged `agent.read`, in the manifest's `objects` and whose readPermission the meet holds, `readOnlySystemPermissions` included): only the read tools' enums take it, the write tools take user collections only | C11, C12; p5/15 C2–C4; p8/06 R6 |
+| `src/parts.rs` | **what a call reads** (p8/37 R1–R5a): `needs(tool)`, the one closed table from a tool to its parts (below); `Source` reads the parts a call needs together, from the cache or the platform, and builds the `Catalog` of them; the index (`INDEX_FIELDS`), summary and definition reads | p8/37 |
+| `src/cache.rs` | the catalog cache (p8/37 R7–R15): `Key` (the token's digest, the tenant, the settings that shape a part), `Part` (all an entry can hold), the drops, the race guard's marks, joined reads, the bounds | p8/37 |
+| `src/open.rs` | `view_open` (p8/37 R16–R19d): the input's bounds and check by `origin`, `ViewCores` (the places the check and every core step take on blocking threads), `Reads` (the loop: a read-only `kn-ui-core` session's `GET`s, each admitted by `view.rs` `admit`, its slot, the bounds, the answer); embeds `core-catalog.json` (link `view-catalog`) and `view-open.v1` | p8/37 |
+| `src/compact.rs` | `describe_collection`'s compact answer (p8/37 R20, R21), built from the served definition | p8/37 |
+| `src/fixture.rs` | tests only: `Tenant`, a platform whose catalog reads answer as core's | p8/37 §6 |
+| `src/catalog.rs` | the catalog of one call: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; spec p5/16's tools follow, from `automation.rs`), `Limits`, each tool's schema, enums and annotations (a `collection` enum over `max-listed-collection-names` is listed as a described string, `list_enum`; the call checks the names either way, p8/37 R23); `agent_readable` (a system collection tagged `agent.read`, in the manifest's `objects` and whose readPermission the meet holds, `readOnlySystemPermissions` included): only the read tools' enums take it, the write tools take user collections only | C11, C12; p5/15 C2–C4; p8/06 R6 |
 | `src/config_schema.rs` | the write tools' input schemas: kn-protocol `config-plan.v1` `PlanRequestAttributes` / `ApplyRequestAttributes` (with `bundle.v1`) and `config-export.v1` `RequestAttributes`, embedded with `include_str!` through the link `crates/kn-mcp/schemas` (kn-protocol `schemas/config/`, `monorepo/symlinks.txt`) and dereferenced once per process (no `$ref`, no top-level combinator); `plan_form_problem`, `export_form_problem` (the removed combinators, checked here); `with_type_enums` | p5/15 C4 |
 | `src/tools.rs`, `src/config_tools.rs` | `tools/call`: the argument check, the record tools; the config tools (plan, apply with the approval command and the deadline detail, export, the item reads, `seed_records`) | C12, C13; p5/15 C3–C5, C10, C12 |
 | `src/resources.rs` | the docs, `kn://collections`, `kn://components` (p8/17 R5), the templates `kn://collections/{name}`, `kn://components/{key}` and `kn://config-types/{type}`, and spec p5/16's `kn://flows/{name}`; `views.md` is the authoring guide (p8/17 R6): its example definitions are checked by `views_doc_examples_check` | C15; p5/15 C15; p8/17 R6 |
@@ -59,7 +67,7 @@ one waits for Craig's review.
 | `src/view.rs` | spec p8/10: `show_view {view, params?}` (`saved_views` reads `GET /api/agent-views` with `max-listed-views` for `tools/list` only, into `view`'s enum and the description; `show_saved` reads `GET /api/agent-views/{name}` and checks it with `check_saved`: `navigate` to a listed route, `submitForm` and `invoke` admitted, no `max-view-bytes`, `VIEW_NOT_FOUND`, `VIEW_NOT_SHOWABLE`), `show_record {collection, id, definition?, title?}` (`GET /api/agent-record-pages/{collection}`, reads no record; p8/17 R19–R21: with `definition`, a draft record page checked by `check_draft` (the saved check, `max-view-bytes`, it binds `$route.id`) and drawn with origin `draft`, `view` null, no routes), the result's contract version 3 (`origin`, `view`, `routes`, `readOnly`; `draft` from 3); `refusals` by `Written` (`Agent`, `Saved`, `Draft`): a model-written `kn.record-list` has no `rowActions`; spec p8/08's view app: `show_view` (the input is kn-protocol `view.v1` dereferenced once; `check` runs `core_views::validate` published, area `app`, against `ViewCatalog` (the view app's catalog `COMPONENTS` and the caller's non-system readable collections (`user_enum`: `list_records`' enum less the agent-readable system collections p8/06 R6 adds, also the listing's and R14.3's test), typed from their served schema; no routes, adapters, flows or module routes) plus R3's read-only refusals and the unknown-collection refusal; the result `kn-view` with the workspace and the permissions, never record data), `view_request` (the app-only relay: R14's checks in the order 1, 2, 4, 3: `canonical`, `matched` (the most literal segments from the left, a tie is unknown), `tier_and_area`, `relayable` (the claimed `listRecords`, `getRecord`, `getCollectionDefinition`, `search` with their tools' bounds, or an operation tool of `Operations::of` with its collection enum and declared query names); one `GET` through `Api::answer`, the deadline less 2 s; `{status, headers, body}`), `resource` (`ui://kn-mcp/view`, `text/html;profile=mcp-app`, empty CSP lists). Embedded through the links `view-app` (kn-sdk-web `packages/mcp-view/built/`), `view-catalog` (kn-protocol `ui/mcp-view/`), `ui-schemas` (`schemas/ui/`) and `mcp-schemas` (`schemas/mcp/`), all in `monorepo/symlinks.txt` | p8/08 R1–R18; p8/10 R9–R12 |
 | `src/components.rs` | spec p8/17 R4, R5: `describe_view_components {keys?, catalog?}` (listed beside `show_view` or to a config reader; `catalog` `tenant`, the caller's `components` rows through `GET /api/admin/config/types/components/items` (one page of 500), only for a config reader and their default, or `view-app`, the view app's `COMPONENTS` named from the tenant rows or kn-shell's seeded catalog, link `shell-catalog`); the index (`entry`: `bindable` as JSON pointers into the props, `*` for any index or key; `setup` for a `bundle: setup` block) or, with `keys`, the descriptors (`propsSchema`, `stateInit`, `a11y`; an unknown key is `COMPONENT_NOT_FOUND` at `/keys/<n>`, all unknown is a `404` tool error); an index over `max-result-bytes` hints `keys`; the resources `kn://components` and `kn://components/{key}` (`-32002` for an unknown key); the contract kn-protocol `schemas/mcp/components.v1` (`SCHEMA`) | p8/17 R4, R5, R8 |
 | `src/schema_deref.rs` | the one dereferencer (`inline` over a `Resolver`: the config files or `agent-tools.json`'s components), `has_ref` | p8/05 C3; p5/15 C4 |
-| `src/metrics.rs` | the closed-label instruments, `kn_mcp_requests_total{method, era, outcome}` (`era` `2025`, `2026` or `unknown`; p8/12 C10), `kn_mcp_catalog_reads_total{part, outcome}` and p8/08's `kn.mcp.view_requests{outcome}` (`sent` or a refusal reason) and p8/10's `kn.mcp.saved_views{outcome}` (`shown`, `not-found`, `not-showable`, `default-page`, `assigned-page`, p8/17's `draft` and `draft-invalid`) included; the catalog part `components` (p8/17 R8); p8/21's request outcomes `busy-caller` and `busy` and the gauge `kn.mcp.in_flight` | C19; p5/15 C13; p8/10 R13; p8/21 R12 |
+| `src/metrics.rs` | the closed-label instruments, `kn_mcp_requests_total{method, era, outcome}` (`era` `2025`, `2026` or `unknown`; p8/12 C10), `kn_mcp_catalog_reads_total{part, outcome}` and p8/08's `kn.mcp.view_requests{outcome}` (`sent` or a refusal reason) and p8/10's `kn.mcp.saved_views{outcome}` (`shown`, `not-found`, `not-showable`, `default-page`, `assigned-page`, p8/17's `draft` and `draft-invalid`) included; the catalog parts (`index`, `definition` and `summary` for p5/15's `definitions`, p8/37 R24; `components`, p8/17 R8); p8/37 R24's `kn.mcp.call_phase.duration{phase}`, `kn.mcp.catalog_cache{part, outcome}`, `kn.mcp.catalog_cache.bytes` and `kn.mcp.view_opens{outcome}`; p8/21's request outcomes `busy-caller` and `busy` and the gauge `kn.mcp.in_flight` | C19; p5/15 C13; p8/10 R13; p8/21 R12 |
 | `src/migrate.rs` | `MIGRATE_COMMAND` (`kn-mcp migrate`), the one step `seed-mcp-module` (`kn_core::module_seed`) | C6 |
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
@@ -70,8 +78,8 @@ one waits for Craig's review.
 
 ## The tool catalog
 
-Built per request, in this order (`tools/list`): the seven record tools (spec p5/14 C12), the
-config tools (spec p5/15, for a config reader), the two view tools (below), then spec p5/16's: `describe_flow` and `run_flow` (for every caller who may launch a flow: kn-dev spec p8/19
+Built from a fresh read at each `tools/list` (p8/37 R8), in this order: the seven record tools (spec p5/14 C12), the
+config tools (spec p5/15, for a config reader), the view tools (below), then spec p5/16's: `describe_flow` and `run_flow` (for every caller who may launch a flow: kn-dev spec p8/19
 R21; the flow enum names at most `max-flows` launchable flows), `get_flow_run` and
 `list_flow_runs` (only when the meet holds `MANAGE_WORKFLOWS`), `submit_for_approval`
 (only when some user collection grants the caller `edit`), `list_approvals` and `search` (always),
@@ -82,13 +90,46 @@ name, at most `max-operation-tools` (the instructions say when the list may be c
 `plan`-tier operation gets only its `draft_<snake>` tool (p8/06 R17, toolset `admin`), listed when
 the meet holds its gate; with `admin` kept, an admin's list may be cut at the default bound. An operation
 tool's metric label is `operation:<toolset>`; its span records `mcp.operation`. A module-action tool's metric label is `module_action`, never its key. Spec p8/08's `show_view`, p8/10's `show_record`
-and `view_request` come right after the config tools (spec p8/08 C5), then p8/17's
+and `view_request` come right after the config tools (spec p8/08 C5), with p8/37's `view_open` (unless `max-view-open-reads` is 0), then p8/17's
 `describe_view_components` (beside `show_view`, or for a config reader), only for a caller whose
-non-system read enum is not empty; `view_request` has `_meta.ui.visibility: ["app"]`, so a host
-offers it to the View, not the model. Each
-`tools/call` rebuilds the catalog first, so a lost tool is `-32602`. A record tool that names a
-`collection` (`NARROW_TOOLS` in `transport.rs`) reads only that definition and the permissions
-(`Catalog::read_one`); when the tool's enum does not then hold it, the call reads the whole catalog.
+non-system read enum is not empty; `view_request` and `view_open` have `_meta.ui.visibility: ["app"]`, so a host
+offers them to the View, not the model. A
+`tools/call` reads only its tool's parts, so a lost tool is `-32602` once the drop arrives (p8/37 C2);
+until then core refuses the call.
+
+### What a call reads (p8/37 R1–R4)
+
+Every tool reads the **index** (`name`, `displayName`, `systemCollection`: core answers it from the
+collection rows alone) and the **permissions**, together, plus:
+
+| Tool | Also |
+|---|---|
+| `create_record`, `update_record`, `seed_records` | the definition of the collection it writes |
+| `list_collections`, `kn://collections` | the summary (`description`, `schemaHash`) |
+| `show_view`, `show_record`, `view_open` | the definitions of the collections the view names; reference targets, then all, only when its check finds a problem |
+| `list_approvals` | `GET /api/me` |
+| `run_flow`, `describe_flow`, `list_flow_runs` | the launchable flows |
+| a module-action tool | the module actions |
+| the config tools | the config types, once the permissions show `VIEW_SETUP` |
+| every other tool | nothing |
+
+A new tool needs an arm in `parts::needs`; without one a call of it is unknown.
+
+### The catalog cache (p8/37 R7–R15)
+
+A process keeps each part per delegated token, at most `mcp.catalog-cache-max-age-seconds` and within
+`mcp.catalog-cache-max-bytes`. What drops it:
+
+| Broadcast | Drops |
+|---|---|
+| `authz-generations`, `tenant-modules`, `kn.inval.org-node.*` | everything of the tenant |
+| `kn.inval.principal.<user>` | that user's entries |
+| `flows` | the tenant's flows parts |
+| `module-versions` | every actions part |
+| a reload, a platform event of a followed name, an event kn-nats discards, a lost subscription | everything |
+
+While either subscription is not synchronized, kn-mcp stores nothing and reads as if there were no
+cache. `tools/list` always reads afresh and stores.
 
 The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
@@ -98,7 +139,9 @@ largest `show_view` definition), p8/10's `max-listed-views` (0–200, 50: the of
 `show_view` names; 0 turns `view` off) and p8/12's `list-ttl-ms` (0–3600000, 60000: the 2026
 results' `ttlMs`; an install whose version has no such key is served the 2025 versions only), and
 p8/21's `max-in-flight-per-caller` (1–64, 8: one caller's calls at once per process) and
-`max-view-relays-in-flight` (1–16, 4: a View's pending relays, never above the caller bound). `resources/read` of `ui://kn-mcp/view` is not bounded by
+`max-view-relays-in-flight` (1–16, 4: a View's pending relays, never above the caller bound), and p8/37's
+`max-view-open-reads` (0–100, 40; 0 stops listing `view_open`), `view-open-wait-ms` (100–10000, 1500) and
+`max-listed-collection-names` (1–2000, 60). `resources/read` of `ui://kn-mcp/view` is not bounded by
 `max-result-bytes`. The manifest's delegated grants: `system`, `readOnlySystem`
 and `objects` are **generated** by kn-protocol `scripts/agent-grant.mjs` (p8/06 R2: the hand
 grants `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`, `GENERATE_DOCUMENTS`, plus what
@@ -164,9 +207,15 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
 
 - **The caller's, never more.** Every platform call carries the call's delegated token; kn-mcp
   holds no credential of its own and never widens what the caller may do.
-- **Nothing kept between requests.** The catalog is built per request; no session map, no cache,
-  no rate limiter (C11, C18). The one shared state is the in-flight count (p8/21 R6–R8): it bounds
-  how many calls run at once, per caller and per process, and holds nothing of a call's.
+- **Only catalog parts are kept between requests** (p8/37 R7): no session map, no record, no search
+  result, no token. A cache entry changes only by a caller's own fresh read or a broadcast in
+  `wiring.rs` (rule 3), and it never decides access: core does, on every read and write (R15). The
+  other shared states are the in-flight count (p8/21 R6–R8) and the view cores' places (R17a).
+- **A name leaves only through the caller's permissions** (p8/37 R5a). Core's index names every active
+  collection: use `Catalog::enum_of` or `list_collections`, never the index itself, in a listing, an
+  error or a log.
+- **The UI core never runs on an async worker** (p8/37 R17a): everything that parses or steps a
+  caller's definition goes through `ViewCores::run`.
 - **The route table only grows.** One binary serves every version an install may still be on: a
   route key, path, method or kind never changes or goes (C1, `route_table_only_grows`).
 - **Record content is data.** Nothing from a record steers the server; the packaged instructions

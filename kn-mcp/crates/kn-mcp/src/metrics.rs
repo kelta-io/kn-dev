@@ -6,6 +6,7 @@
 //! user, collection, config type, key or argument ever becomes one, so the cardinality never grows
 //! with tenants or their data.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
@@ -103,10 +104,20 @@ impl ToolOutcome {
 /// One read of the per-request catalog (spec p5/15 C2, C13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPart {
-    /// `GET /api/collection-definitions`.
-    Definitions,
+    /// `GET /api/collection-definitions` without schemas (kn-dev spec p8/37 R1).
+    Index,
     /// `GET /api/me/permissions`.
     Permissions,
+    /// Collections' schemas (kn-dev spec p8/37 R1).
+    Definition,
+    /// The index with descriptions and schema hashes (kn-dev spec p8/37 R1).
+    Summary,
+    /// `GET /api/me`.
+    Me,
+    /// `GET /api/launchable-flows`.
+    Flows,
+    /// `GET /api/module-actions`.
+    Actions,
     /// `GET /api/admin/config/types`.
     ConfigTypes,
     /// `GET /api/admin/config/types/components/items` (kn-dev spec p8/17 R8).
@@ -115,9 +126,14 @@ pub enum CatalogPart {
 
 impl CatalogPart {
     /// Every part.
-    pub const ALL: [Self; 4] = [
-        Self::Definitions,
+    pub const ALL: [Self; 9] = [
+        Self::Index,
         Self::Permissions,
+        Self::Definition,
+        Self::Summary,
+        Self::Me,
+        Self::Flows,
+        Self::Actions,
         Self::ConfigTypes,
         Self::Components,
     ];
@@ -125,10 +141,105 @@ impl CatalogPart {
     /// The label value.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Definitions => "definitions",
+            Self::Index => "index",
             Self::Permissions => "permissions",
+            Self::Definition => "definition",
+            Self::Summary => "summary",
+            Self::Me => "me",
+            Self::Flows => "flows",
+            Self::Actions => "actions",
             Self::ConfigTypes => "config-types",
             Self::Components => "components",
+        }
+    }
+}
+
+/// How a part of the catalog was got (kn-dev spec p8/37 R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheOutcome {
+    /// The process held it.
+    Hit,
+    /// It was read and may be kept.
+    Miss,
+    /// Another call's running read answered it.
+    Joined,
+    /// The cache was off or not synchronized.
+    Bypass,
+    /// It was read again: a listing, or a refusal that rested on a held part.
+    Recheck,
+}
+
+impl CacheOutcome {
+    /// Every outcome.
+    pub const ALL: [Self; 5] = [
+        Self::Hit,
+        Self::Miss,
+        Self::Joined,
+        Self::Bypass,
+        Self::Recheck,
+    ];
+
+    /// The label value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hit => "hit",
+            Self::Miss => "miss",
+            Self::Joined => "joined",
+            Self::Bypass => "bypass",
+            Self::Recheck => "recheck",
+        }
+    }
+}
+
+/// Where a `tools/call`'s time went (kn-dev spec p8/37 R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Waiting for the catalog's parts.
+    Catalog,
+    /// Waiting for the platform's other answers.
+    Platform,
+    /// The rest: checks and the answer's own making.
+    Render,
+}
+
+impl Phase {
+    /// Every phase.
+    pub const ALL: [Self; 3] = [Self::Catalog, Self::Platform, Self::Render];
+
+    /// The label value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Catalog => "catalog",
+            Self::Platform => "platform",
+            Self::Render => "render",
+        }
+    }
+}
+
+/// How a `view_open` ended (kn-dev spec p8/37 R24).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewOpenOutcome {
+    /// The core asked for nothing more.
+    Complete,
+    /// A bound stopped it.
+    Partial,
+    /// The input was refused.
+    Refused,
+    /// The core did not run, or the platform did not answer the catalog.
+    Failed,
+}
+
+impl ViewOpenOutcome {
+    /// Every outcome.
+    pub const ALL: [Self; 4] = [Self::Complete, Self::Partial, Self::Refused, Self::Failed];
+
+    /// The label value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Partial => "partial",
+            Self::Refused => "refused",
+            Self::Failed => "failed",
         }
     }
 }
@@ -243,6 +354,21 @@ pub struct Metrics {
     view_requests: Counter<u64>,
     saved_views: Counter<u64>,
     in_flight: Gauge<u64>,
+    phases: Histogram<f64>,
+    cache: Counter<u64>,
+    cache_bytes: Gauge<u64>,
+    view_opens: Counter<u64>,
+    /// The counts of an attempt that may be decided again ([`Metrics::attempt`]).
+    held: Option<Arc<Mutex<Vec<Count>>>>,
+}
+
+/// One count of a tool call's decision, held until the decision stands.
+#[derive(Clone, Copy, Debug)]
+enum Count {
+    ToolCall(&'static str, ToolOutcome, Duration),
+    ViewRequest(ViewRequestOutcome),
+    SavedView(SavedViewOutcome),
+    ViewOpen(ViewOpenOutcome),
 }
 
 impl Metrics {
@@ -285,6 +411,24 @@ impl Metrics {
                     "MCP requests holding a slot in this process (kn-dev spec p8/21 R12).",
                 )
                 .build(),
+            phases: meter
+                .f64_histogram("kn.mcp.call_phase.duration")
+                .with_unit("s")
+                .with_description("MCP tool call time by phase (kn-dev spec p8/37 R24).")
+                .build(),
+            cache: meter
+                .u64_counter("kn.mcp.catalog_cache")
+                .with_description("Catalog parts by how they were got (kn-dev spec p8/37 R24).")
+                .build(),
+            cache_bytes: meter
+                .u64_gauge("kn.mcp.catalog_cache.bytes")
+                .with_description("Bytes the catalog cache holds (kn-dev spec p8/37 R24).")
+                .build(),
+            view_opens: meter
+                .u64_counter("kn.mcp.view_opens")
+                .with_description("view_open calls by outcome (kn-dev spec p8/37 R24).")
+                .build(),
+            held: None,
         }
     }
 
@@ -296,6 +440,9 @@ impl Metrics {
 
     /// One call of `tool` (a name of the catalog) ended as `outcome` after `elapsed`.
     pub fn tool_call(&self, tool: &'static str, outcome: ToolOutcome, elapsed: Duration) {
+        if self.hold(Count::ToolCall(tool, outcome, elapsed)) {
+            return;
+        }
         self.tool_calls.add(1, &tool_labels(tool, outcome));
         self.tool_duration
             .record(elapsed.as_secs_f64(), &[KeyValue::new("tool", tool)]);
@@ -303,6 +450,71 @@ impl Metrics {
 }
 
 impl Metrics {
+    /// These instruments holding a decision's counts until [`Metrics::commit`]: a refusal that is
+    /// decided again (kn-dev spec p8/37 R10) is counted once, as it ended.
+    #[must_use]
+    pub fn attempt(&self) -> Self {
+        Self {
+            held: Some(Arc::default()),
+            ..self.clone()
+        }
+    }
+
+    /// Counts what an [`Metrics::attempt`] held.
+    pub fn commit(self) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        let counts = std::mem::take(&mut *held.lock().unwrap_or_else(PoisonError::into_inner));
+        let direct = Self {
+            held: None,
+            ..self.clone()
+        };
+        for count in counts {
+            match count {
+                Count::ToolCall(tool, outcome, elapsed) => direct.tool_call(tool, outcome, elapsed),
+                Count::ViewRequest(outcome) => direct.view_request(outcome),
+                Count::SavedView(outcome) => direct.saved_view(outcome),
+                Count::ViewOpen(outcome) => direct.view_open(outcome),
+            }
+        }
+    }
+
+    fn hold(&self, count: Count) -> bool {
+        let Some(held) = &self.held else {
+            return false;
+        };
+        held.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(count);
+        true
+    }
+
+    /// `elapsed` of one tool call went to `phase` (kn-dev spec p8/37 R24).
+    pub fn call_phase(&self, phase: Phase, elapsed: Duration) {
+        self.phases
+            .record(elapsed.as_secs_f64(), &phase_labels(phase));
+    }
+
+    /// One part of the catalog was got as `outcome` (kn-dev spec p8/37 R24).
+    pub fn catalog_cache(&self, part: CatalogPart, outcome: CacheOutcome) {
+        self.cache.add(1, &cache_labels(part, outcome));
+    }
+
+    /// The bytes the catalog cache holds now (kn-dev spec p8/37 R24); no label.
+    pub fn catalog_cache_bytes(&self, bytes: usize) {
+        self.cache_bytes
+            .record(u64::try_from(bytes).unwrap_or(u64::MAX), &[]);
+    }
+
+    /// One `view_open` ended as `outcome` (kn-dev spec p8/37 R24).
+    pub fn view_open(&self, outcome: ViewOpenOutcome) {
+        if self.hold(Count::ViewOpen(outcome)) {
+            return;
+        }
+        self.view_opens.add(1, &view_open_labels(outcome));
+    }
+
     /// One read of `part` of the catalog, answered (`ok`) or not (`error`).
     pub fn catalog_read(&self, part: CatalogPart, ok: bool) {
         self.catalog_reads.add(1, &catalog_labels(part, ok));
@@ -310,6 +522,9 @@ impl Metrics {
 
     /// One relay decision of `view_request` (kn-dev spec p8/08 R17).
     pub fn view_request(&self, outcome: ViewRequestOutcome) {
+        if self.hold(Count::ViewRequest(outcome)) {
+            return;
+        }
         self.view_requests.add(1, &view_request_labels(outcome));
     }
 
@@ -321,8 +536,29 @@ impl Metrics {
 
     /// One answer of a saved view or a record page (kn-dev spec p8/10 R13).
     pub fn saved_view(&self, outcome: SavedViewOutcome) {
+        if self.hold(Count::SavedView(outcome)) {
+            return;
+        }
         self.saved_views.add(1, &saved_view_labels(outcome));
     }
+}
+
+/// The labels of `kn_mcp_call_phase_duration_seconds`.
+pub fn phase_labels(phase: Phase) -> [KeyValue; 1] {
+    [KeyValue::new("phase", phase.label())]
+}
+
+/// The labels of `kn_mcp_catalog_cache_total`.
+pub fn cache_labels(part: CatalogPart, outcome: CacheOutcome) -> [KeyValue; 2] {
+    [
+        KeyValue::new("part", part.label()),
+        KeyValue::new("outcome", outcome.label()),
+    ]
+}
+
+/// The labels of `kn_mcp_view_opens_total`.
+pub fn view_open_labels(outcome: ViewOpenOutcome) -> [KeyValue; 1] {
+    [KeyValue::new("outcome", outcome.label())]
 }
 
 /// The labels of `kn_mcp_catalog_reads_total`.
@@ -416,10 +652,20 @@ mod tests {
         assert_eq!(
             parts,
             [
-                "part=definitions/ok",
-                "part=definitions/error",
+                "part=index/ok",
+                "part=index/error",
                 "part=permissions/ok",
                 "part=permissions/error",
+                "part=definition/ok",
+                "part=definition/error",
+                "part=summary/ok",
+                "part=summary/error",
+                "part=me/ok",
+                "part=me/error",
+                "part=flows/ok",
+                "part=flows/error",
+                "part=actions/ok",
+                "part=actions/error",
                 "part=config-types/ok",
                 "part=config-types/error",
                 "part=components/ok",
@@ -467,6 +713,45 @@ mod tests {
         );
         let tool = tool_labels(crate::components::DESCRIBE_VIEW_COMPONENTS, ToolOutcome::Ok);
         assert_eq!(tool[0].value.as_str(), "describe_view_components");
+    }
+
+    /// Kn-dev spec p8/37 R24: the phases, the cache's parts and outcomes and `view_open`'s
+    /// outcomes are closed lists; no tenant, user, collection or token is a label.
+    #[test]
+    fn fast_path_labels_are_closed() {
+        let phases: Vec<&str> = Phase::ALL.iter().map(|phase| phase.label()).collect();
+        assert_eq!(phases, ["catalog", "platform", "render"]);
+        let outcomes: Vec<&str> = CacheOutcome::ALL.iter().map(|one| one.label()).collect();
+        assert_eq!(outcomes, ["hit", "miss", "joined", "bypass", "recheck"]);
+        let opens: Vec<&str> = ViewOpenOutcome::ALL.iter().map(|one| one.label()).collect();
+        assert_eq!(opens, ["complete", "partial", "refused", "failed"]);
+        let keys = |labels: &[KeyValue]| -> Vec<String> {
+            labels.iter().map(|kv| kv.key.to_string()).collect()
+        };
+        assert_eq!(keys(&phase_labels(Phase::Render)), ["phase"]);
+        assert_eq!(
+            keys(&view_open_labels(ViewOpenOutcome::Partial)),
+            ["outcome"]
+        );
+        let held = crate::parts::PartKey::Definition("acme-secret".to_owned()).label();
+        let labels = cache_labels(held, CacheOutcome::Hit);
+        assert_eq!(keys(&labels), ["part", "outcome"]);
+        assert_eq!(labels[0].value.as_str(), "definition");
+    }
+
+    /// Kn-dev spec p8/37 R10: an attempt that is dropped counts nothing; a committed one counts
+    /// what it held.
+    #[test]
+    fn an_attempt_counts_once_it_is_committed() {
+        let metrics = Metrics::global();
+        let attempt = metrics.attempt();
+        attempt.tool_call("list_records", ToolOutcome::ToolError, Duration::ZERO);
+        attempt.view_request(ViewRequestOutcome::NotInCatalog);
+        let held = attempt.held.clone().unwrap_or_default();
+        assert_eq!(held.lock().map_or(0, |held| held.len()), 2);
+        attempt.commit();
+        assert_eq!(held.lock().map_or(9, |held| held.len()), 0);
+        assert!(!metrics.hold(Count::SavedView(SavedViewOutcome::Shown)));
     }
 
     /// Kn-dev spec p8/21 R12: the two shed outcomes join the closed `outcome` list; the request's

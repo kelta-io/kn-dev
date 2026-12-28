@@ -3,10 +3,10 @@
 //! schema each undeclared member meets, kn-dev spec p8/18 R5) `x-kn-icon` (kn-dev spec p8/14 R5) and `x-kn-value-format` (p8/14 R16: a value format's
 //! members fit its kind, [`crate::value_format`]).
 
-use regex::Regex;
 use serde_json::Value;
 
 use crate::child;
+use crate::pattern::Patterns;
 
 /// One mismatch.
 pub(crate) struct Mismatch {
@@ -41,6 +41,7 @@ pub(crate) fn admits_type(schema: &Value, value: &Value) -> bool {
 /// Every mismatch of `value`, deepest pointer first found. `skip` lets a caller take over at a
 /// position: it gets the subschema and the value, and returns true when it has dealt with them.
 pub(crate) fn check(
+    patterns: &Patterns,
     schema: &Value,
     value: &Value,
     pointer: &str,
@@ -74,7 +75,7 @@ pub(crate) fn check(
         });
     }
     match value {
-        Value::String(text) => string(schema, text, pointer, out),
+        Value::String(text) => string(patterns, schema, text, pointer, out),
         Value::Number(_) => number(schema, value, pointer, out),
         Value::Array(items) => {
             if let Some(most) = schema.get("maxItems").and_then(Value::as_u64)
@@ -87,7 +88,7 @@ pub(crate) fn check(
             }
             if let Some(item) = schema.get("items") {
                 for (index, entry) in items.iter().enumerate() {
-                    check(item, entry, &format!("{pointer}/{index}"), skip, out);
+                    check(patterns, item, entry, &format!("{pointer}/{index}"), skip, out);
                 }
             }
         }
@@ -121,7 +122,7 @@ pub(crate) fn check(
             let rest = additional.filter(|rest| rest.is_object());
             for (name, entry) in members {
                 match properties.and_then(|known| known.get(name)).or(rest) {
-                    Some(sub) => check(sub, entry, &child(pointer, name), skip, out),
+                    Some(sub) => check(patterns, sub, entry, &child(pointer, name), skip, out),
                     None if closed => out.push(Mismatch {
                         pointer: child(pointer, name),
                         message: "The member is not declared".into(),
@@ -134,7 +135,7 @@ pub(crate) fn check(
     }
 }
 
-fn string(schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
+fn string(patterns: &Patterns, schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
     let length = text.chars().count() as u64;
     let short = schema
         .get("minLength")
@@ -151,7 +152,7 @@ fn string(schema: &Value, text: &str, pointer: &str, out: &mut Vec<Mismatch>) {
         });
     }
     if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
-        && !Regex::new(pattern).is_ok_and(|regex| regex.is_match(text))
+        && !patterns.matches(pattern, text)
     {
         out.push(Mismatch {
             pointer: pointer.to_owned(),
@@ -182,5 +183,28 @@ fn number(schema: &Value, value: &Value, pointer: &str, out: &mut Vec<Mismatch>)
             pointer: pointer.to_owned(),
             message: "The number is out of range".into(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Kn-dev spec p8/37 R17b: a pattern the UI core will not run is refused when the view is
+    /// checked: both use the one bounded store.
+    #[test]
+    fn the_pattern_bound_is_the_cores() {
+        let core = include_str!("../../../../kn-ui-core/crates/kn-ui-core/src/values.rs");
+        assert!(core.contains("use core_views::pattern::{Patterns, bounded_regex};"));
+        let patterns = Patterns::default();
+        let problems = |pattern: &str, value: &str| {
+            let mut out = Vec::new();
+            string(&patterns, &json!({"pattern": pattern}), value, "", &mut out);
+            out.len()
+        };
+        assert_eq!(problems(r"^\w{3}$", "abc"), 0);
+        assert_eq!(problems(r"^\w{1000}$", &"a".repeat(1000)), 1);
     }
 }
