@@ -31,6 +31,7 @@ import {
   type Client,
   type Resource,
 } from './api';
+import { storedId, wire } from '../../support/wire';
 import { registerSecret } from './run-secrets';
 import { expect } from './test';
 
@@ -619,7 +620,7 @@ export async function createPoller(
   const app = resourceOf(created);
   const secretUrl = reach(`${issuer}/connected-app-secrets`, issuer);
   const minted = await callUrl(request, owner, 'POST', secretUrl, {
-    data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: app.id } } } },
+    data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', app.id) } } } },
   });
   expect(minted.status, `mint the app's secret: ${show(minted)}`).toBe(201);
   const value = registerSecret(String(resourceOf(minted).attributes.secret));
@@ -634,7 +635,7 @@ export async function createPoller(
     15_000,
   );
   expect(typeof resourceOf(principal).attributes.principalId, `the app's principal: ${show(principal)}`).toBe('string');
-  const principalId = String(resourceOf(principal).attributes.principalId);
+  const principalId = wire('usr', String(resourceOf(principal).attributes.principalId));
   return { app, principalId, client: { label, base: owner.base, token } };
 }
 
