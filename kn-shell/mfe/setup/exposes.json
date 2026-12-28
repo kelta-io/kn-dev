@@ -415,5 +415,10 @@
     "kind": "block",
     "entry": "src/blocks/documents/index.ts",
     "export": "documentTemplateEditorBlock"
+  },
+  "kn.document-template-new": {
+    "kind": "block",
+    "entry": "src/blocks/documents/index.ts",
+    "export": "documentTemplateNewBlock"
   }
 }

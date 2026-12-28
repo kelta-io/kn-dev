@@ -1,4 +1,5 @@
-// The document template editor's setup block (kn-dev spec p6/12 C32, C33).
+// The document template setup blocks: the editor (kn-dev spec p6/12 C32, C33) and the New page's
+// form (spec p6/17 R36).
 import type { SetupDescriptor } from './types.ts';
 
 const part = (id: string, description: string) => ({ id, description });
@@ -80,5 +81,56 @@ export const documentTemplateEditorDescriptor: SetupDescriptor = {
     ],
     notes:
       'Nothing needs dragging (WCAG 2.2 SC 2.5.7): blocks move with Move up and Move down buttons. Every control is labelled; problems are announced at their blocks; the page count is in a polite live region.',
+  },
+};
+
+/** `kn.document-template-new`: a new template from a name, a collection and a key. */
+export const documentTemplateNewDescriptor: SetupDescriptor = {
+  authorPermission: 'CUSTOMIZE_APPLICATION',
+  key: 'kn.document-template-new',
+  displayName: 'New document template',
+  description:
+    'Asks for a name, a collection and a key made from the name, creates an inactive document template whose body is one paragraph holding the name, and opens its editor. Shows each refusal at its field.',
+  category: 'setup',
+  icon: 'file',
+  version: '1.0.0',
+  placements: ['view'],
+  codeExport: null,
+  propsSchema: {
+    type: 'object',
+    properties: {
+      editRoute: {
+        type: 'string',
+        title: 'Edit route',
+        description: "The editor's route (`{id}`), opened after the create.",
+        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        'x-kn-order': 0,
+      },
+      listRoute: {
+        type: 'string',
+        title: 'Template list route',
+        description: 'Opened by Cancel.',
+        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        'x-kn-order': 1,
+      },
+    },
+    required: ['editRoute'],
+    additionalProperties: false,
+  },
+  events: [],
+  slots: [],
+  testIds: {
+    root: 'document-new',
+    parts: [
+      part('document-new-name', "The template's name."),
+      part('document-new-collection', 'The collection whose records it prints.'),
+      part('document-new-key', 'The key, made from the name until it is typed.'),
+      part('document-new-create', 'Creates the template; disabled until every field has a value.'),
+    ],
+  },
+  a11y: {
+    pattern: 'none',
+    keyboard: [{ keys: 'Enter', action: 'In a text field: creates the template.' }],
+    notes: 'Every control is labelled; a refusal is announced at its field.',
   },
 };

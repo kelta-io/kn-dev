@@ -6868,6 +6868,7 @@
   docs: []
   tests:
     - "kn-dev:acceptance/automation/tests/documents.spec.ts"
+    - "kn-dev:acceptance/automation/tests/document-template-new.spec.ts"
   notes: |
     planned: slice p6/12
 

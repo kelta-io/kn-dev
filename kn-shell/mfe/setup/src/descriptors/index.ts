@@ -36,7 +36,7 @@ import {
   credentialsTestDescriptor,
   platformCredentialsDescriptor,
 } from './credentials.ts';
-import { documentTemplateEditorDescriptor } from './documents.ts';
+import { documentTemplateEditorDescriptor, documentTemplateNewDescriptor } from './documents.ts';
 import { fieldsDisplayDescriptor } from './fields-display.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import { globalPicklistsValuesDescriptor } from './global-picklists-values.ts';
@@ -165,6 +165,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   jobRunsDescriptor,
   // Spec p6/12: the document template editor.
   documentTemplateEditorDescriptor,
+  documentTemplateNewDescriptor,
   // Spec p4/09: the modules pages.
   moduleVersionsDescriptor,
   modulePlanDescriptor,
