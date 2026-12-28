@@ -644,7 +644,7 @@ test.describe('P4.06 module routes through the edge', forSlice('p4/06'), () => {
           headers: {
             Origin: origin,
             'Access-Control-Request-Method': 'PATCH',
-            'Access-Control-Request-Headers': 'authorization, content-type',
+            'Access-Control-Request-Headers': 'authorization, content-type, idempotency-key',
           },
         };
         for (const id of [install.moduleId, moduleId('acc-none')]) {
