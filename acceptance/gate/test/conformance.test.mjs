@@ -336,7 +336,7 @@ esac`);
     test("the target files record the pinned versions' reports: kn-alerting 47 passes and 20 skips, kn-billing 53 and 14, kn-support 43 and 21, kn-campaigns 41 and 26", () => {
       for (const [target, version, passed, skipped] of [
         ["kn-alerting", "0.3.0", 47, 20],
-        ["kn-billing", "0.6.0", 53, 14],
+        ["kn-billing", "0.6.2", 53, 14],
         ["kn-support", "0.4.0", 43, 21],
         ["kn-campaigns", "0.1.1", 41, 26],
       ]) {

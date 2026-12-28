@@ -320,7 +320,7 @@ export async function ensureInstalled(request: APIRequestContext, client: Client
   const existing = await mcpInstallId(request, client);
   if (existing !== null) {
     await setEnabled(request, client, existing, true);
-    await listEveryName(request, client, existing, false);
+    await listEveryName(request, client, existing);
     return existing;
   }
   const versionId = await mcpVersionId(request, client);
@@ -337,23 +337,31 @@ export async function ensureInstalled(request: APIRequestContext, client: Client
   expect(applied.status, show(applied)).toBe(201);
   const installId = await mcpInstallId(request, client);
   expect(installId, 'kn-mcp is installed').not.toBeNull();
-  await listEveryName(request, client, installId as string, true);
+  await listEveryName(request, client, installId as string);
   return installId as string;
 }
 
+/** The first kn-mcp version with the compact collection schema setting (spec p8/37 R23, C5). */
+const COMPACT_COLLECTIONS_VERSION = '1.32.0';
+
 /**
- * Kn-dev spec p8/37 R23: `tools/list` names collections only up to `max-listed-collection-names`; a
- * shared test tenant may have more, so the suites that read the enums ask for all of them. An
- * install not yet upgraded has no such setting: with `known` false its refusal is accepted.
+ * Kn-dev spec p8/37 R23: suites that inspect collection enums ask for all names, even when an
+ * earlier cumulative gate is testing a later distribution. Check the installed version because
+ * older versions do not support this setting.
  */
-async function listEveryName(request: APIRequestContext, client: Client, installId: string, known: boolean): Promise<void> {
-  if (!sliceBuilt('p8/37')) return;
-  const settings = await settingsOf(request, client, installId);
+async function listEveryName(request: APIRequestContext, client: Client, installId: string): Promise<void> {
+  const read = await call(request, client, 'GET', `/api/tenant-modules/${installId}`);
+  expect(read.status, show(read)).toBe(200);
+  const install = resourceOf(read);
+  const settings = isRecord(install.attributes.settings) ? install.attributes.settings : {};
   if (settings['max-listed-collection-names'] === 2000) return;
-  const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {
-    data: { type: 'tenant-modules', id: installId, attributes: { settings: { ...settings, 'max-listed-collection-names': 2000 } } },
-  });
-  if (known) expect(patched.status, show(patched)).toBe(200);
+  const linkage = install.relationships?.moduleVersion?.data;
+  const versionId = isRecord(linkage) ? String(linkage.id) : '';
+  expect(versionId, 'the installed kn-mcp module version').not.toBe('');
+  const version = await call(request, client, 'GET', `/api/module-versions/${versionId}`);
+  expect(version.status, show(version)).toBe(200);
+  if (compareVersions(String(resourceOf(version).attributes.version), COMPACT_COLLECTIONS_VERSION) < 0) return;
+  await setSettings(request, client, installId, { ...settings, 'max-listed-collection-names': 2000 });
 }
 
 /** Compares two `x.y.z` versions numerically. */
@@ -385,7 +393,7 @@ export async function ensureLatest(request: APIRequestContext, client: Client): 
   expect(read.status, show(read)).toBe(200);
   const linkage = resourceOf(read).relationships?.moduleVersion?.data;
   if (isRecord(linkage) && linkage.id === target) {
-    await listEveryName(request, client, installId, true);
+    await listEveryName(request, client, installId);
     return installId;
   }
   const body = (type: string, extra: Record<string, unknown>): unknown => ({
@@ -408,7 +416,7 @@ export async function ensureLatest(request: APIRequestContext, client: Client): 
     body('tenant-module-applies', { planDigest: resourceOf(plan).id, allowDestructive: false }),
   );
   expect([200, 201], show(applied)).toContain(applied.status);
-  await listEveryName(request, client, installId, true);
+  await listEveryName(request, client, installId);
   return installId;
 }
 
