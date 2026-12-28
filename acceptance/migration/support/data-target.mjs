@@ -204,12 +204,13 @@ export class Tenant {
   }
 
   async suspend() {
-    // An operator suspends a tenant that has gone quiet.
+    // An operator suspends a tenant that has gone quiet. A reindex job whose batch was cut off
+    // keeps its lease (`search.reindex.lease-seconds`, 120), so the wait is longer than that.
     let busy;
     await eventually(() => 'the tenant is quiet: ' + JSON.stringify(busy), async () => {
       busy = await this.busy();
       return !Object.keys(busy).length;
-    });
+    }, 180);
     assert.equal((await this.status('SUSPENDED')).status, 200);
     await eventually('the status is published', async () => !(await this.count('outbox')));
   }
