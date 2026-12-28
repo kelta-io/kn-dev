@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ComponentDescriptor } from '@kn/protocol';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buttonDescriptor as currentButton } from '../packages/ui/src/descriptors/button.ts';
 import { checkAgainstLatestTag } from './catalog-versions.ts';
+
+// Each case runs dozens of `git` processes; a busy CI runner needs more than the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 /** The fixture's button: these histories fix its version, whatever the current one is. */
 const buttonDescriptor: ComponentDescriptor = { ...currentButton, version: '1.0.0' };
