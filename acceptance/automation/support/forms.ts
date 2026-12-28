@@ -84,3 +84,11 @@ export function formPdf(options: FormPdfOptions = {}): string {
   pdf += `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
   return Buffer.from(pdf, 'latin1').toString('base64');
 }
+
+export const FORM_DOCUMENTS = '/api/form-documents';
+export const FORM_REVIEWS = '/api/form-reviews';
+
+/** A box on the first page, `y` points from its top. */
+export function at(y: number, page = 1): Record<string, number> {
+  return { page, x: 180, y, width: 240, height: 18 };
+}

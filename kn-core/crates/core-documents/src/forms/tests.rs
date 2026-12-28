@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::content::{Content, Frozen, Signed, blank_items, frozen_items, preview_items, write_body};
 use super::pattern::Pattern;
-use super::values::{self, Filled, Found, Snapshot, reasons};
+use super::values::{self, Filled, Found, Snapshot, Source, reasons};
 use super::*;
 
 /// People, their user and their salary; employments of a person; elections, which a form writes.
@@ -150,7 +150,10 @@ fn a_valid_template_has_no_problems() {
 #[test]
 fn places() {
     let outside = |place: Value| run(&template(json!([with(text("a"), json!({"place": place}))])));
-    assert_eq!(outside(json!({"page": 2, "x": 0, "y": 0, "width": 612, "height": 792})), []);
+    assert_eq!(
+        outside(json!({"page": 2, "x": 0, "y": 0, "width": 612, "height": 792})),
+        []
+    );
     for place in [
         json!({"page": 3, "x": 0, "y": 0, "width": 1, "height": 1}),
         json!({"page": 1, "x": 600, "y": 0, "width": 13, "height": 1}),
@@ -161,13 +164,19 @@ fn places() {
     }
     let comb = json!({"page": 1, "x": 0, "y": 0, "width": 90, "height": 9, "border": "comb"});
     assert_eq!(
-        run(&template(json!([with(text("a"), json!({"place": comb, "maxLength": 9}))]))),
+        run(&template(json!([with(
+            text("a"),
+            json!({"place": comb, "maxLength": 9})
+        )]))),
         []
     );
     let far = json!({"page": 9, "x": 0, "y": 0, "width": 1, "height": 1});
     let mut option = choice("c");
     option["options"][1]["place"] = far.clone();
-    assert_eq!(one(&template(json!([option]))), at("fields/0/options/1/place", PLACE_INVALID));
+    assert_eq!(
+        one(&template(json!([option]))),
+        at("fields/0/options/1/place", PLACE_INVALID)
+    );
     let signature = json!({"statement": "Yes.", "place": far, "datePlace": far});
     assert_eq!(
         run(&set(template(json!([text("a")])), "signature", signature)),
@@ -182,7 +191,10 @@ fn places() {
 fn options() {
     let mut twice = choice("c");
     twice["options"][1]["value"] = json!("single");
-    assert_eq!(one(&template(json!([twice]))), at("fields/0/options/1/value", FIELD_DUPLICATE));
+    assert_eq!(
+        one(&template(json!([twice]))),
+        at("fields/0/options/1/value", FIELD_DUPLICATE)
+    );
     let mut single = choice("c");
     single["options"].as_array_mut().unwrap().pop();
     assert_eq!(run(&template(json!([single]))).len(), 1);
@@ -390,7 +402,10 @@ fn a_pin_knows_what_is_protected_and_the_currency() {
         ("people", "taxNumber"),
         ("elections", "status"),
     ] {
-        assert!(used.contains(&(collection.to_owned(), field.to_owned())), "{collection}.{field}");
+        assert!(
+            used.contains(&(collection.to_owned(), field.to_owned())),
+            "{collection}.{field}"
+        );
     }
 }
 
@@ -410,8 +425,25 @@ fn patterns_are_rfc_9485() {
     assert!(matches("a&&b", "a&&b") && matches("#x y", "#x y"));
     assert!(!matches(".", "\n"));
     for bad in [
-        r"\d", r"\w+", "^a", "a$", "(?i)a", "a*?", "a++", "[", "[]", "a{", "a{,2}", "*a", "(a", "a)", r"\p{Greek}",
-        "[a--b]", "[[a]]", r"\", "(a{1000}){1000}",
+        r"\d",
+        r"\w+",
+        "^a",
+        "a$",
+        "(?i)a",
+        "a*?",
+        "a++",
+        "[",
+        "[]",
+        "a{",
+        "a{,2}",
+        "*a",
+        "(a",
+        "a)",
+        r"\p{Greek}",
+        "[a--b]",
+        "[[a]]",
+        r"\",
+        "(a{1000}){1000}",
     ] {
         assert!(Pattern::parse(bad).is_err(), "{bad}");
     }
@@ -443,7 +475,10 @@ fn answers_have_their_type_and_limits() {
     assert_eq!(answer("extra", json!({"amount": "5"})), Ok(euros("5.00")));
     assert_eq!(answer("extra", euros("-1")), Err(reasons::RANGE));
     assert_eq!(answer("extra", euros("1.005")), Err(reasons::RANGE));
-    assert_eq!(answer("extra", json!({"amount": "1", "currency": "USD"})), Err(reasons::TYPE));
+    assert_eq!(
+        answer("extra", json!({"amount": "1", "currency": "USD"})),
+        Err(reasons::TYPE)
+    );
     let field = |more: Value| -> FormField {
         let base = json!({"name": "f", "label": "F", "place": place()});
         serde_json::from_value(with(base, more)).unwrap()
@@ -549,7 +584,10 @@ fn answers_lie_over_the_record() {
         values::served(number, &shown["taxNumber"]),
         json!({"source": "record", "present": true, "hint": "6789"})
     );
-    assert_eq!(values::served(number, &filled["taxNumber"]), json!({"source": "answer", "present": false}));
+    assert_eq!(
+        values::served(number, &filled["taxNumber"]),
+        json!({"source": "answer", "present": false})
+    );
     assert_eq!(
         values::served(form.field("fullName").unwrap(), &filled["fullName"]),
         json!({"source": "record", "value": "Ada"})
@@ -582,14 +620,20 @@ fn rules_judge_the_final_values() {
     };
     let amount = json!({"extra": {"amount": "10.00", "currency": "EUR"}});
     assert!(judged(json!({"path": "extra", "op": "gt", "value": 9}), amount.clone()));
-    assert!(judged(json!({"path": "extra", "op": "in", "value": ["10", 11]}), amount));
+    assert!(judged(
+        json!({"path": "extra", "op": "in", "value": ["10", 11]}),
+        amount
+    ));
     assert!(judged(json!({"path": "exempt", "op": "eq", "value": false}), json!({})));
     assert!(judged(
         json!({"path": "status", "op": "ne", "value": "single"}),
         json!({"status": "joint"})
     ));
     // A blank value fails every comparison but `isNull`.
-    assert!(!judged(json!({"path": "status", "op": "ne", "value": "single"}), json!({})));
+    assert!(!judged(
+        json!({"path": "status", "op": "ne", "value": "single"}),
+        json!({})
+    ));
 }
 
 // ---- The content -----------------------------------------------------------------------------
@@ -619,6 +663,7 @@ fn frozen(salt: &str) -> Frozen {
             json!({"type": "currency", "value": "5.00", "currency": "EUR"}),
         )]
         .into(),
+        sources: [("status".to_owned(), Source::Answer)].into(),
         paths: [(
             "id".to_owned(),
             json!({"reference": {"type": "employment", "id": "emp_1"}}),
@@ -667,7 +712,8 @@ fn items_draw_exactly_the_content() {
     for text in [&signed, &preview, &blank_items(&form)] {
         // `form-render.v1`: every member, on every item.
         for item in items(text.clone()) {
-            let names: Vec<&String> = item.as_object().unwrap().keys().collect();
+            let mut names: Vec<&String> = item.as_object().unwrap().keys().collect();
+            names.sort();
             assert_eq!(names, ["align", "cells", "content", "field", "lines", "place"]);
         }
     }
@@ -698,7 +744,10 @@ fn items_draw_exactly_the_content() {
 fn a_write_takes_the_frozen_values() {
     let form = form();
     let (attributes, relationships) = write_body(&form.writes[0], &frozen("YQ"), "2027-01-11T10:00:00Z");
-    assert_eq!(relationships["employment"], json!({"data": {"type": "employment", "id": "emp_1"}}));
+    assert_eq!(
+        relationships["employment"],
+        json!({"data": {"type": "employment", "id": "emp_1"}})
+    );
     assert_eq!(attributes["status"], "joint");
     assert_eq!(attributes["signedAt"], "2027-01-11T10:00:00Z");
     assert_eq!(attributes["form"], "fdo_1");

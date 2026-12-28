@@ -170,7 +170,7 @@
       "title": "clientId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 22,
+      "x-kn-order": 23,
       "x-kn-unique": true
     },
     "clientType": {
@@ -255,7 +255,7 @@
       "title": "principalId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 23
+      "x-kn-order": 24
     },
     "rateLimitPerMinute": {
       "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
@@ -265,7 +265,7 @@
       "type": "integer",
       "x-kn-access": true,
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 21
+      "x-kn-order": 22
     },
     "realtime": {
       "default": false,
@@ -348,6 +348,15 @@
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 11
+    },
+    "signsDocuments": {
+      "default": false,
+      "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.",
+      "title": "signsDocuments",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 21
     },
     "signupProfile": {
       "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.",

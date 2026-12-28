@@ -1138,7 +1138,9 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http | Origin::Export | Origin::Atomic | Origin::Forms => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Http | Origin::Export | Origin::Atomic | Origin::Forms => {
+                projection.opening(keys.map(AsRef::as_ref), tenant)
+            }
             Origin::Tool(_) | Origin::Bulk(_) | Origin::Calculation(_) | Origin::Documents | Origin::Composed(_) => {
                 projection.withholding()
             }
@@ -1262,7 +1264,9 @@ async fn admit<G: Gate>(
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
         Origin::Bulk(_) | Origin::Calculation(_) => Borrow::Bulk,
         Origin::Atomic => Borrow::Group,
-        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Forms | Origin::Composed(_) | Origin::Export => Borrow::None,
+        Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Forms | Origin::Composed(_) | Origin::Export => {
+            Borrow::None
+        }
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's

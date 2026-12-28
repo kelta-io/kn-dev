@@ -398,6 +398,14 @@ Templates and assets); a field a template uses cannot be deleted (the `fields` d
 `document-assets` is `listOmit: ["content"]`: a list and a `_history` list leave the image out,
 a single read answers it (`CollectionSpec.listOmit`, core-api `records`).
 
+## Form templates (kn-dev spec p6/17)
+
+`form-templates` (table `form_template`, migration `0441`) is keyed by `key`, read with `VIEW_SETUP`, written with
+`CUSTOMIZE_APPLICATION`, `listOmit: ["source"]`. Its layout is kn-protocol's `documents/form-template.v1`. `runAs`, `writes`, `signer`,
+`permission` and `readPermission` are access attributes: `runAs` passes `RunAsCovered`, and a delegated caller's save is inactive
+(`DelegatedDraft`). The save check is `core_documents::forms::hook`, which also draws the blank form in the sandbox. Each version is in
+the item's history; a started form keeps the version it began with.
+
 ## Metrics (kn-dev spec p8/09)
 
 `metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`
@@ -738,6 +746,8 @@ item never holds a secret: kn-identity keeps each secret's verifier (`I/connecte
   `schemas/identity/connected-app-*.v1` and the combinations that cannot work (`PUBLIC_CLIENT_CREDENTIALS`,
   `REFRESH_NEEDS_CODE`, `REDIRECT_URIS`, `MACHINE_NEEDS_API`, `OIDC_SCOPE_NEEDS_CODE`,
   `PERMISSIONS_NEED_MACHINE`, `API_ACCESS_IMPLIED`), each `400` at its pointer.
+- `signsDocuments` (kn-dev spec p6/17 R18, default `false`) lets the app's sessions review and sign forms. It needs `firstParty`
+  (`400 SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY`), and turning it on widens the app, so it needs an `oidc` session.
 - `connected-app-session` (core-authz, stage 1a) refuses a user's create, a change of `clientType`,
   `grantTypes`, `redirectUris`, `scopes` or `permissions`, and `active: true` on an inactive app
   without an `oidc` session: `403 CONNECTED_APP_NEEDS_SESSION`, under an apply too, whatever

@@ -62,6 +62,10 @@ does) stops the purge where it is: `meta.blockers` names what blocks. Remove the
 the requester resumes it in a session with `status: PURGING`; the job checks again first. A
 blocked purge is never cancelled: part of it may be gone.
 
+A `keptDocument` blocker is a signed form document the template's `keepDays` still keeps (kn-dev spec
+p6/17 R33): `id` is the document, `keepUntil` the first day it may go.
+Nothing shortens it: resume on that day.
+
 ## What a purge erases and keeps
 
 In order, each step resumable from `phase` and `cursor`: the subtree's work (runs end with

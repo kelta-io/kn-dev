@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::values::{Filled, is_blank};
+use super::values::{Filled, Source, is_blank};
 use super::{FieldKind, Form, FormField, Place, Write};
 
 /// The signed content (R17). Its `Serialize` is only for the sealed columns and the digest.
@@ -64,6 +64,8 @@ pub struct Frozen {
     pub content: Content,
     /// Each field's typed value for the renderer, where it is not null.
     pub draw: BTreeMap<String, Value>,
+    /// Where each value came from.
+    pub sources: BTreeMap<String, Source>,
     /// Each record path the writes copy: `{"value": …}` or `{"reference": {type, id}}`.
     pub paths: BTreeMap<String, Value>,
     /// The signed PDF's name.
@@ -72,7 +74,9 @@ pub struct Frozen {
 
 impl std::fmt::Debug for Frozen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Frozen").field("content", &self.content).finish_non_exhaustive()
+        f.debug_struct("Frozen")
+            .field("content", &self.content)
+            .finish_non_exhaustive()
     }
 }
 
@@ -135,9 +139,10 @@ pub fn items(form: &Form, value: impl Fn(&FormField) -> (Value, Value), signed: 
     };
     items.push(item(None, &form.signature.place, signature));
     if let Some(place) = &form.signature.date_place {
-        let content = date.map_or(Value::Null, |date| {
-            json!({"type": "value", "value": {"type": "date", "value": date}, "format": null})
-        });
+        let content = date.map_or(
+            Value::Null,
+            |date| json!({"type": "value", "value": {"type": "date", "value": date}, "format": null}),
+        );
         items.push(item(None, place, content));
     }
     json!({"items": items}).to_string()

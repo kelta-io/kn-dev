@@ -21,6 +21,7 @@ needs that session, `403 CONNECTED_APP_NEEDS_SESSION` otherwise):
 | `requireDpop` | `true` for a native app: the code and every refresh are proved by a key held in the device's secure hardware (R2) |
 | `browserSessionBound` | `false` only with `requireDpop`: signing out of a browser does not end the app (R3) |
 | `refreshIdleTimeoutSeconds`, `refreshMaxAgeSeconds` | shorten the tenant's refresh limits for this app, never lengthen them (R5) |
+| `signsDocuments` | `true` (needs `firstParty`) to let the app's sessions review and sign form documents (section 10) |
 | `realtime` | `true` (needs `firstParty`) to open the realtime socket (R11) |
 | `rateLimitPerMinute` | a per-app budget; null defers to the setting `edge.rate-limit.app-per-minute` (R16) |
 
@@ -126,6 +127,30 @@ makes it.
 Changelog: none yet (contract major 2).
 
 Test: `app › deprecation › a deprecated fixture operation answers Deprecation, Sunset and Link`; kn-protocol `scripts/deprecations.test.mjs`.
+
+## 10. Fill and sign a form
+
+The contract is `openapi/core/form-documents.yaml` (spec p6/17). The app draws the form itself; core checks it, draws the PDF and keeps
+the evidence. Show the screens in this order:
+
+1. **Find the form.** `GET /api/form-documents?filter[signer]=me`, then `GET /api/form-documents/{id}?include=form` for its fields, rules and
+   values. A protected value arrives only as `{present, hint}`.
+2. **Offer the whole blank form**, instructions included: `GET /api/form-documents/{id}/blank`.
+3. **Fill.** `PATCH` the changed `answers` with `If-Match` from the last `ETag`. `null` brings the prefilled value back; an empty string
+   leaves the box blank. An answer never changes the record: offer that correction yourself.
+4. **Review.** `POST /api/form-reviews`. `422 FORM_INCOMPLETE` lists every problem by `meta.field`. On `201` keep the `challenge` in memory
+   only, and show the PDF of `GET /api/form-reviews/{id}/file`.
+5. **Sign.** Show the review's `statement` word for word **directly before** the signature, with nothing between them, then ask for the
+   name and the typed or drawn signature as the last entry. `POST /api/form-reviews/{id}/signature` with the `challenge`, the
+   `contentDigest` and `statementAccepted: true`. A lost answer is safe: send the same request again and get `200` with
+   `meta.replayed: true`.
+6. **Give the copy.** Fetch the signed PDF at `GET /api/documents/{id}/file` with the token and save it.
+
+`409 FORM_REVIEW_ENDED` means review again. `403 SIGNATURE_NOT_ALLOWED` means the app is not a `signsDocuments` app, or the session is not the
+person's own. Do not cache or log a review's PDF, its challenge or an answer.
+
+Test: `acceptance/automation/tests/form-documents.spec.ts` (the routes); the app allow-list is kn-core's
+`authz_it::form_documents::who_may_sign`.
 
 ## What an app must not do
 

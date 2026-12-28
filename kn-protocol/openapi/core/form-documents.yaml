@@ -686,7 +686,7 @@ components:
       required: true
       schema:
         type: string
-        format: uuid
+        pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
   schemas:
     start:
       type: object
@@ -940,7 +940,7 @@ components:
                 - required:
                     - definition
     value:
-      description: One field's value. `source` is `record` (prefilled), `answer` or `none`. A protected field has `present` and, when long enough, `hint`; never `value` (R13).
+      description: One field's value. `source` is `record` (prefilled), `answer` or `none`. A protected field has `present` (`false` for an answer that leaves the box blank) and, when long enough, `hint`; never `value` (R13).
       oneOf:
         - type: object
           additionalProperties: false
@@ -971,7 +971,7 @@ components:
                 - record
                 - answer
             present:
-              const: true
+              type: boolean
             hint:
               type: string
               minLength: 1

@@ -105,6 +105,9 @@ collections on write name: document-templates.key
 collections on write name: fields.collectionId
 collections on write name: fields.name
 collections on write name: fields.rollup
+collections on write name: form-templates.collection
+collections on write name: form-templates.key
+collections on write name: form-templates.writes
 collections on write name: lifecycles.collection
 collections on write name: lifecycles.name
 collections on write name: metrics.collection
@@ -204,6 +207,9 @@ collections on Delete: fields.name
 collections on Delete: fields.picklist
 collections on Delete: fields.referenceCollectionId
 collections on Delete: fields.rollup
+collections on Delete: form-templates.collection
+collections on Delete: form-templates.key
+collections on Delete: form-templates.writes
 collections on Delete: lifecycles.collection
 collections on Delete: lifecycles.field
 collections on Delete: lifecycles.name
@@ -599,6 +605,9 @@ setting-values on Delete: setting-values.profileId
 setting-values on Delete: setting-values.scope
 permissions on write name: document-templates.key
 permissions on write name: document-templates.permission
+permissions on write name: form-templates.key
+permissions on write name: form-templates.permission
+permissions on write name: form-templates.readPermission
 permissions on write name: lifecycles.name
 permissions on write name: lifecycles.transitions
 permissions on write name: permissions.name
@@ -609,6 +618,9 @@ permissions on write name: ui-views.name
 permissions on write name: ui-views.requiredPermission
 permissions on Delete: document-templates.key
 permissions on Delete: document-templates.permission
+permissions on Delete: form-templates.key
+permissions on Delete: form-templates.permission
+permissions on Delete: form-templates.readPermission
 permissions on Delete: lifecycles.name
 permissions on Delete: lifecycles.transitions
 permissions on Delete: permissions.name
@@ -1576,6 +1588,7 @@ connected-apps on AnyUpdate: connected-apps.requireDpop
 connected-apps on AnyUpdate: connected-apps.scopes
 connected-apps on AnyUpdate: connected-apps.selfSignup
 connected-apps on AnyUpdate: connected-apps.signInLinks
+connected-apps on AnyUpdate: connected-apps.signsDocuments
 connected-apps on AnyUpdate: connected-apps.signupProfile
 connected-apps on Delete: connected-apps.name
 oidc-providers on write credential: credentials.name
@@ -1707,6 +1720,18 @@ document-assets on Delete: document-templates.body
 document-assets on Delete: document-templates.footer
 document-assets on Delete: document-templates.header
 document-assets on Delete: document-templates.key
+form-templates on write collection: collections.name
+form-templates on write key: form-templates.key
+form-templates on write permission: permissions.name
+form-templates on write readPermission: permissions.name
+form-templates on write writes: collections.name
+form-templates on AnyUpdate: collections.name
+form-templates on AnyUpdate: form-templates.collection
+form-templates on AnyUpdate: form-templates.permission
+form-templates on AnyUpdate: form-templates.readPermission
+form-templates on AnyUpdate: form-templates.writes
+form-templates on AnyUpdate: permissions.name
+form-templates on Delete: form-templates.key
 metrics on write collection: collections.name
 metrics on write dimensions: collections.name
 metrics on write dimensions: fields.collectionId

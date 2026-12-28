@@ -25,7 +25,12 @@ pub(crate) struct Row {
     pub(crate) time_zone: String,
     pub(crate) page_count: i32,
     pub(crate) byte_size: i64,
-    pub(crate) sha256: String,
+    /// `None` for a form's: its digest is only in the sealed evidence (kn-dev spec p6/17 R31).
+    pub(crate) sha256: Option<String>,
+    /// The form document it was signed from (kn-dev spec p6/17 R26).
+    pub(crate) form: Option<Uuid>,
+    /// Microseconds since the epoch: nothing deletes it before (kn-dev spec p6/17 R33).
+    pub(crate) keep_until_micros: Option<i64>,
     pub(crate) viewer_pages: i32,
     pub(crate) warnings: Value,
     pub(crate) generated_by: Uuid,
@@ -44,6 +49,8 @@ macro_rules! columns {
     () => {
         "SELECT id, name, template, template_version, collection, record, locale, time_zone, page_count, \
          byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, stored_bytes, snapshot_id, snapshot_digest, \
+         (SELECT f.id FROM form_document f WHERE f.tenant_id = document.tenant_id AND f.document_id = document.id) AS form, \
+         (EXTRACT(EPOCH FROM keep_until) * 1000000)::bigint AS keep_until_micros, \
          (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint AS created_micros FROM document "
     };
 }
@@ -61,6 +68,8 @@ fn row_of(row: &sqlx::postgres::PgRow) -> Result<Row, sqlx::Error> {
         page_count: row.try_get("page_count")?,
         byte_size: row.try_get("byte_size")?,
         sha256: row.try_get("sha256")?,
+        form: row.try_get("form")?,
+        keep_until_micros: row.try_get("keep_until_micros")?,
         viewer_pages: row.try_get("viewer_pages")?,
         warnings: row.try_get("warnings")?,
         generated_by: row.try_get("generated_by")?,
@@ -126,7 +135,7 @@ pub(crate) async fn of_record(
 }
 
 /// One field a document used: its collection, its name at generation, and its `field` row.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct FieldUsed {
     pub(crate) collection: String,
     pub(crate) field: String,
@@ -176,9 +185,21 @@ pub(crate) async fn records_of(
     .await
 }
 
+/// The sealed PDF of the form document's document `id`, and the row it is sealed for (kn-dev spec
+/// p6/17 R31).
+pub(crate) async fn sealed(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<(Uuid, Vec<u8>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, sealed FROM document_content WHERE tenant_id = $1 AND document_id = $2 AND sealed IS NOT NULL",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(id)
+    .fetch_optional(tx.conn())
+    .await
+}
+
 /// The PDF of `id`.
 pub(crate) async fn content(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar("SELECT pdf FROM document_content WHERE tenant_id = $1 AND document_id = $2")
+    sqlx::query_scalar("SELECT pdf FROM document_content WHERE tenant_id = $1 AND document_id = $2 AND pdf IS NOT NULL")
         .bind(tx.tenant().as_uuid())
         .bind(id)
         .fetch_optional(tx.conn())
@@ -369,13 +390,20 @@ pub(crate) async fn record_node(
     qb.build_query_scalar().fetch_optional(tx.conn()).await
 }
 
+/// A document's bytes: in the clear, or a form's, sealed for the content row it names.
+#[derive(Clone, Copy)]
+pub(crate) enum Bytes<'a> {
+    Plain(&'a [u8]),
+    Sealed(Uuid, &'a [u8]),
+}
+
 /// A document to insert with its bytes, pages, fields and records (step 9).
 pub(crate) struct NewDocument<'a> {
     pub(crate) row: &'a Row,
     /// The source record's node at generation (kn-dev spec p9/06 R32).
     pub(crate) org_node: Uuid,
     pub(crate) idempotency_key: Option<&'a str>,
-    pub(crate) pdf: &'a [u8],
+    pub(crate) pdf: Bytes<'a>,
     pub(crate) pages: &'a [(i32, i32, i32, Vec<u8>)],
     pub(crate) fields: &'a [FieldUsed],
     pub(crate) records: &'a [(String, Uuid)],
@@ -388,8 +416,9 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     let inserted = sqlx::query(
         "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, time_zone, \
          page_count, byte_size, sha256, viewer_pages, warnings, generated_by, actor_via, generated_via, flow_run, \
-         idempotency_key, stored_bytes, created_by, updated_by, org_node_id, snapshot_id, snapshot_digest) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15, $21, $22, $23) \
+         idempotency_key, stored_bytes, created_by, updated_by, org_node_id, snapshot_id, snapshot_digest, kind, keep_until) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $15, $15, $21, $22, $23, $24, \
+         timestamptz 'epoch' + $25::bigint * interval '1 microsecond') \
          ON CONFLICT (tenant_id, generated_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
     )
     .bind(row.id)
@@ -415,17 +444,27 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &NewDocument<'_>) -> Resu
     .bind(new.org_node)
     .bind(row.snapshot.as_ref().map(|(id, _)| *id))
     .bind(row.snapshot.as_ref().map(|(_, digest)| digest.as_str()))
+    .bind(match new.pdf {
+        Bytes::Plain(_) => "generated",
+        Bytes::Sealed(..) => "form",
+    })
+    .bind(row.keep_until_micros)
     .execute(tx.conn())
     .await?
     .rows_affected();
     if inserted == 0 {
         return Ok(false);
     }
-    sqlx::query("INSERT INTO document_content (id, tenant_id, document_id, pdf) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::now_v7())
+    let (content, plain, sealed) = match new.pdf {
+        Bytes::Plain(pdf) => (Uuid::now_v7(), Some(pdf), None),
+        Bytes::Sealed(id, envelope) => (id, None, Some(envelope)),
+    };
+    sqlx::query("INSERT INTO document_content (id, tenant_id, document_id, pdf, sealed) VALUES ($1, $2, $3, $4, $5)")
+        .bind(content)
         .bind(tenant)
         .bind(row.id)
-        .bind(new.pdf)
+        .bind(plain)
+        .bind(sealed)
         .execute(tx.conn())
         .await?;
     for (number, width, height, png) in new.pages {
@@ -586,36 +625,108 @@ pub(crate) async fn prune_attempts(tx: &mut TenantTx<'_>, limit: i64) -> Result<
     Ok(done.rows_affected())
 }
 
-/// How many documents were generated before `cutoff` (microseconds since the epoch).
-pub(crate) async fn count_older(tx: &mut TenantTx<'_>, cutoff: i64) -> Result<u64, sqlx::Error> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM document WHERE tenant_id = $1 \
-         AND created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond'",
+/// The latest `keepUntil` still ahead among the documents of `collection`, or of its `record`
+/// only, with that document's time zone (kn-dev spec p6/17 R33).
+pub(crate) async fn kept(
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    record: Option<Uuid>,
+) -> Result<Option<(i64, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (EXTRACT(EPOCH FROM keep_until) * 1000000)::bigint, time_zone FROM document \
+         WHERE tenant_id = $1 AND collection = $2 AND ($3::uuid IS NULL OR record = $3) AND keep_until > now() \
+         ORDER BY keep_until DESC LIMIT 1",
     )
     .bind(tx.tenant().as_uuid())
-    .bind(cutoff)
-    .fetch_one(tx.conn())
-    .await?;
+    .bind(collection)
+    .bind(record)
+    .fetch_optional(tx.conn())
+    .await
+}
+
+/// The kept documents of the records erasure request `request` names, soonest to go first, at
+/// most `limit` (kn-dev spec p6/17 R33): id, `keepUntil` in microseconds and time zone.
+pub(crate) async fn kept_of_erasure(
+    tx: &mut TenantTx<'_>,
+    request: Uuid,
+    limit: i64,
+) -> Result<Vec<(Uuid, i64, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT d.id, (EXTRACT(EPOCH FROM d.keep_until) * 1000000)::bigint, d.time_zone FROM document d \
+         WHERE d.tenant_id = $1 AND d.keep_until > now() AND EXISTS (SELECT 1 FROM erasure_request_item i \
+           WHERE i.tenant_id = d.tenant_id AND i.request_id = $2 AND i.collection = d.collection AND i.record_id = d.record) \
+         ORDER BY d.keep_until, d.id LIMIT $3",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(request)
+    .bind(limit)
+    .fetch_all(tx.conn())
+    .await
+}
+
+/// What a legal hold keeps (kn-dev spec p6/17 R33): the held collections and records.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Held<'a> {
+    pub(crate) collections: &'a [String],
+    pub(crate) records: &'a [Uuid],
+}
+
+/// The condition of a document retention may delete: older than `$2`, past its `keepUntil`, and
+/// no signed form of a held record (`$3`, `$4`).
+macro_rules! older {
+    ($select:literal, $rest:literal) => {
+        concat!(
+            "SELECT ",
+            $select,
+            " FROM document WHERE tenant_id = $1 \
+             AND created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
+             AND (keep_until IS NULL OR keep_until <= now()) \
+             AND NOT (kind = 'form' AND (collection = ANY($3) OR record = ANY($4)))",
+            $rest
+        )
+    };
+}
+
+/// How many documents generated before `cutoff` (microseconds since the epoch) may go.
+pub(crate) async fn count_older(tx: &mut TenantTx<'_>, cutoff: i64, held: Held<'_>) -> Result<u64, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(older!("count(*)", ""))
+        .bind(tx.tenant().as_uuid())
+        .bind(cutoff)
+        .bind(held.collections)
+        .bind(held.records)
+        .fetch_one(tx.conn())
+        .await?;
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
-/// Deletes at most `limit` documents generated before `cutoff`, oldest first; each one's id,
-/// template, collection, record and freed bytes.
-pub(crate) async fn delete_older(
+/// At most `limit` documents generated before `cutoff` that may go, oldest first, locked.
+pub(crate) async fn older(
     tx: &mut TenantTx<'_>,
     cutoff: i64,
+    held: Held<'_>,
     limit: i64,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(older!("id", " ORDER BY created_at, id LIMIT $5 FOR UPDATE SKIP LOCKED"))
+        .bind(tx.tenant().as_uuid())
+        .bind(cutoff)
+        .bind(held.collections)
+        .bind(held.records)
+        .bind(limit)
+        .fetch_all(tx.conn())
+        .await
+}
+
+/// Deletes the documents `ids`; each one's id, template, collection, record and freed bytes.
+pub(crate) async fn delete_all(
+    tx: &mut TenantTx<'_>,
+    ids: &[Uuid],
 ) -> Result<Vec<(Uuid, String, String, Uuid, i64)>, sqlx::Error> {
     sqlx::query_as(
-        "DELETE FROM document WHERE tenant_id = $1 AND id IN ( \
-           SELECT id FROM document WHERE tenant_id = $1 \
-           AND created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
-           ORDER BY created_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
+        "DELETE FROM document WHERE tenant_id = $1 AND id = ANY($2) \
          RETURNING id, template, collection, record, stored_bytes",
     )
     .bind(tx.tenant().as_uuid())
-    .bind(cutoff)
-    .bind(limit)
+    .bind(ids)
     .fetch_all(tx.conn())
     .await
 }

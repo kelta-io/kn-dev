@@ -137,22 +137,48 @@ mod tests {
         let keys = FieldKeys::ephemeral([1; 32], Vec::new()).unwrap();
         let sealed = keys.document_seal(&slot(), b"078-05-1120").unwrap();
         assert!(!sealed.windows(11).any(|w| w == b"078-05-1120"));
-        assert_eq!(keys.document_open(&slot(), &sealed).unwrap().expose().as_slice(), b"078-05-1120");
+        assert_eq!(
+            keys.document_open(&slot(), &sealed).unwrap().expose().as_slice(),
+            b"078-05-1120"
+        );
         for other in [
-            DocumentSlot { table: "form_review", ..slot() },
-            DocumentSlot { row: Uuid::from_u128(8), ..slot() },
-            DocumentSlot { part: "content", ..slot() },
+            DocumentSlot {
+                table: "form_review",
+                ..slot()
+            },
+            DocumentSlot {
+                row: Uuid::from_u128(8),
+                ..slot()
+            },
+            DocumentSlot {
+                part: "content",
+                ..slot()
+            },
             // The lengths keep a table's end and a part's start apart.
-            DocumentSlot { table: "form_documenta", part: "nswers", ..slot() },
+            DocumentSlot {
+                table: "form_documenta",
+                part: "nswers",
+                ..slot()
+            },
         ] {
-            assert_eq!(keys.document_open(&other, &sealed).err(), Some(OpenFailure::Tag), "{other:?}");
+            assert_eq!(
+                keys.document_open(&other, &sealed).err(),
+                Some(OpenFailure::Tag),
+                "{other:?}"
+            );
         }
-        let tenant = DocumentSlot { tenant: Uuid::from_u128(2), ..slot() };
+        let tenant = DocumentSlot {
+            tenant: Uuid::from_u128(2),
+            ..slot()
+        };
         assert!(keys.document_open(&tenant, &sealed).is_err());
         let mut altered = sealed.clone();
         *altered.last_mut().unwrap() ^= 1;
         assert_eq!(keys.document_open(&slot(), &altered).err(), Some(OpenFailure::Tag));
-        assert_eq!(keys.document_open(&slot(), &sealed[..20]).err(), Some(OpenFailure::Malformed));
+        assert_eq!(
+            keys.document_open(&slot(), &sealed[..20]).err(),
+            Some(OpenFailure::Malformed)
+        );
         assert_eq!(keys.document_open(&slot(), b"KF").err(), Some(OpenFailure::Malformed));
     }
 
@@ -164,14 +190,25 @@ mod tests {
         let sealed = keys.document_seal(&slot(), b"value").unwrap();
         let first = claimed_document_dek(&sealed).unwrap();
         let memory = keys.memory().unwrap();
-        assert!(memory.snapshot().iter().any(|row| row.id == first && row.purpose == PURPOSE_DOCUMENTS));
+        assert!(
+            memory
+                .snapshot()
+                .iter()
+                .any(|row| row.id == first && row.purpose == PURPOSE_DOCUMENTS)
+        );
         let second = memory.rotate(owner, PURPOSE_DOCUMENTS).unwrap();
         keys.cache().clear();
         let rewrapped = keys.document_rewrap(&slot(), &sealed).unwrap();
         assert_eq!(claimed_document_dek(&rewrapped), Some(second));
-        assert_eq!(keys.document_open(&slot(), &rewrapped).unwrap().expose().as_slice(), b"value");
+        assert_eq!(
+            keys.document_open(&slot(), &rewrapped).unwrap().expose().as_slice(),
+            b"value"
+        );
         memory.set_state(second, DekState::Revoked);
         keys.cache().clear();
-        assert_eq!(keys.document_open(&slot(), &rewrapped).err(), Some(OpenFailure::KeyRevoked));
+        assert_eq!(
+            keys.document_open(&slot(), &rewrapped).err(),
+            Some(OpenFailure::KeyRevoked)
+        );
     }
 }

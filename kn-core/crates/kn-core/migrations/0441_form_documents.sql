@@ -41,10 +41,8 @@ CREATE INDEX form_template_collection ON form_template (tenant_id, collection, k
 ALTER TABLE form_template ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY form_template FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON form_template FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE form_template_revision (
     id uuid PRIMARY KEY,
@@ -70,10 +68,8 @@ CREATE TABLE form_template_revision (
 ALTER TABLE form_template_revision ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY form_template_revision FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON form_template_revision FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 -- A document made from a form (R26): sealed, without a plain digest (R31), kept until (R33).
 ALTER TABLE document
@@ -138,21 +134,20 @@ CREATE INDEX no_form_document ON form_document (tenant_id, org_node_id, created_
 ALTER TABLE form_document ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY form_document FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON form_document FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 CREATE POLICY org_node_reach ON public.form_document AS RESTRICTIVE FOR ALL TO SESSION_USER
-    USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED'))))
-    WITH CHECK ((EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND x.access = 'write' AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED'))));
+    USING (((EXISTS ( SELECT 1 FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid) AND (c.descendant_id = form_document.org_node_id)))) OR (org_node_id IN ( SELECT c.descendant_id FROM (org_node_closure c JOIN org_assignment_node x ON (((x.tenant_id = c.tenant_id) AND (x.node_id = c.ancestor_id)))) WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (x.assignment_id = ( SELECT (NULLIF(current_setting('app.current_org_assignment'::text, true), ''::text))::uuid AS "nullif")) AND ((x.expires_at IS NULL) OR (x.expires_at > now())) AND (NOT (EXISTS ( SELECT 1 FROM (org_node_closure k JOIN org_node s ON (((s.tenant_id = k.tenant_id) AND (s.id = k.ancestor_id)))) WHERE ((k.tenant_id = c.tenant_id) AND (k.descendant_id = x.node_id) AND (s.status = 'SUSPENDED'::text))))))))))
+    WITH CHECK (((EXISTS ( SELECT 1 FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = ( SELECT (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid AS "nullif")) AND (c.descendant_id = form_document.org_node_id)))) OR (org_node_id IN ( SELECT c.descendant_id FROM (org_node_closure c JOIN org_assignment_node x ON (((x.tenant_id = c.tenant_id) AND (x.node_id = c.ancestor_id)))) WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (x.assignment_id = ( SELECT (NULLIF(current_setting('app.current_org_assignment'::text, true), ''::text))::uuid AS "nullif")) AND (x.access = 'write'::text) AND ((x.expires_at IS NULL) OR (x.expires_at > now())) AND (NOT (EXISTS ( SELECT 1 FROM (org_node_closure k JOIN org_node s ON (((s.tenant_id = k.tenant_id) AND (s.id = k.ancestor_id)))) WHERE ((k.tenant_id = c.tenant_id) AND (k.descendant_id = x.node_id) AND (s.status = 'SUSPENDED'::text))))))))));
 CREATE POLICY org_node_reach_update ON public.form_document AS RESTRICTIVE FOR UPDATE TO SESSION_USER
-    USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND x.access = 'write' AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED'))));
+    USING (((EXISTS ( SELECT 1 FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid) AND (c.descendant_id = form_document.org_node_id)))) OR (org_node_id IN ( SELECT c.descendant_id FROM (org_node_closure c JOIN org_assignment_node x ON (((x.tenant_id = c.tenant_id) AND (x.node_id = c.ancestor_id)))) WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (x.assignment_id = ( SELECT (NULLIF(current_setting('app.current_org_assignment'::text, true), ''::text))::uuid AS "nullif")) AND (x.access = 'write'::text) AND ((x.expires_at IS NULL) OR (x.expires_at > now())) AND (NOT (EXISTS ( SELECT 1 FROM (org_node_closure k JOIN org_node s ON (((s.tenant_id = k.tenant_id) AND (s.id = k.ancestor_id)))) WHERE ((k.tenant_id = c.tenant_id) AND (k.descendant_id = x.node_id) AND (s.status = 'SUSPENDED'::text))))))))));
 CREATE POLICY org_node_reach_delete ON public.form_document AS RESTRICTIVE FOR DELETE TO SESSION_USER
-    USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c JOIN public.org_assignment_node x ON x.tenant_id = c.tenant_id AND x.node_id = c.ancestor_id WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND x.assignment_id = (SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid) AND x.access = 'write' AND (x.expires_at IS NULL OR x.expires_at > now()) AND NOT EXISTS (SELECT 1 FROM public.org_node_closure k JOIN public.org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id WHERE k.tenant_id = c.tenant_id AND k.descendant_id = x.node_id AND s.status = 'SUSPENDED'))));
+    USING (((org_node_id IN ( SELECT c.descendant_id FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = ( SELECT (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid AS "nullif"))))) OR (org_node_id IN ( SELECT c.descendant_id FROM (org_node_closure c JOIN org_assignment_node x ON (((x.tenant_id = c.tenant_id) AND (x.node_id = c.ancestor_id)))) WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (x.assignment_id = ( SELECT (NULLIF(current_setting('app.current_org_assignment'::text, true), ''::text))::uuid AS "nullif")) AND (x.access = 'write'::text) AND ((x.expires_at IS NULL) OR (x.expires_at > now())) AND (NOT (EXISTS ( SELECT 1 FROM (org_node_closure k JOIN org_node s ON (((s.tenant_id = k.tenant_id) AND (s.id = k.ancestor_id)))) WHERE ((k.tenant_id = c.tenant_id) AND (k.descendant_id = x.node_id) AND (s.status = 'SUSPENDED'::text))))))))));
 CREATE POLICY org_node_root_insert ON public.form_document AS RESTRICTIVE FOR INSERT TO kn_org_root
-    WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+    WITH CHECK ((EXISTS ( SELECT 1 FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = ( SELECT (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid AS "nullif")) AND (c.descendant_id = form_document.org_node_id)))));
 CREATE POLICY org_node_root_update ON public.form_document AS RESTRICTIVE FOR UPDATE TO kn_org_root
-    USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
+    USING (true)
+    WITH CHECK ((EXISTS ( SELECT 1 FROM org_node_closure c WHERE ((c.tenant_id = ( SELECT COALESCE(kn_pinned_tenant(), (NULLIF(current_setting('app.current_tenant_id'::text, true), ''::text))::uuid) AS "coalesce")) AND (c.ancestor_id = ( SELECT (NULLIF(current_setting('app.current_org_node'::text, true), ''::text))::uuid AS "nullif")) AND (c.descendant_id = form_document.org_node_id)))));
 CREATE TRIGGER kn_org_node_frozen BEFORE INSERT OR UPDATE OR DELETE ON form_document
     FOR EACH ROW EXECUTE FUNCTION kn_org_node_frozen();
 
@@ -201,10 +196,8 @@ CREATE TABLE form_review (
 ALTER TABLE form_review ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY form_review FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON form_review FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 CREATE TABLE form_evidence (
     id uuid PRIMARY KEY,
@@ -233,10 +226,8 @@ CREATE TABLE form_evidence (
 ALTER TABLE form_evidence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY form_evidence FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON form_evidence FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 
 -- R18: a person may review and sign in this app.
 ALTER TABLE connected_app ADD COLUMN signs_documents boolean NOT NULL DEFAULT false;

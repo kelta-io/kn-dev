@@ -150,7 +150,18 @@ impl Erasure {
         // A delete a ledger turned into an anonymization (R44, R15) announces an anonymize.
         let mut instead = Vec::new();
         let mut pending = Vec::new();
+        // Kn-dev spec p6/17 R33: a record whose signed document must be kept is not deleted.
+        let deletes = mode == Mode::Delete && collection.erasure_delete_allowed;
+        let mut forms = Vec::new();
         for id in ids {
+            if deletes
+                && crate::documents::store::kept(&mut tx, collection.name(), Some(*id))
+                    .await?
+                    .is_some()
+            {
+                outcomes.push((*id, Outcome::Held("keepUntil".to_owned())));
+                continue;
+            }
             let outcome = pipeline
                 .erase(
                     &mut Tx::Tenant(&mut tx),
@@ -167,7 +178,16 @@ impl Erasure {
                 Outcome::AnonymizedInstead => instead.push(*id),
                 _ => {}
             }
+            // Its unsigned forms and their reviews go with either mode; a signed PDF stays.
+            if matches!(outcome, Outcome::Erased | Outcome::AnonymizedInstead) {
+                forms.extend(
+                    crate::form_documents::store::delete_unsigned(&mut tx, collection.name(), Some(*id)).await?,
+                );
+            }
             outcomes.push((*id, outcome));
+        }
+        if let Some(queue) = pipeline.emitter().audit().filter(|_| !forms.is_empty()) {
+            pending.extend(crate::form_documents::cascade::audit(queue, &mut tx, "erasure", None, forms).await?);
         }
         pending.extend(
             self.event(&mut tx, collection.name(), &done, mode.as_str(), attachments, cause)
@@ -188,6 +208,9 @@ impl Erasure {
         Ok(outcomes)
     }
 }
+
+/// The most kept documents one report lists.
+const MAX_KEPT: i64 = 500;
 
 const PERSONAL: &[&str] = &["email", "username", "firstName", "lastName", "phone"];
 
@@ -347,7 +370,7 @@ impl Erasure {
                 .bind(None::<String>)
                 .fetch_all(tx.conn())
                 .await?;
-            let Some((id, subject_collection, subject_id, _, _)) = rows.into_iter().next() else {
+            let Some((id, subject_collection, subject_id, mode, _)) = rows.into_iter().next() else {
                 tx.commit().await?;
                 break;
             };
@@ -397,8 +420,17 @@ impl Erasure {
                         if let (Some(Some(collection)), Some(settings)) =
                             (cache.get(&member.collection), Some(self.records.settings()))
                         {
+                            // Kn-dev spec p6/17 R33: a kept document holds its record from a delete.
+                            let kept = mode == "delete"
+                                && collection.erasure_delete_allowed
+                                && crate::documents::store::kept(&mut tx, collection.name(), Some(member.id))
+                                    .await?
+                                    .is_some();
                             let mut inner = Tx::Tenant(&mut tx);
-                            if let Some(record) = store::find(&mut inner, collection, member.id, false).await?
+                            if kept {
+                                entry.1 += 1;
+                                held_total += 1;
+                            } else if let Some(record) = store::find(&mut inner, collection, member.id, false).await?
                                 && erasure::matching(&mut inner, collection, &record, settings)
                                     .await?
                                     .is_some()
@@ -592,11 +624,21 @@ impl Erasure {
         } else {
             Mode::Anonymize
         };
-        let surfaces = erasure::surfaces(
+        let mut surfaces = erasure::surfaces(
             mode,
             mode == Mode::Delete || attachments == "delete",
             subject == core_model::kernel::USERS,
         );
+        // Kn-dev spec p6/17 R33: the signed PDFs that stay, each with the day it may go.
+        let kept = crate::documents::store::kept_of_erasure(tx, id, MAX_KEPT).await?;
+        if !kept.is_empty() {
+            surfaces["generatedDocuments"]["kept"] = kept
+                .into_iter()
+                .map(|(document, until, zone)| {
+                    json!({"id": document, "keepUntil": crate::documents::read::day(until, &zone)})
+                })
+                .collect();
+        }
         sqlx::query(
             "UPDATE erasure_request SET status = $3, finished_at = now(), updated_at = now(), \
              counts = counts || jsonb_build_object('total', $4::bigint, 'erased', $5::bigint, 'outcomes', $6::jsonb), \

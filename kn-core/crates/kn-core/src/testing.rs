@@ -547,6 +547,8 @@ pub(crate) struct Running {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// Its module route proxy, to observe its budgets, never to drive.
     pub(crate) module_routes: crate::module_routes::ModuleRoutes,
+    /// Its field keys, to drop the cached ones as a broadcast would (spec p10/18 R20).
+    pub(crate) field_keys: Arc<core_protection::FieldKeys>,
     stop: SignalSender,
     task: JoinHandle<Exit>,
     _stop_on_drop: StopOnDrop,
@@ -837,7 +839,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 12] = [
+    let groups: [(&str, &[&str]); 13] = [
         (
             "internal page receipts keyed by job and record; the coordinator must collect or clear \
              them even after a record's node moves or is suspended (spec p10/11 R39)",
@@ -1272,6 +1274,7 @@ impl Running {
         // Spec p10/18: every seal needs a DEK, so the harness has the real directory over the test
         // database with the `local` provider (the ring is the KEK).
         let field_keys = test_field_keys();
+        let seen_keys = field_keys.clone();
         let key_config = match crate::protection::keys::ProviderConfig::from(|_| None) {
             Ok(config) => config,
             Err(e) => panic!("the test key provider: {e:?}"),
@@ -1326,6 +1329,7 @@ impl Running {
             signer,
             authorization: observed.authorization,
             module_routes: observed.module_routes,
+            field_keys: seen_keys,
             _stop_on_drop: StopOnDrop(stop.clone()),
             stop,
             task,

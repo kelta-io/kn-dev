@@ -596,6 +596,31 @@ unknown saved key, the C10 read refusals, the size and render failures), `503
 DOCUMENT_RENDER_BUSY` when a newer preview of the same user replaces it, and `504
 DOCUMENT_GENERATION_TIMEOUT` past the deadline. A preview stores nothing and spends no rate.
 
+## Form documents (kn-dev spec p6/17, `crates/kn-core/src/form_documents.rs`, `docs/documents.md`)
+
+No answer names a protected value, and causes a caller must not learn share one answer. Every answer is `no-store`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `formAnswerNotAllowed`, `formAnswerInvalid` (at the answer) | An unknown or locked field; a value of the wrong type or over its limits |
+| 403 | `SIGNATURE_NOT_ALLOWED` | A review or signature by a PAT, a delegate, an impersonation, a service principal or an app without `signsDocuments` |
+| 404 | `NOT_FOUND` | The form does not exist, or the caller neither signs it nor may read its status |
+| 409 | `FORM_DOCUMENT_OPEN` (`meta.formDocument`) | This template, record and signer already have an open form |
+| 409 | `FORM_DOCUMENT_SIGNED` | An answer, a review or a delete of a signed form |
+| 409 | `FORM_SIGNER_CHANGED` | The signer path now reaches another user |
+| 409 | `FORM_REVIEW_ENDED` | A wrong, used or expired challenge, an ended review, another digest: one answer for all |
+| 409 | `DOCUMENT_KEPT` (`meta.keepUntil`) | A delete of a kept document, its record or its collection |
+| 412, 428 | `PRECONDITION_FAILED`, `PRECONDITION_REQUIRED` | An answer with a stale `If-Match`, or without one |
+| 422 | `FORM_TEMPLATE_UNAVAILABLE` | No active template the caller may use, or outside its window: one answer for all |
+| 422 | `FORM_SIGNER_UNAVAILABLE` | The signer path reaches no active user |
+| 422 | `FORM_SIGNER_CANNOT_READ` (`meta.field`) | The signer cannot read a locked field's prefill |
+| 422 | `FORM_INCOMPLETE` (`meta.field`, `meta.reason`, a rule's `meta.rule`) | A review with problems, one error per problem; a rule's `detail` is its message |
+| 422 | `FORM_WRITE_REFUSED` | A record of the signature was refused; the cause is only in the audit event `form-document.write-refused` |
+| 503 | `DOCUMENT_KEY_UNAVAILABLE` (`Retry-After`) | The tenant's `documents` key is revoked, destroyed or unreachable |
+
+A review and a signature also answer Generate's `DOCUMENT_RENDER_BUSY`, `DOCUMENT_RATE_LIMITED`, `DOCUMENT_GENERATION_TIMEOUT` and
+`DOCUMENTS_STORAGE_FULL`. A template save answers the `form…` field codes of `core_documents::forms`, each at its member.
+
 ## Operation plans (kn-dev spec p8/06, `crates/kn-core/src/operation_plans.rs`)
 
 | Status | Code | When |

@@ -121,7 +121,9 @@ impl Parser<'_> {
                         _ => return Err(bad()),
                     }
                 }
-                let (low, high) = body.split_once(',').map_or((body.as_str(), None), |(l, h)| (l, Some(h)));
+                let (low, high) = body
+                    .split_once(',')
+                    .map_or((body.as_str(), None), |(l, h)| (l, Some(h)));
                 if low.is_empty() || high.is_some_and(|h| h.contains(',')) {
                     return Err(bad());
                 }

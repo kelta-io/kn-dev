@@ -1305,7 +1305,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The form document's id, a UUID."
+            "description": "The form document's id, a wire id."
           },
           "status": {
             "type": "string",
@@ -1316,7 +1316,7 @@
           },
           "signer": {
             "type": "string",
-            "description": "The signer's user id, a UUID."
+            "description": "The signer's user id, a wire id."
           },
           "created": {
             "type": "boolean",

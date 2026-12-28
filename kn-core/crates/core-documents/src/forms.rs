@@ -381,7 +381,13 @@ fn paths(item: &Map<String, Value>) -> Vec<PathUse> {
             used,
         });
     };
-    let list = |name: &str| item.get(name).and_then(Value::as_array).into_iter().flatten().enumerate();
+    let list = |name: &str| {
+        item.get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+    };
     for (index, field) in list("fields") {
         if let Some(path) = field.get("prefill").and_then(Value::as_str) {
             add(
@@ -481,6 +487,87 @@ fn path_is_encrypted(model: &Model, root: &Collection, path: &str) -> bool {
     }
 }
 
+/// A definition without the record paths its reader may not follow (R11).
+#[derive(Clone, Debug, Default)]
+pub struct Reduced {
+    /// The definition, each such path left out.
+    pub item: Map<String, Value>,
+    /// The form fields whose `prefill` was left out.
+    pub fields: Vec<String>,
+    /// The writes that lost a path.
+    pub writes: BTreeSet<usize>,
+}
+
+/// `item` without every path that no longer resolves or crosses one of `hidden`.
+pub fn reduce(model: &Model, item: &Map<String, Value>, hidden: &BTreeSet<(String, String)>) -> Reduced {
+    let mut reduced = Reduced {
+        item: item.clone(),
+        ..Reduced::default()
+    };
+    let Some(root) = item
+        .get("collection")
+        .and_then(Value::as_str)
+        .and_then(|c| model.get(c))
+    else {
+        return reduced;
+    };
+    let lost = |path: &str| match resolve(model, root, path) {
+        Ok(resolved) => resolved.fields.iter().any(|used| hidden.contains(used)),
+        Err(_) => true,
+    };
+    let list = |item: &mut Map<String, Value>, name: &str| -> Vec<Value> {
+        match item.get_mut(name) {
+            Some(Value::Array(values)) => std::mem::take(values),
+            _ => Vec::new(),
+        }
+    };
+    let text = |value: &Value, name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+    let mut fields = list(&mut reduced.item, "fields");
+    for field in &mut fields {
+        if text(field, "prefill").is_some_and(|path| lost(&path)) {
+            reduced.fields.extend(text(field, "name"));
+            if let Some(field) = field.as_object_mut() {
+                field.remove("prefill");
+            }
+        }
+    }
+    reduced.item.insert("fields".into(), Value::Array(fields));
+    if item.get("fileName").is_some_and(Value::is_array) {
+        let mut inlines = list(&mut reduced.item, "fileName");
+        inlines.retain(|inline| text(inline, "path").is_none_or(|path| !lost(&path)));
+        reduced.item.insert("fileName".into(), Value::Array(inlines));
+    } else if root.spec.display_field.as_deref().is_some_and(&lost) {
+        let label = item.get("label").cloned().unwrap_or_else(|| json!("Form"));
+        reduced
+            .item
+            .insert("fileName".into(), json!([{"type": "text", "text": label}]));
+    }
+    for setting in ["locale", "timeZone"] {
+        if item
+            .get(setting)
+            .and_then(|source| text(source, "field"))
+            .is_some_and(|path| lost(&path))
+        {
+            reduced.item.remove(setting);
+        }
+    }
+    if item.get("writes").is_some_and(Value::is_array) {
+        let mut writes = list(&mut reduced.item, "writes");
+        for (index, write) in writes.iter_mut().enumerate() {
+            let Some(set) = write.get_mut("set").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let before = set.len();
+            set.retain(|_, source| text(source, "path").is_none_or(|path| path == ROOT_ID || !lost(&path)));
+            if set.len() < before {
+                reduced.writes.insert(index);
+            }
+        }
+        reduced.item.insert("writes".into(), Value::Array(writes));
+    }
+    reduced
+}
+
 /// The definition a form is started with (R7): `item` without `source`, and on each field what
 /// only the metadata of now can tell, `protected` (R13) and `currency`.
 pub fn pin(model: &Model, item: &Map<String, Value>) -> Map<String, Value> {
@@ -557,13 +644,16 @@ fn currency_of(model: &Model, root: Option<&Collection>, form: &Form, field: &Fo
     {
         return Some(code.to_owned());
     }
-    let prefilled = field.prefill.as_deref().and_then(|path| match resolve(model, root?, path) {
-        Ok(resolved) => match resolved.end {
-            End::Field(_, field) => fixed(field),
-            _ => None,
-        },
-        Err(_) => None,
-    });
+    let prefilled = field
+        .prefill
+        .as_deref()
+        .and_then(|path| match resolve(model, root?, path) {
+            Ok(resolved) => match resolved.end {
+                End::Field(_, field) => fixed(field),
+                _ => None,
+            },
+            Err(_) => None,
+        });
     prefilled.or_else(|| {
         form.writes.iter().find_map(|write| {
             let target = model.get(&write.collection)?;
@@ -721,7 +811,11 @@ fn fields(form: &Form, limits: &Limits, errors: &mut Vec<FieldError>) {
             && values::is_bound(field.kind, max)
             && values::order(field.kind, max, min) == Some(std::cmp::Ordering::Less)
         {
-            errors.push(error(&format!("{at}/max"), "minimum", "The maximum is below the minimum"));
+            errors.push(error(
+                &format!("{at}/max"),
+                "minimum",
+                "The maximum is below the minimum",
+            ));
         }
         // A prefilled field's format is checked against the record's field ([`prefills`]).
         if field.prefill.is_none()
@@ -747,10 +841,10 @@ fn places(form: &Form, pages: &[(f64, f64)], errors: &mut Vec<FieldError>) {
         let size = (place.page as usize).checked_sub(1).and_then(|n| pages.get(n));
         let problem = match size {
             None => Some(format!("The PDF has {} pages", pages.len())),
-            Some((width, height))
-                if place.x + place.width > width + EDGE || place.y + place.height > height + EDGE =>
-            {
-                Some(format!("The box reaches outside its page of {width} by {height} points"))
+            Some((width, height)) if place.x + place.width > width + EDGE || place.y + place.height > height + EDGE => {
+                Some(format!(
+                    "The box reaches outside its page of {width} by {height} points"
+                ))
             }
             Some(_) if place.border.as_deref() == Some("comb") && cells.is_none() => {
                 Some("A comb needs a text field with a maxLength: one cell per character".to_owned())

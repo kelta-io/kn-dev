@@ -1184,9 +1184,10 @@ impl DeleteGuard for FieldGuard {
             ) else {
                 return Ok(());
             };
-            let (Some(collections), Some(templates)) =
-                (context.registry.get("collections"), context.registry.get(self.templates))
-            else {
+            let (Some(collections), Some(templates)) = (
+                context.registry.get("collections"),
+                context.registry.get(self.templates),
+            ) else {
                 return Ok(());
             };
             let items = store::list(tx, templates).await?;

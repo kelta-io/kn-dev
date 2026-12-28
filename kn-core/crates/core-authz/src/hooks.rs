@@ -989,4 +989,18 @@ mod tests {
             "an apply keeps check 4"
         );
     }
+
+    /// Kn-dev spec p5/08 C3a and p6/17 R18: turning any switch on widens an app; turning one off, or
+    /// sending what it holds, does not.
+    #[test]
+    fn each_app_switch_widens_only_when_turned_on() {
+        assert!(APP_SWITCHES.contains(&"signsDocuments"));
+        let row = |name: &str, value: bool| -> Record { [(name.to_owned(), json!(value))].into_iter().collect() };
+        for name in APP_SWITCHES {
+            let (on, off) = (row(name, true), row(name, false));
+            assert!(widens_app(Access::Update, Some(&off), Some(&on)), "{name}");
+            assert!(!widens_app(Access::Update, Some(&on), Some(&on)), "{name}");
+            assert!(!widens_app(Access::Update, Some(&on), Some(&off)), "{name}");
+        }
+    }
 }

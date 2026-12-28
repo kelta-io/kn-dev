@@ -46,7 +46,8 @@ pub mod reasons {
 }
 
 /// Where a field's value comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Source {
     /// Its prefill.
     Record,
@@ -81,7 +82,9 @@ pub struct Filled {
 /// Never the value: it may be protected.
 impl std::fmt::Debug for Filled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Filled").field("source", &self.source).finish_non_exhaustive()
+        f.debug_struct("Filled")
+            .field("source", &self.source)
+            .finish_non_exhaustive()
     }
 }
 
@@ -132,7 +135,9 @@ pub struct Snapshot<'a> {
 
 impl std::fmt::Debug for Snapshot<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Snapshot").field("root", &self.root).finish_non_exhaustive()
+        f.debug_struct("Snapshot")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
     }
 }
 
@@ -200,7 +205,12 @@ pub fn plain(typed: &Value, labels: Option<(&str, &str)>) -> String {
     match typed.get("type").and_then(Value::as_str) {
         Some("boolean") => {
             let (yes, no) = labels.unwrap_or(("true", "false"));
-            if typed.get("value") == Some(&json!(true)) { yes } else { no }.to_owned()
+            if typed.get("value") == Some(&json!(true)) {
+                yes
+            } else {
+                no
+            }
+            .to_owned()
         }
         Some("picklist") => typed
             .get("value")
@@ -557,7 +567,9 @@ pub fn holds(form: &Form, when: &Value, values: &BTreeMap<String, Filled>) -> bo
         return !holds(form, not, values);
     }
     let (Some(field), Some(op)) = (
-        when.get("path").and_then(Value::as_str).and_then(|name| form.field(name)),
+        when.get("path")
+            .and_then(Value::as_str)
+            .and_then(|name| form.field(name)),
         when.get("op").and_then(Value::as_str),
     ) else {
         return false;

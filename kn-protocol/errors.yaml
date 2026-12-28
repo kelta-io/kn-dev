@@ -483,6 +483,18 @@ codes:
     detail: "This record was modified since you opened it. Reload the latest version and try again."
     since: p1/08
     description: "`If-Match` on `PATCH` or `DELETE` is not blank, not `*` and not the current `ETag` of the row locked in the write's transaction; nothing is written. A missing record answers `404` first, and a stale write with an invalid body answers this before validation (spec p1/08 R30, C5). `meta.path`."
+  - code: PRECONDITION_FAILED
+    status: 412
+    title: Precondition Failed
+    detail: "This form was changed since you opened it. Reload the latest version and try again."
+    since: p6/17
+    description: "`If-Match` on `PATCH /api/form-documents/{id}` is not the form document's current `ETag` (kn-dev spec p6/17 R12), read under the row's lock. Nothing is written."
+  - code: PRECONDITION_REQUIRED
+    status: 428
+    title: Precondition Required
+    detail: "Send If-Match with the ETag of the last read"
+    since: p6/17
+    description: "`PATCH /api/form-documents/{id}` without `If-Match` (kn-dev spec p6/17 R12): answers saved from two places never overwrite each other unnoticed. Nothing is written."
   - code: UNIQUE_VIOLATION
     status: 409
     title: Conflict

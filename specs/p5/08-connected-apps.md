@@ -1,5 +1,6 @@
 # P5.08 — Connected apps and `client_credentials`
 
+> **Amended by [p6/17](../p6/17-form-documents.md) R18 (2026-12-28):** the access attribute `signsDocuments`.
 > **Status:** ✅ Built (2026-11-17, [#641](https://github.com/kelta-io/kn-dev/pull/641), merged after Craig's
 > review). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 and Q2 are decided as recommended (§5). **Security slice**: the

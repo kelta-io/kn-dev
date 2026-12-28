@@ -351,7 +351,7 @@ async fn one_tenant(db: &Db, slug: Option<&str>) -> Result<Option<Uuid>, BoxErro
 }
 
 /// The DEK ids among `ids` that still have a row sealed under them in `tenant`'s columns, vault or
-/// form documents /// (R26): the counts `status` prints.
+/// form documents (R26): the counts `status` prints.
 pub(crate) async fn keys_in_use(
     db: &Db,
     base: &FieldTypeCatalog,
@@ -685,9 +685,9 @@ pub async fn status(
             && vault_lines
                 .iter()
                 .all(|line| vault_current.get(&line.tenant_id) == Some(&line.key_id))
-            && document_lines.iter().all(|line| {
-                line.tenant_id.and_then(|tenant| documents_current.get(&tenant)) == Some(&line.key_id)
-            })
+            && document_lines
+                .iter()
+                .all(|line| line.tenant_id.and_then(|tenant| documents_current.get(&tenant)) == Some(&line.key_id))
         {
             Outcome::Done
         } else {
@@ -943,12 +943,12 @@ pub mod actions;
 pub mod api;
 pub mod background;
 pub mod certificate_keys;
+pub mod documents;
 pub mod jobs;
 pub mod keys;
 pub mod kms;
 pub mod metrics;
 pub mod module_keys;
-pub mod documents;
 pub mod vault;
 
 #[cfg(test)]

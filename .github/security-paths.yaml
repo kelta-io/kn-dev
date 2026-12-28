@@ -792,6 +792,12 @@ paths:
   - path: /kn-core/crates/kn-core/src/documents/
     spec: p6/12
     reason: "documents: the generation steps, the snapshot read as the generator, C24's read decision, the stored PDFs and their audit events"
+  - path: /kn-core/crates/kn-core/src/form_documents.rs
+    spec: p6/17
+    reason: "form documents: who starts, answers, reviews, signs and reads a form (R8, R12, R18, R28), the routes' answers"
+  - path: /kn-core/crates/kn-core/src/form_documents/
+    spec: p6/17
+    reason: "form documents: the challenge, the signature's transaction, the records written as runAs, the sealed columns, the prefill read as the signer (R16-R24, R31)"
   - path: /kn-core/metadata/system/routes.json
     spec: p6/12
     reason: "core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)"

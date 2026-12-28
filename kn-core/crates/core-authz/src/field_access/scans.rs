@@ -501,6 +501,15 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C29: a flow's save reads a literal template's collection and
             // paths to check their flow access; the template is config no caller reads through it.
             "kn-core/src/record_tools/documents.rs",
+            // Kn-dev spec p6/17 R8, R29: a start and a flow's save read the form template, config no
+            // caller reads through it; the record is read through the record API as its caller.
+            "kn-core/src/form_documents/start.rs",
+            "kn-core/src/record_tools/forms.rs",
+            // Kn-dev spec p6/17 R9: the walk along the template's signer path keeps user ids only.
+            "kn-core/src/form_documents/resolve.rs",
+            // Kn-dev spec p10/08: the delete of a signed document matches its record against the
+            // legal holds; the answer names the hold, never a field.
+            "kn-core/src/documents/read.rs",
             // Kn-dev spec p4/05 C12: a record event's record, read again for a module delivery
             // and projected as the install's principal reads it now
             // (`record_tools::principal_projection`).
@@ -965,6 +974,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
+            // Kn-dev spec p6/17: the form tables (no collection maps them); every route checks R28
+            // before it answers a row. `resolve` reads one reference column of the signer path (R9);
+            // `protection::documents` counts and rewraps sealed columns, never opens one for a caller.
+            "kn-core/src/form_documents/store.rs",
+            "kn-core/src/form_documents/resolve.rs",
+            "kn-core/src/protection/documents.rs",
             // Kn-dev spec p10/07 R16, R17: the snapshot tables (no collection maps their
             // columns); `data_snapshots::read` checks the row's visibility and re-reads every
             // item as the caller before it serves content.

@@ -44,6 +44,7 @@ use crate::testing::migrated;
 
 mod erasure;
 mod flow_runs;
+mod form_documents;
 mod golden;
 mod hierarchy;
 mod history_it;

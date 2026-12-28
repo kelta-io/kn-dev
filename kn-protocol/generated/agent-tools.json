@@ -3832,7 +3832,7 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$"
           }
         },
         {
@@ -3872,7 +3872,7 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$"
           }
         },
         {
@@ -16265,7 +16265,13 @@
               "type": "string",
               "maxLength": 63,
               "pattern": "^[a-z][a-z0-9_-]*$",
-              "description": "A `data` collection whose `flowAccess` is `write`."
+              "description": "A `data` collection whose `flowAccess` is `write`.",
+              "x-kn-ref": {
+                "type": "collections",
+                "by": "key",
+                "scope": "tenant",
+                "onDelete": "restrict"
+              }
             },
             "set": {
               "type": "object",
@@ -16924,7 +16930,13 @@
           "type": "string",
           "maxLength": 63,
           "pattern": "^[a-z][a-z0-9_-]*$",
-          "description": "A `data` collection whose `flowAccess` is `write`."
+          "description": "A `data` collection whose `flowAccess` is `write`.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
         },
         "set": {
           "type": "object",

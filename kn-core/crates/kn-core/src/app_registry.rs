@@ -21,6 +21,9 @@ pub struct AppEntry {
     pub active: bool,
     /// `realtime`: its token may open the socket (R11, R13).
     pub realtime: bool,
+    /// `signsDocuments` on a first-party app: a person may review and sign in it (kn-dev spec
+    /// p6/17 R18).
+    pub signs_documents: bool,
     /// `rateLimitPerMinute`: the app's own budget (R16); `None` defers to the setting.
     pub rate_limit_per_minute: Option<u32>,
 }
@@ -42,7 +45,8 @@ impl std::fmt::Debug for AppRegistry {
     }
 }
 
-const ROWS: &str = "SELECT client_id, active, realtime, rate_limit_per_minute FROM connected_app WHERE tenant_id = $1";
+const ROWS: &str = "SELECT client_id, active, realtime, signs_documents AND first_party, rate_limit_per_minute \
+                    FROM connected_app WHERE tenant_id = $1";
 
 impl AppRegistry {
     /// Empty until the first delivery (the subscription's initial reload).
@@ -64,19 +68,20 @@ impl AppRegistry {
             .db
             .begin_tenant(scope, NodeBinding::root("kn-core:app_registry"))
             .await?;
-        let rows: Vec<(String, bool, bool, Option<i32>)> = sqlx::query_as(ROWS)
+        let rows: Vec<(String, bool, bool, bool, Option<i32>)> = sqlx::query_as(ROWS)
             .bind(tx.tenant().as_uuid())
             .fetch_all(tx.conn())
             .await?;
         tx.commit().await?;
         Ok(Arc::new(
             rows.into_iter()
-                .map(|(client, active, realtime, limit)| {
+                .map(|(client, active, realtime, signs_documents, limit)| {
                     (
                         client,
                         AppEntry {
                             active,
                             realtime,
+                            signs_documents,
                             rate_limit_per_minute: limit.and_then(|n| u32::try_from(n).ok()),
                         },
                     )
@@ -129,6 +134,11 @@ impl AppRegistry {
     }
 }
 
+/// Whether a person may review and sign a form in the app (kn-dev spec p6/17 R18).
+pub(crate) fn signs(entry: Option<AppEntry>) -> bool {
+    entry.is_some_and(|app| app.active && app.signs_documents)
+}
+
 /// Whether an app's entry admits its token to the socket (R13).
 fn admits(entry: Option<AppEntry>) -> bool {
     entry.is_some_and(|app| app.active && app.realtime)
@@ -160,6 +170,7 @@ mod tests {
             Some(AppEntry {
                 active,
                 realtime,
+                signs_documents: false,
                 rate_limit_per_minute: None,
             })
         };
@@ -167,5 +178,22 @@ mod tests {
         assert!(!admits(entry(false, true)));
         assert!(!admits(entry(true, false)));
         assert!(!admits(None));
+    }
+
+    /// Kn-dev spec p6/17 R18: a person signs only in an active app that says so.
+    #[test]
+    fn signs_only_in_an_active_signing_app() {
+        let entry = |active, signs_documents| {
+            Some(AppEntry {
+                active,
+                realtime: true,
+                signs_documents,
+                rate_limit_per_minute: None,
+            })
+        };
+        assert!(signs(entry(true, true)));
+        assert!(!signs(entry(false, true)));
+        assert!(!signs(entry(true, false)));
+        assert!(!signs(None));
     }
 }

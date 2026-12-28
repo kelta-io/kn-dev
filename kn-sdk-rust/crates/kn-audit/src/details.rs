@@ -633,6 +633,44 @@ details! {
     "document.viewed" => DocumentViewed { template: String, collection: String, record: Uuid }
     /// `document.deleted`: `caller`, `record-deleted`, `collection-deleted` or `retention`.
     "document.deleted" => DocumentDeleted { template: String, collection: String, record: Uuid, reason: String }
+    /// `form-document.started` (kn-dev spec p6/17 R30): ids and names only, on every form event.
+    "form-document.started" => FormDocumentStarted {
+        template: String,
+        template_version: u64,
+        collection: String,
+        record: Uuid,
+        signer: Uuid,
+        via: String,
+    }
+    /// `form-document.opened`: the signer read the form, once per window.
+    "form-document.opened" => FormDocumentOpened { template: String, collection: String, record: Uuid }
+    /// `form-document.answered`: the names of the answered fields, never a value.
+    "form-document.answered" => FormDocumentAnswered { template: String, collection: String, record: Uuid, fields: Vec<String> }
+    /// `form-document.reviewed`: the salted digest of what is signed.
+    "form-document.reviewed" => FormDocumentReviewed {
+        template: String,
+        template_version: u64,
+        collection: String,
+        record: Uuid,
+        content_digest: String,
+    }
+    /// `form-document.signed`: never the typed name or the challenge.
+    "form-document.signed" => FormDocumentSigned {
+        template: String,
+        template_version: u64,
+        collection: String,
+        record: Uuid,
+        method: String,
+        app: Option<String>,
+        content_digest: String,
+        document: Uuid,
+    }
+    /// `form-document.write-refused`: the write's index and the refusal's code, which the signer
+    /// does not learn.
+    "form-document.write-refused" => FormDocumentWriteRefused { template: String, collection: String, record: Uuid, write: u64, code: String }
+    /// `form-document.deleted`: `caller`, `record-deleted`, `collection-deleted`,
+    /// `document-deleted`, `retention` or `erasure`.
+    "form-document.deleted" => FormDocumentDeleted { template: String, collection: String, record: Uuid, reason: String }
     /// `operation-plan.created` (kn-dev spec p8/06 R14): never the body.
     "operation-plan.created" => OperationPlanCreated { plan_id: Uuid, operation: String, request_digest: String, basis_digest: Option<String> }
     /// `operation-plan.withdrawn`.

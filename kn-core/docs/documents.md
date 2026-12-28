@@ -182,6 +182,44 @@ template, templateVersion}`.
   `authz_it::event_triggers::a_document_generated_trigger_needs_manage_users`. A generation that
   renders is the acceptance suite's.
 
+## Form documents (spec p6/17)
+
+A tenant maps an official PDF as a `form-templates` item; a person fills, reviews and signs it through the public API in the
+tenant's own app; core stores the signed PDF and writes the answers in one transaction. Contract:
+`kn-protocol/openapi/core/form-documents.yaml`. The shell has setup screens only.
+
+- **Pure rules** (`core-documents` `forms`): the save check (`forms::hook`, with the sandbox behind the `Source` port), the path
+  closure that finds a protected field, `values` (prefill under answers, hints), `content` (the RFC 8785 content with its salt and
+  digest, the placed items, the problems of a review), `pattern` (the RFC 9485 subset).
+- **Routes** (`form_documents.rs`, `form_documents/`, a security path): `start` (R8–R11, shared with `form.start`), `read` (the form, the
+  lists, the blank PDF, the delete), `answer` (R12–R14), `review` (R15–R17), `sign` (R19–R24), `setup` (inspection and preview),
+  `resolve` (the prefill read as the signer), `cascade` (record, collection and erasure rules). `form_documents/store.rs` is the only
+  Rust that names the `form_*` tables; `form_documents/seal.rs` is the only place that seals or opens their bytes.
+- **Who signs.** `in_person`: an `oidc` session of the signer, or an `app` token of an active connected app with `signsDocuments`. A
+  delegate, an impersonation, a PAT and a service principal are `403 SIGNATURE_NOT_ALLOWED`.
+- **The signature.** The PDF is drawn first with no transaction open. Then one `TenantTx`, bound as the template's `runAs` at the root
+  record's node, locks the form's row, checks everything again, stores the document and the evidence, creates the `writes` records
+  through the record entry and enqueues the events. The signer's own read of the record is checked just before it, since a
+  transaction has one binding.
+- **Sealed columns** (R31): `form_document.answers`, `form_review.content` and `.pdf`, `form_evidence.evidence` and
+  `document_content.sealed`, under the tenant's data key of purpose `documents`, each bound to its tenant, table, row and part.
+  `protection status`, `rewrap` and the in-use check count them (`docs/runbooks/field-keys.md`).
+- **The renderer** draws items over the source's pages (`render-form`) and reads a PDF's pages and fields (`inspect`); `scans::no_crate_links_a_pdf_reader`
+  keeps every PDF parser out of this process. A finished form PDF is read back and refused if it holds a form field, script, action,
+  attachment or link.
+- **Kept documents** (R33): `document.keep_until` is the start of the day after the last kept day, in the document's zone.
+  Until then the document, its record and its collection are `409 DOCUMENT_KEPT`, retention and an erasure skip it, and an org-node
+  purge is blocked by a `keptDocument`. Retention's output adds `formDrafts` `{matched, deleted}`: the unsigned forms of R34.
+- **Tests.** `core_documents::forms::tests`, DB tests `authz_it::form_documents` (the renderer is `form_documents::render::fake`),
+  `records_it::form_documents`, `protection::it::documents_key_covers_every_form_column`; the drawn PDFs are the acceptance suite's
+  (`acceptance/automation/tests/form-documents.spec.ts`).
+
+### The flow tool `form.start` (R29)
+
+`record_tools/forms.rs`, a `flow-tools` core row. Input `{template, record, collection?}`, output `{id, status, signer, created}`. It starts a
+form as the run's identity; an open form is returned with `created: false`. The run needs flow access to every collection the template
+reads. No tool answers, reviews or signs.
+
 ## In the app: the block `kn.documents` (C30)
 
 No page seeds it: an admin places kn-shell's view block `kn.documents` on a record page (a
@@ -208,6 +246,12 @@ changed members with `If-Match`; the server's save validator (C6) is the only ju
 pointers mark their blocks. The preview pane posts the working copy as `definition` to
 `/document-previews` 600 ms after the last edit, aborting the older request; the field picker reads
 `collection-definitions` as the admin, so a field hidden from them is not offered.
+
+## In setup: the form editor `kn.form-template-editor` (p6/17 R36–R39)
+
+`/document-templates/new` also takes a PDF form, and `/form-templates/:id` is kn-shell's block `kn.form-template-editor`. Boxes and field
+names come from `POST /form-template-inspections`, never from the uploaded file in the browser; the preview is a button that posts to
+`/form-template-previews` for a sample record (the first 10 pages, protected values as `•`).
 
 ## Spike: the numbers the limits are set from (C39)
 
