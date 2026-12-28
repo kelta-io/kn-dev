@@ -1,6 +1,6 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25; two independently testable work items, implementation and gate evidence pending.
+> **Status:** Recommended design approved by Craig on 2026-12-25; two independently testable work items, implementation and gate evidence pending. [B9](#b9-reviewing-media-and-media-from-another-system-draft-2026-12-28) (R13–R18) is a draft for review.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope
@@ -504,6 +504,33 @@ binds both source and derivative versions. A signed, authorized private download
 serve the exact verified original bytes. Apply the public route, policy,
 authorization, intent, expiry, isolation and revocation contract above to the derivative.
 Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. Implementation and gate evidence are pending.
+
+### B9. Reviewing media, and media from another system (draft, 2026-12-28)
+
+B1–B8 give a moderator routes but no page, and a review time of at most one day. They also say
+nothing about media that was public in another system. Q2 and Q3 of
+[P7.04](../p7/04-push-and-media-at-the-move.md) are the choices behind these rules. Where they differ
+from B1–B8, these win.
+
+| # | Rule | Design |
+|---|---|---|
+| R13 | **A review page.** kn-files ships the view `kn-files.media-review`, in the setup area, for a caller with `CUSTOMIZE_APPLICATION` and `KN_FILES__USE`. It lists the media that waits in one collection, oldest first, 50 to a page. Each entry shows the image, the label of the catalog record, the caption, the time it was sent, and its origin (`guest`, `member` or `import`). It never shows an IP address, a file name or a storage key. A second tab lists published media, each with **Take down**. | A new catalog block `kn.media-review` over the routes of B3 (`@kn/blocks`; p4/16 lets a module ship views, not code). The block reads each image with the caller's token and shows it as a `data:` image, which the shell's `img-src` already allows. The review list route answers `origin`, `caption`, `catalogRecord` and `createdAt` as well. |
+| R14 | **Deciding.** Approve and Reject work on one entry or on the ticked ones. Several are one request each to the approvals route, four at a time, and the page shows which failed and why. A decision somebody else already made shows as such and changes nothing. | No bulk route: every decision keeps its own signed body, checks and audit line (B4). |
+| R15 | **More time and room to review.** `moderationTtlSeconds` is 300–2,592,000 (30 days) instead of 300–86,400, and `maxPending` is 1–1,000 instead of 1–100. The policy editor suggests 14 days and 200. The page shows when an entry expires. | One day deletes a weekend's uploads before anybody looks. The byte and attempt limits per day still bound what a guest can make the tenant store. |
+| R16 | **Imported media.** The converter hands kn-files a file for an existing media record. kn-files stores it as a private `STORED` attachment with the source's time, its author (the mapped user, or `guest` with no id) and origin `import`, and adds a publication intent that waits for approval. The intent has no expiry, no completion secret and no upload link. It counts against the tenant's bytes, never against `maxPending` or a guest budget. While any imported intent waits, a change to the policy's collection, catalog or link field is refused, because B2 would close those intents. | `kn_files::import`, a library entry with the converter as its only caller (scan test), open only while the tenant is `SUSPENDED` and under the converter's claim (P7.03 R2). It is no route. The intent binds the policy, collection and catalog record as a member's own does (`registerPublication`). |
+| R17 | **Nothing about an import publishes on its own.** Until approval a guest may read the media record, which B2 limits to its catalog link, id and dates. No public route lists or serves its image or caption. Approval runs the full decode and makes the stripped copy (B8), as for every image. An image that fails it stays private, and the page says why: not an allowed type, too large, or damaged. Rejecting deletes the file here and leaves the media record without an image. | The same approval route, checks and audit. If Q2 is changed to B, the import records a named approval for the run, and each image still passes the decode before its link exists. |
+| R18 | **Without a policy there is no import.** The target tenant has a policy for the collection before the import, with reading off or on. Without one, the plan is refused. Turning guest reading on later does not approve anything. | P7.03 R27. |
+
+An app that takes photos from phones should shrink them before the upload: B5's limits (8192 pixels a
+side, 32 million pixels) refuse the largest camera sizes, and HEIC is not an allowed type.
+
+| Rules | Test | Where |
+|---|---|---|
+| R13 | `public-media.spec.ts › (browser) an administrator sees waiting photos with caption, item and origin`; `› a member cannot open the page or its list` | `acceptance/platform-modules` |
+| R14 | `public-media.spec.ts › (browser) approving two of three publishes exactly those`; `› a second decision on one entry changes nothing` | same |
+| R15 | `policy::tests::review_time_and_pending_bounds`; `sweep::tests::a_review_expires_at_the_policys_time` | kn-files |
+| R16, R17 | `import::tests::{an_imported_file_waits_without_expiry, a_policy_with_waiting_imports_keeps_its_binding, a_guests_file_has_no_author_id, only_the_converter_imports}`; `public-media.spec.ts › an image that fails the decode stays private and says why` | kn-files; `acceptance/platform-modules` |
+| R18 | `data: a photo collection without a policy is refused` | `acceptance/migration` |
 
 ## 4. Review decisions
 

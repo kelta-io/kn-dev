@@ -233,7 +233,8 @@ Nothing is ported; there is no reference behavior for the new channels. What thi
 |---|---|
 | A notification rules engine (trigger, filter, wait, cancel-on, escalation, quiet-hours-per-rule as a config type) | Flows cover wait, cancel and escalation (p3/02, p3/08); open question 1. |
 | Inbound email, threads, reply handling | Spec p6/05 and p6/07 own them. |
-| Web Push (VAPID) and email-client tracking | No consumer; the registry's `platform` grows by value later (spec p8/02 C4). |
+| Web Push (VAPID) | Spec [p6/14](../p6/14-browser-push-alerting.md) adds it as a third push platform: browser devices, and the `webPath` member of the `push` part (R14 there). |
+| Email-client tracking | No consumer. |
 | Per-node cost shares | Spec p9/11's node quotas count records and seats; a notification cost meter is a later meter kind, not built here. |
 | Raw `to` addresses and arbitrary webhooks as recipients | R54: a security rule, not an omission. |
 | Rich chat (threads, buttons, mentions) | A chat provider receives text parts only; richer payloads are the connector's mapping to its operation. |
