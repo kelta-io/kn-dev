@@ -229,9 +229,10 @@ Design calls, not questions: the defaults of C4 and C5.
 | C7 | the `MCP view app` job's diff check over `core-catalog.json` | CI |
 | C8 | R17b's cases; `kn-ui-core values::tests::every_seeded_and_corpus_pattern_is_within_the_bound` | kn-ui-core unit |
 
-Suites that read `collection` enums from `tools/list` install kn-mcp with
+Suites that read `collection` enums from `tools/list` configure kn-mcp 1.32.0 and later with
 `max-listed-collection-names` 2000, so R23 does not depend on how many collections a shared test tenant
-has.
+has. The fixture uses the installed module version, including when an earlier cumulative phase gate
+runs against a later distribution.
 
 ## 7. Contracts touched
 
