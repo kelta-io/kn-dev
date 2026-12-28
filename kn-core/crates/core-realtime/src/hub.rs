@@ -12,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::Response;
 use core_api::records::ViewDecision;
 use core_api::{ApiError, Gate, ReadDecisions, read_decisions};
-use core_events::ConfigDelivery;
+use core_events::{ConfigDelivery, ConfigDispatcher, ConfigRegistry, ConfigSubscription};
 use core_query::Engine;
 use core_settings::api::RequestHead;
 use futures::{SinkExt as _, StreamExt as _};
@@ -191,6 +191,8 @@ struct Inner<G: Gate> {
     recomputing: tokio::sync::Mutex<()>,
     /// The tenants with a `manifest.changed` waiting out [`MANIFEST_COALESCE`].
     manifest_pending: Mutex<HashSet<TenantId>>,
+    /// The ordinary, local-echo and route-notice followers share the config event duplicate window.
+    route_notices: ConfigRegistry<()>,
     dirty: Mutex<Dirty>,
 }
 
@@ -198,6 +200,7 @@ struct Inner<G: Gate> {
 struct Slots {
     records: Option<Broadcast>,
     principals: Option<Broadcast>,
+    routes: Option<ConfigSubscription>,
     follower: Option<Follower>,
 }
 
@@ -376,6 +379,7 @@ where
                 slots: Mutex::new(Slots::default()),
                 recomputing: tokio::sync::Mutex::new(()),
                 manifest_pending: Mutex::default(),
+                route_notices: ConfigRegistry::new(()),
                 dirty: Mutex::default(),
             }),
         }
@@ -1120,18 +1124,44 @@ where
             return Ok(());
         }
         self.suspend_config(&delivery);
-        self.on_view_input(&delivery);
+        let route_change = delivery.collection() == Some("ui-routes");
+        if route_change {
+            self.route_notice(&delivery).await?;
+        } else {
+            self.on_view_input(&delivery);
+        }
         self.close_unroutable();
         if delivery.is_reloaded() {
             self.schedule(None);
         } else if let Some(tenant) = delivery.tenant() {
             self.schedule(Some(tenant));
-            if delivery.collection().is_some_and(manifest_input) {
+            if !route_change && delivery.collection().is_some_and(manifest_input) {
                 self.manifest_changed(tenant);
             }
         } else {
             self.schedule(None);
             keys::warn_on_ping_interval(&self.inner.settings.platform());
+        }
+        Ok(())
+    }
+
+    /// A committed route change needs no registry rebuild before notifying an open shell:
+    /// the manifest and setup access are read from committed SQL. The independent consumer
+    /// and ordinary follower/local echo share the existing config duplicate window.
+    async fn route_notice(&self, delivery: &ConfigDelivery) -> Result<(), BoxError> {
+        if let Some(tenant) = delivery.tenant()
+            && delivery.collection() == Some("ui-routes")
+        {
+            self.inner
+                .route_notices
+                .apply(delivery, |_, _| async {
+                    self.inner
+                        .watches
+                        .on_change(tenant, crate::watches::Effect::SetupAccess);
+                    self.manifest_changed(tenant);
+                    Ok::<(), BoxError>(())
+                })
+                .await?;
         }
         Ok(())
     }
@@ -1407,8 +1437,8 @@ where
     // --- tasks ---
 
     /// The startup tasks (readiness waits for them) and the background tasks of the realtime
-    /// service: the record consumer and the principal invalidations (one broadcast consumer each
-    /// on this replica), and the revocation view.
+    /// service: the record consumer, principal invalidations, route notices (one broadcast
+    /// consumer each on this replica), and the revocation view.
     pub fn tasks(&self, nats: Nats, broadcast: Live<BroadcastSettings>) -> (Vec<StartupTask>, Vec<BackgroundTask>) {
         let consumers = {
             let (rt, nats, broadcast) = (self.clone(), nats.clone(), broadcast.clone());
@@ -1442,9 +1472,26 @@ where
                                 inner.registry.suspend(|_| true);
                             }
                         }));
+                        // Route notices cannot wait for the primary config follower's other
+                        // registry handlers (p2/33 R28). Only committed route events do work
+                        // here; the primary still owns full reloads and scope recomputation.
+                        let route_hub = Arc::downgrade(&rt.inner);
+                        let routes = ConfigDispatcher::new()
+                            .on("ui-routes", move |delivery| {
+                                let route_hub = route_hub.clone();
+                                async move {
+                                    if let Some(inner) = route_hub.upgrade() {
+                                        Realtime { inner }.route_notice(&delivery).await?;
+                                    }
+                                    Ok(())
+                                }
+                            })
+                            .subscribe(&nats, "core-realtime-route-notices", broadcast.clone(), &never)
+                            .await?;
                         let mut slots = rt.slots();
                         slots.records = Some(records);
                         slots.principals = Some(principals);
+                        slots.routes = Some(routes);
                     }
                     keys::warn_on_ping_interval(&rt.inner.settings.platform());
                     Ok::<(), BoxError>(())
@@ -1485,7 +1532,27 @@ where
                 }
             })
         };
-        (vec![consumers, view], vec![events, follower])
+        let route_notices = {
+            let rt = self.clone();
+            BackgroundTask::critical("realtime route notices", move |cancel| {
+                let rt = rt.clone();
+                async move {
+                    let routes = rt.slots().routes.take();
+                    match routes {
+                        Some(routes) => {
+                            routes.run(cancel.clone()).await;
+                            if cancel.is_cancelled() {
+                                Ok(())
+                            } else {
+                                Err(BoxError::from("the realtime route notices consumer stopped"))
+                            }
+                        }
+                        None => Err(BoxError::from("the realtime route notices consumer was not subscribed")),
+                    }
+                }
+            })
+        };
+        (vec![consumers, view], vec![events, follower, route_notices])
     }
 
     fn manifest_pending(&self) -> std::sync::MutexGuard<'_, HashSet<TenantId>> {

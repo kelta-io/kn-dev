@@ -3,8 +3,7 @@
  * specs/p6/02-alerting-dispatch.md C4a): the member routes for a member who signed in through a
  * connected app, and the watched targets for a poller.
  *
- * The cases are declared only with `KN_ALERTING_MEMBER_ROUTES=1`, so the Phase 6 gate's case count
- * holds until the PR that pins kn-alerting 0.4.0 or later selects them.
+ * The cases are declared only with `KN_ALERTING_MEMBER_ROUTES=1`, which the Phase 6 gate sets.
  *
  * Callers: `viaApp`, a portal member with a token issued through a portal app; `other`, a second
  * portal member; `poller`, a machine app with `KN_ALERTING__INGEST` (and `KN_ALERTING__WIN`, so that

@@ -158,6 +158,9 @@ describe('record page model', () => {
     expect(recordPageName('acc_ab12_cd')).toBe('tenant.record-page.acc-ab12-cd');
     expect(recordPageName('9lives')).toBe('tenant.record-page.lives');
     expect(recordPageName('x'.repeat(120)).length).toBeLessThanOrEqual(100);
+    const long = recordPageName('x'.repeat(120), 'detail.page', '.setup-2');
+    expect(long).toHaveLength(100);
+    expect(long.endsWith('x.setup-2')).toBe(true);
   });
 });
 
@@ -286,6 +289,122 @@ describe('the builder on a record page', () => {
     expect(attributesOf(patch)).toEqual({
       target: { kind: 'view', ref: 'tenant.record-page.orders' },
       active: true,
+    });
+  });
+
+  // Spec p8/38 R12, C3: the server keeps one general row per slot and collection in each area.
+  describe('with rows in the two areas', () => {
+    const PATH = '/api/ui-slot-assignments';
+    const assignment = (id: string, area: 'app' | 'setup', ref: string, name = `tenant.${id}`) => ({
+      type: 'ui-slot-assignments',
+      id,
+      attributes: {
+        name,
+        slot: 'detail.page',
+        area,
+        collection: 'orders',
+        profile: null,
+        active: true,
+        target: { kind: 'view', ref },
+      },
+    });
+    /** The assignments API over `rows`, answering `eq` filters as the server does. */
+    const stored = (rows: readonly ReturnType<typeof assignment>[]): Record<string, ApiHandler> => ({
+      [`GET ${PATH}`]: (request) =>
+        list(
+          rows.filter((item) =>
+            (['name', 'slot', 'area', 'collection'] as const).every((key) => {
+              const wanted = request.query.get(`filter[${key}][eq]`);
+              return wanted === null || wanted === item.attributes[key];
+            }),
+          ),
+          PATH,
+        ),
+      ...Object.fromEntries(
+        rows.map((item) => [
+          `PATCH ${PATH}/${item.id}`,
+          (request: Parameters<ApiHandler>[0]) =>
+            jsonApi(200, { data: { ...(request.body as { data: object }).data } }),
+        ]),
+      ),
+    });
+    /** The builder on this view as one of area `setup`. */
+    const setupView: Record<string, ApiHandler> = {
+      'GET /api/ui-views': () =>
+        list([{ ...row(false), attributes: { ...row(false).attributes, area: 'setup' } }], '/api/ui-views'),
+      'PATCH /api/ui-views/v1': () =>
+        jsonApi(
+          200,
+          { data: { ...row(true), attributes: { ...row(true).attributes, area: 'setup' } } },
+          { ETag: '"2"' },
+        ),
+    };
+    const publishAndAssign = async (overrides: Record<string, ApiHandler>) => {
+      const { user, requests } = renderBuilder(overrides);
+      await screen.findByTestId('builder-fields');
+      await waitFor(() => expect(screen.getByTestId('builder-publish')).toBeEnabled());
+      await user.click(screen.getByTestId('builder-publish'));
+      await user.click(await screen.findByRole('button', { name: 'Assign' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Assign' })).toBeNull());
+      return requests
+        .filter((request) => request.method !== 'GET' && request.path.startsWith(PATH))
+        .map((request) => ({ write: `${request.method} ${request.path}`, attributes: attributesOf(request) }));
+    };
+
+    it('an app page never changes the setup row', async () => {
+      const writes = await publishAndAssign(stored([assignment('s0', 'setup', 'core.orders-page')]));
+      expect(writes).toEqual([
+        {
+          write: `POST ${PATH}`,
+          attributes: expect.objectContaining({ name: 'tenant.record-page.orders', area: 'app' }),
+        },
+      ]);
+    });
+
+    it('is still offered when only the setup row shows the view', async () => {
+      const writes = await publishAndAssign(stored([assignment('s0', 'setup', 'tenant.record-page.orders')]));
+      expect(writes.map((item) => item.write)).toEqual([`POST ${PATH}`]);
+    });
+
+    it.each([
+      ['app', 'a0', {}],
+      ['setup', 's0', setupView],
+    ] as const)('a page of area %s changes the row of its own area', async (_area, id, view) => {
+      const rows = [assignment('s0', 'setup', 'core.orders-page'), assignment('a0', 'app', 'tenant.old')];
+      const ordered = id === 's0' ? [...rows].reverse() : rows;
+      const writes = await publishAndAssign({ ...stored(ordered), ...view });
+      expect(writes).toEqual([
+        {
+          write: `PATCH ${PATH}/${id}`,
+          attributes: { target: { kind: 'view', ref: 'tenant.record-page.orders' }, active: true },
+        },
+      ]);
+    });
+
+    it('a setup page beside an app row takes a name of its own', async () => {
+      const writes = await publishAndAssign({
+        ...stored([assignment('a0', 'app', 'tenant.old', 'tenant.record-page.orders')]),
+        ...setupView,
+      });
+      expect(writes).toEqual([
+        {
+          write: `POST ${PATH}`,
+          attributes: expect.objectContaining({ name: 'tenant.record-page.orders.setup', area: 'setup' }),
+        },
+      ]);
+    });
+
+    // The builder once gave a setup row the name an app row takes.
+    it('takes the next name when the other area holds the first', async () => {
+      const writes = await publishAndAssign(
+        stored([assignment('s0', 'setup', 'core.orders-page', 'tenant.record-page.orders')]),
+      );
+      expect(writes).toEqual([
+        {
+          write: `POST ${PATH}`,
+          attributes: expect.objectContaining({ name: 'tenant.record-page.orders-2', area: 'app' }),
+        },
+      ]);
     });
   });
 

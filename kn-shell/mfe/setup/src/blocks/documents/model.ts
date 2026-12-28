@@ -53,6 +53,26 @@ export const isObject = (value: unknown): value is JsonObject =>
 
 const text = (value: string): JsonObject => ({ type: 'text', text: value });
 
+/** The longest key segment `document-templates.key` takes. */
+const KEY_MAX = 63;
+
+/** A template key made from its name: lower case, accents dropped, words joined by hyphens. */
+export function deriveKey(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, KEY_MAX)
+    .replace(/-+$/, '');
+}
+
+/** A new template's attributes: inactive, its body one paragraph holding its name (spec p6/17 R36). */
+export function newTemplate(label: string, collection: string, key: string): JsonObject {
+  return { key, label, collection, active: false, body: [{ type: 'paragraph', content: [text(label)] }] };
+}
+
 /** A new block of `type`, valid as it is except where a choice must be made (a path, an asset). */
 export function newBlock(type: BlockType): JsonObject {
   switch (type) {

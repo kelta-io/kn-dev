@@ -105,11 +105,13 @@ All decided by Craig on 2026-12-28, each as recommended.
   does not reach existing tenants (E7).
 - **Q3. The shell slots get no screen** until a tenant uses one (R18).
 - **Q4. E4's fix ships first, in its own PR**, with its unit test (R12, C3). This slice keeps the test
-  and extends the lookup to profiles.
+  and extends the lookup to profiles. Built: every lookup takes an area, and a new row's name follows
+  R14 (`.setup`, then `-2` and so on); the profile part is still this slice's.
 
 ## 6. Test map
 
-None of these tests is written yet.
+Q4's fix has its unit tests in `recordPage.test.tsx` and `RecordPageStart.test.tsx` (`with rows in the
+two areas`): R12's and C3's unit half, and R14 for areas. No other test is written yet.
 
 | Rule | Test | Where |
 |---|---|---|

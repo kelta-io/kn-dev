@@ -120,6 +120,19 @@ type or another manifest input sends one `manifest.changed` per tenant reached. 
 `read_decisions` per user and access token (a token's `jti` fixes its assignment): `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
 ends the subscription.
 
+The dedicated route-notice config consumer follows committed `ui-routes` changes independently
+of the ordinary metadata dispatcher (p2/33 R26–R28). The manifest and setup view access read
+committed SQL, so the consumer can immediately invalidate setup watches and coalesce the
+payload-free manifest frame while unrelated registry handlers are busy. Its notices share the
+ordinary follower and local echo's config event duplicate window. The ordinary follower still
+owns scope suspension, recomputation, reloads and readiness.
+
+A watch pending fresh admission records the strongest invalidation for each possible area.
+A route change during admission returns `refresh` for an admitted app view and `access`
+for a setup view; either retires the pending watch before acknowledgment. A principal or
+other access change takes precedence over refresh and resync, even if admission is unavailable
+(spec p2/29 annex §5, p2/33 R29, p2/46 R40).
+
 ## Adding to it
 
 - A new authorization rule on reads belongs in the gate's access stage, as a `ReadScope`

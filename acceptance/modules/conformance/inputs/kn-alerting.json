@@ -25,7 +25,9 @@
     ],
     "channels.when-unavailable": [
       "email"
-    ]
+    ],
+    "wins.public-enabled": false,
+    "target-resolution.sources": []
   },
   "jobs": {
     "fan-out": {
@@ -42,6 +44,55 @@
         "body": {
           "text": "{\"data\":{\"type\":\"observation-batches\",\"attributes\":{\"observations\":[{\"source\":\"parks\",\"externalId\":\"pine-lake\",\"slotKey\":\"2026-12-01\",\"status\":\"open\",\"observedAt\":\"2026-11-19T12:00:00Z\"}]}}}"
         }
+      }
+    },
+    "watched-targets": {
+      "request": {
+        "method": "GET",
+        "query": "source=parks"
+      }
+    },
+    "wins": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"wins\",\"attributes\":{\"summary\":\"Synthetic win\"}}}"
+        }
+      }
+    },
+    "win-publications": {
+      "request": {
+        "method": "PATCH",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"wins\",\"attributes\":{}}}"
+        }
+      }
+    },
+    "target-resolutions": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"target-resolutions\",\"attributes\":{\"source\":\"sample\",\"externalId\":\"item\"}}}"
+        }
+      }
+    },
+    "recent-wins": {
+      "request": {
+        "method": "GET"
+      }
+    },
+    "win-stats": {
+      "request": {
+        "method": "GET"
       }
     }
   }

@@ -980,11 +980,11 @@ async function mailpitJson(request: APIRequestContext, path: string): Promise<Re
   return isRecord(body) ? body : {};
 }
 
-/** The ids of the mails Mailpit holds for `to`. */
+/** The ids of the mails Mailpit holds for `to`, without the platform's own invitation of the new user. */
 export async function mailIdsTo(request: APIRequestContext, to: string): Promise<string[]> {
   const body = await mailpitJson(request, `/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`);
   const messages = Array.isArray(body.messages) ? body.messages.filter(isRecord) : [];
-  return messages.map((item) => String(item.ID));
+  return messages.filter((item) => !String(item.Subject ?? '').startsWith('You have been invited')).map((item) => String(item.ID));
 }
 
 /** One mail, with its bodies and headers (header names lower case). */

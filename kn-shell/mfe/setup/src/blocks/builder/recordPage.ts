@@ -20,6 +20,9 @@ export type PageSlot = 'detail.page' | 'form.page';
 export const DETAIL_PAGE: PageSlot = 'detail.page';
 export const FORM_PAGE: PageSlot = 'form.page';
 
+/** Which routes and chrome a view or an assignment is for. */
+export type Area = 'app' | 'setup';
+
 /** What a page slot's view is made of. */
 export interface PageKind {
   readonly slot: PageSlot;
@@ -107,16 +110,18 @@ const mustSupply = (field: SchemaField): boolean => formable(field) && field.req
 /**
  * A name in the config-item grammar (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, at most 100) for a
  * tenant's row about `collection`: `tenant.record-page.<collection>` for a page,
- * `tenant.record-form.<collection>` for a form, every character the grammar refuses as `-`.
+ * `tenant.record-form.<collection>` for a form, every character the grammar refuses as `-`. A long
+ * name is cut before `suffix`, which is kept whole.
  */
-export function recordPageName(collection: string, slot: PageSlot = DETAIL_PAGE): string {
+export function recordPageName(collection: string, slot: PageSlot = DETAIL_PAGE, suffix = ''): string {
   const segment = collection
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/^[^a-z]+/, '');
-  return `tenant.${PAGE_KINDS[slot].prefix}.${segment === '' ? 'collection' : segment}`
-    .slice(0, 100)
+  const stem = `tenant.${PAGE_KINDS[slot].prefix}.${segment === '' ? 'collection' : segment}`
+    .slice(0, 100 - suffix.length)
     .replace(/-+$/, '');
+  return `${stem}${suffix}`;
 }
 
 /** The component versions a derived form names, from the catalog the caller has. */
@@ -232,16 +237,19 @@ export interface Assignment {
 }
 
 /**
- * The `slot` assignment of `collection` that applies to every profile, if any (spec p2/34 R17: a
- * row with no profile). An inactive row counts too: assigning reuses it.
+ * The `slot` assignment of `collection` in `area` that applies to every profile, if any (spec p2/34
+ * R17: a row with no profile). The server keeps one such active row per area (`slotDuplicate`), so
+ * the other area's row never answers (spec p8/38 R12). An inactive row counts too: assigning
+ * reuses it.
  */
 export async function defaultAssignment(
   api: ApiClient,
   collection: string,
+  area: Area,
   slot: PageSlot = DETAIL_PAGE,
 ): Promise<Assignment | null> {
   const found = await records(api, SLOT_ASSIGNMENTS).list({
-    filter: { slot: { eq: slot }, collection: { eq: collection } },
+    filter: { slot: { eq: slot }, collection: { eq: collection }, area: { eq: area } },
   });
   const rows = found.data.map((row) => {
     const a = row.attributes;
@@ -261,46 +269,73 @@ export async function defaultAssignment(
   return general.find((row) => row.active) ?? general[0] ?? null;
 }
 
+/** How many names a new assignment tries before it gives up. */
+const NAME_TRIES = 9;
+
 /**
- * Assigns `view` to `collection`'s `slot` for every profile: a new `tenant.` row, or the existing
- * row pointed at it. The view must already be published (spec p2/34 R16).
+ * A free name for a new assignment row (spec p8/38 R14): `recordPageName`, with `.setup` for a setup
+ * row. `name` is unique per tenant and any row may hold it, the other area's included, so a taken one
+ * gets `-2`, `-3` and so on.
+ */
+async function freeAssignmentName(api: ApiClient, collection: string, area: Area, slot: PageSlot): Promise<string> {
+  const segment = area === 'setup' ? '.setup' : '';
+  for (let n = 1; n <= NAME_TRIES; n += 1) {
+    const name = recordPageName(collection, slot, n === 1 ? segment : `${segment}-${n}`);
+    const found = await records(api, SLOT_ASSIGNMENTS).list({ filter: { name: { eq: name } } });
+    if (found.data.length === 0) {
+      return name;
+    }
+  }
+  throw new Error(`no free ${slot} assignment name for ${collection}`);
+}
+
+/**
+ * Assigns `view` to `collection`'s `slot` in `area`, the view's own, for every profile: a new
+ * `tenant.` row, or that area's existing row pointed at it. The view must already be published (spec p2/34 R16).
  */
 export async function assignRecordPage(
   api: ApiClient,
   collection: string,
   view: string,
-  area: 'app' | 'setup',
+  area: Area,
   slot: PageSlot = DETAIL_PAGE,
 ): Promise<void> {
   const rows = records(api, SLOT_ASSIGNMENTS);
   const target = { kind: 'view', ref: view };
-  const existing = await defaultAssignment(api, collection, slot);
+  const existing = await defaultAssignment(api, collection, area, slot);
   if (existing === null) {
+    const name = await freeAssignmentName(api, collection, area, slot);
     await rows.create({
-      attributes: { name: recordPageName(collection, slot), slot, area, collection, target, active: true },
+      attributes: { name, slot, area, collection, target, active: true },
     });
     return;
   }
   await rows.update(existing.id, { attributes: { target, active: true } });
 }
 
-/** The view assigned to `collection`'s `slot` for every profile, by name, else null. */
-export async function assignedView(api: ApiClient, collection: string, slot: PageSlot): Promise<string | null> {
-  const assigned = await defaultAssignment(api, collection, slot);
+/** The view assigned to `collection`'s `slot` in `area` for every profile, by name, else null. */
+export async function assignedView(
+  api: ApiClient,
+  collection: string,
+  area: Area,
+  slot: PageSlot,
+): Promise<string | null> {
+  const assigned = await defaultAssignment(api, collection, area, slot);
   return assigned?.target?.kind === 'view' && typeof assigned.target.ref === 'string' ? assigned.target.ref : null;
 }
 
 /**
  * The detail page a form starts from (spec p2/34 Q1): the view assigned to the collection's
- * `detail.page` for every profile, else the generated page (the core's default page of the
+ * `detail.page` in `area` for every profile, else the generated page (the core's default page of the
  * definition, kn-dev spec ops/ui-ledger R23).
  */
 export async function detailPageOf(
   api: ApiClient,
   schema: CollectionSchema,
+  area: Area,
   generated: (schema: CollectionSchema) => ViewDefinition,
 ): Promise<ViewDefinition> {
-  const name = await assignedView(api, schema.name, DETAIL_PAGE);
+  const name = await assignedView(api, schema.name, area, DETAIL_PAGE);
   if (name !== null) {
     const found = await records(api, VIEWS).list({ filter: { name: { eq: name } } });
     const definition = found.data[0]?.attributes.definition as unknown as ViewDefinition | undefined;

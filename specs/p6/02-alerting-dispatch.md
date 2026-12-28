@@ -207,7 +207,7 @@ than 1,400 slots and the reference's own finding is that its fan-out is unbounde
 | The trigger bridge `kelta.trigger.<tenant>.availability` and the event name `kelta.availability.matched` | The module event `kn-alerting.slot-opened` (C13) | `AvailabilityEventListener.java:142-166` |
 | The synthetic injector, the `Origin` split and `synthetic` targets | `alerting.synthetic-events` stays `later` (0 requests); 01 dropped `synthetic` | `AV/SyntheticAvailabilityService.java`; `AvailabilityMatchService.java:95-140` |
 | The `webhook` channel and `WebhookAlertSender` | 0 deliveries ever (§1). A tenant flow on `kn-alerting.slot-opened` with an HTTP step does the job (README → Not in Phase 6 keeps the seam) | `AV/WebhookAlertSender.java`; prod: 0 |
-| Push and SMS | README Q4, decided: email first. Push was 96 deliveries in 90 days and 0 in 30; SMS was never sent. Each joins as a kn-notify slice and a new value on 01's picklists, gated by C11's settings | `AlertDispatchService.java:175-203`; §1 |
+| Push and SMS | **Push:** [p6/14](14-browser-push-alerting.md) R17–R19 add it, and change C10 step 3, C12, C15 and C17's `reason` codes for that channel (draft, 2026-12-28). **SMS:** still not built. README Q4, decided: email first. Push was 96 deliveries in 90 days and 0 in 30; SMS was never sent. Each joins as a kn-notify slice and a new value on 01's picklists, gated by C11's settings | `AlertDispatchService.java:175-203`; §1 |
 | `kelta.availability.enabled` | Disabling the install is the switch (spec p4/03 C23); pausing the schedule stops the job (C9) | `AvailabilityMatchService.java:71` |
 | A watch with no channels falling back to the member's whole entitlement | 01 C3 requires at least one channel | `AlertDispatchService.java:214-221` |
 | Invalid criteria alerting anyway, and the lenient parser for timestamps and legacy string-wrapped channels | Typed fields (01 C3) and a strict body (C2) cannot hold an invalid value | `AvailabilityMatchService.java:208-217`; `AlertDispatchService.java:237-263` |
@@ -287,7 +287,7 @@ timing is the case's.
 | R17 | `a member reads the alerts and deliveries of their own watch and no other's` (from 01) |
 | R17 | `deleting a watch deletes its alerts and deliveries` (from 01) |
 | R15 | `a second tenant's poller never alerts the first tenant's members` |
-| C1 | `the upgrade from 01's version shows the widened consent and applies without allowDestructive` |
+| C1 | `the upgrade from the previous release preserves targets and watches` (off, `KN_ALERTING_UPGRADE=0`, until the previous release is 0.4.0 or later: As built) |
 
 ### Internal (kn-alerting)
 
@@ -320,6 +320,10 @@ timing is the case's.
 
 ### As built (2026-11-20)
 
+- **C1, the upgrade case (2026-12-28).** Core requires an `idPrefix` of every collection (spec
+  p10/09), and 0.4.0 is the first release that has them, so no release before it installs and
+  there is no upgrade to test. The PR that pins the release after 0.4.0 sets
+  `KN_ALERTING_UPGRADE=1` and adds the case to the gate's count.
 - **C9, the waiting opening.** The records API cannot compare two fields, so "`matchedEpisode` not
   equal to `episode`" is not a filter. The ingest's opening write sets `matchCursor` to the nil
   UUID (an active target only), a run clears it after C13's publish together with writing

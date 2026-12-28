@@ -15,15 +15,15 @@ use uuid::Uuid;
 use crate::registry::SocketId;
 use crate::socket::SendQueue;
 
-/// Why a watch ended.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Why a watch ended, ordered by precedence when several events cross an admission.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Reason {
     /// The view or an input of its render changed.
     Refresh,
-    /// The caller's access may have changed.
-    Access,
     /// The replica lost its proof of currency.
     Resync,
+    /// The caller's access may have changed.
+    Access,
 }
 
 impl Reason {
@@ -76,25 +76,25 @@ pub fn effect(collection: &str, id: Option<Uuid>) -> Effect {
     }
 }
 
-/// Why `effect` ends `watch`, a watch of `user`'s socket; `None` when it does not.
+/// Why `effect` ends a watch of `user`'s socket; `None` when it does not.
 ///
 /// A setup watch (spec p2/41 → Setup views and the watch, R28) closes only on its own inputs:
 /// this view, the principal, profile and grants, the permission catalog, tenant status,
-/// `ui-routes`, and C, L and G. A pending watch takes every reason either area's would: its
-/// view and area are not known yet.
-fn reason(effect: Effect, watch: &Watch, user: Uuid) -> Option<Reason> {
+/// `ui-routes`, and C, L and G. For pending watches, `admitted` is absent and the caller
+/// evaluates both possible areas. A route event must still end a pending app admission,
+/// but as a refresh because routes cannot change app view access (p2/33 R29, p2/46 R40).
+fn reason(effect: Effect, admitted: Option<Admitted>, setup: bool, user: Uuid) -> Option<Reason> {
     match effect {
         Effect::None => None,
         Effect::View(None) | Effect::Inputs => Some(Reason::Refresh),
-        Effect::View(Some(id)) => match watch.admitted {
+        Effect::View(Some(id)) => match admitted {
             Some(admitted) if admitted.view != id => None,
             _ => Some(Reason::Refresh),
         },
         Effect::Access => Some(Reason::Access),
-        Effect::SetupAccess => match watch.admitted {
-            Some(admitted) if !admitted.setup => None,
-            _ => Some(Reason::Access),
-        },
+        Effect::SetupAccess if setup => Some(Reason::Access),
+        Effect::SetupAccess if admitted.is_none() => Some(Reason::Refresh),
+        Effect::SetupAccess => None,
         Effect::User(Some(changed)) if changed != user => None,
         Effect::User(_) => Some(Reason::Access),
     }
@@ -104,8 +104,9 @@ fn reason(effect: Effect, watch: &Watch, user: Uuid) -> Option<Reason> {
 struct Watch {
     generation: Uuid,
     admitted: Option<Admitted>,
-    /// An event arrived while the admission ran.
-    stale: Option<Reason>,
+    /// The strongest event that crossed this admission, for each possible area.
+    stale_app: Option<Reason>,
+    stale_setup: Option<Reason>,
 }
 
 struct SocketWatches {
@@ -133,17 +134,18 @@ impl SocketWatches {
         );
     }
 
-    fn apply(&mut self, select: impl Fn(&Watch) -> Option<Reason>) {
+    fn apply(&mut self, select: impl Fn(Option<Admitted>, bool) -> Option<Reason>) {
         let ended: Vec<(Uuid, Uuid, Reason)> = self
             .watches
             .iter_mut()
             .filter_map(|(id, watch)| {
-                let reason = select(watch)?;
-                if watch.admitted.is_none() {
-                    watch.stale.get_or_insert(reason);
-                    return None;
+                if let Some(admitted) = watch.admitted {
+                    let reason = select(Some(admitted), admitted.setup)?;
+                    return Some((*id, watch.generation, reason));
                 }
-                Some((*id, watch.generation, reason))
+                watch.stale_app = watch.stale_app.max(select(None, false));
+                watch.stale_setup = watch.stale_setup.max(select(None, true));
+                None
             })
             .collect();
         for (id, generation, reason) in ended {
@@ -205,7 +207,8 @@ impl Watches {
             Watch {
                 generation,
                 admitted: None,
-                stale: None,
+                stale_app: None,
+                stale_setup: None,
             },
         );
         Ok(generation)
@@ -220,7 +223,12 @@ impl Watches {
             return;
         };
         let generation = watch.generation;
-        if let Some(reason) = watch.stale {
+        let stale = if admitted.setup {
+            watch.stale_setup
+        } else {
+            watch.stale_app
+        };
+        if let Some(reason) = stale {
             entry.watches.remove(&subscription);
             entry.end(subscription, generation, reason);
             return;
@@ -241,6 +249,12 @@ impl Watches {
         let Some(watch) = entry.watches.remove(&subscription) else {
             return;
         };
+        // With no successful admission we cannot narrow the possible area. A known access
+        // change still closes the render gate, even when the fresh admission is unavailable.
+        if !denied && watch.stale_app.max(watch.stale_setup) == Some(Reason::Access) {
+            entry.end(subscription, watch.generation, Reason::Access);
+            return;
+        }
         let sequence = entry.next();
         let mut frame = json!({"type": if denied { "view.denied" } else { "view.unavailable" },
             "subscriptionId": subscription, "watchGeneration": watch.generation, "sequence": sequence});
@@ -269,7 +283,7 @@ impl Watches {
         }
         for entry in self.lock().values_mut().filter(|entry| entry.tenant == tenant) {
             let user = entry.user;
-            entry.apply(|watch| reason(effect, watch, user));
+            entry.apply(|admitted, setup| reason(effect, admitted, setup, user));
         }
     }
 
@@ -287,12 +301,11 @@ impl Watches {
         let reaches = |entry: &SocketWatches| tenant.is_none_or(|tenant| entry.tenant == tenant);
         for entry in self.lock().values_mut().filter(|entry| reaches(entry)) {
             let user = entry.user;
-            entry.apply(|watch| {
-                let setup = watch.admitted.is_some_and(|admitted| admitted.setup);
+            entry.apply(|admitted, setup| {
                 if ui && !setup {
                     return Some(Reason::Refresh);
                 }
-                reason(effect, watch, user)
+                reason(effect, admitted, setup, user)
             });
         }
     }
@@ -300,21 +313,21 @@ impl Watches {
     /// A platform input moved: every tenant's limits may have.
     pub fn on_platform(&self) {
         for entry in self.lock().values_mut() {
-            entry.apply(|_| Some(Reason::Refresh));
+            entry.apply(|_, _| Some(Reason::Refresh));
         }
     }
 
     /// `kn.inval.principal.<user>`.
     pub fn on_principal(&self, user: Uuid) {
         for entry in self.lock().values_mut().filter(|entry| entry.user == user) {
-            entry.apply(|_| Some(Reason::Access));
+            entry.apply(|_, _| Some(Reason::Access));
         }
     }
 
     /// The follower lost its stream: nothing here can prove currency.
     pub fn resync(&self) {
         for entry in self.lock().values_mut() {
-            entry.apply(|_| Some(Reason::Resync));
+            entry.apply(|_, _| Some(Reason::Resync));
         }
     }
 }
@@ -368,6 +381,98 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["type"], "view.invalidated");
         assert_eq!(sent[0]["reason"], "access");
+    }
+
+    #[test]
+    fn a_route_change_during_readmission_closes_setup_access_but_refreshes_an_app_watch() {
+        let (watches, queue, tenant, user) = watches();
+        let app = Uuid::now_v7();
+        let setup = Uuid::now_v7();
+        for subscription in [app, setup] {
+            watches.begin(SOCKET, tenant, user, &queue, subscription, 8).unwrap();
+        }
+        watches.on_change(tenant, effect("ui-routes", None));
+        assert!(frames(&queue).is_empty());
+        watches.admitted(
+            SOCKET,
+            app,
+            Admitted {
+                view: Uuid::now_v7(),
+                setup: false,
+            },
+        );
+        watches.admitted(
+            SOCKET,
+            setup,
+            Admitted {
+                view: Uuid::now_v7(),
+                setup: true,
+            },
+        );
+        assert_eq!(
+            reasons(&queue),
+            [(json!(app), json!("refresh")), (json!(setup), json!("access"))]
+        );
+    }
+
+    #[test]
+    fn access_invalidation_takes_precedence_over_a_pending_refresh_or_resync() {
+        let (watches, queue, tenant, user) = watches();
+        for setup in [false, true] {
+            let subscription = Uuid::now_v7();
+            watches.begin(SOCKET, tenant, user, &queue, subscription, 8).unwrap();
+            watches.resync();
+            watches.on_platform();
+            watches.on_change(tenant, effect("ui-routes", None));
+            watches.on_change(tenant, Effect::User(Some(user)));
+            watches.on_platform();
+            watches.admitted(
+                SOCKET,
+                subscription,
+                Admitted {
+                    view: Uuid::now_v7(),
+                    setup,
+                },
+            );
+            assert_eq!(reasons(&queue), [(json!(subscription), json!("access"))]);
+        }
+    }
+
+    #[test]
+    fn a_pending_route_reload_closes_setup_access_but_refreshes_an_app_watch() {
+        let (watches, queue, tenant, user) = watches();
+        for setup in [false, true] {
+            let subscription = Uuid::now_v7();
+            watches.begin(SOCKET, tenant, user, &queue, subscription, 8).unwrap();
+            watches.on_reload(Some(tenant), "ui-routes");
+            watches.admitted(
+                SOCKET,
+                subscription,
+                Admitted {
+                    view: Uuid::now_v7(),
+                    setup,
+                },
+            );
+            assert_eq!(
+                reasons(&queue),
+                [(json!(subscription), json!(if setup { "access" } else { "refresh" }))]
+            );
+        }
+    }
+
+    #[test]
+    fn pending_access_invalidation_survives_an_unavailable_admission() {
+        let (watches, queue, tenant, user) = watches();
+        for effect in [Effect::Access, Effect::SetupAccess] {
+            let subscription = Uuid::now_v7();
+            watches.begin(SOCKET, tenant, user, &queue, subscription, 8).unwrap();
+            watches.on_change(tenant, effect);
+            watches.refused(SOCKET, subscription, false);
+            let sent = frames(&queue);
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0]["type"], "view.invalidated");
+            assert_eq!(sent[0]["reason"], "access");
+        }
     }
 
     #[test]
