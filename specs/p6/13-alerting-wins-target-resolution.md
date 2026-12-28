@@ -1,6 +1,7 @@
 # P6.13 — Alerting wins, public ticker and catalog-backed target resolution (security)
 
 > **Status:** Recommended design approved by Craig on 2026-12-25; implementation and gate evidence pending.
+> **Amended 2026-12-27 (§7, security):** the three member routes act as the install's principal, not for the caller, so that a member signed in through a connected app can use them. §7 replaces what R2 and §3 (1) and (3) say about delegated caller access.
 > **Repos:** kn-alerting, kn-dev (acceptance, inventory); protocol changes to module package only.
 > **Extractor session:** migration-readiness extractor. Implementer: a separate session.
 > **Reference:** `kelta-io/kelta` at `00540fe92cdcefaa7fc14b8271222197dbc1e1c8`, `kelta-worker/.../controller/{Win,Watch}Controller.java`, `repository/WinRepository.java`, and specs p6/01, p6/02, p4/13, p5/01.
@@ -56,3 +57,29 @@ Craig approved the recommended designs on 2026-12-25. Both decisions are approve
 Update p6 README/inventory rows and `kn-alerting` package/README; document generic catalog grant configuration, accepted wire shapes, privacy, migration and operator jobs. Add the gate report only after checks run. No source member names, tokens, live catalog or tenant-specific code in committed fixtures.
 
 The reviewed 0.3.0 release and the 0.2.3 previous-module fixture are selected together with the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), 81 total alerting cases and 47 conformance passes. The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.
+
+## 7. Amendment: member routes serve connected-app members (security)
+
+**Problem.** `wins`, `win-publications` and `target-resolutions` declared `actsFor: caller`. The edge refuses such a route to every user token issued through a connected app (`app-stream`, spec p5/08 C17), and portal members sign in only through a connected app. The members these routes were built for always got `403`. The edge rule is right and stays: an app's token must not make a module act with the user's own authority. The routes did not need that authority.
+
+| # | Rule |
+|---|---|
+| A1 | The three routes declare neither `actsFor` nor `principal`. They keep `auth: required`, their permission, methods, timeouts and body caps. Each call carries one token, the install principal's. The edge and core still check the caller, `API_ACCESS` and the route's permission. |
+| A2 | The member is the signed caller claim: `caller.sub` with `userType` `INTERNAL` or `PORTAL`. No claim, or any other type (`SERVICE` included), is `403 MEMBER_REQUIRED` before any platform request. No body, path or query value names a member. |
+| A3 | The module reads the member's own `users` row, only `status` and `firstName`, by the id of the claim. A missing row or a status other than `ACTIVE` is `403 MEMBER_REQUIRED`. |
+| A4 | **The module is now the owner check.** A principal's read is not owner-scoped (spec p6/02 C7b), so every watch, alert and win reached through a caller-supplied id must have `member` equal to the claim, and so must the watch an alert belongs to. A row with another member, or none, answers the same `404 NOT_FOUND` as an unknown id, and nothing is written. The check runs on the row that was read, before its data is used. A publication's update stays an `If-Match` write on the version that was checked. |
+| A5 | A target has no owner, so any target of the tenant may be referenced by its id. `target-resolutions` answers for every target of the tenant: `200` active, `409 TARGET_INACTIVE` inactive. The route permission is the grant. A caller's object or row grants on `kn_alerting_targets` no longer narrow these two answers, which give away only an id for a natural key the caller already sent. Reading a target, and creating a watch on it, still go through the records API under the member's own grants and quota. |
+| A6 | **Consent.** `permissions.delegated` goes away entirely. `users.firstName` stops being hidden from the install, for the opted-in label (R4). Nothing else widens. An upgrade shows both changes. |
+
+**Rejected.** Admitting `app` tokens on acting routes: it weakens p5/08 C17 for every module. A second set of routes for apps: two authorities for one job. Direct member writes to `kn_alerting_wins`: a client could then forge the label and the publication state (§3 (1)).
+
+**Tests.**
+
+| Rules | Tests |
+|---|---|
+| A1, A6 | kn-alerting `package_shapes::win_and_resolution_routes_and_profile_grants_are_exact`, `contracts::manifest_declares_nothing_it_does_not_use` |
+| A2, A3 | kn-alerting `wins_routes::a_caller_that_is_not_a_member_is_refused_before_any_request`, `::an_inactive_or_missing_member_is_refused` |
+| A4 | kn-alerting `wins_routes::foreign_rows_answer_as_unknown_ids_and_write_nothing`, `::cross_owner_publication_denied_and_stale_write_is_conflict` |
+| A1–A5 | `acceptance/tenant-modules/kn-alerting/member-routes.spec.ts`: a portal member with an app-issued token records, publishes and withdraws a win and resolves a target; another member's watch, alert and win are `404`; a machine token is `403 MEMBER_REQUIRED` |
+
+The cases need kn-alerting 0.4.0. They run with `KN_ALERTING_MEMBER_ROUTES=1`. The gate sets `0`; the PR that pins that release sets `1`, with the gate's case count.

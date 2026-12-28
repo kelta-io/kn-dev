@@ -270,6 +270,7 @@ pub enum Direction {
 pub struct Graph {
     nodes: BTreeSet<NodeId>,
     edges: Vec<Edge>,
+    after: BTreeMap<String, Vec<String>>,
 }
 
 impl Graph {
@@ -294,7 +295,19 @@ impl Graph {
             })
             .collect();
         edges.sort_by(|a, b| a.sort_key().cmp(&b.sort_key()));
-        Self { nodes, edges }
+        Self {
+            nodes,
+            edges,
+            after: BTreeMap::new(),
+        }
+    }
+
+    /// The graph whose [`Self::order`] also puts each type after the types `after` names for it
+    /// (`CollectionSpec::apply_after`).
+    #[must_use]
+    pub fn with_type_order(mut self, after: BTreeMap<String, Vec<String>>) -> Self {
+        self.after = after;
+        self
     }
 
     /// Every node, in `(type, key)` order.
@@ -318,6 +331,7 @@ impl Graph {
         Self {
             nodes: self.nodes.clone(),
             edges: self.edges.iter().filter(|edge| !drop(edge)).cloned().collect(),
+            after: self.after.clone(),
         }
     }
 
@@ -332,7 +346,11 @@ impl Graph {
             .filter(|e| nodes.contains(&e.from) && (e.platform || e.missing || nodes.contains(&e.to)))
             .cloned()
             .collect();
-        Self { nodes, edges }
+        Self {
+            nodes,
+            edges,
+            after: self.after.clone(),
+        }
     }
 
     /// The strongly connected components over the edges between nodes (Tarjan) that `keep`
@@ -379,6 +397,10 @@ impl Graph {
     /// Every node, dependencies first: repeatedly the smallest node whose dependencies are all
     /// taken, over the edges between nodes minus the deferred ones; the nodes left (cycles and
     /// what depends on them) end the list in `(type, key)` order.
+    ///
+    /// A node also waits for every node of the types its own type comes after
+    /// ([`Self::with_type_order`]). That wait is no edge: where the edges need the opposite order
+    /// it gives way, first for a node another node waits for.
     pub fn order(&self) -> Vec<NodeId> {
         let deferred: BTreeSet<(&NodeId, &str)> = self.deferred().into_iter().map(Edge::sort_key).collect();
         let mut waiting: BTreeMap<&NodeId, BTreeSet<&NodeId>> =
@@ -398,17 +420,54 @@ impl Graph {
             .filter(|(_, w)| w.is_empty())
             .map(|(n, _)| Reverse(*n))
             .collect();
+        let mut left: BTreeMap<&str, usize> = BTreeMap::new();
+        for n in &self.nodes {
+            *left.entry(&n.kind).or_default() += 1;
+        }
+        let held = |node: &NodeId, left: &BTreeMap<&str, usize>| {
+            self.after.get(&node.kind).is_some_and(|types| {
+                types
+                    .iter()
+                    .any(|t| *t != node.kind && left.get(t.as_str()).is_some_and(|n| *n > 0))
+            })
+        };
+        let mut parked: BTreeSet<&NodeId> = BTreeSet::new();
         let mut taken: BTreeSet<&NodeId> = BTreeSet::new();
         let mut order = Vec::with_capacity(self.nodes.len());
-        while let Some(Reverse(node)) = ready.pop() {
-            if !taken.insert(node) {
-                continue;
-            }
+        loop {
+            let node = match ready.pop() {
+                Some(Reverse(node)) if taken.contains(node) => continue,
+                Some(Reverse(node)) if held(node, &left) => {
+                    parked.insert(node);
+                    continue;
+                }
+                Some(Reverse(node)) => node,
+                None => {
+                    let awaited =
+                        |n: &&NodeId| dependants.get(*n).is_some_and(|d| d.iter().any(|d| !taken.contains(d)));
+                    let Some(node) = parked.iter().copied().find(awaited).or_else(|| parked.first().copied()) else {
+                        break;
+                    };
+                    parked.remove(node);
+                    node
+                }
+            };
+            taken.insert(node);
             order.push(node.clone());
+            if let Some(n) = left.get_mut(node.kind.as_str()) {
+                *n -= 1;
+                if *n == 0 {
+                    let freed: Vec<&NodeId> = parked.iter().copied().filter(|p| !held(p, &left)).collect();
+                    for p in freed {
+                        parked.remove(p);
+                        ready.push(Reverse(p));
+                    }
+                }
+            }
             for &d in dependants.get(node).map(Vec::as_slice).unwrap_or_default() {
                 if let Some(w) = waiting.get_mut(d) {
                     w.remove(node);
-                    if w.is_empty() && !taken.contains(d) {
+                    if w.is_empty() && !taken.contains(d) && !parked.contains(d) {
                         ready.push(Reverse(d));
                     }
                 }

@@ -445,6 +445,8 @@ case "$suite" in
     export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
     # The Phase 6 alerting group uses the reviewed 0.3.0 module.
     export KN_ALERTING_P6_13=1
+    # Off until the pinned module is 0.4.0 or later (spec p6/13 §7): the pin's PR sets 1 and the case count.
+    export KN_ALERTING_MEMBER_ROUTES=0
     export KN_SUPPORT_URL=http://kn-support:8080 KN_BILLING_URL=http://kn-billing:8080
     # kn-campaigns (spec p6/08 C23), the `campaigns` group's module (spec p6/11 C9).
     export KN_CAMPAIGNS_URL=http://kn-campaigns:8080

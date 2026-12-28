@@ -1029,6 +1029,7 @@ impl SystemCollectionRegistry {
                 writable_by: None,
                 native_write: None,
                 analytics_exposable: false,
+                apply_after: Vec::new(),
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,

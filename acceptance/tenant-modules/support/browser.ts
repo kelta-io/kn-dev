@@ -86,7 +86,7 @@ const MAGIC_LINK = 'magic-link';
  * Makes tenant A's `magic-link` method enabled and offered to every PORTAL user (spec p5/10), as
  * the admin; returns what puts it back.
  */
-async function offerMagicLink(request: APIRequestContext): Promise<() => Promise<void>> {
+export async function offerMagicLink(request: APIRequestContext): Promise<() => Promise<void>> {
   const wanted = { enabled: true, userTypes: ['PORTAL'], profiles: null };
   const found = await call(request, admin, 'GET', `/api/auth-methods?filter[name][eq]=${MAGIC_LINK}`);
   expect(found.status, show(found)).toBe(200);
@@ -112,7 +112,7 @@ async function offerMagicLink(request: APIRequestContext): Promise<() => Promise
 }
 
 /** The ids of the mails Mailpit holds for `to`, read with Node's fetch so no mail enters a trace. */
-async function mailIds(to: string): Promise<string[]> {
+export async function mailIds(to: string): Promise<string[]> {
   const base = required('MAILPIT_URL').replace(/\/+$/, '');
   const response = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`, { signal: AbortSignal.timeout(10_000) });
   expect(response.status, 'the Mailpit search').toBe(200);

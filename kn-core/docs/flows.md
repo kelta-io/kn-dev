@@ -262,6 +262,8 @@ flight, with the same step id (a tool's idempotency key).
 - **Record flows** (spec p3/07): see [Record flows](#record-flows-spec-p307).
 - **Deleting a flow** with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS` with
   `meta.activeRuns` (at most 50 ids); ended runs stay, their `flow` cleared.
+- **Deleting a scheduled flow**, one a `flow.run` schedule's `parameters.flow` names, is `409 IN_USE`
+  (`x-kn-ref` in the job type's `parametersSchema`): delete or repoint the schedule first.
 - **Limits** (settings, platform and tenant scope, category `flows`):
   `flows.run.default-timeout-seconds` (3600), `flows.run.max-timeout-seconds` (86400),
   `flows.run.max-steps` (500), `flows.run.max-depth` (10), `flows.run.max-state-bytes` (262144),

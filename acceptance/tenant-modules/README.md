@@ -50,6 +50,7 @@ services). The suite runs one worker: the module fixture
 | `MAILPIT_URL`, `MAIL_TIMEOUT_MS` | no | The stack's Mailpit API and how long a case waits for a mail (default 60000): the mail cases skip without `MAILPIT_URL` |
 | `KN_BILLING_URL` | no | kn-billing's own address (the stack's `modules` profile): the entitlement cases with kn-billing installed skip without it |
 | `KN_ALERTING_P6_13` | no | `0` on the existing 0.2.3 gate; `1` only with the reviewed 0.3.0 module and new gate selection |
+| `KN_ALERTING_MEMBER_ROUTES` | no | `1` declares the 7 cases of `kn-alerting/member-routes.spec.ts` (specs p6/13 §7, p6/02 C4a), which need kn-alerting 0.4.0 or later, `OIDC_ISSUER` and `MAILPIT_URL`. The gate sets `0`; the PR that pins that release sets `1` with the new case count |
 | `KN_ALERTING_PREVIOUS_URL` | no | kn-alerting at slice p6/01's version, with `KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/kn-alerting-previous`: the upgrade case skips without it |
 | `MODULE_FIXTURE_*` | no | As in `acceptance/modules/support/module-fixture.mjs` |
 | `UI_BASE_URL`, `UI_TENANT_SLUG`, `UI_USERNAME`, `UI_PASSWORD` | no | The browser cases (`support/browser.ts`); they skip without them |

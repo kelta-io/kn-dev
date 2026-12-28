@@ -31,6 +31,21 @@ gateOnEdgeSlices();
 
 const DISALLOWED = 'https://acc-p110.invalid';
 
+/** What the API contracts ask a browser client to send: the seeded `edge.cors.allowed-headers`. */
+const CONTRACT_HEADERS = [
+  'authorization',
+  'content-type',
+  'accept',
+  'accept-language',
+  'if-match',
+  'if-none-match',
+  'idempotency-key',
+  'last-event-id',
+  'mcp-protocol-version',
+  'mcp-method',
+  'mcp-name',
+];
+
 function allowedOrigin(): string {
   return need(optional('CORS_ORIGIN'), WAITS.cors);
 }
@@ -50,7 +65,7 @@ test.describe('CORS', () => {
       headers: {
         Origin: origin,
         'Access-Control-Request-Method': 'PATCH',
-        'Access-Control-Request-Headers': 'authorization, content-type, if-match',
+        'Access-Control-Request-Headers': CONTRACT_HEADERS.join(', '),
       },
     });
     expect(reply.status, show(reply)).toBe(204);
@@ -58,7 +73,7 @@ test.describe('CORS', () => {
     expectCors(reply, origin);
     expect(reply.headers['access-control-allow-methods'] ?? '', show(reply)).toContain('PATCH');
     const allowed = (reply.headers['access-control-allow-headers'] ?? '').toLowerCase();
-    for (const name of ['authorization', 'content-type', 'if-match']) {
+    for (const name of CONTRACT_HEADERS) {
       expect(allowed, show(reply)).toContain(name);
     }
     expect(reply.headers['access-control-max-age'], show(reply)).toBe('3600');

@@ -3457,6 +3457,7 @@ mod config_api;
 pub(crate) mod config_export;
 mod config_git;
 mod config_items;
+mod config_order;
 mod config_plan;
 mod data_import;
 mod data_snapshots;

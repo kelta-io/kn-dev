@@ -3622,6 +3622,61 @@ mod tests {
         assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 401);
     }
 
+    /// Every request header the platform's contracts ask a browser client to send passes the
+    /// preflight on the seeded settings, alone and all together (kn-protocol's
+    /// `cors-contract.test.mjs` keeps the seed equal to the contracts).
+    #[tokio::test]
+    async fn preflight_admits_every_contract_header() {
+        const HEADERS: [&str; 11] = [
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "Accept-Language",
+            "If-Match",
+            "If-None-Match",
+            "Idempotency-Key",
+            "Last-Event-ID",
+            "MCP-Protocol-Version",
+            "Mcp-Method",
+            "Mcp-Name",
+        ];
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(CORS_ORIGINS, json!(["https://spa.example.test"]));
+        let edge = builder.build_loaded().await;
+        let ask = |origin: &'static str, asked: String| {
+            let edge = edge.clone();
+            async move {
+                let head = testing::head(
+                    "OPTIONS",
+                    "/acme/api/users",
+                    &[
+                        ("origin", origin),
+                        ("access-control-request-method", "POST"),
+                        ("access-control-request-headers", &asked),
+                    ],
+                );
+                reply(edge.decide(&head, Phase::Ready).await)
+            }
+        };
+        for asked in HEADERS.iter().map(|h| (*h).to_owned()).chain([HEADERS.join(", ")]) {
+            // Browsers send the names in lowercase.
+            let answer = ask("https://spa.example.test", asked.to_ascii_lowercase()).await;
+            assert_eq!(answer.status, 204, "{asked}");
+            let allowed = answer.headers["access-control-allow-headers"].to_str().unwrap();
+            let allowed: Vec<&str> = allowed.split(", ").collect();
+            for name in asked.to_ascii_lowercase().split(", ") {
+                assert!(allowed.contains(&name), "{name} is not in {allowed:?}");
+            }
+        }
+        // The list opens nothing to another origin, and an unlisted header is still refused.
+        let evil = ask("https://evil.example.test", "idempotency-key".to_owned()).await;
+        assert_eq!(evil.status, 403);
+        let unlisted = ask("https://spa.example.test", "idempotency-key, x-tenant-id".to_owned()).await;
+        assert_eq!(unlisted.status, 403);
+    }
+
     #[tokio::test]
     async fn preflights() {
         let builder = EdgeBuilder::new();

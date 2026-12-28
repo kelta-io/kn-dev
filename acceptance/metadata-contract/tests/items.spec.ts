@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { call, codePointCompare, isRecord, show, uniqueName } from '../support/api';
 import { createCollection, createField, dropCollection } from '../support/builders';
-import { configTypes, item, items, naturalKeyOf, compileSchema, typeSchema, type JsonObject } from '../support/config';
+import { configTypes, item, itemCount, items, naturalKeyOf, compileSchema, typeSchema, type JsonObject } from '../support/config';
 import { forSlice, sliceBuilt } from '../support/slices';
 
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
@@ -118,7 +118,9 @@ test.describe('config items', forSlice('p2/08'), () => {
       const byKey = await items(request, 'collections', { key: name });
       expect(byKey.map((i) => i.key)).toEqual([name]);
       expect(await items(request, 'collections', { key: `${name}-absent` })).toEqual([]);
+      expect(await itemCount(request, 'collections', { key: `${name}-absent` })).toBe(0);
       const tenant = await items(request, 'collections', { provenance: 'tenant' });
+      expect(await itemCount(request, 'collections', { provenance: 'tenant' })).toBe(tenant.length);
       expect(tenant.every((i) => i.provenance === 'tenant')).toBe(true);
       expect(tenant.map((i) => i.key)).toContain(name);
       const outside = await items(request, 'collections', { inTree: 'false' });
@@ -137,6 +139,7 @@ test.describe('config items', forSlice('p2/08'), () => {
       expect(page).toMatchObject({ number: 1, size: 2 });
       expect(Number(page.total)).toBeGreaterThanOrEqual(5);
       expect(Number(page.totalPages)).toBe(Math.ceil(Number(page.total) / 2));
+      expect(await itemCount(request, 'fields')).toBe(Number(page.total));
     });
   });
 });

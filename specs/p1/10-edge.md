@@ -802,7 +802,14 @@ For routes with `cors` `edge` (every core route):
 - **Allowed request.** Methods `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` (`:79`);
   headers `edge.cors.allowed-headers` (seeded with today's list, `:83-87`, (review 2026-11-01,
   finding 16) less `X-Tenant-ID`, `X-Tenant-Slug` and `X-Correlation-ID`, which the edge strips
-  or ignores, C2, C12); `Access-Control-Max-Age` `edge.cors.max-age-seconds` (3600, `:89`);
+  or ignores, C2, C12; (amended 2026-12-27) plus every request header the platform's own
+  contracts ask a browser client to send on an edge-CORS route: `Accept-Language`,
+  `If-None-Match`, `Idempotency-Key`, `Last-Event-ID`, `MCP-Protocol-Version`, `Mcp-Method`,
+  `Mcp-Name`. A new header parameter in those contracts joins the seed in the same PR:
+  kn-protocol's `scripts/cors-contract.test.mjs` fails otherwise. Left out on purpose: the
+  `webhook-*` headers and `Kn-Operation-Plan`, which no browser app sends (a server signs the
+  first, `kelta approve` sends the second), and `DPoP`, whose routes are `cors: upstream`);
+  `Access-Control-Max-Age` `edge.cors.max-age-seconds` (3600, `:89`);
   exposed headers `edge.cors.exposed-headers` (today's list `:90-92` plus `X-Request-Id`, C14).
 - **No credentials header.** (review 2026-11-01, finding 16) The edge never sends
   `Access-Control-Allow-Credentials`. Every edge-CORS route authenticates by `Authorization`
@@ -1042,7 +1049,7 @@ adapter.
 | `edge.request.max-target-bytes` | (build 2026-11-01, §9) integer 1024–4096 | 4096 | P | new |
 | `edge.request.max-header-bytes` | integer 1024–(review 2026-11-01, finding 4) 65536 | 16384 | P | 04 |
 | `edge.cors.allowed-origin-patterns` | array of origin patterns; (review 2026-11-01, finding 16) the grammar of CORS → Allowed origins | `[]` | P N | 04 |
-| `edge.cors.allowed-headers` | array of header names | today's list (`G/config/SecurityConfig.java:83-87`) (review 2026-11-01, finding 16) less `X-Tenant-ID`, `X-Tenant-Slug`, `X-Correlation-ID` | P | new |
+| `edge.cors.allowed-headers` | array of header names | today's list (`G/config/SecurityConfig.java:83-87`) (review 2026-11-01, finding 16) less `X-Tenant-ID`, `X-Tenant-Slug`, `X-Correlation-ID`; (amended 2026-12-27) plus `Accept-Language`, `If-None-Match`, `Idempotency-Key`, `Last-Event-ID`, `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (CORS → Allowed request) | P | new |
 | `edge.cors.exposed-headers` | array of header names | `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, `ETag`, `X-Request-Id` | P | new |
 | `edge.cors.max-age-seconds` | integer 0–86400 | 3600 | P | new |
 | `edge.response-headers` | object: profile → header → value (schema above) | `api` and `identity` (Security headers) | P | new |
@@ -1549,7 +1556,7 @@ unless noted; integration tests run the real Pingora server against stub upstrea
 | R11 | `client_ip::tests::untrusted_peer_ignores_xff`, `::walks_right_to_left_skipping_trusted`, `::non_literal_hop_stops_the_walk`, `::proxy_source_is_the_peer`; (review 2026-11-01, finding 5) `::forwarded_proto_believed_only_without_proxy_from_a_trusted_peer`; `proxy_it::proxy_listener_forwards_the_public_scheme`; `bootstrap::tests::proxy_required_needs_https_public_scheme`; (finding 13) `trace::tests::untrusted_traceparent_is_a_link_not_a_parent` | unit; integration |
 | R12 | (review 2026-11-01, Q2 and finding 22: moved, untagged) `acceptance/edge/headers.spec.ts › API responses carry the baseline security headers`, `› edge errors carry the api profile`, `› the api CSP is the API policy`, `› identity routes keep their own CSP and Referrer-Policy`; `headers::tests::profile_replaces_upstream_value`, `::unlisted_header_passes_through`, `::forbidden_header_names_are_refused_by_schema`; (spec 11 review 2026-11-01, X20) `::issuer_origin_placeholder_is_filled_from_the_issuer_uri`, `::other_braces_are_refused_by_schema`; spec 11's `shell/security.spec.ts › the shell carries the shell profile` | Kelta Next; unit |
 | R13 | `acceptance/edge/cors.spec.ts › an allowed origin gets the origin and exposed headers, no credentials header`, `› a disallowed origin is 403`, (review 2026-11-01, findings 16 and 31) `› Origin null is 403`, `› errors carry CORS headers`, `› X-Request-Id and ETag are exposed`; `cors::tests::pattern_matches_whole_origin`, `::lone_star_is_refused_by_schema`, (finding 16) `::partial_wildcards_are_refused_by_schema`, `::null_origin_is_refused`, `::no_allow_credentials_header`, `::seeded_allowed_headers_omit_tenant_and_correlation_headers`, `::same_origin_is_not_checked`, (finding 5) `::same_origin_uses_the_public_scheme`, `::tenant_value_replaces_platform_value` | Kelta Next; unit |
-| R14 | `acceptance/edge/cors.spec.ts › a preflight needs no credential`; (review 2026-11-01, finding 31) `proxy_it::preflight_is_not_forwarded` (a black-box client cannot observe it) | Kelta Next; integration |
+| R14 | `acceptance/edge/cors.spec.ts › a preflight needs no credential` (amended 2026-12-27: it asks for every contract header); `pipeline::tests::preflight_admits_every_contract_header`; kn-protocol `cors-contract.test.mjs`; (review 2026-11-01, finding 31) `proxy_it::preflight_is_not_forwarded` (a black-box client cannot observe it) | Kelta Next; unit; kn-protocol CI; integration |
 | R15 | (spec 11 review 2026-11-01, X20; was `› root and robots.txt answer as today`) `acceptance/edge/routing.spec.ts › robots.txt answers as today`, `› / is the shell, or 503 without one`; `registry::tests::shell_routes_without_an_address_answer_503`, `startup::tests::ready_without_kn_shell_url` | Kelta Next; unit |
 | R16 | `acceptance/edge/limits.spec.ts › a body over the limit is 413 with the envelope`, `› a chunked body over the limit is 413`, `› headers over the limit are 431`; `limits::tests::route_override_wins`, `::tenant_value_applies`; (review 2026-11-01, findings 1 and 31) `proxy_it::over_limit_chunked_body_closes_both_connections`; (finding 17) `settings::tests::max_body_bytes_is_protected` | Kelta Next; unit; integration |
 | R17 | `proxy_it::connect_timeout_is_504`, `::read_timeout_is_504`, `::write_timeout_is_504`, `::refused_connection_is_502`, `::route_timeout_overrides_default`, `::sse_streams_without_buffering`, `::idempotent_retry_on_stale_pooled_connection`, `::post_is_never_retried`; (review 2026-11-01, finding 4) `::slow_header_is_closed_at_the_deadline`, `::stalled_reader_releases_the_upstream`, `::trickled_body_is_closed`, `::head_over_64_kib_is_refused_before_buffering` | kn-edge integration |
