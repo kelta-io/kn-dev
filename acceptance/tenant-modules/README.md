@@ -51,7 +51,7 @@ services). The suite runs one worker: the module fixture
 | `KN_BILLING_URL` | no | kn-billing's own address (the stack's `modules` profile): the entitlement cases with kn-billing installed skip without it |
 | `KN_ALERTING_P6_13` | no | `1` runs the 11 cases of `kn-alerting/wins-target-resolution.spec.ts`; they skip without it. The gate sets `1` |
 | `KN_ALERTING_MEMBER_ROUTES` | no | `1` declares the 7 cases of `kn-alerting/member-routes.spec.ts` (specs p6/13 §7, p6/02 C4a), which need kn-alerting 0.4.0 or later, `OIDC_ISSUER` and `MAILPIT_URL`. The gate sets `1` |
-| `KN_ALERTING_UPGRADE` | no | `1` declares the upgrade case of `kn-alerting/dispatch.spec.ts`, which needs `KN_ALERTING_PREVIOUS_URL` at 0.4.0 or later: no earlier release has the `idPrefix` core requires, so none installs. The gate sets `0`; the PR that pins the release after 0.4.0 sets `1`, with the case count |
+| `KN_ALERTING_UPGRADE` | no | `1` declares the upgrade case of `kn-alerting/dispatch.spec.ts`, which needs `KN_ALERTING_PREVIOUS_URL` at 0.3.1 or later: no earlier release has the `idPrefix` core requires, so none installs. The gate sets `1` |
 | `KN_ALERTING_PREVIOUS_URL` | no | kn-alerting's previous release, with `KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/kn-alerting-previous`, for the upgrade case |
 | `MODULE_FIXTURE_*` | no | As in `acceptance/modules/support/module-fixture.mjs` |
 | `UI_BASE_URL`, `UI_TENANT_SLUG`, `UI_USERNAME`, `UI_PASSWORD` | no | The browser cases (`support/browser.ts`); they skip without them |
@@ -67,7 +67,7 @@ and uninstalls kn-alerting with `removeData` in `afterAll`.
 The P6/13 cases (`kn-alerting/wins-target-resolution.spec.ts`, 11 cases) require `KN_ALERTING_P6_13=1`, `KN_PHASE=6`, `KN_SLICES=p6/13`
 (for a focused run), `KN_ALERTING_URL`, platform and both tenant fixtures. The suite verifies the
 registered version is exactly 0.4.0, creates tenant-owned member profiles with an explicit wins
-read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects 87 cases (27 watches, 17 ingest, 25 dispatch, these 11 and 7 member routes), plus 45 expected conformance passes, on the pinned 0.4.0 image. P6/13 production gate evidence requires the actual paired runs.
+read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects 88 cases (27 watches, 17 ingest, 26 dispatch, these 11 and 7 member routes), plus 45 expected conformance passes, on the pinned 0.4.0 image. P6/13 production gate evidence requires the actual paired runs.
 
 The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
 credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)

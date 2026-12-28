@@ -1,7 +1,7 @@
 {
   "target": "kn-support",
-  "moduleVersion": "0.4.0",
-  "description": "kn-support (kn-dev spec p6/05, p6/06, p6/07), an http module, against kn-support-conformance (kn-dev spec p6/11 C6), which gets no S3, SNS or files host it calls. No wasm component, async action, subscription, port, required http route, sse or ws route. kitArgs deselects three checks, as kn-support's own conformance.yml and tests/conformance.rs do: each needs the inbound route to admit a call, and it answers 404 for every mailbox the kit's empty records API cannot hold (spec p6/05 C7); the kit does not report a deselected check. The outcomes are its own conformance.yml report at v0.3.0 (run 45196803345, kit 0.44.0), with version.ui become version.no-ui for v0.4.0, which ships no UI code (kn-dev spec p4/16 C11); its tests/conformance.rs run on the 0.4.0 branch matches.",
+  "moduleVersion": "0.4.1",
+  "description": "kn-support (kn-dev spec p6/05, p6/06, p6/07), an http module, against kn-support-conformance (kn-dev spec p6/11 C6), which gets no S3, SNS or files host it calls. No wasm component, async action, subscription, port, required http route, sse or ws route. kitArgs deselects three checks, as kn-support's own conformance.yml and tests/conformance.rs do: each needs the inbound route to admit a call, and it answers 404 for every mailbox the kit's empty records API cannot hold (spec p6/05 C7); the kit does not report a deselected check. The outcomes are its own conformance.yml report at v0.4.1 (run 52374459308, kit 0.48.1).",
   "kitArgs": [
     "--skip",
     "auth.valid",
@@ -70,7 +70,7 @@
     "route.ws-handshake": "skipped",
     "route.principal-token": "skipped",
     "route.principal-token-binding": "skipped",
-    "route.principal-token-undeclared": "passed",
+    "route.principal-token-undeclared": "skipped",
     "token.only-to-the-api": "passed",
     "lifecycle.uninstalled-forgets": "passed"
   },
@@ -89,6 +89,7 @@
     "route.ws-handshake": "the version has no ws route",
     "route.principal-token": "the version has no route that declares principal",
     "route.principal-token-binding": "the version has no route that declares principal",
+    "route.principal-token-undeclared": "the version has no required http route",
     "connector.envelope-validated": "the version provides no connector",
     "connector.idempotent-replay": "the version provides no connector",
     "connector.key-conflict": "the version provides no connector",

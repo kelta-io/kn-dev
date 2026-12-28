@@ -753,9 +753,8 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
   // C1: the upgrade
   // -------------------------------------------------------------------------------------------
 
-  // Declared only with KN_ALERTING_UPGRADE=1 (this suite's README). No release before 0.4.0 has the
-  // `idPrefix` core requires of a collection, so 0.4.0 has no installable predecessor. The pin of
-  // the release after 0.4.0 makes 0.4.0 the previous version, sets the switch and its case count.
+  // Declared only with KN_ALERTING_UPGRADE=1 (this suite's README). The previous version
+  // must be 0.3.1 or later: no release before it has the `idPrefix` core requires of a collection.
   if (process.env.KN_ALERTING_UPGRADE === '1') test('the upgrade from the previous release preserves targets and watches', async ({ request, moduleFixture }) => {
     const owner = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN: tenant A already has this version installed');
     expect(previousAlertingUrl, 'needs KN_ALERTING_PREVIOUS_URL: the previous kn-alerting beside the stack').not.toBeNull();
