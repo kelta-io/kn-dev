@@ -537,7 +537,7 @@ export class BuilderStore {
 
   /**
    * After a record page's publish (R16): offers to assign it, unless the collection's page for
-   * every profile is this view already. A failed read offers it anyway; assigning answers.
+   * every profile in the view's area is this view already. A failed read offers it anyway; assigning answers.
    */
   private async offerAssignment(): Promise<void> {
     const { row, recordCollection, recordKind } = this.value;
@@ -545,7 +545,7 @@ export class BuilderStore {
       return;
     }
     try {
-      const existing = await defaultAssignment(this.api, recordCollection, recordKind.slot);
+      const existing = await defaultAssignment(this.api, recordCollection, row.area, recordKind.slot);
       const assigned =
         existing?.active === true && existing.target?.kind === 'view' && existing.target.ref === row.name;
       this.set({ assigning: assigned ? 'none' : 'offered' });
@@ -555,7 +555,7 @@ export class BuilderStore {
   }
 
   /**
-   * Assigns the published record page to its collection for every profile. The view's write came
+   * Assigns the published record page to its collection for every profile, in the view's area. The view's write came
    * first, so a refusal here leaves a published, unassigned view, and says so (R16).
    */
   async assign(): Promise<boolean> {

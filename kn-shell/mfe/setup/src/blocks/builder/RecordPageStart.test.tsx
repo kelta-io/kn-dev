@@ -141,6 +141,78 @@ describe('kn.record-page-start', () => {
     expect(requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
+  // Spec p8/38 C3: the step is the app's page, whatever the setup area shows.
+  describe('with rows in the two areas', () => {
+    const assignment = (id: string, area: 'app' | 'setup', ref: string) => ({
+      type: 'ui-slot-assignments',
+      id,
+      attributes: {
+        name: `tenant.${id}`,
+        slot: 'detail.page',
+        area,
+        collection: 'orders',
+        profile: null,
+        active: true,
+        target: { kind: 'view', ref },
+      },
+    });
+    const stored =
+      (rows: readonly ReturnType<typeof assignment>[]): ApiHandler =>
+      (request) =>
+        list(
+          rows.filter((row) =>
+            (['slot', 'area', 'collection'] as const).every((key) => {
+              const wanted = request.query.get(`filter[${key}][eq]`);
+              return wanted === null || wanted === row.attributes[key];
+            }),
+          ),
+          '/api/ui-slot-assignments',
+        );
+    const SETUP_ROW = assignment('s0', 'setup', 'core.orders-page');
+
+    it('starts a new page when only the setup area has one', async () => {
+      const { router } = renderBlock(RecordPageStart, PROPS, {
+        api: api({ 'GET /api/ui-slot-assignments': stored([SETUP_ROW]) }),
+      });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.record-page.orders/edit'));
+    });
+
+    it("opens the app's page, not setup's", async () => {
+      const { router } = renderBlock(RecordPageStart, PROPS, {
+        api: api({
+          'GET /api/ui-slot-assignments': stored([SETUP_ROW, assignment('a0', 'app', 'tenant.orders-page')]),
+        }),
+      });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.orders-page/edit'));
+    });
+
+    it("starts a form from the generated page, not setup's", async () => {
+      const { requests } = renderBlock(
+        RecordPageStart,
+        { ...PROPS, slot: 'form.page' },
+        { api: api({ 'GET /api/ui-slot-assignments': stored([SETUP_ROW]) }) },
+      );
+      await waitFor(() => expect(requests.some((request) => request.method === 'POST')).toBe(true));
+      expect(requests.some((request) => request.query.get('filter[name][eq]') === 'core.orders-page')).toBe(false);
+    });
+
+    it('leaves a setup view that holds its name alone', async () => {
+      const setupView = view('tenant.record-page.orders', 'orders');
+      const { router } = renderBlock(RecordPageStart, PROPS, {
+        api: api({
+          'GET /api/ui-views': (request) =>
+            list(
+              request.query.get('filter[name][eq]') === 'tenant.record-page.orders'
+                ? [{ ...setupView, attributes: { ...setupView.attributes, area: 'setup' } }]
+                : [],
+              '/api/ui-views',
+            ),
+        }),
+      });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.record-page.orders-2/edit'));
+    });
+  });
+
   it('starts a new unpublished view from the generated page', async () => {
     const { router, requests } = renderBlock(RecordPageStart, PROPS, { api: api() });
     await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.record-page.orders/edit'));

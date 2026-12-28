@@ -218,6 +218,7 @@ function StartFromDetail(): ReactNode {
   const store = useBuilderStore();
   const kind = useBuilder((state) => state.recordKind);
   const ready = useBuilder((state) => state.schema !== null);
+  const area = useBuilder((state) => state.row?.area ?? 'app');
   // The generated detail page is the workspace's core's (kn-dev spec ops/ui-ledger R23).
   const runtime = useContext(CoreRuntimeContext);
   const [busy, setBusy] = useState(false);
@@ -230,7 +231,7 @@ function StartFromDetail(): ReactNode {
     }
     setBusy(true);
     const done = await store.startFromDetail(
-      (schema) => startingDefinition(api, schema, FORM_PAGE, corePage(runtime)),
+      (schema) => startingDefinition(api, schema, FORM_PAGE, area, corePage(runtime)),
       t('core.builder.startedFromDetail'),
     );
     setBusy(false);

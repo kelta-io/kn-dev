@@ -307,9 +307,10 @@ generated admin screens: `core.config-editor`, `core.setup-audit`, `core.config-
 collection page `core.collections.detail` holds a `kn.action-button` "Record page" to the route
 `core.collections.record-page` (`/collections/:id/record-page`, `CUSTOMIZE_APPLICATION`), whose
 view holds the setup block `kn.record-page-start`: it opens `core.views.edit` on the view of the
-collection's general `detail.page` assignment, else on the collection's own
+collection's general `detail.page` assignment of area `app`, else on the collection's own
 `tenant.record-page.<collection>` (made unpublished from `@kn/blocks`' `defaultRecordView` when
-missing); the builder offers Assign after publish. Forms work the same: the "Record form" button
+missing); the builder offers Assign after publish, which writes the general row of the view's own
+area and never the other area's (spec p8/38 R12). Forms work the same: the "Record form" button
 goes to `core.collections.record-form` (`/collections/:id/record-form`), whose
 `kn.record-page-start` has `slot: form.page`; a new `tenant.record-form.<collection>` starts from
 the detail page (its assigned view, else the generated one), and Assign writes `form.page`. With an
