@@ -349,6 +349,7 @@ impl Api {
 
             org_node,
             app: assertion.app,
+            web_enrollment: assertion.web_enrollment,
             values,
         })
     }
@@ -532,6 +533,8 @@ pub(crate) struct Caller {
     pub(crate) org_node: Option<Uuid>,
     /// Client id from the verified connected-app assertion, when one is present.
     pub(crate) app: Option<String>,
+    /// Only the exact app-authenticated browser POST carries this signed proof.
+    pub(crate) web_enrollment: Option<kn_service::assertion::web_enrollment::Proof>,
     pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {

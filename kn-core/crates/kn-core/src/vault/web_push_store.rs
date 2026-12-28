@@ -58,8 +58,12 @@ pub struct Registered {
     pub id: Uuid,
     /// Fresh revision used to fence subsequent removal.
     pub revision: Uuid,
+    /// Exact VAPID credential validated within this transaction.
+    pub credential_id: Uuid,
     /// Whether this operation allocated a new device id.
     pub created: bool,
+    /// A prior device on this exact endpoint belonged to another member.
+    pub moved: bool,
 }
 
 /// True when kn-notify's independent migration has introduced the encrypted registry columns.
@@ -75,6 +79,25 @@ pub(crate) async fn available(tx: &mut TenantTx<'_>) -> Result<bool, Error> {
 /// The stable device id is allocated only while the endpoint lock is held. Fresh ciphertext is
 /// sealed against the chosen member and revision, including when the endpoint changes owner.
 pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registration<'_>) -> Result<Registered, Error> {
+    register_with_cache(tx, keys, input, false).await
+}
+
+/// The signed enrollment authority prewarms the key cache outside the transaction, then uses
+/// synchronous protected operations under the app, member and endpoint fences.
+pub(super) async fn register_cached(
+    tx: &mut TenantTx<'_>,
+    keys: &FieldKeys,
+    input: Registration<'_>,
+) -> Result<Registered, Error> {
+    register_with_cache(tx, keys, input, true).await
+}
+
+async fn register_with_cache(
+    tx: &mut TenantTx<'_>,
+    keys: &FieldKeys,
+    input: Registration<'_>,
+    cached: bool,
+) -> Result<Registered, Error> {
     if !available(tx).await? {
         return Err(Error::Unavailable);
     }
@@ -87,7 +110,7 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
     if member.is_none() {
         return Err(Error::Refused);
     }
-    let key = super::web_push::current_key(tx, keys, input.app_id).await?;
+    let (credential_id, key) = super::web_push::current_key(tx, keys, input.app_id, cached).await?;
     if key.key_version != input.key_version {
         return Err(Error::Refused);
     }
@@ -100,21 +123,23 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
         .bind(format!("{tenant}/{}/{digest}", input.caller_app))
         .execute(tx.conn())
         .await?;
-    let existing: Option<Uuid> = sqlx::query_scalar("SELECT id FROM notify.push_device WHERE tenant_id=$1 AND platform='web' AND app_id=$2 AND web_endpoint_digest=$3 FOR UPDATE")
+    let existing: Option<(Uuid, Uuid)> = sqlx::query_as("SELECT id,user_id FROM notify.push_device WHERE tenant_id=$1 AND platform='web' AND app_id=$2 AND web_endpoint_digest=$3 FOR UPDATE")
         .bind(tenant).bind(input.caller_app).bind(&digest).fetch_optional(tx.conn()).await?;
     let others: i64 = sqlx::query_scalar("SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR id<>$3)")
-        .bind(tenant).bind(input.member).bind(existing).fetch_one(tx.conn()).await?;
+        .bind(tenant).bind(input.member).bind(existing.map(|(id,_)| id)).fetch_one(tx.conn()).await?;
     if others >= MAX_DEVICES_PER_USER {
         return Err(Error::Limit);
     }
-    let id = existing.unwrap_or_else(Uuid::now_v7);
+    let id = existing.map_or_else(Uuid::now_v7, |(id, _)| id);
     let revision = Uuid::now_v7();
     let enrollment =
         Enrollment::new(tenant, input.member, id, revision, &key, input.subscription).map_err(|_| Error::Refused)?;
-    let sealed = enrollment
-        .seal(keys, input.subscription)
-        .await
-        .map_err(|_| Error::Unavailable)?;
+    let sealed = if cached {
+        enrollment.seal_cached(keys, input.subscription)
+    } else {
+        enrollment.seal(keys, input.subscription).await
+    }
+    .map_err(|_| Error::Unavailable)?;
     if existing.is_some() {
         let changed = sqlx::query("UPDATE notify.push_device SET user_id=$3,locale=$5,web_revision=$6,web_key_version=$7,web_origin=$8,web_public_key=$9,web_envelope=$11,web_kid=$12,updated_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND app_id=$4 AND platform='web' AND web_endpoint_digest=$10")
             .bind(id).bind(tenant).bind(input.member).bind(input.caller_app).bind(input.locale)
@@ -132,7 +157,9 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
     Ok(Registered {
         id,
         revision,
+        credential_id,
         created: existing.is_none(),
+        moved: existing.is_some_and(|(_, previous)| previous != input.member),
     })
 }
 

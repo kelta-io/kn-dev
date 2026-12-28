@@ -85,6 +85,8 @@ macro_rules! suspended {
     };
 }
 
+pub(crate) use {cutoff, suspended};
+
 /// One assignment of `$2` in `$1`: the root (`$3` null) or the id `$3`.
 const FIND: &str = concat!(
     "SELECT a.id, a.org_node_id, a.profile_id, p.name, a.status, ",

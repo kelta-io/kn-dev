@@ -39,7 +39,7 @@ fn payload() -> Payload<'static> {
     .unwrap()
 }
 fn policy() -> ProviderPolicy {
-    ProviderPolicy::new(&[ORIGIN], &[]).unwrap()
+    ProviderPolicy::synthetic(&[ORIGIN], &[]).unwrap()
 }
 fn sub() -> Subscription {
     Subscription::checked(ENDPOINT.into(), UA.into(), AUTH.into(), policy().origins()).unwrap()
@@ -277,7 +277,7 @@ async fn enrollment_preflight_and_delivery_rebind_fail_closed() {
                 .is_err()
         );
     }
-    let extended = ProviderPolicy::new(&[ORIGIN], &["8.8.8.0/24".into()]).unwrap();
+    let extended = ProviderPolicy::synthetic(&[ORIGIN], &["8.8.8.0/24".into()]).unwrap();
     let (egress, _) = resolver(&[&["8.8.8.8"]]);
     assert!(
         extended

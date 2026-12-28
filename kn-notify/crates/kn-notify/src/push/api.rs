@@ -9,7 +9,7 @@ use axum::{
     response::Response,
 };
 use core_api::{
-    ApiError,
+    ApiError, Context,
     body::{self, Target},
 };
 use core_metadata::{FieldError, WriteError};
@@ -139,6 +139,7 @@ pub(crate) struct Registration {
 pub(crate) struct WebRegistration {
     app_id: String,
     key_version: String,
+    locale: String,
     endpoint: Secret<String>,
     p256dh: Secret<String>,
     auth: Secret<String>,
@@ -149,42 +150,21 @@ pub(crate) enum RegistrationInput {
     Web(WebRegistration),
 }
 
-fn web_registration(mut attributes: Map<String, Value>) -> Result<WebRegistration, ApiError> {
-    let app_id = text(&mut attributes, "appId")?;
-    let key_version = text(&mut attributes, "keyVersion")?;
-    let locale = text(&mut attributes, "locale")?;
-    let Some(Value::Object(mut subscription)) = attributes.remove("subscription") else {
-        return Err(invalid(
-            "subscription",
-            "type",
-            "A subscription object is required",
-        ));
-    };
-    if !attributes.is_empty() {
-        return Err(invalid(
+fn web_registration(bytes: &[u8]) -> Result<WebRegistration, ApiError> {
+    let kn_service::assertion::web_enrollment::Body {
+        app_id,
+        key_version,
+        locale,
+        endpoint,
+        p256dh,
+        auth,
+    } = kn_service::assertion::web_enrollment::parse_body(bytes).ok_or_else(|| {
+        invalid(
             "_record",
-            "unknown",
-            "Unsupported browser registration attribute",
-        ));
-    }
-    let read = |object: &mut Map<String, Value>, name: &str| match object.remove(name) {
-        Some(Value::String(value)) => Ok(Secret::new(value)),
-        _ => Err(invalid_at(
-            &format!("/data/attributes/subscription/{name}"),
-            "type",
-            "The subscription member must be a string",
-        )),
-    };
-    let endpoint = read(&mut subscription, "endpoint")?;
-    let p256dh = read(&mut subscription, "p256dh")?;
-    let auth = read(&mut subscription, "auth")?;
-    if !subscription.is_empty() {
-        return Err(invalid(
-            "subscription",
-            "unknown",
-            "Unsupported subscription member",
-        ));
-    }
+            "format",
+            "The browser registration must have its exact closed shape",
+        )
+    })?;
     if !core_vault::web_push::app_id(&app_id) {
         return Err(invalid("appId", "format", "A connected app id is required"));
     }
@@ -195,7 +175,7 @@ fn web_registration(mut attributes: Map<String, Value>) -> Result<WebRegistratio
             "A valid key version is required",
         ));
     }
-    if !is_device_locale(&locale) {
+    if !kn_service::assertion::web_enrollment::valid_locale(&locale) {
         return Err(invalid(
             "locale",
             "format",
@@ -216,6 +196,7 @@ fn web_registration(mut attributes: Map<String, Value>) -> Result<WebRegistratio
     Ok(WebRegistration {
         app_id,
         key_version,
+        locale,
         endpoint,
         p256dh,
         auth,
@@ -238,6 +219,24 @@ fn text(attributes: &mut Map<String, Value>, name: &str) -> Result<String, ApiEr
     }
 }
 
+/// Probe only the resource and platform discriminants using serde's duplicate-field checks.
+/// Native attributes keep their existing validation, but an ambiguous resource/platform cannot
+/// be reinterpreted as a native request after another web discriminant was present.
+#[derive(serde::Deserialize)]
+struct DeviceDiscriminant {
+    data: DeviceResourceDiscriminant,
+}
+#[derive(serde::Deserialize)]
+struct DeviceResourceDiscriminant {
+    #[serde(rename = "type")]
+    kind: String,
+    attributes: DevicePlatformDiscriminant,
+}
+#[derive(serde::Deserialize)]
+struct DevicePlatformDiscriminant {
+    platform: String,
+}
+
 pub(crate) fn registration(bytes: &[u8]) -> Result<RegistrationInput, ApiError> {
     let mut data = body::resource_object(bytes, Target::Create("push-devices"))?;
     if let Some(name) = data
@@ -252,8 +251,18 @@ pub(crate) fn registration(bytes: &[u8]) -> Result<RegistrationInput, ApiError> 
     }
     let mut attributes = attributes(&mut data)?;
     let platform = text(&mut attributes, "platform")?;
+    let unique = serde_json::from_slice::<DeviceDiscriminant>(bytes).is_ok_and(|document| {
+        document.data.kind == "push-devices" && document.data.attributes.platform == platform
+    });
+    if !unique {
+        return Err(invalid(
+            "platform",
+            "format",
+            "The registration platform must be unambiguous",
+        ));
+    }
     if platform == "web" {
-        return web_registration(attributes).map(RegistrationInput::Web);
+        return web_registration(bytes).map(RegistrationInput::Web);
     }
     let token = Secret::new(text(&mut attributes, "token")?);
     let environment = text(&mut attributes, "environment")?;
@@ -450,13 +459,15 @@ fn web_enrollment_unavailable() -> ApiError {
     )
 }
 
-/// Staged signed enrollment admission. Provider resolution stays fail-closed, and even a future
-/// approved origin cannot enable writes until Core independently verifies the request-bound app
-/// assertion and audits the protected enrollment transaction.
+/// Browser enrollment admission and exact forwarding. The provider's production origin set is
+/// empty pending review; Core independently checks the original assertion, body and live policy.
 async fn admit_web_registration(
     api: &Api,
     caller: &Caller,
     input: WebRegistration,
+    headers: &axum::http::HeaderMap,
+    bytes: axum::body::Bytes,
+    context: &Context,
 ) -> Result<Response, ApiError> {
     if browser_app(caller) != Some(input.app_id.as_str()) {
         return Err(ApiError::new(
@@ -482,6 +493,17 @@ async fn admit_web_registration(
     if policy.origins().is_empty() {
         return Err(web_enrollment_unavailable());
     }
+    if !caller
+        .web_enrollment
+        .as_ref()
+        .is_some_and(|proof| proof.matches(&bytes))
+    {
+        return Err(ApiError::unauthorized());
+    }
+    let mut assertions = headers.get_all(kn_service::assertion::HEADER).iter();
+    let (Some(assertion), None) = (assertions.next(), assertions.next()) else {
+        return Err(ApiError::unauthorized());
+    };
     let egress = api.egress.as_deref().ok_or_else(unavailable)?;
     policy
         .enrollment(
@@ -492,34 +514,76 @@ async fn admit_web_registration(
         )
         .await
         .map_err(|error| match error {
-            super::web_push::Error::Destination => invalid(
+            core_vault::web_push::provider::Error::Destination => invalid(
                 "subscription",
                 "format",
                 "The Web Push destination was refused",
             ),
             _ => unavailable(),
         })?;
-    let properties = api
+    let receipt = api
         .core()
-        .web_push_current(
-            caller.tenant_id.as_uuid(),
-            &input.app_id,
+        .web_push_enroll(
+            assertion,
+            bytes,
+            context.request_id.as_str(),
             caller.values.core_timeout(),
         )
         .await
-        .map_err(|error| match error {
-            crate::core_client::VaultError::Unavailable => unavailable(),
-            crate::core_client::VaultError::Refused(_) => key_not_found(),
+        .map_err(|error| {
+            use crate::core_client::EnrollmentError;
+            match error {
+                EnrollmentError::Unauthorized => ApiError::unauthorized(),
+                EnrollmentError::Refused => crate::api::forbidden(),
+                EnrollmentError::Invalid => {
+                    invalid("_record", "format", "The browser registration was refused")
+                }
+                EnrollmentError::Disabled => web_enrollment_unavailable(),
+                EnrollmentError::Replay => ApiError::new(
+                    StatusCode::CONFLICT,
+                    "PUSH_ENROLLMENT_REPLAY",
+                    "The browser registration must use a fresh request",
+                ),
+                EnrollmentError::Limit => ApiError::new(
+                    StatusCode::CONFLICT,
+                    "PUSH_DEVICE_LIMIT",
+                    "The user has the most devices allowed",
+                ),
+                EnrollmentError::Unavailable => unavailable(),
+            }
         })?;
-    if properties.key_version != input.key_version {
-        return Err(invalid(
-            "keyVersion",
-            "format",
-            "The current key must be used to re-enroll",
-        ));
+    if receipt.key_version != input.key_version || receipt.locale != input.locale {
+        return Err(unavailable());
     }
-    // Keep the protected enrollment boundary closed until the reviewed forwarding contract lands.
-    Err(web_enrollment_unavailable())
+    let device = store::WebDevice {
+        id: receipt.id,
+        key_version: receipt.key_version,
+        locale: receipt.locale,
+        created_us: receipt.created_us,
+        updated_us: receipt.updated_us,
+    };
+    let resource = web_device_resource(&device, &input.app_id, &context.links)?;
+    let mut response = context.document(
+        if receipt.created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        &json!({"data":resource}),
+    );
+    if receipt.created {
+        let location = context
+            .links
+            .path(&["notify", "push-devices", &device.id.to_string()]);
+        response.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_str(&location).map_err(|_| unavailable())?,
+        );
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 /// `GET /{slug}/api/notify/push-devices`: the caller's own devices.
@@ -587,10 +651,27 @@ pub async fn register_device(
     let context = context(&parts, &slug);
     let result = async {
         let caller = api.caller_with(&parts, &slug, None).await?;
-        let input = match registration(&bytes(body, caller.values.body_bytes()).await?)? {
-            RegistrationInput::Native(input) => input,
+        let raw_body = bytes(body, caller.values.body_bytes()).await?;
+        if caller
+            .web_enrollment
+            .as_ref()
+            .is_some_and(|proof| !proof.matches(&raw_body))
+        {
+            return Err(ApiError::unauthorized());
+        }
+        let input = match registration(&raw_body)? {
+            RegistrationInput::Native(input) if caller.web_enrollment.is_none() => input,
+            RegistrationInput::Native(_) => return Err(ApiError::unauthorized()),
             RegistrationInput::Web(input) => {
-                return admit_web_registration(&api, &caller, input).await;
+                return admit_web_registration(
+                    &api,
+                    &caller,
+                    input,
+                    &parts.headers,
+                    raw_body,
+                    &context,
+                )
+                .await;
             }
         };
         // Kn-dev spec p10/15 R30 b: the platform's list or the workspace's own.
@@ -1018,6 +1099,22 @@ mod tests {
             attributes["subscription"][field] = bad;
             assert!(registration(&device_body(attributes)).is_err(), "{field}");
         }
+    }
+
+    #[test]
+    fn conflicting_browser_and_native_discriminants_can_never_register() {
+        let native = String::from_utf8(device_body(good())).unwrap();
+        let duplicate = native.replace(
+            "\"platform\":\"apple\"",
+            "\"platform\":\"web\",\"platform\":\"apple\"",
+        );
+        assert_ne!(native, duplicate);
+        assert!(registration(duplicate.as_bytes()).is_err());
+        let reverse = native.replace(
+            "\"platform\":\"apple\"",
+            "\"platform\":\"apple\",\"platform\":\"web\"",
+        );
+        assert!(registration(reverse.as_bytes()).is_err());
     }
 
     #[test]

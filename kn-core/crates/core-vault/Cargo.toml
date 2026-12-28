@@ -11,6 +11,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+testing = []
+
 [dependencies]
 base64.workspace = true
 p256.workspace = true
@@ -19,6 +22,7 @@ core-flows.workspace = true
 core-protection.workspace = true
 hmac.workspace = true
 kn-config.workspace = true
+kn-egress.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

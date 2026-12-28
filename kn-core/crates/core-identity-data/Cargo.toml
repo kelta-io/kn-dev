@@ -32,6 +32,7 @@ sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
 tracing.workspace = true
+tokio = { workspace = true, features = ["time"] }
 unicode-general-category = "1.1"
 url.workspace = true
 uuid.workspace = true

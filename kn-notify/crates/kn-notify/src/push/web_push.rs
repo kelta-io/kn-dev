@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use core_vault::web_push::{Properties, Subscription};
 use kn_config::Secret;
-use kn_egress::{Egress, EgressError, Policy, Request};
+use kn_egress::{Egress, EgressError, Request};
 use reqwest::{
     Method, StatusCode,
     header::{self, HeaderMap, HeaderValue},
@@ -16,35 +16,6 @@ use serde::Serialize;
 use url::Url;
 use uuid::Uuid;
 
-// The approved production provider set is intentionally empty pending independent review.
-// An exact origin will be added here only after approval and provider evidence. Never accept a
-// provider list from a tenant, an enrollment request or net.egress.allowed-hosts.
-const PROVIDERS: &[&str] = &[];
-const DENIED: &[&str] = &[
-    "0.0.0.0/8",
-    "10.0.0.0/8",
-    "100.64.0.0/10",
-    "127.0.0.0/8",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.0.0.0/24",
-    "192.0.2.0/24",
-    "192.168.0.0/16",
-    "192.88.99.0/24",
-    "198.18.0.0/15",
-    "198.51.100.0/24",
-    "203.0.113.0/24",
-    "224.0.0.0/4",
-    "240.0.0.0/4",
-    "::/128",
-    "::1/128",
-    "100::/64",
-    "2001:db8::/32",
-    "fc00::/7",
-    "fe80::/10",
-    "fec0::/10",
-    "ff00::/8",
-];
 const MAX_PLAINTEXT: usize = 3993;
 const MAX_TTL: u32 = 86_400;
 const MAX_RETRY: Duration = Duration::from_secs(3600);
@@ -68,73 +39,14 @@ pub enum Error {
     Crypto,
 }
 
-/// Transport's immutable approved origin set and fail-closed address policy. The mandatory
-/// reserved/private range set cannot be overridden by configuration; platform ranges can only
-/// enlarge it. No allowed-host exemption is ever supplied to kn-egress.
-pub struct ProviderPolicy {
-    origins: Vec<String>,
-    addresses: Policy,
-}
+pub(crate) use core_vault::web_push::provider::ProviderPolicy;
 
-impl ProviderPolicy {
-    /// Construct the platform-owned policy. Until providers are reviewed this rejects all enrollment.
-    pub fn production(platform_denied: &[String]) -> Result<Self, Error> {
-        Self::new(PROVIDERS, platform_denied)
-    }
-
-    fn new(origins: &[&str], platform_denied: &[String]) -> Result<Self, Error> {
-        if !origins
-            .iter()
-            .all(|value| core_vault::web_push::origin(value))
-        {
-            return Err(Error::Destination);
+impl From<core_vault::web_push::provider::Error> for Error {
+    fn from(error: core_vault::web_push::provider::Error) -> Self {
+        match error {
+            core_vault::web_push::provider::Error::Destination => Self::Destination,
+            core_vault::web_push::provider::Error::Unavailable => Self::Unavailable,
         }
-        let denied: Vec<&str> = DENIED
-            .iter()
-            .copied()
-            .chain(platform_denied.iter().map(String::as_str))
-            .collect();
-        let addresses =
-            Policy::new(&[443], &[] as &[&str], &denied).map_err(|_| Error::Unavailable)?;
-        Ok(Self {
-            origins: origins.iter().map(|s| (*s).to_owned()).collect(),
-            addresses,
-        })
-    }
-
-    /// The exact list to revalidate a protected subscription while opening its stored envelope.
-    pub fn origins(&self) -> &[String] {
-        &self.origins
-    }
-
-    fn endpoint(&self, subscription: &Subscription) -> Result<Url, Error> {
-        let url = Url::parse(subscription.endpoint().expose()).map_err(|_| Error::Destination)?;
-        if !self.origins.contains(&url.origin().ascii_serialization()) {
-            return Err(Error::Destination);
-        }
-        Ok(url)
-    }
-
-    /// Validate the complete browser subscription and its DNS addresses before enrollment.
-    /// No HTTP call is made. Delivery must repeat the guarded lookup and pin its own addresses.
-    pub async fn enrollment(
-        &self,
-        egress: &Egress,
-        endpoint: String,
-        p256dh: String,
-        auth: String,
-    ) -> Result<Subscription, Error> {
-        let subscription = Subscription::checked(endpoint, p256dh, auth, &self.origins)
-            .ok_or(Error::Destination)?;
-        let url = self.endpoint(&subscription)?;
-        egress
-            .validate_destination(&self.addresses, &url, CONNECT_TIMEOUT)
-            .await
-            .map_err(|error| match error {
-                EgressError::Blocked(_) => Error::Destination,
-                _ => Error::Unavailable,
-            })?;
-        Ok(subscription)
     }
 }
 
@@ -271,7 +183,7 @@ pub async fn send(
     let url = policy.endpoint(delivery.subscription)?;
     let request = prepare(url, delivery, now)?;
     match egress
-        .send_head(&policy.addresses, request, CONNECT_TIMEOUT, CALL_TIMEOUT)
+        .send_head(policy.addresses(), request, CONNECT_TIMEOUT, CALL_TIMEOUT)
         .await
     {
         Ok(answer) => Ok(classify(answer.status, &answer.headers, now)),

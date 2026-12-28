@@ -22,6 +22,31 @@ pub const APNS_CAPABILITY: &str = "notify.apns";
 /// The vault capability that reads an `fcm-service-account` credential (kn-dev spec p10/13 R40).
 pub const FCM_CAPABILITY: &str = "notify.fcm";
 
+/// Sanitized response from the dedicated enrollment owner. No private request/response data is
+/// retained in an error, and an unrecognized old/new-Core response fails closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EnrollmentError {
+    Unauthorized,
+    Refused,
+    Invalid,
+    Disabled,
+    Replay,
+    Limit,
+    Unavailable,
+}
+
+/// The complete browser-safe metadata returned by the protected registry owner.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct EnrollmentReceipt {
+    pub id: Uuid,
+    pub key_version: String,
+    pub locale: String,
+    pub created_us: i64,
+    pub updated_us: i64,
+    pub created: bool,
+}
+
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultError {
@@ -680,6 +705,74 @@ impl Client {
             .filter(|p| p.app_id == app_id && p.state == KeyState::Current)
             .ok_or(VaultError::Refused(Refusal::Unavailable))
     }
+    /// Forward the exact original proof and body, never a synthesized identity or a preflight
+    /// boolean. This is the single route where the shared internal token accompanies this proof.
+    pub(crate) async fn web_push_enroll(
+        &self,
+        assertion: &reqwest::header::HeaderValue,
+        bytes: axum::body::Bytes,
+        request_id: &str,
+        timeout: Duration,
+    ) -> Result<EnrollmentReceipt, EnrollmentError> {
+        if timeout.is_zero() {
+            return Err(EnrollmentError::Unavailable);
+        }
+        let url = self
+            .url(&["internal", "vault", "web-push", "enrollments"])
+            .map_err(|_| EnrollmentError::Unavailable)?;
+        let mut assertion = assertion.clone();
+        assertion.set_sensitive(true);
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/vnd.api+json")
+                .header(
+                    kn_service::assertion::web_enrollment::FORWARDED_HEADER,
+                    assertion,
+                )
+                .header(kn_service::REQUEST_ID_HEADER, request_id)
+                .body(bytes)
+                .send()
+                .await
+                .map_err(|_| EnrollmentError::Unavailable)?;
+            let status = response.status().as_u16();
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                .await
+                .map_err(|_| EnrollmentError::Unavailable)?;
+            if matches!(status, 200 | 201) {
+                let receipt: EnrollmentReceipt =
+                    serde_json::from_slice(&bytes).map_err(|_| EnrollmentError::Unavailable)?;
+                if receipt.created != (status == 201)
+                    || receipt.id.is_nil()
+                    || receipt.created_us <= 0
+                    || receipt.updated_us < receipt.created_us
+                {
+                    return Err(EnrollmentError::Unavailable);
+                }
+                return Ok(receipt);
+            }
+            let refused: Value =
+                serde_json::from_slice(&bytes).map_err(|_| EnrollmentError::Unavailable)?;
+            let code = refused
+                .pointer("/errors/0/code")
+                .and_then(Value::as_str)
+                .ok_or(EnrollmentError::Unavailable)?;
+            Err(match (status, code) {
+                (401, "UNAUTHORIZED") => EnrollmentError::Unauthorized,
+                (403, "FORBIDDEN") => EnrollmentError::Refused,
+                (400, "INVALID_PAYLOAD") => EnrollmentError::Invalid,
+                (409, "PUSH_DISABLED") => EnrollmentError::Disabled,
+                (409, "PUSH_ENROLLMENT_REPLAY") => EnrollmentError::Replay,
+                (409, "PUSH_DEVICE_LIMIT") => EnrollmentError::Limit,
+                _ => EnrollmentError::Unavailable,
+            })
+        })
+        .await
+        .map_err(|_| EnrollmentError::Unavailable)?
+    }
+
     /// One connector call through core's `POST /internal/notify/connector-calls` (kn-dev spec
     /// p10/13 R6, D3): the tenant is in the body, the caller is fixed as `kn-notify`, the
     /// delivery id is the idempotency key (R55) and the correlation lets the receipt find the

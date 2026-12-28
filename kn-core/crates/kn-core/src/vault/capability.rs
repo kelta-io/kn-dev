@@ -134,7 +134,7 @@ fn detail(code: &str) -> &'static str {
     }
 }
 
-fn errors(status: StatusCode, code: &str, detail: &str) -> Response {
+pub(super) fn errors(status: StatusCode, code: &str, detail: &str) -> Response {
     let mut response = kn_jsonapi::render(
         status,
         &json!({ "errors": [{

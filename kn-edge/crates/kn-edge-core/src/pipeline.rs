@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{
-    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST,
-    HeaderName, ORIGIN, PRAGMA, USER_AGENT,
+    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH,
+    CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN, PRAGMA, USER_AGENT,
 };
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
@@ -29,7 +29,7 @@ use kn_config::Secret;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDispatcher;
 use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
-use kn_service::assertion::Binding;
+use kn_service::assertion::{Binding, web_enrollment};
 use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use tracing::Instrument as _;
@@ -249,6 +249,33 @@ impl ResponseEdits {
     }
 }
 
+// The pinned Pingora fork's H1/H2 request replay buffer is 64 KiB. Never pre-read a body
+// that might exceed that capacity or native forwarding could lose already consumed bytes.
+const WEB_ENROLLMENT_REPLAY_BYTES: u64 = web_enrollment::MAX_PROOF_BODY_BYTES;
+
+#[derive(Clone)]
+struct PendingWebEnrollment {
+    tenant: Uuid,
+    user: Uuid,
+    binding: Binding,
+    client_id: String,
+    access_expiry_seconds: i64,
+    jti: Secret<String>,
+    host_node: Option<Uuid>,
+    read_limit: u64,
+}
+
+fn identity_json_api(head: &RequestHead) -> bool {
+    let mut types = head.headers.get_all(CONTENT_TYPE).iter();
+    let mut encodings = head.headers.get_all(CONTENT_ENCODING).iter();
+    matches!((types.next(), types.next()), (Some(value), None) if value == "application/vnd.api+json")
+        && match (encodings.next(), encodings.next()) {
+            (None, None) => true,
+            (Some(value), None) => value.to_str().is_ok_and(|value| value.eq_ignore_ascii_case("identity")),
+            _ => false,
+        }
+}
+
 /// How to forward one request.
 #[derive(Clone)]
 pub struct ForwardPlan {
@@ -301,6 +328,7 @@ pub struct ForwardPlan {
     /// A guest request's in-flight slot: the adapter keeps the plan for the whole request, so it
     /// is freed when the request ends.
     _guest_slot: Option<Arc<GuestSlot>>,
+    web_enrollment: Option<PendingWebEnrollment>,
 }
 
 impl fmt::Debug for ForwardPlan {
@@ -331,6 +359,12 @@ impl ForwardPlan {
     /// The `Kn-Assertion` value (absent on tenantless routes).
     pub fn assertion(&self) -> Option<&str> {
         self.set.get(KN_ASSERTION).and_then(|v| v.to_str().ok())
+    }
+
+    /// The exact admitted native browser candidate may pre-read a bounded body. Requests
+    /// outside the replay capacity stream normally with the original native assertion.
+    pub fn web_enrollment_read_limit(&self) -> Option<u64> {
+        self.web_enrollment.as_ref().map(|pending| pending.read_limit)
     }
 
     /// Applies [`ForwardPlan::remove`] and [`ForwardPlan::set`] to the request headers.
@@ -621,6 +655,9 @@ fn names_credential(route: &Route) -> bool {
 enum Held {
     /// An access token: `exp` and `jti`.
     AccessToken { expires_at: i64, jti: String },
+    /// Ordinary app access credential, never included in the native assertion. Only the exact
+    /// browser enrollment proof may name it.
+    AppAccessToken { expires_at: i64, jti: String },
     /// A PAT: `expiresAt` and its id (`pat-lookup.v1`).
     Pat { expires_at: i64, id: Uuid },
     /// A delegated token: the assertion names no credential of it (kn-service step 14 pairs
@@ -1664,8 +1701,43 @@ impl Edge {
         if let Some(host) = headers.get(HOST) {
             set.insert(X_FORWARDED_HOST, host.clone());
         }
+        let mut web_enrollment = None;
         if let Some((_, doc)) = &tenant {
             let htu = String::from_utf8_lossy(&target);
+            if !module_route
+                && route.owner == web_enrollment::AUDIENCE
+                && route.id == "notify.push-devices.register"
+                && service == Service::Notify
+                && route.auth == Auth::Required
+                && route.kind == Kind::Http
+                && route.path == "/api/notify/push-devices"
+                && head.method == "POST"
+                && web_enrollment::target_slug(&htu).is_some()
+                && identity_json_api(head)
+                && let Some(caller) = verified.as_ref()
+                && caller.amr == AMR_APP
+                && caller.actor.is_none()
+                && caller.resource.is_none()
+                && !caller.read_only
+                && let Some(app) = caller.app.as_ref()
+                && let Held::AppAccessToken { expires_at, jti } = &caller.held
+            {
+                // Known lengths fit exactly; a chunked/unframed size can only be pre-read if
+                // the existing route limit fits the replay buffer. Otherwise no web proof.
+                let read_limit = head.content_length.unwrap_or(max_body_bytes);
+                if read_limit <= max_body_bytes && read_limit <= WEB_ENROLLMENT_REPLAY_BYTES {
+                    web_enrollment = Some(PendingWebEnrollment {
+                        tenant: doc.id,
+                        user: caller.user,
+                        binding: caller.binding,
+                        client_id: app.clone(),
+                        access_expiry_seconds: *expires_at,
+                        jti: Secret::new(jti.clone()),
+                        host_node: custom.as_ref().map(|c| c.org_node_id),
+                        read_limit,
+                    });
+                }
+            }
             let claims = Claims {
                 audience: service.as_str(),
                 tenant: doc.id,
@@ -1777,7 +1849,52 @@ impl Edge {
             meta_path: answer.meta_path,
             json_api: answer.json_api,
             _guest_slot: guest_slot,
+            web_enrollment,
         }))
+    }
+
+    /// Complete the one pending browser proof after the transport has read the entire unchanged
+    /// identity-encoded body into its replay buffer. Native and malformed web input retain their
+    /// ordinary assertions; the protected web authority refuses a missing proof.
+    pub fn complete_web_enrollment(&self, plan: &mut ForwardPlan, body: &[u8]) {
+        let Some(pending) = plan.web_enrollment.take() else {
+            return;
+        };
+        if body.len() as u64 > pending.read_limit {
+            return;
+        }
+        let Ok(target) = std::str::from_utf8(&plan.target) else {
+            return;
+        };
+        let claims = Claims {
+            audience: plan.service.as_str(),
+            tenant: pending.tenant,
+            subject: Some(pending.user),
+            binding: Some(pending.binding),
+            amr: AMR_APP,
+            actor: None,
+            read_only: false,
+            method: &plan.method,
+            target,
+            client: plan.client,
+            now: Timestamp::now().as_second(),
+            credential: Some(Credential::AccessToken {
+                expires_at: pending.access_expiry_seconds,
+                jti: pending.jti.expose(),
+            }),
+            resource: None,
+            app: Some(&pending.client_id),
+            ws_app: false,
+            host_node: pending.host_node,
+        };
+        if let Some(assertion) = self
+            .inner
+            .signer
+            .sign_web_enrollment(&claims, body)
+            .and_then(|value| HeaderValue::from_str(&value).ok())
+        {
+            plan.set.insert(KN_ASSERTION, assertion);
+        }
     }
 
     /// Guest admission on a `guest` route with no credential (kn-dev spec p2/25 → Edge admission,
@@ -2373,8 +2490,13 @@ impl Edge {
             read_only: impersonation.is_some_and(|i| i.read_only),
             // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
             // C5); any other `app` token by nothing.
-            held: if actor.is_some() || (auth_method == AuthMethod::App && !resource_token && !ws) {
+            held: if actor.is_some() {
                 Held::Delegated
+            } else if auth_method == AuthMethod::App && !resource_token && !ws {
+                Held::AppAccessToken {
+                    expires_at: token.expires_at,
+                    jti: token.jti,
+                }
             } else {
                 Held::AccessToken {
                     expires_at: token.expires_at,

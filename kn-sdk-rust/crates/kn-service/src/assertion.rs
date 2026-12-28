@@ -41,6 +41,8 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+pub mod web_enrollment;
+
 /// The request header that carries the assertion (lower case, as `http` stores names).
 pub const HEADER: &str = "kn-assertion";
 
@@ -167,6 +169,8 @@ pub struct Assertion {
     /// `hnid`: the host node, on a request the edge forwarded for a custom host (kn-dev spec
     /// p9/10 R23). Core uses it only to bind a guest (R33), never a signed-in caller.
     pub host_node: Option<Uuid>,
+    /// Present only on the signed browser enrollment route.
+    pub web_enrollment: Option<web_enrollment::Proof>,
 }
 
 /// A verified edge call (kn-dev spec p9/10 R18).
@@ -197,7 +201,7 @@ impl Binding {
 /// The credential a request was authenticated with, as the edge saw it (spec p2/02 E10, kn-dev
 /// spec p5/01 C13): a service ends a stream at its expiry and when the revocation view holds its
 /// marker (`j.<jti>` or `pid.<id>`). The credential itself never reaches a service.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Credential {
     /// An access token: `cexp` and `cjti`, with `amr` `oidc`.
     AccessToken {
@@ -214,6 +218,23 @@ pub enum Credential {
         /// `cpid`: the PAT's id.
         id: Uuid,
     },
+}
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AccessToken { expires_at, .. } => f
+                .debug_struct("AccessToken")
+                .field("expires_at", expires_at)
+                .field("jti", &"<redacted>")
+                .finish(),
+            Self::Pat { expires_at, .. } => f
+                .debug_struct("Pat")
+                .field("expires_at", expires_at)
+                .field("id", &"<redacted>")
+                .finish(),
+        }
+    }
 }
 
 impl Credential {
@@ -383,6 +404,38 @@ impl AssertionKeys {
 
         let claims: Claims = serde_json::from_slice(&payload_json)
             .map_err(|_| AssertionError::Malformed("claims are not of the expected types"))?;
+        if claims.web_enrollment.is_some() {
+            // Only this purpose-bound assertion has a closed claim set. Existing assertions
+            // retain their forward-compatible optional-claim behavior. Null and extra members
+            // cannot make a browser marker compatible with another credential context.
+            const ALLOWED: &[&str] = &[
+                "iss",
+                "aud",
+                "iat",
+                "exp",
+                "tid",
+                "sub",
+                "amr",
+                "htm",
+                "htu",
+                "nid",
+                "aid",
+                "cexp",
+                "cjti",
+                "capp",
+                "cip",
+                "hnid",
+                "webEnrollment",
+            ];
+            let object: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&payload_json)
+                .map_err(|_| AssertionError::Malformed("invalid web enrollment claims"))?;
+            if object
+                .iter()
+                .any(|(key, value)| !ALLOWED.contains(&key.as_str()) || value.is_null())
+            {
+                return Err(AssertionError::Malformed("invalid web enrollment claims"));
+            }
+        }
         Ok(claims)
     }
 
@@ -504,6 +557,41 @@ impl Verifier {
         self.verify_at(headers, method, uri, now)
     }
 
+    /// Verify the forwarded browser proof with the built-in notify audience. The returned slug
+    /// must be compared against the signed tenant's trusted current registry entry. This cannot
+    /// be used as an unbound general assertion verifier or accept an ordinary native assertion.
+    pub fn verify_forwarded_web_enrollment(
+        keys: AssertionKeys,
+        headers: &HeaderMap,
+    ) -> Result<(Assertion, String, kn_config::Secret<[u8; 32]>), AssertionError> {
+        let mut forwarded = headers.get_all(web_enrollment::FORWARDED_HEADER).iter();
+        let (Some(value), None) = (forwarded.next(), forwarded.next()) else {
+            return Err(AssertionError::Missing);
+        };
+        let mut original = HeaderMap::new();
+        original.insert(HEADER, value.clone());
+        let verifier = Self::new(keys, web_enrollment::AUDIENCE);
+        // Only extract the target after authenticating the signing input. Full verification
+        // below still requires the fixed audience, lifetime, exact POST target and proof.
+        let claims = verifier.keys.signed_claims(&original)?;
+        let target = claims.htu.ok_or(AssertionError::TargetMismatch)?;
+        let slug = web_enrollment::target_slug(&target).ok_or(AssertionError::TargetMismatch)?;
+        let uri = target.parse::<Uri>().map_err(|_| AssertionError::TargetMismatch)?;
+        let assertion = verifier.verify(&original, &Method::POST, &uri)?;
+        if assertion.web_enrollment.is_none() {
+            return Err(AssertionError::Malformed("web enrollment proof required"));
+        }
+        let input = value.to_str().map_err(|_| AssertionError::Malformed("not ASCII"))?;
+        let (signing_input, _) = input
+            .rsplit_once('.')
+            .ok_or(AssertionError::Malformed("not a compact JWS"))?;
+        Ok((
+            assertion,
+            slug.to_owned(),
+            kn_config::Secret::new(Sha256::digest(signing_input.as_bytes()).into()),
+        ))
+    }
+
     /// [`Verifier::verify`] at a given time, in Unix seconds.
     pub fn verify_at(
         &self,
@@ -603,6 +691,23 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
+        let web_enrollment = claims.web_enrollment;
+        if web_enrollment.is_some()
+            && (&*self.audience != web_enrollment::AUDIENCE
+                || *method != Method::POST
+                || web_enrollment::target_slug(target).is_none()
+                || amr != Some(Amr::App)
+                || claims.capp.is_none()
+                || claims.cexp.is_none()
+                || claims.cjti.is_none()
+                || claims.cpid.is_some()
+                || claims.rsrc.is_some()
+                || claims.rk.is_some()
+                || claims.jti.is_some())
+        {
+            return Err(AssertionError::Malformed("invalid web enrollment context"));
+        }
+
         // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13, p8/07 C6, p10/15 R12):
         // `cexp` with `cjti` and amr `oidc`, or amr `app` with `rsrc` (a resource token on its
         // route) or with `rk` `ws` (a first-party app's token on a `ws` route), or `cexp` with
@@ -633,10 +738,11 @@ impl Verifier {
         let credential = match (claims.cexp, claims.cjti, claims.cpid) {
             (None, None, None) => None,
             (Some(expires_at), Some(jti), None) => {
-                let admitted = amr == Some(Amr::Oidc) || (amr == Some(Amr::App) && (resource.is_some() || ws_route));
+                let admitted = amr == Some(Amr::Oidc)
+                    || (amr == Some(Amr::App) && (resource.is_some() || ws_route || web_enrollment.is_some()));
                 if !admitted {
                     return Err(AssertionError::Malformed(
-                        "cexp and cjti need amr oidc, or amr app with rsrc or on a ws route",
+                        "cexp and cjti need amr oidc, or amr app with rsrc, on a ws route or with web enrollment proof",
                     ));
                 }
                 if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
@@ -709,6 +815,7 @@ impl Verifier {
             app,
             client_ip,
             host_node,
+            web_enrollment,
         })
     }
 }
@@ -754,6 +861,12 @@ struct Claims {
     cip: Option<String>,
     hnid: Option<String>,
     jti: Option<String>,
+    #[serde(
+        default,
+        rename = "webEnrollment",
+        deserialize_with = "web_enrollment::present_proof"
+    )]
+    web_enrollment: Option<web_enrollment::Proof>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -1371,8 +1484,121 @@ mod tests {
                 resource: None,
                 app: None,
                 host_node: None,
+                web_enrollment: None,
             }
         );
+    }
+
+    #[test]
+    fn browser_enrollment_proof_is_closed_to_original_route_and_app() {
+        let signer = TestSigner::new();
+        let verifier = Verifier::new(signer.keys(), web_enrollment::AUDIENCE);
+        let path = "/acme/api/notify/push-devices";
+        let uri = path.parse().unwrap();
+        let proof = web_enrollment::Proof::bind([7; 16], b"body bytes");
+        let mut claim = claims();
+        for (key, value) in [
+            ("aud", json!(web_enrollment::AUDIENCE)),
+            ("amr", json!("app")),
+            ("htu", json!(path)),
+            ("htm", json!("POST")),
+            ("capp", json!("browser")),
+            ("cexp", json!(NOW + 300)),
+            ("cjti", json!("credential")),
+            ("webEnrollment", json!(proof)),
+        ] {
+            claim = with(claim, key, value);
+        }
+        let read = |claims: &Value| verifier.verify_at(&headers(&signer.sign_claims(claims)), &Method::POST, &uri, NOW);
+        let accepted = read(&claim).unwrap();
+        let verified = accepted.web_enrollment.unwrap();
+        assert!(verified.matches(b"body bytes"));
+        assert!(!verified.matches(b"body bytes "));
+        assert_eq!(verified.nonce(), &[7; 16]);
+        assert!(read(&without(claim.clone(), "webEnrollment")).is_err());
+        for (key, value) in [
+            ("amr", json!("oidc")),
+            ("rk", json!("ws")),
+            ("rsrc", json!("https://example.test")),
+            ("aud", json!("kn-core")),
+            ("capp", Value::Null),
+            ("cexp", Value::Null),
+            ("cjti", Value::Null),
+            ("webEnrollment", Value::Null),
+            (
+                "webEnrollment",
+                json!({"kind":"web-push-enrollment", "nonce":"bad", "digest":"bad"}),
+            ),
+        ] {
+            assert!(read(&with(claim.clone(), key, value)).is_err(), "{key}");
+        }
+        for target in [
+            "/acme/api/notify/push-devices?x=1",
+            "/acme/api/notify/push-devices/123",
+            "/api/notify/push-devices",
+        ] {
+            let other = with(claim.clone(), "htu", json!(target));
+            assert!(
+                verifier
+                    .verify_at(
+                        &headers(&signer.sign_claims(&other)),
+                        &Method::POST,
+                        &target.parse().unwrap(),
+                        NOW
+                    )
+                    .is_err()
+            );
+        }
+        assert!(
+            Verifier::new(signer.keys(), "kn-core")
+                .verify_at(&headers(&signer.sign_claims(&claim)), &Method::POST, &uri, NOW)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn forwarded_browser_reader_requires_original_fixed_audience_and_one_protected_header() {
+        let signer = TestSigner::new();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let mut claim = claims();
+        for (key, value) in [
+            ("aud", json!(web_enrollment::AUDIENCE)),
+            ("amr", json!("app")),
+            ("htm", json!("POST")),
+            ("htu", json!("/acme/api/notify/push-devices")),
+            ("iat", json!(now)),
+            ("exp", json!(now + 30)),
+            ("cexp", json!(now + 300)),
+            ("cjti", json!("private-fixture-marker")),
+            ("capp", json!("browser")),
+            ("webEnrollment", json!(web_enrollment::Proof::bind([9; 16], b"exact"))),
+        ] {
+            claim = with(claim, key, value);
+        }
+        let token = signer.sign_claims(&claim);
+        let mut forwarded = HeaderMap::new();
+        forwarded.insert(web_enrollment::FORWARDED_HEADER, HeaderValue::from_str(&token).unwrap());
+        let (verified, slug, commitment) =
+            Verifier::verify_forwarded_web_enrollment(signer.keys(), &forwarded).unwrap();
+        assert_eq!(slug, "acme");
+        assert!(verified.web_enrollment.unwrap().matches(b"exact"));
+        let input = token.rsplit_once('.').unwrap().0;
+        assert_eq!(commitment.expose(), &<[u8; 32]>::from(Sha256::digest(input.as_bytes())));
+        forwarded.append(web_enrollment::FORWARDED_HEADER, HeaderValue::from_str(&token).unwrap());
+        assert!(Verifier::verify_forwarded_web_enrollment(signer.keys(), &forwarded).is_err());
+        for (key, value) in [
+            ("aud", json!("kn-core")),
+            ("unknownIdentity", json!("forged")),
+            ("rsrc", Value::Null),
+        ] {
+            let mut forwarded = HeaderMap::new();
+            let token = signer.sign_claims(&with(claim.clone(), key, value));
+            forwarded.insert(web_enrollment::FORWARDED_HEADER, HeaderValue::from_str(&token).unwrap());
+            assert!(
+                Verifier::verify_forwarded_web_enrollment(signer.keys(), &forwarded).is_err(),
+                "{key}"
+            );
+        }
     }
 
     #[test]
