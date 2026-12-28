@@ -3458,6 +3458,7 @@ pub(crate) mod config_export;
 mod config_git;
 mod config_items;
 mod config_plan;
+mod data_import;
 mod data_snapshots;
 mod defined_fields;
 mod definition_reads;

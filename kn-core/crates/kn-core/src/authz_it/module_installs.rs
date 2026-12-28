@@ -131,6 +131,45 @@ impl Fixture {
         }
     }
 
+    /// Installs a module with the collection `acc_mirror_items`, `writableBy: module`, and
+    /// `acc_mirror_notes`, which anyone may write.
+    pub(super) async fn installed_mirror(&self) -> Row {
+        let mut marked = collection_row("acc_mirror_items", "Mirror");
+        marked["writableBy"] = json!("module");
+        // The owner field is a field of the same package, written after its collection: the owner
+        // rule accepts it inside the apply and judges the field's row when it is created.
+        marked["ownerField"] = json!("member");
+        marked["ownerScope"] = json!("PORTAL");
+        let member = json!({ "collectionId": "acc_mirror_items", "name": "member", "fieldType": "LOOKUP",
+            "displayName": "Member", "referenceCollectionId": "users" });
+        let version = self
+            .stored(&Version {
+                id: "acc-mirror",
+                version: "1.0.0",
+                files: vec![
+                    records(
+                        "collections",
+                        json!([marked, collection_row("acc_mirror_notes", "Notes")]),
+                    ),
+                    records("fields", json!([member])),
+                    records("permissions", json!([permission_row("ACC_MIRROR__USE")])),
+                ],
+                permissions: json!({ "system": ["ACC_MIRROR__USE"], "objects": [
+                    { "collection": "acc_mirror_items", "actions": ["read", "create", "edit"] }] }),
+            })
+            .await;
+        // The mark is an access attribute, so the plan asks for the admin's explicit allowance.
+        let applied = self.applied(&install_of(&version), true).await;
+        let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let row = self.settled(install).await;
+        assert_eq!(row.status, "active", "{row:?}");
+        row
+    }
+
     pub(super) fn base_url(&self) -> String {
         format!("https://localhost:{}", self.module.port)
     }
@@ -1478,39 +1517,7 @@ async fn a_module_principal_reads_every_row_of_its_owner_scoped_collection(
 #[sqlx::test(migrations = false)]
 async fn a_module_mirror_collection_is_written_only_by_its_module(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect, &[]).await;
-    let mut marked = collection_row("acc_mirror_items", "Mirror");
-    marked["writableBy"] = json!("module");
-    // The owner field is a field of the same package, written after its collection: the owner
-    // rule accepts it inside the apply and judges the field's row when it is created.
-    marked["ownerField"] = json!("member");
-    marked["ownerScope"] = json!("PORTAL");
-    let member = json!({ "collectionId": "acc_mirror_items", "name": "member", "fieldType": "LOOKUP",
-        "displayName": "Member", "referenceCollectionId": "users" });
-    let version = f
-        .stored(&Version {
-            id: "acc-mirror",
-            version: "1.0.0",
-            files: vec![
-                records(
-                    "collections",
-                    json!([marked, collection_row("acc_mirror_notes", "Notes")]),
-                ),
-                records("fields", json!([member])),
-                records("permissions", json!([permission_row("ACC_MIRROR__USE")])),
-            ],
-            permissions: json!({ "system": ["ACC_MIRROR__USE"], "objects": [
-                { "collection": "acc_mirror_items", "actions": ["read", "create", "edit"] }] }),
-        })
-        .await;
-    // The mark is an access attribute, so the plan asks for the admin's explicit allowance.
-    let applied = f.applied(&install_of(&version), true).await;
-    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let row = f.settled(install).await;
-    assert_eq!(row.status, "active", "{row:?}");
+    let row = f.installed_mirror().await;
 
     // The loader's inputs: the marked collection's writers are the install's principal profile.
     let mut admin = f.h.tdb.admin().await;

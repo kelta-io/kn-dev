@@ -209,7 +209,9 @@ paths:
         \ `ACTIVE \u2192 SUSPENDED`, `SUSPENDED \u2192 ACTIVE`, and `ACTIVE` or\n`SUSPENDED \u2192 DECOMMISSIONED`.\
         \ `DECOMMISSIONED` is terminal and keeps the slug taken; any\nother transition, and any PATCH of a `DECOMMISSIONED`\
         \ tenant, answers `409`\n`INVALID_STATUS_TRANSITION` (C4). A change that takes the tenant out of `ACTIVE`\
-        \ answers\n`409` `LAST_PLATFORM_ADMIN` when it would leave no effective grant. A change emits\n`ConfigChanged`\
+        \ answers\n`409` `LAST_PLATFORM_ADMIN` when it would leave no effective grant. `SUSPENDED \u2192 ACTIVE`\
+        \ answers `409`\n`IMPORT_IN_PROGRESS` while a data import into the tenant is not verified (kn-dev\
+        \ spec p7/03 R20). A change emits\n`ConfigChanged`\
         \ `updated` on `kn.config.tenants.changed.<id>`; only an `ACTIVE` tenant is\nroutable (C3).\n"
       requestBody:
         required: true

@@ -121,6 +121,9 @@ pub struct Request<'a> {
     revalidation: Option<&'a crate::defined_write::Revalidation<'a>>,
     /// Pins read from the version used by `_revert`. Ordinary writes cannot supply these.
     history_pins: Option<HistoryPins<'a>>,
+    /// The author and dates of a row the converter imports (kn-dev spec p7/03 R11, R12): set only
+    /// by [`Request::import`].
+    imported: Option<&'a ImportedAudit>,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
     /// Set only by [`Request::transitioning`].
     transition: Option<Transitioning<'a>>,
@@ -133,6 +136,31 @@ pub struct Request<'a> {
     /// `query.cascade.max-records` for this writer (kn-dev spec p9/03 R29: a master's move takes
     /// its children); `None` is unbounded, for a writer that keeps integrity.
     cascade_max: Option<u64>,
+}
+
+/// The author and dates an imported row keeps from its source (kn-dev spec p7/03 R11). A user is
+/// the mapped id, or null when the source's author was not imported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImportedAudit {
+    /// `createdBy`.
+    pub created_by: Option<Uuid>,
+    /// `updatedBy`.
+    pub updated_by: Option<Uuid>,
+    /// `createdAt`.
+    pub created_at: jiff::Timestamp,
+    /// `updatedAt`.
+    pub updated_at: jiff::Timestamp,
+}
+
+impl ImportedAudit {
+    /// Puts the four values into a row about to be stored.
+    fn stamp(&self, body: &mut Record) {
+        let user = |id: Option<Uuid>| id.map_or(Value::Null, |id| Value::String(id.to_string()));
+        body.insert("createdAt".into(), Value::String(self.created_at.to_string()));
+        body.insert("updatedAt".into(), Value::String(self.updated_at.to_string()));
+        body.insert("createdBy".into(), user(self.created_by));
+        body.insert("updatedBy".into(), user(self.updated_by));
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -217,6 +245,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -255,6 +284,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -312,6 +342,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -398,6 +429,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -513,7 +545,21 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
+        }
+    }
+
+    /// Import mode (kn-dev spec p7/03 R11, R12, C3): the converter's write of one row into a
+    /// suspended tenant. The row keeps `audit`'s author and dates, publishes no `record.*` event
+    /// and leaves rollups to the rebuild after the last batch ([`Pipeline::rebuild_rollups`]).
+    /// Module bindings and plan limits do not run, as for every write of this writer. Shape, type,
+    /// required, unique, reference and placement checks do. The writer is not a parameter: no
+    /// other writer can ask for this mode, and core-authz's scan pins its caller.
+    pub fn import(audit: &'a ImportedAudit) -> Self {
+        Self {
+            imported: Some(audit),
+            ..Self::platform(PlatformWriter::CONVERTER, None, None)
         }
     }
 
@@ -541,6 +587,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -655,6 +702,7 @@ impl<'a> Request<'a> {
             calculation: None,
             revalidation: None,
             history_pins: None,
+            imported: None,
             transition: None,
         }
     }
@@ -1377,7 +1425,7 @@ impl Pipeline {
         before: Option<&Record>,
         after: Option<&Record>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
-        if request.in_cascade || collection.rollups.is_empty() {
+        if request.in_cascade || request.imported.is_some() || collection.rollups.is_empty() {
             return Ok(Vec::new());
         }
         let mut parents = crate::rollups::parents_of(collection, before, after);
@@ -2188,6 +2236,9 @@ impl Pipeline {
             body.insert("updatedAt".into(), now);
             body.insert("createdBy".into(), actor_id.clone());
             body.insert("updatedBy".into(), actor_id);
+            if let Some(imported) = request.imported {
+                imported.stamp(&mut body);
+            }
         }
         crate::auto_number::assign(tx, request, self.settings.as_ref(), collection, None, &mut body).await?;
         // 9a: after the id, so a hook can name the row.
@@ -2499,6 +2550,10 @@ impl Pipeline {
                 next_updated_at(before.get("updatedAt"), session.now()),
             );
             body.insert("updatedBy".into(), actor_id);
+            // The second pass of an import fills a row's own references; its dates stay (p7/03 R11).
+            if let Some(imported) = request.imported {
+                imported.stamp(&mut body);
+            }
         }
         // 9, R26: a series that waits for its condition takes its number here.
         crate::auto_number::assign(
@@ -3052,9 +3107,10 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
-        if request
-            .calculation
-            .is_none_or(|calculation| calculation.emit_record_event)
+        if request.imported.is_none()
+            && request
+                .calculation
+                .is_none_or(|calculation| calculation.emit_record_event)
         {
             pending.push(self.emit_record(tx, &context, collection, id, change, request).await?);
         }
