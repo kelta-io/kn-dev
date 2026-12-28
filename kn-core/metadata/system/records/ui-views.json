@@ -4012,7 +4012,7 @@
     {
       "name": "core.document-templates.new",
       "displayName": "New document template",
-      "description": "The template form: key, label and collection; the editor opens after create.",
+      "description": "A new template: its name, collection and key; the editor opens after create.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -4024,15 +4024,25 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "editor",
-            "type": "kn.config-editor",
+            "id": "heading",
+            "type": "kn.page-header",
             "componentVersion": "1.0.0",
             "props": {
-              "configType": "document-templates",
-              "mode": "new",
-              "listRoute": "core.document-templates",
-              "recordRoute": "core.document-templates.edit",
-              "newRoute": "core.document-templates.new"
+              "title": {
+                "$message": "setup.documents.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "new",
+            "type": "kn.document-template-new",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editRoute": "core.document-templates.edit",
+              "listRoute": "core.document-templates"
             },
             "slots": {},
             "events": {}

@@ -1,6 +1,6 @@
 # P6.17 — Form documents: fill, sign and keep a PDF form through the API (security)
 
-> **Status:** ⚪ Draft (2026-12-28). No code, contract file or acceptance case is written yet. Spike S1 passed on 2026-12-28 (§4), and Craig accepted its corrections the same day. Craig decided §5's questions on 2026-12-28.
+> **Status:** ⚪ Draft (2026-12-28). Built: the document half of R36, the New page `kn.document-template-new` (kelta-io/kn-dev#1244; p6/12 §10, D3), without the choice of kind. No other code, contract file or acceptance case is written yet. Spike S1 passed on 2026-12-28 (§4), and Craig accepted its corrections the same day. Craig decided §5's questions on 2026-12-28.
 > **Security slice:** it opens encrypted fields into a PDF, accepts signatures, parses uploaded PDFs, writes records as a
 > named user and decides who downloads a signed form. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer
 > bot reviews the spec.
@@ -342,7 +342,7 @@ small PDFs made for the tests; no official form is committed.
 | R31, R32 | `kn_core::records_it::form_documents::tables_and_outbox_hold_no_plaintext`; `core_protection` seal tests for the purpose `documents`; `kn_core::protection` tests: status, re-wrap and in-use count the form tables; `F › read › a revoked key is 503` |
 | R33 | `F › keep › a kept form blocks its delete, its record's, its collection's and an erasure`; `› an anonymized record loses its unsigned forms`; `› a legal hold blocks the delete`; `kn_core::authz_it::form_documents::{retention_skips_kept, purge_is_blocked}` |
 | R34, R35 | `F › delete › an unsigned form can be deleted by staff, not by the signer; a signed one cannot`; `kn_core::authz_it::form_documents::{draft_retention, rates_are_spent}` |
-| R36 | kn-shell unit; `F › setup › a new document template opens in its editor` |
+| R36 | kn-shell unit (`document-template-new.test.tsx`); `acceptance/automation/tests/document-template-new.spec.ts › setup › a new document template opens in its editor` (`forSlice('p6/12')`, since it needs no form) |
 | R37–R39 | kn-shell unit (`form-template-editor.test.tsx`: keyboard placement, radio groups, a new edition); `F › setup › a preview hides protected values` |
 
 ## 7. Contracts touched
