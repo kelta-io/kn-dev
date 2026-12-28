@@ -939,7 +939,7 @@ eventTypes:
     audit: true
     severity: info
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "keyVersion", "deviceId", "result"], "properties": {"appId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "keyVersion": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}, "deviceId": {"type": "string", "format": "uuid"}, "result": {"type": "string", "enum": ["created", "updated", "moved"]}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "keyVersion", "deviceId", "result"], "properties": {"appId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "keyVersion": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}, "deviceId": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "result": {"type": "string", "enum": ["created", "updated", "moved"]}}}
     since: p6/14
     examples: [examples/audit.vault-credential.web-enrolled.json]
   - eventType: config-git.push-requested

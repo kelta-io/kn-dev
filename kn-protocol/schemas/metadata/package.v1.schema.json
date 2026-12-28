@@ -30106,7 +30106,8 @@
               },
               "deviceId": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-internal-id": true
               },
               "keyVersion": {
                 "pattern": "^[A-Za-z0-9_.-]{1,64}$",
