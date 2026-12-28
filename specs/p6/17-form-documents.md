@@ -1,6 +1,6 @@
 # P6.17 — Form documents: fill, sign and keep a PDF form through the API (security)
 
-> **Status:** ⚪ Draft (2026-12-28). No code, contract file or acceptance case is written yet. Spike S1 passed on 2026-12-28 (§4). Craig decided §5's questions on 2026-12-28.
+> **Status:** ⚪ Draft (2026-12-28). No code, contract file or acceptance case is written yet. Spike S1 passed on 2026-12-28 (§4), and Craig accepted its corrections the same day. Craig decided §5's questions on 2026-12-28.
 > **Security slice:** it opens encrypted fields into a PDF, accepts signatures, parses uploaded PDFs, writes records as a
 > named user and decides who downloads a signed form. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer
 > bot reviews the spec.
