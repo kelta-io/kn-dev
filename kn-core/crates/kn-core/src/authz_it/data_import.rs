@@ -297,6 +297,7 @@ impl<'h> Import<'h> {
             },
             body: record(body),
             audit,
+            anonymous: false,
         }
     }
 
@@ -458,7 +459,8 @@ async fn import_keeps_author_and_dates(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!((import.stored("orders").await.len(), import.cursor().await), (2, 2));
 }
 
-/// R11: a row whose collection gives each member their own rows is never written without one.
+/// R11: a row whose collection gives each member their own rows never loses its owner. A guest's
+/// row has none to lose.
 #[sqlx::test(migrations = false)]
 async fn an_ownerless_row_blocks(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -483,6 +485,62 @@ async fn an_ownerless_row_blocks(pool: PgPoolOptions, connect: PgConnectOptions)
         "{refused:?}"
     );
     assert_eq!((import.stored("orders").await.len(), import.cursor().await), (0, 0));
+    let mut guest = import.row("orders", json!({"title": "a guest's"}), audit(None));
+    guest.anonymous = true;
+    import.batch(0, 1, vec![guest]).await.unwrap();
+    assert_eq!(import.stored("orders").await[0]["createdBy"], Value::Null);
+}
+
+/// R13: `verify` waits for the reindex of a parent whose rollup was rebuilt, not only for the
+/// imported collection's own.
+#[sqlx::test(migrations = false)]
+async fn verify_waits_for_the_parents_reindex(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    define(&h, "invoices", json!([{"name": "title", "type": "STRING"}])).await;
+    let lines = json!([
+        {"name": "invoice", "type": "MASTER_DETAIL", "required": true, "reference": {"collection": "invoices"}},
+        {"name": "title", "type": "STRING"}, {"name": "amount", "type": "INTEGER"}]);
+    define(&h, "invoice_lines", lines).await;
+    let parent = h.collection_id(&h.b, "invoices").await;
+    let field = json!({"data": {"type": "fields",
+        "attributes": {"name": "total", "fieldType": "ROLLUP_SUMMARY", "rollup": {
+            "childCollection": "invoice_lines", "relationshipField": "invoice", "function": "SUM", "field": "amount"}},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": parent}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "fields"),
+            &h.b,
+            Some(h.b.admin),
+            Some(field),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let import = Import::claimed(&h, &["invoice_lines"]).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE legacy_migration_run SET import_phase = 'DERIVED' WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    import.importer.finish_import(&import.plan).await.unwrap();
+    for (done, pending) in [("invoice_lines", true), ("invoices", false)] {
+        let changed = sqlx::query(
+            "UPDATE search_reindex SET state = 'DONE' WHERE tenant_id = $1 AND collection_id = \
+             (SELECT id FROM collection WHERE tenant_id = $1 AND name = $2)",
+        )
+        .bind(h.b.uuid())
+        .bind(done)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        assert!(changed.rows_affected() > 0, "{done} is reindexed");
+        assert_eq!(
+            import.importer.derived_pending(&import.plan).await.unwrap(),
+            pending,
+            "{done}"
+        );
+    }
 }
 
 /// R14: a `writableBy: module` collection refuses everyone but its module; the converter writes

@@ -1,6 +1,6 @@
 # P7.03 — Import data into a tenant that is already configured
 
-> **Status:** 🔵 Building. Design and Q1–Q3 approved by Craig on 2026-12-27.
+> **Status:** 🟡 Built for synthetic sources, in review (2026-12-28). Design and Q1–Q3 approved by Craig on 2026-12-27.
 > **Repos:** kn-dev (`kn-migrate-from-kelta`, `core-tenancy`, `core-metadata`, `kn-core`, `acceptance/migration`).
 > **Reference:** `kelta-io/kelta` at `migration-source/v227-8c7ea76` / `8c7ea76e978892002741c76c426acbaf84186321`, as in [P7.01](01-tenant-converter.md). Kelta Next examined at `c0f30de4e`.
 
@@ -35,8 +35,8 @@ There is no reference behavior to keep: the old platform has no importer. "Basis
 | R8 | For an `import` table, every source column with a non-null value is mapped or listed as dropped with a reason. An unlisted one blocks with `UNMAPPED_COLUMN`. A column R17 protects is not listed: it never leaves the source, and the report counts the rows that had one. Every required target field without a default is mapped (`REQUIRED_FIELD_UNMAPPED`). `orgNode` cannot be mapped: an imported record sits at the root node, or at its master's. | P7.01 R3 |
 | R8a | An `import` table may skip rows by a listed value of one column, with a reason. A row whose required reference names a skipped row blocks, unless its table states `onSkipped: skip`. The report counts both. | P7.01 R17 |
 | R9 | A source row may bind to an existing target row instead of creating one, only in a collection the mapping marks `bind`, by an exact match on one unique target field or on every field of one unique constraint. No match and more than one match both block. Profiles bind this way. A user never does: a source user whose email or username already exists in the target blocks. | P7.01 R5, R10 |
-| R10 | An id is mapped once (UUIDv7) and every reference to it is rewritten through the map. A reference to a row that was not imported blocks with `REFERENCE_NOT_IMPORTED`, unless the mapping states `onMissing: null` for that field and the target field is optional. The report counts each one. | P7.01 R5 |
-| R11 | **Imported rows keep their author and dates.** `createdBy`, `updatedBy`, `createdAt` and `updatedAt` are the source's, with user ids mapped. An author who is not an imported user becomes null. A collection whose `ownerField` is `createdBy` therefore gives each member their own rows back. If such a row would lose its owner, it blocks. A row with only one of its dates takes that one for both; a row with none takes the snapshot's time. The report counts the rows without an author and without a date of their own. | P7.01 R7; p1/03 C27 |
+| R10 | An id is mapped once (UUIDv7) and every reference to it is rewritten through the map. A source table without an `id` column names its rows by their primary key; one with neither is refused with `SOURCE_ID_MISSING`. A reference to a row that was not imported blocks with `REFERENCE_NOT_IMPORTED`, unless the mapping states `onMissing: null` for that field and the target field is optional. The report counts each one. | P7.01 R5 |
+| R11 | **Imported rows keep their author and dates.** `createdBy`, `updatedBy`, `createdAt` and `updatedAt` are the source's, with user ids mapped. An author who is not an imported user becomes null. A collection whose `ownerField` is `createdBy` therefore gives each member their own rows back. If such a row would lose its owner, it blocks. A row whose source names no author, or the old platform's guest id, had none: it keeps none, as a guest's row does here. A row with only one of its dates takes that one for both; a row with none takes the snapshot's time. The report counts the rows without an author and without a date of their own. | P7.01 R7; p1/03 C27 |
 | R12 | **An import triggers nothing.** Imported rows publish no `record.*` event, run no flow, module subscription, webhook, notification or calculation, and are exempt from plan limits. An imported user's profile assignment is still written to the audit log. They do run the ordinary shape, type, required, unique and reference checks. | P7.01 R7 |
 | R13 | Imported rows reach search and derived values: after the last batch the converter requests the ordinary reindex and rollup rebuild, and `verify` waits for both. | P7.01 §3 stage 5 |
 | R14 | A module's `writableBy: module` collection accepts imported rows only from the converter, and only in a configured target that has the module version the plan names. | p4/12 C32; P7.01 R15 |
@@ -135,10 +135,10 @@ All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/m
 | R8 | `data: an unmapped column with a value is refused` | acceptance |
 | R8a | `data: skipped rows are counted and a child follows only when told to` | acceptance |
 | R9 | `data: binding needs exactly one match`, `data: an existing user blocks` | acceptance |
-| R10 | `data: references are rewritten and a dangling one blocks` | acceptance |
-| R11, C3 | `data: a member still owns their old rows after the import` (signs in and edits one); `import_keeps_author_and_dates`; `an_ownerless_row_blocks` | acceptance; kn-core |
+| R10 | `data: references are rewritten and a dangling one blocks`, `data: a table without an id is named by its primary key` | acceptance |
+| R11, C3 | `data: a member still owns their old rows after the import` (signs in and edits one); `data: a guest’s row stays without an owner, a lost author blocks`; `import_keeps_author_and_dates`; `an_ownerless_row_blocks` | acceptance; kn-core |
 | R12, C3 | `data: an import starts no flow and delivers no module event`; `only_the_converter_can_use_import_mode` | acceptance; core-authz source scan |
-| R13 | `data: imported rows are found by search and counted by rollups` | acceptance |
+| R13 | `data: imported rows are found by search and counted by rollups`; `verify_waits_for_the_parents_reindex` | acceptance; kn-core |
 | R14 | `a_module_collection_takes_converter_rows_only_at_the_planned_version` | kn-core |
 | R15, R16 | `data: an old password and an old access token still work`, `data: an unbound profile with users blocks` | acceptance |
 | R17 | `protected_columns_cannot_be_mapped`; a check that the list covers every such column of the V227 manifest | converter unit |

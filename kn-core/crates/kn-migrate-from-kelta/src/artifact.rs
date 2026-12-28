@@ -513,7 +513,12 @@ pub(crate) fn verify_with(
                 let row = Secret::new(
                     serde_json::from_str::<serde_json::Value>(&record.row_json).map_err(|_| Blocker::new(code))?,
                 );
-                if row.expose().get("id").and_then(serde_json::Value::as_str) != Some(record.legacy_id.as_str()) {
+                // An imported table without an `id` is named by its primary key (kn-dev spec p7/03 R10).
+                let named = match row.expose().get("id") {
+                    Some(id) => id.as_str() == Some(record.legacy_id.as_str()),
+                    None => configured && imported.contains(record.dataset.as_str()),
+                };
+                if !named {
                     return Err(Blocker::new(code));
                 }
                 // A tenant's own collection may have any column, one named `tenant_id` included.

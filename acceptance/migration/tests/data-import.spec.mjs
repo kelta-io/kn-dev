@@ -413,6 +413,45 @@ test('data: references are rewritten and a dangling one blocks', async () => {
     });
 });
 
+test('data: a table without an id is named by its primary key', async () => {
+  const slot = (key, change) => `('${SELECTED_ID}','${id(8, 1)}','${key}','OPEN','2026-04-01','${change}')`;
+  await changed(`INSERT INTO availability_state (tenant_id,target_id,slot_key,status,last_seen_at,last_change_at) VALUES
+      ${slot('one', '2026-04-01')},${slot('two', '2026-04-02')}`,
+  'DELETE FROM availability_state', async () => {
+    // Its target is a collection of the tenant with a dash in its name.
+    const run = await start('import-keyed', (tables) => {
+      tables['public.availability_state'] = { disposition: 'import', target: 'slot-notes',
+        fields: { slot: { column: 'slot_key' }, state: { enum: 'status', values: { OPEN: 'open' } } },
+        dropped: { target_id: 'no field', last_seen_at: 'no field', last_change_at: 'no field' } };
+    }, { before: (tenant) => tenant.ok('POST', 'collection-definitions', { data: { type: 'collection-definitions',
+      attributes: { name: 'slot-notes', displayName: 'slot-notes', displayField: 'slot',
+        fields: [{ name: 'slot', type: 'STRING', required: true }, { name: 'state', type: 'STRING' }] } } }) });
+    const report = await run.verified();
+    assert.deepEqual(report.dataImport.tables.filter((t) => t.withoutDates === 2).map((t) => t.imported), [2]);
+    assert.equal((await run.tenant.status('ACTIVE')).status, 200);
+    const rows = await list(run.tenant, 'slot-notes');
+    assert.deepEqual(rows.map((r) => r.attributes.slot + ' ' + r.attributes.state).sort(),
+      ['one open', 'two open']);
+  });
+});
+
+test('data: a guest’s row stays without an owner, a lost author blocks', async () => {
+  const author = (value) => `UPDATE "migration-alpha".old_orders SET created_by='${value}' WHERE id='${order(2)}'`;
+  await changed(author(id(9, 9)), author(SECOND), async () => {
+    const run = await start('import-lost');
+    await run.ok('export');
+    assert.deepEqual(await run.codes('plan'), ['OWNER_MISSING']);
+  });
+  await changed(author('00000000-0000-0000-0000-000000000000'), author(SECOND), async () => {
+    const run = await start('import-guest');
+    const report = await run.verified();
+    assert.deepEqual(report.dataImport.tables.filter((t) => t.withoutAuthor > 0).map((t) => t.withoutAuthor), [1]);
+    assert.equal((await run.tenant.status('ACTIVE')).status, 200);
+    const [row] = await run.tenant.rows('legacy_migration_run');
+    assert.equal(row.stage, 'VERIFIED');
+  });
+});
+
 test('data: a member still owns their old rows after the import', async () => {
   const run = await start('import-owner');
   await run.verified();
@@ -590,12 +629,12 @@ test('data: the plan report lists unmapped target fields', async () => {
 
 test('data: a suppressed address stays suppressed', async () => {
   const run = await start('import-suppressed');
-  // No other system collection takes rows: one is refused by its name, one by the target.
-  const other = (name) => new Run(run.tenant, mapping((tables) => { tables['public.email_suppression'].target = name; }));
-  assert.deepEqual(await other('user-entitlements').codes('export'), ['TARGET_NOT_ALLOWED']);
-  const users = other('users');
-  await users.ok('export');
-  assert.deepEqual(await users.codes('plan'), ['TARGET_NOT_ALLOWED']);
+  // No other system collection takes rows.
+  for (const name of ['user-entitlements', 'users']) {
+    const other = new Run(run.tenant, mapping((tables) => { tables['public.email_suppression'].target = name; }));
+    await other.ok('export');
+    assert.deepEqual(await other.codes('plan'), ['TARGET_NOT_ALLOWED'], name);
+  }
   await run.verified();
   assert.equal((await run.tenant.status('ACTIVE')).status, 200);
   const rows = await list(run.tenant, 'email-suppressions');

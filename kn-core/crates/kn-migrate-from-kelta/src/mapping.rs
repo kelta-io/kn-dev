@@ -267,11 +267,6 @@ impl Mapping {
 
 impl Import {
     fn check(&self, table: &str) -> Result<(), Blocker> {
-        // A name with a dash is never a user collection's, so a system collection is refused by
-        // the closed list before any target is read; the plan refuses the undashed ones.
-        if self.target.contains('-') && !system_target(&self.target) {
-            return Err(Blocker::new("TARGET_NOT_ALLOWED"));
-        }
         if protected(table, "*") {
             return Err(Blocker::new("PROTECTED_COLUMN"));
         }
@@ -511,13 +506,19 @@ mod tests {
             import("email-suppressions", json!({"address": {"column": "email"}}))}))
             .is_ok()
         );
-        for target in ["global-picklists", "flow-runs", "setting-values"] {
-            assert_eq!(
-                parse(json!({"public.note": import(target, json!({"a": {"column": "content"}}))})).unwrap_err(),
-                "TARGET_NOT_ALLOWED"
-            );
+        // A tenant's own collection may have a dash, so only the target tells the two apart: the
+        // plan refuses every system collection this list lacks.
+        for target in [
+            "global-picklists",
+            "flow-runs",
+            "setting-values",
+            "users",
+            "profiles",
+            "fields",
+        ] {
+            assert!(!system_target(target), "{target}");
         }
-        assert!(!system_target("users") && !system_target("profiles") && !system_target("fields"));
+        assert!(parse(json!({"public.note": import("site-notes", json!({"a": {"column": "content"}}))})).is_ok());
         assert_eq!(
             parse(json!({"public.platform_user": import("people", json!({"a": {"column": "email"}}))})).unwrap_err(),
             "IDENTITY_TABLE_MAPPED"

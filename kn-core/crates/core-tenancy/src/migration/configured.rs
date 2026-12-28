@@ -124,6 +124,8 @@ pub struct ImportRow<'a> {
     pub body: Record,
     /// Its source author and dates.
     pub audit: ImportedAudit,
+    /// The source names no author: a guest's row, which has no owner to lose (R11).
+    pub anonymous: bool,
 }
 
 /// Columns of a definition row that change without the definition changing.
@@ -399,7 +401,7 @@ impl SyntheticImporter {
                 .owner
                 .as_ref()
                 .is_some_and(|owner| owner.field == AUTHOR);
-            if owned && row.audit.created_by.is_none() {
+            if owned && row.audit.created_by.is_none() && !row.anonymous {
                 return Err(refused("OWNER_MISSING"));
             }
             let request = Request::import(&row.audit);
@@ -440,13 +442,8 @@ impl SyntheticImporter {
     /// After the last batch (R13): rebuilds every rollup over an imported collection, then asks
     /// for the ordinary reindex of each. The run is then `MAPPED`.
     pub async fn finish_import(&self, plan: &ImportPlan) -> Result<(), MigrationError> {
-        let mut parents = BTreeSet::new();
         let mut tx = self.begin_batch(plan, Phase::Derived, 0).await?;
-        for name in plan.created.keys() {
-            for rollup in core_storage::definition::rollups_reading(&mut tx, name).await? {
-                parents.insert(rollup.parent);
-            }
-        }
+        let parents = rollup_parents(&mut tx, plan).await?;
         tx.rollback().await?;
         // A rebuild repeats without harm, so each parent has its own transaction.
         for name in &parents {
@@ -471,6 +468,8 @@ impl SyntheticImporter {
     /// them). A failed one is refused.
     pub async fn derived_pending(&self, plan: &ImportPlan) -> Result<bool, MigrationError> {
         let mut tx = self.begin_verify(plan).await?;
+        let parents = rollup_parents(&mut tx, plan).await?;
+        let derived: BTreeSet<&String> = plan.created.keys().chain(&parents).collect();
         let states: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT ON (collection_id) state FROM search_reindex \
              WHERE tenant_id = $1 AND collection_id IN \
@@ -478,7 +477,7 @@ impl SyntheticImporter {
              ORDER BY collection_id, created_at DESC, id DESC",
         )
         .bind(plan.tenant)
-        .bind(plan.created.keys().collect::<Vec<_>>())
+        .bind(derived.into_iter().collect::<Vec<_>>())
         .fetch_all(tx.conn())
         .await?;
         tx.rollback().await?;
@@ -691,6 +690,17 @@ impl SyntheticImporter {
             .map_err(|_| MigrationError::Commit)?;
         Ok(())
     }
+}
+
+/// The collections with a rollup over an imported one: rebuilt and reindexed with it (R13).
+async fn rollup_parents(tx: &mut TenantTx<'_>, plan: &ImportPlan) -> Result<BTreeSet<String>, MigrationError> {
+    let mut parents = BTreeSet::new();
+    for name in plan.created.keys() {
+        for rollup in core_storage::definition::rollups_reading(tx, name).await? {
+            parents.insert(rollup.parent);
+        }
+    }
+    Ok(parents)
 }
 
 /// A refusal that is about the row, or the failure itself.

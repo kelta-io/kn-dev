@@ -199,9 +199,30 @@ pub(crate) async fn configured(
             table.columns = kept.into_iter().collect();
             continue;
         }
-        if !kept.iter().any(|(name, _)| name == "id") {
-            return Err(Blocker::table("SOURCE_ID_MISSING", table.label.clone()));
-        }
+        let (id, tie) = if kept.iter().any(|(name, _)| name == "id") {
+            ("r.id::text".to_owned(), "r.id".to_owned())
+        } else {
+            // A row is then named by its primary key, as a JSON list of texts.
+            let key: Vec<String> = sqlx::query_scalar(
+                "SELECT a.attname::text FROM pg_catalog.pg_index i \
+                 CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(num,ord) \
+                 JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.num \
+                 WHERE i.indrelid=pg_catalog.to_regclass($1) AND i.indisprimary ORDER BY k.ord",
+            )
+            .bind(&from)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|_| failed())?;
+            if key.is_empty() || key.iter().any(|name| !kept.iter().any(|(kept, _)| kept == name)) {
+                return Err(Blocker::table("SOURCE_ID_MISSING", table.label.clone()));
+            }
+            let columns: Vec<String> = key.iter().map(|name| format!("r.{}", identifier(name))).collect();
+            let texts: Vec<String> = columns.iter().map(|column| format!("{column}::text")).collect();
+            (
+                format!("json_build_array({})::text", texts.join(", ")),
+                columns.join(", "),
+            )
+        };
         if !hidden.is_empty() {
             let any = hidden
                 .iter()
@@ -219,9 +240,9 @@ pub(crate) async fn configured(
         }
         // Oldest first, so that most references name a row that is already written.
         let order = if kept.iter().any(|(name, _)| name == "created_at") {
-            "r.created_at NULLS FIRST, r.id"
+            format!("r.created_at NULLS FIRST, {tie}")
         } else {
-            "r.id"
+            tie
         };
         let list = kept
             .iter()
@@ -231,7 +252,7 @@ pub(crate) async fn configured(
         selections.insert(
             table.key.clone(),
             format!(
-                "SELECT r.id::text AS id, (SELECT row_to_json(v)::text FROM (SELECT {list}) v) AS row_json \
+                "SELECT {id} AS id, (SELECT row_to_json(v)::text FROM (SELECT {list}) v) AS row_json \
                  FROM {from} r WHERE {scope} ORDER BY {order}"
             ),
         );

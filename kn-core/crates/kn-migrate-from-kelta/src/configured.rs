@@ -28,6 +28,8 @@ use crate::source::{Release, hex};
 use crate::synthetic_target::identity_digest;
 use crate::transform::{self, Columns, Kind, Named, Row, Tally, Target, World};
 
+/// What the reference stores as the author of an anonymous visitor's row.
+const GUEST: &str = "00000000-0000-0000-0000-000000000000";
 const REVISION: &str = "data-import-v1";
 const USERS: &str = "public.platform_user";
 /// Rows of one batch: one transaction, and what a crash repeats.
@@ -540,6 +542,8 @@ struct Evaluated {
     /// The fields that name a row written later: null until the link pass.
     links: BTreeSet<String>,
     audit: ImportedAudit,
+    /// The source names no author (R11).
+    anonymous: bool,
     without_author: bool,
     without_dates: bool,
     tallies: Vec<(String, Tally)>,
@@ -879,6 +883,8 @@ impl<'a> Reader<'a> {
                 .collect(),
             links: BTreeSet::new(),
             audit: self.audit(&row, columns).map_err(whole)?,
+            anonymous: !columns.contains_key("created_by")
+                || row.id("created_by").map_err(whole)?.is_none_or(|id| id == GUEST),
             without_author: false,
             without_dates: false,
             tallies: Vec::new(),
@@ -892,7 +898,7 @@ impl<'a> Reader<'a> {
             .owner
             .as_ref()
             .is_some_and(|owner| owner.field == "createdBy");
-        if owned && evaluated.audit.created_by.is_none() {
+        if owned && evaluated.audit.created_by.is_none() && !evaluated.anonymous {
             refused.push(("OWNER_MISSING", Place::default()));
         }
         for (name, (field, stored)) in &plan.fields {
@@ -963,6 +969,7 @@ impl<'a> Reader<'a> {
                     },
                     body: row.body,
                     audit: row.audit,
+                    anonymous: row.anonymous,
                 },
                 row.links,
             ))),
