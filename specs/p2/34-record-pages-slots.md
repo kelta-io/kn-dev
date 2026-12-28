@@ -82,6 +82,8 @@ Admin UI: `core.slot-assignments` at `/slot-assignments`, seeded permission
 `CUSTOMIZE_APPLICATION`, category `userInterface`, is a seeded view over slice 19's generated list
 and form (design call 7), with a filter by collection and slot. There is no bespoke page. The collection's page links "Record page" to the
 builder (p2/35 R16).
+Amended by p8/38 C1: the screen left the hub and `/slot-assignments` redirects to `core.collections`; a
+collection's assignments are edited on its Pages screen, all of them at `/config/ui-slot-assignments`.
 
 ## 3. Deliberate changes
 

@@ -445,10 +445,9 @@ case "$suite" in
     export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
     # The Phase 6 alerting group runs kn-alerting 0.4.0 (spec p6/13, its §7 included).
     export KN_ALERTING_P6_13=1 KN_ALERTING_MEMBER_ROUTES=1
-    # Off until the previous version is 0.4.0 or later: no release before it installs on core, which
-    # requires an idPrefix. That pin's PR sets 1 here and in
-    # p6.yaml's entry, with the case count.
-    export KN_ALERTING_UPGRADE=0
+    # The upgrade case, from the pinned previous version. That must be 0.3.1 or later: no release
+    # before it has the idPrefix core requires, so none installs. p6.yaml's entry sets it too.
+    export KN_ALERTING_UPGRADE=1
     export KN_SUPPORT_URL=http://kn-support:8080 KN_BILLING_URL=http://kn-billing:8080
     # kn-campaigns (spec p6/08 C23), the `campaigns` group's module (spec p6/11 C9).
     export KN_CAMPAIGNS_URL=http://kn-campaigns:8080

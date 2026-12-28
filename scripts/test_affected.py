@@ -27,6 +27,15 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("kn-shell", res.images)
         self.assertIn("acceptance", res.jobs)
 
+    def test_setup_bundle_changes_test_and_rebuild_the_shell(self):
+        for path in ("kn-shell/mfe/setup/src/blocks/builder/Preview.tsx",
+                     "kn-shell/mfe/setup/vite.config.ts"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertIn("@kn/mfe-setup", res.pnpm)
+                self.assertIn("kn-shell", res.pnpm)
+                self.assertEqual(set(res.images), {"kn-shell"})
+
     def test_docs_affect_nothing(self):
         res = affected.compute(["specs/ops/monorepo.md", "kn-core/docs/runbooks/jobs.md", "kn-core/CLAUDE.md"])
         self.assertFalse(res.everything)

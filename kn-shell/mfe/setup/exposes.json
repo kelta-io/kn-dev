@@ -206,6 +206,11 @@
     "entry": "src/blocks/index.ts",
     "export": "collectionHeaderBlock"
   },
+  "kn.collection-pages": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionPagesBlock"
+  },
   "kn.field-list-editor": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

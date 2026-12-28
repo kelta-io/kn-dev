@@ -24,10 +24,10 @@ images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by dig
   kn-shell:           { digest: sha256:327ac625aa726f1c4756c9a42212f2deb168cf7a6f3a349d99c1b348447e8c29, builtFrom: 29ce4873224474905becd092bba0966a3e8692d6 }
 modules:                     # out-of-tree modules: tag, commit, image by digest
   kn-alerting:          { repo: kelta-io/kn-alerting, tag: v0.4.0, commit: 641d95cc713a4a3323f608f6e3a925a20f8a0a60, digest: sha256:ad91b2dc83f3079f3ce12cbe03cb1f4c0c605fca789678daeba2eb092bfdde9a }
-  kn-alerting-previous: { repo: kelta-io/kn-alerting, tag: v0.3.0, commit: b26fee71b46d7cb6191e7c64786815bd5247fa46, digest: sha256:f3016d045d6545deaaf686a989e37635612ab5eadfb69651d81f3b29996334a5 }
+  kn-alerting-previous: { repo: kelta-io/kn-alerting, tag: v0.3.1, commit: 67ac1698af28717f535bfc943efdd05ac496a976, digest: sha256:015463a1cf9a944c2ad60b1b54e906c3397910ce05b40b4d32ebd2b798117002 }
   kn-billing:           { repo: kelta-io/kn-billing, tag: v0.6.2, commit: 53167d3ef41ebad5f93c38e7557a6e5941507e5b, digest: sha256:2bf8587214e9de8ce2fa3a1a5e7af678e1c8cc56f724c4eaf03e6c33cd5af613 }
   kn-campaigns:         { repo: kelta-io/kn-campaigns, tag: v0.1.1, commit: 794775ad56623dc81b21188151c4e5c5152b9b2a, digest: sha256:080fc75681fd4493d36a56dac2a681b90e18b2184a4f7db8295fa08a4e810f75 }
-  kn-support:           { repo: kelta-io/kn-support, tag: v0.4.0, commit: bcde50e25ea65350ff5a3a7c8718dd99bc9c2538, digest: sha256:419a1a8d587ba105f0935f2660eb0c93120295c3d9eb29f4ad3ee76d1f0085c4 }
+  kn-support:           { repo: kelta-io/kn-support, tag: v0.4.1, commit: 6d2494b166977df3c6cdfdcbb79be15d3a23d3e9, digest: sha256:c878b02e95d2aab0cf3ed518c4f328d9f79a21d63a80de0f69484cb71b92812b }
 infrastructure:              # third-party images of the stacks
   dns-stand-in:             ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3@sha256:0152c8cb506e2ecba2900ed47d23932e27e3e6575a7d2c8ef93c7719ee3dea4c
   github-stand-in:          ghcr.io/kelta-io/kn-github-stand-in:c6e44fa7665c502b81c1ccd9a9002eb896c6b203@sha256:db1de45d232b7d15bb359d70236f5165c035b921dfe47fad4b469680e0e40e2c

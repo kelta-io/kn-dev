@@ -56,7 +56,7 @@ Craig approved the recommended designs on 2026-12-25. Both decisions are approve
 
 Update p6 README/inventory rows and `kn-alerting` package/README; document generic catalog grant configuration, accepted wire shapes, privacy, migration and operator jobs. Add the gate report only after checks run. No source member names, tokens, live catalog or tenant-specific code in committed fixtures.
 
-kn-dev pins 0.4.0. The Phase 6 alerting group selects 87 cases: the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), §7's 7 (`KN_ALERTING_MEMBER_ROUTES=1`) and 69 of p6/01 and p6/02, with 45 conformance passes. The upgrade case is off (p6/02, As built). The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.
+kn-dev pins 0.4.0. The Phase 6 alerting group selects 88 cases: the 11 P6/13 cases (`KN_ALERTING_P6_13=1`), §7's 7 (`KN_ALERTING_MEMBER_ROUTES=1`) and 70 of p6/01 and p6/02, with 45 conformance passes. The upgrade case runs from 0.3.1 (p6/02, As built). The actual paired Phase 6 runs remain required. The tenant must explicitly grant the member profile read access to the wins collection; package profile grants cover the two route permissions only. Catalog synchronization/retirement and the client publication consent UI remain deployment integration work.
 
 ## 7. Amendment: member routes serve connected-app members (security)
 

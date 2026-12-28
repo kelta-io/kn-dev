@@ -771,6 +771,11 @@ class PartsTest(unittest.TestCase):
         self.assertIn("kn-core", d.rebuilt_by(["kn-core/crates/core-authz/src/lib.rs"], "kn-core", d.ROOT) or "")
         self.assertIn("root build input", d.rebuilt_by(["Cargo.lock"], "kn-shell", d.ROOT) or "")
 
+    def test_rebuilt_by_rejects_a_shell_retag_after_a_setup_bundle_change(self) -> None:
+        self.assertIn("kn-shell", d.rebuilt_by(
+            ["kn-shell/mfe/setup/src/blocks/builder/Preview.tsx"], "kn-shell", d.ROOT,
+        ) or "")
+
     def test_rebuilt_by_reads_the_lock_by_content_when_it_knows_the_commits(self) -> None:
         # Only kn-core's locked packages moved: an image with no Rust package keeps its digest.
         with mock.patch("affected.git_lock_changed", return_value=lambda crates: crates == ["core-authz"]):

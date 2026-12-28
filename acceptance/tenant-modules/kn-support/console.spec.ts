@@ -74,6 +74,7 @@ import {
   type TenantInstall,
 } from '../support/support';
 import { expect } from '../support/test';
+import { wire } from '../../support/wire';
 
 test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/06'), () => {
   test.describe.configure({ mode: 'serial' });
@@ -259,7 +260,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
       assignee: agent.userId,
     });
     expect(relatedId(await thread(request, opened.id), 'assignee')).toBe(agent.userId);
-    for (const assignee of [portal.userId, inactive.userId, randomUUID()]) {
+    for (const assignee of [portal.userId, inactive.userId, wire('usr', randomUUID())]) {
       expectActionError(await actionCall(request, manager.client, ASSIGN, opened.id, { assignee }), 'Support.AssigneeInvalid');
       expect(relatedId(await thread(request, opened.id), 'assignee'), assignee).toBe(agent.userId);
     }
@@ -292,7 +293,7 @@ test.describe('kn-support: the console and replies (spec p6/06)', forSlice('p6/0
       const tried = await actionCall(request, blind.client, action, opened.id, parameters);
       expect(tried.result.status, `${action}: ${show(tried.result)}`).toBe(404);
       // An unknown thread answers the same.
-      const unknown = await actionCall(request, agent.client, action, randomUUID(), parameters);
+      const unknown = await actionCall(request, agent.client, action, wire('sth', randomUUID()), parameters);
       expect(unknown.result.status, `${action} on an unknown id: ${show(unknown.result)}`).toBe(404);
     }
     const after = await thread(request, opened.id);

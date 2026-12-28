@@ -426,3 +426,59 @@ test.describe('P8.24 conditional record blocks', forSlice('p8/24'), () => {
     await expect(page.getByText('Acceptance subject')).toHaveCount(0);
   });
 });
+
+test.describe('P8.38 slot assignments keep to their area', forSlice('p8/38'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  test('assigning an app page leaves the setup screen alone', async ({ page, request }) => {
+    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement', 'email'), { area: 'setup' });
+    const kept = await makeSlot(request, owned, { slot: 'detail.page', area: 'setup', collection: 'users', target: viewOf(setup.name) });
+    const app = await makeView(request, owned, recordPage('users', 'App arrangement', 'email'));
+    const rows = async () => {
+      const reply = await api(request, 'GET', '/api/ui-slot-assignments?filter[collection][eq]=users&filter[slot][eq]=detail.page');
+      return (reply.body.data as { id: string }[]).map(row => ({ id: row.id, values: attributes({ data: row }) }));
+    };
+    const before = await api(request, 'GET', `/api/ui-slot-assignments/${kept.id}`);
+    const others = (await rows()).map(row => row.id);
+    owned.undo(async () => {
+      for (const row of (await rows()).filter(item => !others.includes(item.id))) {
+        expect((await api(request, 'DELETE', `/api/ui-slot-assignments/${row.id}`)).status).toBe(204);
+      }
+    });
+    await signIn(page);
+    await page.goto(shellPath(`/views/${encodeURIComponent(app.name)}/edit`));
+    await page.getByTestId('builder-usage').click();
+    await page.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(page.getByTestId('builder-usage')).toHaveText('Shown to everyone');
+    const added = (await rows()).filter(row => !others.includes(row.id));
+    expect(added.map(row => row.values)).toEqual([expect.objectContaining({ area: 'app', target: viewOf(app.name) })]);
+    const after = await api(request, 'GET', `/api/ui-slot-assignments/${kept.id}`);
+    expect(after.headers.etag).toBe(before.headers.etag);
+    const users = await api(request, 'GET', '/api/users?page[size]=1');
+    await page.goto(shellPath(`/users/${(users.body.data as { id: string }[])[0].id}`));
+    await expect(page.getByRole('heading', { name: 'Setup arrangement' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'App arrangement' })).toHaveCount(0);
+  });
+
+  test('the old slot assignments link opens collections', async ({ page }) => {
+    await signIn(page);
+    await page.goto(shellPath('/slot-assignments'));
+    await expect(page).toHaveURL(url => url.pathname === shellPath('/collections'));
+    await expect(page.getByRole('heading', { name: 'Collections', level: 1 })).toBeVisible();
+    await page.goto(shellPath('/setup'));
+    await expect(page.getByTestId('setup-item-core.collections')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Slot assignments/ })).toHaveCount(0);
+  });
+
+  test('a shell slot is edited in the config editor', async ({ page, request }) => {
+    const slot = await makeSlot(request, owned, { slot: 'shell.header', target: action('Header item'), sortOrder: 7 });
+    await signIn(page);
+    await page.goto(shellPath('/config/ui-slot-assignments'));
+    await page.getByRole('link', { name: slot.name, exact: true }).click();
+    await page.getByRole('spinbutton', { name: /^sortOrder/ }).fill('3');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(async () => attributes((await api(request, 'GET', `/api/ui-slot-assignments/${slot.id}`)).body).sortOrder).toBe(3);
+  });
+});

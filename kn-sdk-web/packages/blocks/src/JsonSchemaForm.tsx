@@ -1,4 +1,4 @@
-import type { CollectionSchemaField, FormulaEnvironmentFieldSchema } from '@kn/sdk';
+import { type CollectionSchemaField, type FormulaEnvironmentFieldSchema, fetchAllPages } from '@kn/sdk';
 import { type FieldTypeEntry, useApi, useCollectionDefinition } from '@kn/sdk/react';
 import {
   Button,
@@ -136,14 +136,17 @@ function RefControl({
   const api = useApi();
   const type = schema['x-kn-ref']?.type ?? '';
   const search = async (query: string, signal: AbortSignal): Promise<readonly ComboboxOption[]> => {
-    const reply = await api.get<{ data: { attributes: Record<string, unknown> }[] }>(
-      `/api/${encodeURIComponent(type)}?page[size]=50`,
+    const rows = await fetchAllPages<{ readonly attributes: Readonly<Record<string, unknown>> }>(
+      api,
+      `/api/${encodeURIComponent(type)}`,
+      { 'page[size]': 200 },
       { signal },
     );
     const needle = query.toLowerCase();
-    return reply.data.data
+    return rows
       .map(({ attributes }) => String(attributes.name ?? attributes.key ?? ''))
       .filter((key) => key !== '' && key.toLowerCase().includes(needle))
+      .sort()
       .map((key) => ({ value: key, label: key }));
   };
   return (

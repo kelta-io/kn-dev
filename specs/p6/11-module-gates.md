@@ -217,8 +217,8 @@ Design calls open to review:
 - **D4. Diagnostics measure the budget** (C12), as in spec p5/23 D5.
 - **D5. kn-alerting's previous version is pinned too.** Its upgrade case (spec p6/01) otherwise
   skips, and a skip fails the gate (R3). Pinning it by tag like any module is cheaper than an
-  exclusion and keeps the upgrade path proven against images. With 0.4.0 pinned the case is not
-  declared, because no earlier release installs (spec p6/02, As built).
+  exclusion and keeps the upgrade path proven against images. With 0.4.0 pinned the
+  previous version is 0.3.1, the first release that installs on core (spec p6/02, As built).
 
 ## 6. Test map
 

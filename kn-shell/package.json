@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.3",
+    "@kn/mfe-setup": "workspace:*",
     "@kn/mfe-vite": "workspace:*",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/dom": "10.4.2",

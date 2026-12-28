@@ -2999,7 +2999,7 @@
     {
       "name": "core.collections.detail",
       "displayName": "Collection",
-      "description": "A collection's header, its fields and validation rules, and links to its record page and record form.",
+      "description": "A collection's header, its fields and validation rules, and links to its record page, its record form and who gets which page.",
       "active": true,
       "published": true,
       "area": "setup",
@@ -3027,14 +3027,61 @@
             "kind": "component",
             "id": "fields",
             "type": "kn.field-list-editor",
-            "componentVersion": "1.1.0",
+            "componentVersion": "1.2.0",
             "props": {
               "id": {
                 "$route": "id"
               },
               "rules": true,
               "pageRoute": "core.collections.record-page",
-              "formRoute": "core.collections.record-form"
+              "formRoute": "core.collections.record-form",
+              "pagesRoute": "core.collections.pages"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.collections.pages",
+      "displayName": "Pages",
+      "description": "Who gets which record page and form of a collection, and what is added to them.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.collection-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "editRoute": "core.collections.edit"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pages",
+            "type": "kn.collection-pages",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "viewRoute": "core.views.edit",
+              "collectionRoute": "core.collections.detail"
             },
             "slots": {},
             "events": {}

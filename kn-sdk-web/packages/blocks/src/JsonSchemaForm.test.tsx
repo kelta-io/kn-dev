@@ -1,5 +1,5 @@
 import { focusManager } from '@tanstack/react-query';
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -448,4 +448,45 @@ it('x-kn-icon draws the picker', async () => {
   expect(onValue).toHaveBeenLastCalledWith({ icon: 'rocket' });
   await user.click(screen.getByTestId('kn-icon-picker-clear'));
   expect(onValue).toHaveBeenLastCalledWith({});
+});
+
+it('x-kn-ref finds any row by its natural key', async () => {
+  const user = userEvent.setup();
+  const onValue = vi.fn();
+  // Two pages: a row past the first is found too.
+  const pages = [['core.app.home', 'core.views'], ['core.app']];
+  const server = sampleServer({
+    intercept: (request: FakeRequest) => {
+      if (request.path !== '/api/ui-routes') {
+        return undefined;
+      }
+      const second = request.url.searchParams.get('page[number]') === '2';
+      return jsonResponse(200, {
+        data: (pages[second ? 1 : 0] ?? []).map((name) => ({
+          type: 'ui-routes',
+          id: name,
+          attributes: { name },
+          links: { self: `/${FAKE_SLUG}/api/ui-routes/${name}` },
+        })),
+        links: { next: second ? null : `/${FAKE_SLUG}/api/ui-routes?page[number]=2&page[size]=200` },
+      });
+    },
+  });
+  renderBlock(
+    <Harness
+      schema={{
+        type: 'object',
+        properties: { route: { type: 'string', title: 'Route', 'x-kn-ref': { type: 'ui-routes' } } },
+      }}
+      onValue={onValue}
+    />,
+    { server },
+  );
+  await user.type(await screen.findByRole('combobox', { name: 'Route' }), 'core.app');
+  // Opening lists every row; typing narrows them.
+  await waitFor(() =>
+    expect(screen.queryAllByRole('option').map((option) => option.textContent)).toEqual(['core.app', 'core.app.home']),
+  );
+  await user.click(screen.getByRole('option', { name: 'core.app.home' }));
+  expect(onValue).toHaveBeenLastCalledWith({ route: 'core.app.home' });
 });
