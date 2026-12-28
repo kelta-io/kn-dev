@@ -196,8 +196,9 @@ of every check; the block only hides what would be refused.
 
 Core's package seeds three setup routes in the `userInterface` category, each needing
 `CUSTOMIZE_APPLICATION`: `core.document-templates` (`/document-templates`, a `kn.record-list` of
-`document-templates`), `core.document-templates.new` (`kn.config-editor` in mode `new`: key, label
-and collection; the editor opens after create) and `core.document-templates.edit`
+`document-templates`), `core.document-templates.new` (kn-shell's setup block `kn.document-template-new`:
+a name, a collection and a key made from the name; it creates an inactive template whose body is one
+paragraph holding the name, then opens the editor; spec p6/17 R36) and `core.document-templates.edit`
 (`/document-templates/:id`, kn-shell's setup block `kn.document-template-editor` with
 `template: {"$route": "id"}`). Assets have no page of their own: the generic config page
 (`/config/document-assets`) lists them, and the editor's image picker uploads one.

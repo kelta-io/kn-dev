@@ -133,6 +133,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
 | `tests/member-flow-launch.spec.ts` | Playwright `request` spec | spec p8/19 §6; makes its own profiles, users and PATs, so needs no `MEMBER_TOKEN`; its two kn-mcp cases skip unless kn-mcp is installed in tenant A (`../gate/fixtures.sh` from Phase 5) |
 | `tests/documents.spec.ts` | Playwright `request` spec | spec p6/12 §6; relies on `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` writing high platform values of `documents.generate.max-per-user-per-hour`, `…-per-tenant-per-hour` and `…-flow-per-tenant-per-hour` (spec p6/12 §7) |
+| `tests/document-template-new.spec.ts` | Playwright browser spec | spec p6/17 R36, the document half (`forSlice('p6/12')`): the New page of document templates; needs `UI_*` |
 
 ## Inventory rows
 
@@ -167,3 +168,4 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import`, `core.metadata.range-keys`, `dataops.mass-edit` |
 | `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |
+| `tests/document-template-new.spec.ts` | `documents.template-editor` |

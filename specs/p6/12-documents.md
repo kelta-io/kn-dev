@@ -1,6 +1,6 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
-> **Status:** 🟢 Built, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built, and the 39 cases of `acceptance/automation/tests/documents.spec.ts` pass on a local test stack (§10, E); not gated until a tenant needs it at its move. Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
+> **Status:** 🟢 Built, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built, and the 39 cases of `acceptance/automation/tests/documents.spec.ts` pass on a local test stack (§10, E); not gated until a tenant needs it at its move. Amended 2026-12-28 by spec p6/17 R36: the New page is the block `kn.document-template-new` (§10, D3). Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
 > caller and turns tenant data into a file other users download, and tenant-authored templates are
@@ -1040,6 +1040,18 @@ changes; the rule's text above is changed in the PR that implements the note.
   on a Settings tab; History is the config type's versions (`ConfigHistory`), a revert reloading
   the editor.
 
+### D3: the New page, `kn.document-template-new` (spec p6/17 R36, the document half)
+
+The seeded view `core.document-templates.new` was `kn.config-editor` in mode `new`: every member as
+a raw input, the required `body` as an empty JSON box, so nobody could create a template without
+writing the block tree. It is now `NewTemplate.tsx`, in the editor's chunk:
+
+- **It asks for three things:** a name, a collection (active, not a system collection) and a key made
+  from the name (lower case, accents dropped, hyphens) until the admin types one. A name with no Latin
+  letter gives no key, so the admin types it.
+- **Create** posts an inactive template whose body is one paragraph holding the name, then opens
+  `core.document-templates.edit`. The server is the only validator; a refusal shows at its field.
+- "Use a PDF form" (R36's other half) comes with form templates.
 
 ### E: the acceptance run (`acceptance/automation/tests/documents.spec.ts`)
 

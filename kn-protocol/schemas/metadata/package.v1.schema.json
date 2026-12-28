@@ -8273,6 +8273,90 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "In a text field: creates the template.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "Every control is labelled; a refusal is announced at its field.",
+            "pattern": "none"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Asks for a name, a collection and a key made from the name, creates an inactive document template whose body is one paragraph holding the name, and opens its editor. Shows each refusal at its field.",
+          "displayName": "New document template",
+          "events": [],
+          "icon": "file",
+          "key": "kn.document-template-new",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "editRoute": {
+                "description": "The editor's route (`{id}`), opened after the create.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "listRoute": {
+                "description": "Opened by Cancel.",
+                "title": "Template list route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "editRoute"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "The template's name.",
+                "id": "document-new-name"
+              },
+              {
+                "description": "The collection whose records it prints.",
+                "id": "document-new-collection"
+              },
+              {
+                "description": "The key, made from the name until it is typed.",
+                "id": "document-new-key"
+              },
+              {
+                "description": "Creates the template; disabled until every field has a value.",
+                "id": "document-new-create"
+              }
+            ],
+            "root": "document-new"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves between the documents' buttons.",
                 "keys": "Tab"
               },
@@ -57298,6 +57382,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.cell",
           "locale": "en",
           "text": "Cell"
@@ -57313,6 +57403,24 @@
           "key": "setup.documents.choose",
           "locale": "en",
           "text": "Choose…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.collection",
+          "locale": "en",
+          "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.collectionHint",
+          "locale": "en",
+          "text": "The records this template prints."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.collectionsError",
+          "locale": "en",
+          "text": "The collections could not be loaded."
         },
         {
           "area": "setup",
@@ -57379,6 +57487,18 @@
           "key": "setup.documents.content",
           "locale": "en",
           "text": "Content"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.create",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.createFailed",
+          "locale": "en",
+          "text": "The template could not be created."
         },
         {
           "area": "setup",
@@ -57640,6 +57760,18 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.key",
+          "locale": "en",
+          "text": "Key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.keyHint",
+          "locale": "en",
+          "text": "Names the template in the API and in flows. It cannot be changed later."
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.label",
           "locale": "en",
           "text": "Label"
@@ -57778,9 +57910,27 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.newTitle",
+          "locale": "en",
+          "text": "New document template"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.no",
           "locale": "en",
           "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.noCollections",
+          "locale": "en",
+          "text": "There are no collections yet. Create one first."
         },
         {
           "area": "setup",
@@ -64685,24 +64835,34 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
-                "id": "editor",
+                "id": "heading",
                 "kind": "component",
                 "props": {
-                  "configType": "document-templates",
-                  "listRoute": "core.document-templates",
-                  "mode": "new",
-                  "newRoute": "core.document-templates.new",
-                  "recordRoute": "core.document-templates.edit"
+                  "title": {
+                    "$message": "setup.documents.newTitle"
+                  }
                 },
                 "slots": {},
-                "type": "kn.config-editor"
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "new",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.document-templates.edit",
+                  "listRoute": "core.document-templates"
+                },
+                "slots": {},
+                "type": "kn.document-template-new"
               }
             ],
             "schemaVersion": 1,
             "sources": {},
             "state": {}
           },
-          "description": "The template form: key, label and collection; the editor opens after create.",
+          "description": "A new template: its name, collection and key; the editor opens after create.",
           "displayName": "New document template",
           "name": "core.document-templates.new",
           "published": true,
