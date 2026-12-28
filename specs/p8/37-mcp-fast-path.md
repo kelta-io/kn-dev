@@ -1,7 +1,7 @@
 # P8.37 — MCP fast path: narrow reads, a catalog cache, one-call views and compact schemas (security)
 
-> **Status:** 🟡 Built, in review (implementer, 2026-12-27; §9 has the measurements and what changed in this
-> spec while building; the staging repeat of §0 is open until a deploy). Spec reviewed by Craig,
+> **Status:** 🟢 Built and merged (2026-12-27; §9 has the measurements, the staging repeat of §0 and what
+> changed in this spec while building). Spec reviewed by Craig,
 > 2026-12-27; §5 decided; a separate security review's eight findings are written in, §10. **Security slice**: it touches kn-mcp's crates, `modules/kn-mcp/`,
 > `schemas/mcp/`, `ui/mcp-view/`, `@kn/mcp-view`, `kn-module` and `core-authz`, so the code PR waits
 > for Craig's review (CLAUDE.md rule 10).
@@ -283,7 +283,26 @@ The catalog rows are `list_records`, `describe_collection`, `create_record` and 
   first check took 16–22 s in a debug build.
 - **The black-box run:** the gate groups `mcp-views` and `mcp-transport` passed 137 of 137 cases on the same
   images, all-in-one topology.
-- **Open:** the staging repeat of §0's six calls. It is read-only and needs a deploy.
+
+**The staging repeat of §0** (2026-12-27, right after the deploy of the merge; 134
+collections, one user, the calls one after another; one sample each, so read them as sizes, not percentiles).
+Times are kn-mcp's own:
+
+| Call, in the order sent | Catalog, §0 | Catalog, now | In kn-mcp, §0 | In kn-mcp, now |
+|---|---|---|---|---|
+| `aggregate_records`, cold | 717–749 ms | 167 ms | 777–881 ms | 244 ms |
+| `list_approvals`, cold | 717–749 ms | 110 ms | 777–881 ms | 219 ms |
+| `search` | 717–749 ms | 0.3 ms | 777–881 ms | 153 ms |
+| `describe_collection` | 166–171 ms | 0.4 ms | 206–237 ms | 45 ms |
+| `list_records` | 166–171 ms | 0.3 ms | 206–237 ms | 30 ms |
+| `get_record` | 166–171 ms | 0.3 ms | 206–237 ms | 35 ms |
+| All six | 2.7 s | 0.28 s | about 3.1 s | 0.73 s |
+
+Sent again, `aggregate_records` took 61 ms (catalog 0.2 ms) and `list_approvals` 36 ms (0.5 ms).
+
+**One cold read per core replica.** Each core process mints and keeps its own delegated token for a caller, and
+the cache's key is the token (R9). Staging runs two core replicas, so the first two calls were both cold, and a
+caller's first call through each replica always is.
 
 **What building changed in this spec.** No decision of §5 moved.
 
