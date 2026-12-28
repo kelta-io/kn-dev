@@ -155,7 +155,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   project removes them. On Docker Desktop, run `gate.sh` from a Linux container with the Docker
   socket mounted and the checkout at its own path (bash 5, GNU coreutils).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
-  `concurrency: kn-gate`. `plan` (above), then a matrix job per topology (`runs × run + 45` minutes:
+  `concurrency: kn-gate`. `plan` (above), then one matrix job per topology in sequence
+  (`max-parallel: 1`, `runs × run + 45` minutes:
   preflight, prepare, run 1 and, when `runs` is 2, run 2, each run `timeouts.run`), each uploading
   `p<n>-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
