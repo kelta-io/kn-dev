@@ -356,7 +356,8 @@ in URL/frame, no browser NATS client, no raw profile/grant data. Add a typed **v
 to protocol JSON Schemas/AsyncAPI/generated clients and Core hub; existing record messages retain
 their behavior. Old servers answering UNKNOWN_TYPE or never acknowledging this family cannot
 safely serve live views: the view stays unavailable, not silently downgraded to collection
-watching, polling, or a last-good tree.
+watching, polling, or an unwatched tree. A tree already drawn is kept only under Browser
+generation and clearing rules, for at most 10 seconds.
 
 Proposed closed frames (field encoding/bounds must land protocol-first):
 
@@ -393,7 +394,8 @@ protected-target fact travels in these frames. Denied and unknown use the same d
    including platform-grant/tenant status/global limit/catalog changes, into view watches.
    Invalidate/close the matching watch BEFORE asynchronous authorization recomputation. Broad
    affected-tenant closure is safe; pretending a record-only ui-views event covers permissions
-   is not. NATS subjects, event ownership and pending/follower-loss handlers must be declared
+   is not. A changed user row closes that user's own watches (every watch when the event names
+   no user): another user's row decides nothing about this admission. NATS subjects, event ownership and pending/follower-loss handlers must be declared
    explicitly in service wiring. No current source is asserted to supply this new path.
 5. After close, recompute by fresh ViewReader admission. Deny ends the watch; unavailability
    keeps it closed. Reopening needs a NEW current admission/ack, never a larger client version
@@ -411,7 +413,8 @@ read answering `503`, a timeout or a network failure keep the painted tree while
 fresh admission answers 200 and for at most 10 seconds after the first of them (p2/41 D10); a `404`, a
 deny or any other failure unmounts at once; a close keeps the host's drafts for the same tenant,
 principal, sign-in session, route, params, view and node. `access` and `denied` still unmount at once.
-App views keep every rule below.
+App views keep every rule below, which gives a drawn app view the same 10 seconds; what stays
+narrower for setup is painting with no ack and the tick.
 
 ### Browser generation and clearing rules
 
@@ -420,16 +423,30 @@ control/consumer source and action completion captures
 `(workspaceGeneration, principalSessionGeneration, socketGeneration, subscriptionId,
 watchGeneration, localViewGeneration, requestedView)`.
 
-On EVERY view.invalidated reason (refresh, access AND resync; a view of area `setup` re-reads in
-place on refresh, and on resync and view.unavailable within 10 s, above, while the socket's `resync`
-frame, a gap, still unmounts it), view.unavailable, deny,
-resync/gap, follower loss/disconnect, relevant token/principal
-change, or route/tenant switch: synchronously increment local generation and close the view gate;
-unmount the old tree, clear source values/state/dialogs and abort pending reads BEFORE starting
-re-admission. No keepPreviousData/last-good tree while authorization is uncertain (except views of area `setup`,
-above: p2/41 D8, D10). Existing
+Two kinds of event end a watch (amended 2026-12-28, p2/46 R40):
+
+- **Closing events** say this caller's access changed or ended: `view.invalidated` with reason
+  `access`, `view.denied`, the socket's `resync` frame (a gap), a change of principal, and a route
+  or tenant switch. Synchronously increment local generation and close the view gate; unmount the
+  old tree, clear source values/state/dialogs and abort pending reads BEFORE starting re-admission.
+- **Uncertain events** say only that the proof of currency is gone: `view.invalidated` with reason
+  `refresh` or `resync`, `view.unavailable`, a lost socket and a renewed token of the same
+  principal. A view with no tree drawn treats them as closing. A drawn view retires its watch,
+  abandons a render read already out, asks for a fresh watch and reads the render behind its ack,
+  with the drawn tree in place meanwhile. Only that render's `200` ends the uncertainty: an equal
+  `contentHash` changes nothing, a moved one mounts the new definition under a new generation. A
+  `404` or `view.denied` unmounts at once, any other failure but a `503`, a timeout or a network
+  failure closes at once, and with no `200` 10 seconds after the FIRST uncertain event the tree is
+  unmounted as a closing event unmounts it. A later uncertain event never restarts the 10 seconds.
+
+The trade: a caller whose access ended while the socket was down, or whose replica lost its
+stream, may see the page they had already loaded for up to 10 seconds more. The page's reads and
+actions are authorized by the server each time, so it shows and does nothing new for them. Outside
+those 10 seconds there is no keepPreviousData/last-good tree while authorization is uncertain
+(except views of area `setup`, above: p2/41 D8, D10). Existing
 provider.collectionDropped no-op and stale-query invalidation are insufficient. A purely
-local loading/error shell may remain; it contains no prior definition or data.
+local loading/error shell may remain; it contains no prior definition or data. What the user typed
+into a closed view is kept as p2/46 R40a says, never what the server sent.
 
 Every close permanently retires its old subscriptionId/watchGeneration within this workspace
 session. Fresh re-admission sends a NEW random subscriptionId; only its outstanding subscribe
@@ -444,15 +461,15 @@ source success, mutation response, duplicate ack or previous-socket frame arrivi
 ignored and cannot replay a toast/dialog/state action. A failed/unknown mutation is not
 retried automatically. Committed server effects retain ordinary ambiguous-response semantics.
 
-Record sockets may still use make-before-break. The view branch closes its gate at the token
-change and waits for a current new-socket watch; it cannot accept an old-socket ack/response
+Record sockets may still use make-before-break. The view branch retires its watch at the token
+change (an uncertain event, above) and waits for a current new-socket watch; it cannot accept an old-socket ack/response
 because the actor UUID happens to be the same. Reconnect and broker gaps are fresh generation
 boundaries; no replay cursor/version string reauthorizes a view. A healthy revoke/change must
 close/re-admit within the existing14 five-second bound; do not raise that deadline, ignore
 metadata events or let controls query while closed.
 
 This cannot erase bytes a person already read. The security claim is no new unauthorized
-admission, no old tree after an observed close, and bounded healthy invalidation; not browser
+admission, no old tree after an observed close or more than 10 seconds after an uncertain event, and bounded healthy invalidation; not browser
 memory secrecy against an already authorized reader.
 
 ## 6. G01–G20 mandatory proof map (ALL runtime evidence pending)
@@ -476,7 +493,7 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
 | G11 | Missing/overflowed counter, unsupported schema, absent limit key, oversized catalog or invalid source digest | Closed readiness/read503; no default widening, partial catalog or cache repair on request. Core migration/lifecycle tests. |
 | G12 | Conditional GET matching W after grant/profile/API_ACCESS revoke | Full fresh admission rejects; never304 based on string equality alone. Core HTTP. |
 | G13 | Commit view revoke between provisional subscription and ack | Watch routed before ack; ticket/sequence check prevents lost revoke or late ack reopening. Real Core hub/socket race. |
-| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute (a setup view: `refresh` re-reads in place; `resync`, view.unavailable and a 503/timeout/network read keep the tree within 10 s, p2/41 D10, unit and component evidence only); healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
+| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | `access`: immediate close/increment/clear before recompute. `refresh`, `resync` and view.unavailable: the tree stays while a fresh watch and render decide, and is cleared at 10 s, at a 404 or at a denial (p2/46 R40, p2/41 D10; core fixtures only); healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
 | G15 | Broker gap/disconnect, unknown view-watch family, reconnect and token make-before-break | Gate clears; unsupported server stays unavailable; only new-socket current ack+fresh HTTP can repaint. No cached tree during resubscription. |
 | G16 | Delayed ack/200/control completion after refresh or unavailable, duplicate/reordered deny and socket-generation mix | Retired subscription IDs cannot reopen; new outstanding subscribe/current ack+HTTP required; sequence gap closes; a version is never authority. Protocol golden + socket/browser tests. |
 | G17 | Source/control request pending or dialog/mutation completion races observed revoke/principal switch | Tree/state/data/dialogs clear; no further source start or stale success toast; no mutation autoretry. SDK/browser generations. |

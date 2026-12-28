@@ -1,16 +1,16 @@
 {
-  "sourceCommit": "750a662e45562f5e01709c274680ee5fe45cc52c",
+  "sourceCommit": "92b70439dbb03a8be4236be7334a6f95622d0d97",
   "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
   "wasmBindgen": "wasm-bindgen 0.2.130",
   "files": {
     "kn_ui_core_wasm.d.ts": "42479bb89831d3aa4da6bf620cc0440b656e420180b75a7d1ceb4928e49e7cdf",
     "kn_ui_core_wasm.js": "93736ecb5ca2fb8ac31be6e53a4d7b713c4461951a67f54fe1ade4ec7e5a9832",
-    "kn_ui_core_wasm_bg.wasm": "36e09de1869928bf875d6943fb353a48f3b5f9f1cf66e998b84b4d1b2e1f70e1",
+    "kn_ui_core_wasm_bg.wasm": "6a9b80e7893d43a277ffa86620ff9c0680cb02706abfa4ad8308fde4fce94d39",
     "kn_ui_core_wasm_bg.wasm.d.ts": "2a05b13355612b623c39f7d2d661a8704081492daadb0aed7dcbc0fe35f9a014"
   },
-  "wasmBytes": 4093237,
-  "wasmBrotliBytes": 1030783,
+  "wasmBytes": 4123180,
+  "wasmBrotliBytes": 1035620,
   "glueBytes": 18116,
-  "renderFixtures": 242,
-  "renderSteps": 1970
+  "renderFixtures": 246,
+  "renderSteps": 2010
 }

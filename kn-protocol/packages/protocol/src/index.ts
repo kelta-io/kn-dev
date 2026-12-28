@@ -8995,7 +8995,7 @@ export type RealtimeServerMessageViewDenied = {
 };
 
 /**
- * Admission cannot prove a usable current snapshot, lifecycle lost synchronization or the view exceeds current bounds. Close and clear all content and require fresh watch plus HTTP admission before display; no polling, request-fill grace or last-good fallback.
+ * Admission cannot prove a usable current snapshot, lifecycle lost synchronization or the view exceeds current bounds. Require a fresh watch plus HTTP admission; content already drawn may stay for at most 10 seconds meanwhile, then it is cleared; no polling, request-fill grace or later last-good fallback.
  *
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewUnavailable`.
  */

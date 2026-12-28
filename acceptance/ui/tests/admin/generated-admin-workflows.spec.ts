@@ -12,8 +12,8 @@ test.describe('P2.19 generated administration workflows', forSlice('p2/19'), () 
 
   test('a stale save is refused, the draft is kept, and the audit pages by position', async ({ page, request }) => {
     const name = `acc-editor-${randomUUID()}`;
-    // A type whose writes leave authorization alone: a profile write changes authz, which closes
-    // every open view (spec p2/29 annex §5), so no draft outlives it (spec p2/19 §10 → Open).
+    // A type whose writes leave authorization alone: a profile write changes authz, which rebuilds
+    // every open view (spec p2/29 annex §5), and this case is about the save alone.
     const made = await api(request, 'POST', `/api/${TYPE}`, {
       data: { type: TYPE, attributes: { name, description: 'baseline', restricted: false, values: [{ value: 'a', label: 'A' }] } },
     });

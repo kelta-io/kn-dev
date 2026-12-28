@@ -420,6 +420,8 @@ fn reset_values(
         return;
     };
     let record = record_of(controller, node);
+    // What was typed before the view was rebuilt (kn-dev spec p2/46 R40a), taken back once.
+    let draft = controller.take_draft(node).filter(|_| !env.read_only);
     let mut values = Map::new();
     let from_url = url_values(controller, node);
     for field in form_fields(controller, env, node, &schema, props) {
@@ -455,8 +457,11 @@ fn reset_values(
             to_control_value(renderer, &value, &companions, env.time_zone),
         );
     }
+    let typed = draft.map_or_else(Vec::new, |draft| {
+        give_draft(controller, io, node, &draft, &schema, &mut values)
+    });
     controller.set_local(io, node, "values", Value::Object(values));
-    controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
+    controller.set_local(io, node, "dirty", Value::from(typed.clone()));
     controller.set_local(io, node, "errors", Value::Null);
     controller.set_local(io, node, "derived", Value::Array(Vec::new()));
     controller.set_local(io, node, "deriveWaiting", Value::Null);
@@ -466,7 +471,11 @@ fn reset_values(
         let given: Vec<String> = fields_of(&schema)
             .iter()
             .map(name_of)
-            .filter(|name| start_value(props, name).is_some() || from_url.contains_key(*name))
+            .filter(|name| {
+                start_value(props, name).is_some()
+                    || from_url.contains_key(*name)
+                    || typed.iter().any(|each| each == name)
+            })
             .map(str::to_owned)
             .collect();
         let every: Vec<String> = fields_of(&schema)
@@ -476,10 +485,46 @@ fn reset_values(
             .filter(|name| !given.contains(name))
             .collect();
         derive(controller, io, env, node, props, &[], &every, &given);
+    } else if !typed.is_empty() {
+        derive(controller, io, env, node, props, &typed, &[], &typed);
     }
     refresh_applicability(controller, io, env, node, props);
     read_labels(controller, io, env, node, props, false);
     read_definitions(controller, io, env, node, props, &schema, &types);
+}
+
+/// The draft's changed fields the form still has, over `values`: their names. A record edited
+/// since keeps the version the draft was typed on, so its save asks as any stale one does
+/// (`409 STALE_WRITE`) and never overwrites the other change silently.
+fn give_draft(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    draft: &Map<String, Value>,
+    schema: &Value,
+    values: &mut Map<String, Value>,
+) -> Vec<String> {
+    let mut typed = Vec::new();
+    for name in draft["dirty"].as_array().into_iter().flatten() {
+        let name = name.as_str().unwrap_or_default();
+        let fixed = field_named(schema, name).is_none_or(is_fixed);
+        if let (false, Some(value), Some(held)) =
+            (fixed, draft["values"].get(name), values.get_mut(name))
+        {
+            held.clone_from(value);
+            typed.push(name.to_owned());
+        }
+    }
+    if let Some(etag) = draft.get("etag").filter(|_| !typed.is_empty()) {
+        controller.set_local(io, node, "etag", etag.clone());
+    }
+    if let Some(key) = draft.get("idemKey") {
+        controller.set_local(io, node, "idemKey", key.clone());
+    }
+    if let Some(lines) = draft.get("lines") {
+        draft_grid::give_lines(controller, io, node, lines);
+    }
+    typed
 }
 
 fn defined_input(value: Option<&Value>) -> Map<String, Value> {

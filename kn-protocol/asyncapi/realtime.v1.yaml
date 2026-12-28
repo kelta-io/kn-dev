@@ -53,13 +53,16 @@ info:
 
     `view.subscribed` binds a server-owned nonnil UUID watchGeneration and positive decimal
     signed-i64 sequence. Sequences increase per lease without wrapping; IDs are never bearer
-    capabilities. All `view.invalidated` reasons (`refresh`, `access`, `resync`), `view.denied`,
-    `view.unavailable`, legacy `resync`, disconnect and credential loss close the rendering gate.
-    Retire the old subscription ID, abort pending work and clear the tree/state/dialogs before
-    any repaint. Ignore retired IDs and late completions. Reopening requires a fresh watch and
+    capabilities. `view.invalidated` with reason `access`, `view.denied` and legacy `resync` close
+    the rendering gate: retire the old subscription ID, abort pending work and clear the
+    tree/state/dialogs before any repaint. `view.invalidated` with reason `refresh` or `resync`,
+    `view.unavailable`, disconnect and credential loss leave the admission uncertain: retire the
+    old subscription ID and re-admit; a tree already drawn may stay until the fresh render answers
+    and for at most 10 seconds after the first such event, then it is cleared. Ignore retired IDs
+    and late completions. Reopening and staying open both require a fresh watch and
     fresh fenced HTTP render; unsupported/unknown view-watch capability stays unavailable.
     No fallback polling, collection subscription to admin metadata, request-fill grace or
-    last-good tree is permitted. Unknown/missing and stable access-denied views share only
+    last-good tree beyond those 10 seconds is permitted. Unknown/missing and stable access-denied views share only
     `VIEW_NOT_FOUND`; unusable current authorization is `view.unavailable`. Frames never carry
     title, definition, records, permissions, credentials or raw error details. Unsubscribe
     retires the lease without an acknowledgment; unknown/retired IDs are harmless.

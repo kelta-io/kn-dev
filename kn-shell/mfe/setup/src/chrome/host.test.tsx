@@ -256,11 +256,14 @@ describe('the setup host', () => {
         messagesVersion: 'one',
         api: { ...HUB, [MESSAGES]: () => messageCatalog({ 'shell.setup.title': text }) },
       });
-      await screen.findByRole('navigation', { name: 'First' });
+      const frame = await screen.findByRole('navigation', { name: 'First' });
+      const page = await screen.findByTestId('setup-home-page');
       text = 'Second';
       Object.assign(harness.shell, { messagesVersion: 'two' });
       act(() => harness.rerender(harness.tree()));
-      expect(await screen.findByRole('navigation', { name: 'Second' })).toBeInTheDocument();
+      // The new copy is drawn on the mounted screen: a page in use keeps its state and typing.
+      expect(await screen.findByRole('navigation', { name: 'Second' })).toBe(frame);
+      expect(screen.getByTestId('setup-home-page')).toBe(page);
     });
   });
 

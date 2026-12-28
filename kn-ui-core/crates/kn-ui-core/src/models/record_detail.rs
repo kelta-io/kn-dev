@@ -420,6 +420,7 @@ pub(crate) fn answered(
             // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
             record_actions::start(controller, io, env, node);
             related_record::settle(controller, io, env, node);
+            give_draft(controller, io, env, node, &schema);
             open_next(controller, io, env, node);
         }
         _ if approval_strip::owns(step) => {
@@ -759,6 +760,28 @@ pub(crate) fn open_edit(
             ("error", Value::Null),
         ]),
     );
+}
+
+/// The inline edit open when the view was rebuilt (kn-dev spec p2/46 R40a) opens again, on the
+/// version it was typed on, while its field may still be edited.
+fn give_draft(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, schema: &Value) {
+    let Some(draft) = controller.take_draft(node) else {
+        return;
+    };
+    let field = draft["field"].as_str().unwrap_or_default();
+    let Some(shown) = shown_field(schema, env, field, None, false) else {
+        return;
+    };
+    open_edit(controller, io, env, node, &shown);
+    if let Some(mut editing) = controller
+        .local(node, "editing")
+        .filter(|editing| editing.is_object())
+        .cloned()
+    {
+        editing["value"] = draft["value"].clone();
+        controller.set_local(io, node, "editing", editing);
+        controller.set_local(io, node, "etag", draft["etag"].clone());
+    }
 }
 
 /// The edit that waited for a save opens on the record read after it (kn-dev spec p8/28 R8b).

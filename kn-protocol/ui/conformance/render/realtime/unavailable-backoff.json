@@ -49,11 +49,8 @@
     "timeZone": "Europe/Berlin",
     "weekStart": 1
   },
-  "description": "view.unavailable retires the watch and clears the tree, then waits before the next watch: 500 ms, doubling up to 10 s, back to 500 ms at an ack (R40), so a server that keeps refusing is never asked in a loop.",
+  "description": "view.unavailable keeps a drawn app view for at most 10 seconds and waits before the next watch: 500 ms, doubling up to 10 s, back to 500 ms at an ack (R40), so a server that keeps refusing is never asked in a loop. After the bound the tree clears and the waits go on. A view not drawn yet has nothing to keep.",
   "manifest": {},
-  "runners": [
-    "core"
-  ],
   "steps": [
     {
       "expect": {
@@ -107,7 +104,8 @@
         "target": {
           "view": "acme.page"
         }
-      }
+      },
+      "note": "open: a watch first"
     },
     {
       "expect": {
@@ -137,7 +135,8 @@
           "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
         },
         "kind": "realtime"
-      }
+      },
+      "note": "the ack: the render read goes after it"
     },
     {
       "expect": {
@@ -312,25 +311,96 @@
           },
           "status": 200
         }
-      }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "afterMs": 10000,
+            "id": "e6",
+            "kind": "timer"
+          },
+          {
+            "afterMs": 500,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.unavailable",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "unavailable: the tree stays, the next watch waits"
     },
     {
       "expect": {
         "effects": [
           {
             "frame": {
-              "subscriptionId": "00000000-0000-4000-8000-000000000001",
-              "type": "view.unsubscribe"
+              "subscriptionId": "00000000-0000-4000-8000-000000000002",
+              "type": "view.subscribe",
+              "view": "acme.page"
             },
             "kind": "realtime.send"
           },
+          {
+            "afterMs": 5000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "note": "the backoff fires: a fresh watch"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "afterMs": 1000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000002",
+          "type": "view.unavailable",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "unavailable again waits longer"
+    },
+    {
+      "expect": {
+        "effects": [
           {
             "id": "e4",
             "kind": "cancel"
           },
           {
-            "afterMs": 500,
-            "id": "e6",
+            "afterMs": 2000,
+            "id": "e10",
             "kind": "timer"
           }
         ],
@@ -364,19 +434,34 @@
         ]
       },
       "input": {
-        "frame": {
-          "subscriptionId": "00000000-0000-4000-8000-000000000001",
-          "type": "view.unavailable"
-        },
-        "kind": "realtime"
-      }
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "note": "the bound: the tree clears and a watch is still to come"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "note": "the closed generation asks nothing"
     },
     {
       "expect": {
         "effects": [
           {
             "frame": {
-              "subscriptionId": "00000000-0000-4000-8000-000000000002",
+              "subscriptionId": "00000000-0000-4000-8000-000000000003",
               "type": "view.subscribe",
               "view": "acme.page"
             },
@@ -384,33 +469,69 @@
           },
           {
             "afterMs": 5000,
-            "id": "e7",
+            "id": "e11",
             "kind": "timer"
           }
         ],
         "patches": []
       },
       "input": {
-        "id": "e6",
+        "id": "e10",
         "kind": "answer",
         "result": {
           "fired": true
         }
-      }
+      },
+      "note": "the backoff fires"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000003",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
     },
     {
       "expect": {
         "effects": [
           {
             "frame": {
-              "subscriptionId": "00000000-0000-4000-8000-000000000002",
+              "subscriptionId": "00000000-0000-4000-8000-000000000003",
               "type": "view.unsubscribe"
             },
             "kind": "realtime.send"
           },
           {
-            "afterMs": 1000,
-            "id": "e8",
+            "id": "e12",
+            "kind": "cancel"
+          },
+          {
+            "afterMs": 500,
+            "id": "e14",
             "kind": "timer"
           }
         ],
@@ -445,125 +566,14 @@
       },
       "input": {
         "frame": {
-          "subscriptionId": "00000000-0000-4000-8000-000000000002",
-          "type": "view.unavailable"
-        },
-        "kind": "realtime"
-      }
-    },
-    {
-      "expect": {
-        "effects": [
-          {
-            "frame": {
-              "subscriptionId": "00000000-0000-4000-8000-000000000003",
-              "type": "view.subscribe",
-              "view": "acme.page"
-            },
-            "kind": "realtime.send"
-          },
-          {
-            "afterMs": 5000,
-            "id": "e9",
-            "kind": "timer"
-          }
-        ],
-        "patches": []
-      },
-      "input": {
-        "id": "e8",
-        "kind": "answer",
-        "result": {
-          "fired": true
-        }
-      }
-    },
-    {
-      "expect": {
-        "effects": [
-          {
-            "headers": {},
-            "id": "e10",
-            "kind": "http",
-            "method": "GET",
-            "path": "/api/ui-views/acme.page/render",
-            "query": [],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
-            "id": "e11",
-            "kind": "timer"
-          }
-        ],
-        "patches": []
-      },
-      "input": {
-        "frame": {
           "sequence": "1",
           "subscriptionId": "00000000-0000-4000-8000-000000000003",
-          "type": "view.subscribed",
+          "type": "view.unavailable",
           "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
         },
         "kind": "realtime"
-      }
-    },
-    {
-      "expect": {
-        "effects": [
-          {
-            "frame": {
-              "subscriptionId": "00000000-0000-4000-8000-000000000003",
-              "type": "view.unsubscribe"
-            },
-            "kind": "realtime.send"
-          },
-          {
-            "id": "e10",
-            "kind": "cancel"
-          },
-          {
-            "afterMs": 500,
-            "id": "e12",
-            "kind": "timer"
-          }
-        ],
-        "patches": [
-          {
-            "generation": "5",
-            "ops": [
-              {
-                "id": "$root",
-                "node": {
-                  "id": "$root",
-                  "kind": "root",
-                  "model": {
-                    "controlErrors": []
-                  },
-                  "slots": {
-                    "children": []
-                  },
-                  "status": "pending",
-                  "testId": "view-runtime"
-                },
-                "op": "replace"
-              }
-            ],
-            "session": "s1",
-            "view": {
-              "contentHash": null,
-              "name": null
-            }
-          }
-        ]
       },
-      "input": {
-        "frame": {
-          "subscriptionId": "00000000-0000-4000-8000-000000000003",
-          "type": "view.unavailable"
-        },
-        "kind": "realtime"
-      }
+      "note": "unavailable before the render: nothing drawn to keep"
     }
   ]
 }

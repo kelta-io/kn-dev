@@ -104,6 +104,11 @@ fn draft(controller: &Controller, node: &str) -> Value {
         .unwrap_or_else(|| empty_draft(None))
 }
 
+/// Whether the user put anything in the form.
+pub(crate) fn typed(draft: &Value) -> bool {
+    draft["values"].is_object() && draft["values"] != blank_values()
+}
+
 fn empty_draft(entry: Option<&str>) -> Value {
     object([
         ("type", entry.map_or(Value::Null, Value::from)),

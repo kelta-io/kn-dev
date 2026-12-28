@@ -732,9 +732,9 @@ the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
   A stored definition over the current limit answers `503`, never a truncated view.
 - **Watches** (`core-realtime` `watches`): the server does not re-admit. A relevant event ends
   the watch with `view.invalidated`, and the client subscribes again under a new id. A setup
-  watch (spec p2/41 R28) closes only on its own inputs: this view, the principal (a `users`
-  event of another user leaves it open), profile and grants, the permission catalog, tenant
-  status, `ui-routes`, C, L and G; app watches keep annex §5. A `kn.config.reload`
+  watch (spec p2/41 R28) closes only on its own inputs: this view, the principal, profile and grants, the permission catalog, tenant
+  status, `ui-routes`, C, L and G; app watches keep annex §5. A `users` event of another
+  user leaves either open. A `kn.config.reload`
   (`Watches::on_reload`, from `Realtime::on_config`'s reload branch) of a `ui-*` type closes every
   app watch of its tenant (`refresh`) and sends `manifest.changed`; a setup watch still closes only
   on its own inputs.

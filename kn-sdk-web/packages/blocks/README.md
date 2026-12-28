@@ -231,7 +231,7 @@ session's `TreeStore`, for a host that reads across nodes).
 State, sources, bindings, actions and the `flow` and `module` adapters are the core's: an
 `invoke`'s confirm is the host's `confirm` effect, and a failed action is the node's `failure`,
 drawn with Retry and Cancel. A setup block's draft goes through `ViewDraftContext`
-(`useNodeDraft`, `memoryDrafts`); the core keeps no draft.
+(`useNodeDraft`, `memoryDrafts`); the core keeps the drafts of the blocks it models (kn-dev spec p2/46 R40a).
 
 `previewViewUpgrade` runs pure component upgraders over a definition; `applyViewUpgrade` saves the
 result with `If-Match`, and a concurrent edit reaches the caller as `412`.

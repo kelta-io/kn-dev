@@ -213,6 +213,56 @@ fn placed(controller: &Controller, env: &Env<'_>, form: &str) -> Vec<Placed> {
 
 // ---- the kept rows ----
 
+/// The form's draft lines for a rebuild of its view (kn-dev spec p2/46 R40a), without the fields
+/// `secret` names of a list: every name [`give_lines`] writes back. What the lookups read is left
+/// off: the next derivation that needs one reads it again.
+pub(crate) fn kept_lines(
+    locals: &Map<String, Value>,
+    secret: impl Fn(&str, &str) -> bool,
+) -> Value {
+    let mut kept: Map<String, Value> = ["lines", "lineSeq", "dirtyLines"]
+        .into_iter()
+        .filter_map(|name| Some((name.to_owned(), locals.get(name)?.clone())))
+        .collect();
+    for (list, rows) in locals
+        .get("lines")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        for row in rows.as_array().into_iter().flatten() {
+            let prefix = row_prefix(key_of(row));
+            for (name, value) in locals.iter().filter(|(name, _)| name.starts_with(&prefix)) {
+                let part = &name[prefix.len()..];
+                if matches!(part, "lookups" | "deriveWaiting") {
+                    continue;
+                }
+                let mut value = value.clone();
+                if part == "values"
+                    && let Some(values) = value.as_object_mut()
+                {
+                    values.retain(|field, _| !secret(list, field));
+                }
+                kept.insert(name.clone(), value);
+            }
+        }
+    }
+    Value::Object(kept)
+}
+
+/// The lines [`kept_lines`] kept, back on the form, each of a grid the view still has.
+pub(crate) fn give_lines(controller: &mut Controller, io: &mut Io, form: &str, kept: &Value) {
+    for (name, value) in kept.as_object().into_iter().flatten() {
+        let mut value = value.clone();
+        if name == "lines"
+            && let Some(lists) = value.as_object_mut()
+        {
+            lists.retain(|list, _| form_of(controller, list).as_deref() == Some(form));
+        }
+        controller.set_local(io, form, name, value);
+    }
+}
+
 fn rows_of(controller: &Controller, form: &str, list: &str) -> Vec<Value> {
     controller
         .local(form, "lines")

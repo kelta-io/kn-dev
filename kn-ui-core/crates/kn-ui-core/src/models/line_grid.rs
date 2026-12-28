@@ -782,6 +782,69 @@ fn open_draft(
     true
 }
 
+/// The node local of a stored row's draft that waits for its row to be read again.
+pub(crate) const RETURNING: &str = "returning";
+
+/// The row that was open when the view was rebuilt (kn-dev spec p2/46 R40a) opens again once it is
+/// read: the fresh row, the cells typed over it, and the version they were typed on.
+pub(crate) fn give_draft(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    ctx: &Ctx<'_>,
+) {
+    let Some(kept) = controller
+        .local(node, RETURNING)
+        .filter(|kept| kept.is_object())
+        .cloned()
+    else {
+        return;
+    };
+    if draft_key(controller, node).is_some() {
+        // The user opened another row meanwhile.
+        controller.set_local(io, node, RETURNING, Value::Null);
+        return;
+    }
+    let key = str_of(&kept, "key").unwrap_or_default();
+    if !open_draft(
+        controller,
+        io,
+        env,
+        node,
+        ctx.related,
+        &ctx.schema,
+        &ctx.types,
+        &ctx.columns,
+        key,
+        None,
+    ) {
+        return;
+    }
+    controller.set_local(io, node, RETURNING, Value::Null);
+    let Some(mut current) = draft(controller, node) else {
+        return;
+    };
+    let mut dirty = Vec::new();
+    for name in kept["dirty"].as_array().into_iter().flatten() {
+        let field = name.as_str().unwrap_or_default();
+        if let (Some(value), Some(held)) =
+            (kept["values"].get(field), current["values"].get_mut(field))
+        {
+            held.clone_from(value);
+            dirty.push(name.clone());
+        }
+    }
+    if dirty.is_empty() {
+        close_draft(controller, io, node);
+        return;
+    }
+    current.insert("dirty".to_owned(), Value::Array(dirty));
+    current.insert("field".to_owned(), kept["field"].clone());
+    current.insert("etag".to_owned(), kept["etag"].clone());
+    controller.set_local(io, node, "draft", Value::Object(current));
+}
+
 #[allow(clippy::too_many_arguments)]
 fn open_new(
     controller: &mut Controller,
