@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assertOfficialTargetFixture } from './target-fixture.mjs';
@@ -11,6 +12,34 @@ import { assertOfficialTargetFixture } from './target-fixture.mjs';
 const TEST = 'authz_it::data_import::phase7_data_import_target';
 const MARK = '@@kn-target ';
 const REFERENCES = { collectionId: 'collections', profileId: 'profiles' };
+
+// The converter takes a synthetic target on loopback only, and a CI runner's database is on its
+// Docker network's gateway. So the converter always goes through a loopback port of this process.
+async function onLoopback(dsn) {
+  const url = new URL(dsn);
+  const { hostname, port } = url;
+  const sockets = new Set();
+  const server = createServer((near) => {
+    const far = connect(Number(port), hostname);
+    for (const [socket, other] of [[near, far], [far, near]]) {
+      sockets.add(socket);
+      socket.on('error', () => other.destroy());
+      socket.on('close', () => { sockets.delete(socket); other.destroy(); });
+    }
+    near.pipe(far).pipe(near);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  url.hostname = '127.0.0.1';
+  url.port = String(server.address().port);
+  const close = () => {
+    server.close();
+    for (const socket of sockets) socket.destroy();
+  };
+  return { dsn: url.href, close };
+}
 
 export class DataTarget {
   static async start(binary) {
@@ -42,7 +71,8 @@ export class DataTarget {
     }));
     const ready = await target.answer();
     assert.equal(ready.ready, true);
-    target.dsn = ready.dsn;
+    target.forward = await onLoopback(ready.dsn);
+    target.dsn = target.forward.dsn;
     return target;
   }
 
@@ -63,6 +93,7 @@ export class DataTarget {
 
   // Ends the process and proves that its own assertions passed.
   async stop() {
+    this.forward?.close();
     this.child.stdin.end();
     const code = await this.exited;
     assert.equal(code, 0, 'the target failed: ' + this.log);
