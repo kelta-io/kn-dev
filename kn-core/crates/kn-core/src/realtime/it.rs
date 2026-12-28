@@ -1055,6 +1055,127 @@ async fn a_saved_route_sends_the_manifest_frame(pool: PgPoolOptions, connect: Pg
     assert_eq!(next_within(&mut foreign, Duration::from_millis(100)).await, None);
 }
 
+/// R26–R29: a committed route must be visible to another replica while a preceding,
+/// unrelated config handler keeps that replica's ordinary dispatcher blocked.
+#[sqlx::test(migrations = false)]
+async fn a_route_notice_outpaces_a_blocked_metadata_handler(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use tokio_util::sync::CancellationToken;
+
+    let h = Harness::private(pool, connect).await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
+    let receiver = Narrowed::start_with(&h, None, h.db.clone()).await;
+    let mut ws = receiver.socket(&h.a, member).await;
+    let quiet = Duration::from_millis(800);
+    while next_within(&mut ws, quiet).await.is_some() {}
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let handled = Arc::new(tokio::sync::Notify::new());
+    let release = CancellationToken::new();
+    let cancel = CancellationToken::new();
+    let _release_on_exit = release.clone().drop_guard();
+    let _cancel_on_exit = cancel.clone().drop_guard();
+    let primary = core_events::ConfigDispatcher::new()
+        .on("realtime-route-backlog-test", {
+            let entered = entered.clone();
+            let release = release.clone();
+            move |_| {
+                let entered = entered.clone();
+                let release = release.clone();
+                async move {
+                    entered.notify_one();
+                    release.cancelled().await;
+                    Ok(())
+                }
+            }
+        })
+        .on("ui-routes", {
+            let realtime = receiver.realtime.clone();
+            let handled = handled.clone();
+            move |delivery| {
+                let realtime = realtime.clone();
+                let handled = handled.clone();
+                async move {
+                    realtime.on_config(delivery).await?;
+                    handled.notify_one();
+                    Ok(())
+                }
+            }
+        });
+    let tenants = TenantRegistry::new(h.db.clone());
+    let settings = crate::settings::over(&h.db, &tenants);
+    settings.load().await.unwrap();
+    let nats = connect_nats(&h.server).await;
+    let primary = primary
+        .subscribe(
+            &nats,
+            "realtime-route-blocked-primary",
+            crate::settings::broadcast(&settings),
+            &cancel,
+        )
+        .await
+        .unwrap();
+    let primary_task = tokio::spawn(primary.run(cancel.clone()));
+
+    let scope = h.scope(&h.a).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let pending = core_events::emit_config_changed(
+        &h.emitter,
+        &mut tx,
+        &kn_nats::EventContext::default(),
+        core_events::ConfigChanged {
+            collection: "realtime-route-backlog-test".into(),
+            record_id: Uuid::now_v7(),
+            change: core_events::ConfigChange::Updated,
+            version: None,
+            changed_fields: Vec::new(),
+            parents: Default::default(),
+        },
+    )
+    .await
+    .unwrap();
+    h.emitter.outbox().commit(tx, vec![pending]).await.unwrap();
+    tokio::time::timeout(WAIT, entered.notified()).await.unwrap();
+
+    h.write(
+        &h.a,
+        &PLATFORM,
+        "ui-routes",
+        None,
+        json!({
+            "name": "tenant.route-notice",
+            "path": "/route-notice",
+            "area": "app",
+            "chrome": "app",
+            "target": {"kind": "component", "ref": "shell.app-home"}
+        }),
+    )
+    .await;
+    assert_eq!(
+        next_within(&mut ws, Duration::from_secs(5)).await,
+        Some(json!({"type": "manifest.changed"}))
+    );
+    assert!(!release.is_cancelled(), "the ordinary handler must still be blocked");
+
+    // Delivery through the ordinary follower still does its scope work, but must not
+    // issue another manifest frame for the same event.
+    release.cancel();
+    tokio::time::timeout(WAIT, handled.notified()).await.unwrap();
+    assert_eq!(
+        next_within(&mut ws, quiet).await,
+        None,
+        "the route notice is deduplicated"
+    );
+
+    cancel.cancel();
+    primary_task.await.unwrap();
+    ws.close(None).await.unwrap();
+    receiver.stop().await;
+    assert_eq!(h.running.stop().await, Exit::Clean);
+}
+
 /// C9: a suspended tenant's sockets close with `4001`; another tenant's stay open.
 #[sqlx::test(migrations = false)]
 async fn suspended_tenant_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
