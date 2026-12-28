@@ -5706,6 +5706,130 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A section for each group; a refusal is an alert at its row; Remove names the collection, the slot and who it is for in its confirmation.",
+            "pattern": "table"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Who gets which record page and form of a collection, and the parts added to them, with add, change, turn off and confirmed remove.",
+          "displayName": "Collection pages",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.collection-pages",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collectionRoute": {
+                "description": "Leads back to the collection, with its `id`.",
+                "title": "Collection route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "id": {
+                "description": "The collection's id; a route binds it.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "viewRoute": {
+                "description": "Opens a view in the builder, with its `name`.",
+                "title": "View route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "An assignment.",
+                "id": "assignment-{name}"
+              },
+              {
+                "description": "The form that adds or changes an assignment.",
+                "id": "assignment-dialog"
+              },
+              {
+                "description": "Saves the form.",
+                "id": "assignment-save"
+              },
+              {
+                "description": "Leads back to the collection.",
+                "id": "assignments-back"
+              },
+              {
+                "description": "The record forms.",
+                "id": "assignments-form"
+              },
+              {
+                "description": "Adds a record form.",
+                "id": "assignments-form-add"
+              },
+              {
+                "description": "Says who gets the generated form.",
+                "id": "assignments-form-generated"
+              },
+              {
+                "description": "The record pages.",
+                "id": "assignments-page"
+              },
+              {
+                "description": "Adds a record page.",
+                "id": "assignments-page-add"
+              },
+              {
+                "description": "Says who gets the generated page.",
+                "id": "assignments-page-generated"
+              },
+              {
+                "description": "The added parts.",
+                "id": "assignments-parts"
+              },
+              {
+                "description": "Adds a part.",
+                "id": "assignments-parts-add"
+              },
+              {
+                "description": "Says the list was read again after a change by someone else.",
+                "id": "assignments-stale"
+              }
+            ],
+            "root": "collection-pages"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "A description list and one labelled select.",
             "pattern": "none"
@@ -9501,6 +9625,18 @@
                   "type": "ui-routes"
                 }
               },
+              "pagesRoute": {
+                "description": "Opens who gets which page of the collection, with its `id`.",
+                "title": "Pages route",
+                "type": "string",
+                "x-kn-order": 5,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
               "rules": {
                 "default": false,
                 "title": "Validation rules",
@@ -9546,6 +9682,10 @@
                 "id": "field-form-link"
               },
               {
+                "description": "Opens who gets which page.",
+                "id": "field-pages-link"
+              },
+              {
                 "description": "A field.",
                 "id": "field-row-{index}"
               },
@@ -9588,7 +9728,7 @@
             ],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -44447,6 +44587,22 @@
           "area": "setup",
           "chrome": "setup",
           "enabled": true,
+          "name": "core.collections.pages",
+          "path": "/collections/:id/pages",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.collections.pages"
+          },
+          "title": "Pages"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.collections.edit",
           "path": "/collections/:id/edit",
           "permissions": [
@@ -44880,23 +45036,17 @@
         },
         {
           "area": "setup",
-          "chrome": "setup",
-          "description": "Which view or component renders in each slot, per collection and profile.",
+          "chrome": "none",
           "enabled": true,
-          "icon": "blocks",
           "name": "core.slot-assignments",
           "path": "/slot-assignments",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "setupCategory": "userInterface",
-          "sortOrder": 41,
+          "sortOrder": 0,
           "target": {
-            "kind": "view",
-            "params": {
-              "slots": true
-            },
-            "ref": "core.slot-assignments"
+            "kind": "redirect",
+            "ref": "core.collections"
           },
           "title": "Slot assignments"
         },
@@ -49246,6 +49396,306 @@
         },
         {
           "area": "setup",
+          "key": "core.assignments.add",
+          "locale": "en",
+          "text": "Add"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.addTitle",
+          "locale": "en",
+          "text": "Add an assignment"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.allGenerated",
+          "locale": "en",
+          "text": "Everyone gets the generated page."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.allGeneratedForm",
+          "locale": "en",
+          "text": "Everyone gets the generated form."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.area",
+          "locale": "en",
+          "text": "Where"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.areaApp",
+          "locale": "en",
+          "text": "App pages"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.areaSetup",
+          "locale": "en",
+          "text": "Setup"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.back",
+          "locale": "en",
+          "text": "Back to the collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.change",
+          "locale": "en",
+          "text": "Change"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.changeTitle",
+          "locale": "en",
+          "text": "Change the assignment"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.choose",
+          "locale": "en",
+          "text": "Choose…"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.clearBinding",
+          "locale": "en",
+          "text": "Clear"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.components",
+          "locale": "en",
+          "text": "Components"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.everyone",
+          "locale": "en",
+          "text": "Everyone"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.for",
+          "locale": "en",
+          "text": "For"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.inactive",
+          "locale": "en",
+          "text": "Inactive"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.noPages",
+          "locale": "en",
+          "text": "No published view is this kind of page of the collection."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.noParts",
+          "locale": "en",
+          "text": "Nothing is added to the pages."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.noTarget",
+          "locale": "en",
+          "text": "No target"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.noTargets",
+          "locale": "en",
+          "text": "Nothing published fits here."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.open",
+          "locale": "en",
+          "text": "Open"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.order",
+          "locale": "en",
+          "text": "Order"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.parts",
+          "locale": "en",
+          "text": "Added parts"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.refused",
+          "locale": "en",
+          "text": "The change was refused"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.remove",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removeGeneral",
+          "locale": "en",
+          "text": "Everyone without a page of their own then gets the generated one."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removeInactive",
+          "locale": "en",
+          "text": "It is turned off, so nothing changes for anyone."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removePart",
+          "locale": "en",
+          "text": "It is then no longer shown. It is shown to: {profile}."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removeProfile",
+          "locale": "en",
+          "text": "{profile} then gets what everyone gets: {target}."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removeProfileGenerated",
+          "locale": "en",
+          "text": "{profile} then gets the generated one."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.removeTitle",
+          "locale": "en",
+          "text": "Remove the assignment?"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.replaces",
+          "locale": "en",
+          "text": "Replaces {target}."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.restGenerated",
+          "locale": "en",
+          "text": "Everyone else gets the generated page."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.restGeneratedForm",
+          "locale": "en",
+          "text": "Everyone else gets the generated form."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slot",
+          "locale": "en",
+          "text": "Place"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotDetailActions",
+          "locale": "en",
+          "text": "Record actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotDetailPage",
+          "locale": "en",
+          "text": "Record page"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotDetailRail",
+          "locale": "en",
+          "text": "Side panel"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotDetailTab",
+          "locale": "en",
+          "text": "Tab"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotFormPage",
+          "locale": "en",
+          "text": "Record form"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotFormSection",
+          "locale": "en",
+          "text": "Form section"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.slotListToolbar",
+          "locale": "en",
+          "text": "List toolbar"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.stale",
+          "locale": "en",
+          "text": "Someone else changed this. The list was read again; nothing of yours was saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.tabTitle",
+          "locale": "en",
+          "text": "Tab title"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.target",
+          "locale": "en",
+          "text": "Shows"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.targetRequired",
+          "locale": "en",
+          "text": "Choose what to show"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.turnOff",
+          "locale": "en",
+          "text": "Turn off"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.turnOn",
+          "locale": "en",
+          "text": "Turn on"
+        },
+        {
+          "area": "setup",
+          "key": "core.assignments.views",
+          "locale": "en",
+          "text": "Views"
+        },
+        {
+          "area": "setup",
           "key": "core.audit.actor",
           "locale": "en",
           "text": "Changed by (user id)"
@@ -49486,9 +49936,21 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.assignCurrent",
+          "locale": "en",
+          "text": "shows this already"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.assignFailed",
           "locale": "en",
           "text": "The page is published, but it was not assigned to {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFor",
+          "locale": "en",
+          "text": "For"
         },
         {
           "area": "setup",
@@ -49507,6 +49969,30 @@
           "key": "core.builder.assignOffer",
           "locale": "en",
           "text": "Show this page for every record of {collection}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignPartly",
+          "locale": "en",
+          "text": "Not everyone you chose has it yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignProfiles",
+          "locale": "en",
+          "text": "Chosen profiles"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignRefused",
+          "locale": "en",
+          "text": "{profile}: {detail}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignReplaces",
+          "locale": "en",
+          "text": "replaces {view}"
         },
         {
           "area": "setup",
@@ -50194,6 +50680,36 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.usageEveryone",
+          "locale": "en",
+          "text": "Shown to everyone"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.usageEveryoneAnd",
+          "locale": "en",
+          "text": "Shown to everyone, and to {profiles}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.usageNone",
+          "locale": "en",
+          "text": "Not used yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.usageProfiles",
+          "locale": "en",
+          "text": "Shown to {profiles}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.usageUnknown",
+          "locale": "en",
+          "text": "Could not read who sees it"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.valueAdd",
           "locale": "en",
           "text": "Add value"
@@ -50365,6 +50881,12 @@
           "key": "core.collection.fields",
           "locale": "en",
           "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.pages",
+          "locale": "en",
+          "text": "Pages"
         },
         {
           "area": "setup",
@@ -63834,7 +64356,7 @@
                 "type": "kn.collection-header"
               },
               {
-                "componentVersion": "1.1.0",
+                "componentVersion": "1.2.0",
                 "events": {},
                 "id": "fields",
                 "kind": "component",
@@ -63844,6 +64366,7 @@
                     "$route": "id"
                   },
                   "pageRoute": "core.collections.record-page",
+                  "pagesRoute": "core.collections.pages",
                   "rules": true
                 },
                 "slots": {},
@@ -63854,9 +64377,55 @@
             "sources": {},
             "state": {}
           },
-          "description": "A collection's header, its fields and validation rules, and links to its record page and record form.",
+          "description": "A collection's header, its fields and validation rules, and links to its record page, its record form and who gets which page.",
           "displayName": "Collection",
           "name": "core.collections.detail",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.collections.edit",
+                  "id": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.collection-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "pages",
+                "kind": "component",
+                "props": {
+                  "collectionRoute": "core.collections.detail",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "viewRoute": "core.views.edit"
+                },
+                "slots": {},
+                "type": "kn.collection-pages"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Who gets which record page and form of a collection, and what is added to them.",
+          "displayName": "Pages",
+          "name": "core.collections.pages",
           "published": true,
           "systemView": true
         },

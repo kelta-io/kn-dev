@@ -42,7 +42,6 @@ core.search-settings dataModel
 core.security-audit administration
 core.settings administration
 core.setup-audit administration
-core.slot-assignments userInterface
 core.snapshot-specs dataModel
 core.tenants administration
 core.themes userInterface

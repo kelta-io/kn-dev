@@ -2,8 +2,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
-import { api, attributes, definition, expect, heading, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, key, makeRecord, makeView, rowsOf, manifest, shellPath, update } from '../support/routing';
+import { api, attributes, definition, expect, heading, required, resource, signIn, test, type Json } from '../support/runtime';
+import { Owned, grantMemberRead, key, makeRecord, makeSlot, makeView, profileName, rowsOf, manifest, shellPath, update } from '../support/routing';
 
 const editor = (name: string) => shellPath(`/views/${encodeURIComponent(name)}/edit`);
 // The editor loads the view through the API. Under load core can answer that read `503` with
@@ -324,5 +324,154 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(page.getByTestId('builder-stage')).toHaveCount(0);
     expect(urls.filter(url => url.includes('/ui/setup/'))).toEqual([]);
     expect(resource((await api(request, 'GET', `/api/ui-views/${view.id}`)).body).id).toBe(view.id);
+  });
+});
+
+/** A record page of `collection` whose one section has the heading `title`. */
+const recordPage = (collection: string, title: string): Json => definition([{ kind: 'component', id: 'page', type: 'kn.record-detail', componentVersion: '1.0.0',
+  props: { collection, id: { $route: 'id' } }, events: {}, slots: { body: [{ kind: 'component', id: 'main', type: 'kn.record-section', componentVersion: '1.0.0',
+    props: { title }, events: {}, slots: { children: [{ kind: 'component', id: 'subject', type: 'kn.record-field', componentVersion: '1.0.0', props: { field: 'subject' }, slots: {}, events: {} }] } }] } }]);
+const viewOf = (ref: string) => ({ kind: 'view', ref });
+
+test.describe('P8.38 slot assignments where the page is edited', forSlice('p8/38'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  /** The collection's assignment rows, owned from here on: the UI made them. */
+  const assignments = async (request: Parameters<typeof api>[0], collection: string): Promise<{ id: string; values: Json }[]> => {
+    const reply = await api(request, 'GET', `/api/ui-slot-assignments?filter[collection][eq]=${encodeURIComponent(collection)}`);
+    expect(reply.status).toBe(200);
+    return (reply.body.data as { id: string }[]).map(row => ({ id: row.id, values: attributes({ data: row }) }));
+  };
+  /** Deletes what the UI assigned before the views it names. */
+  const ownAssignments = (request: Parameters<typeof api>[0], collection: string) => owned.undo(async () => {
+    for (const row of await assignments(request, collection)) {
+      expect((await api(request, 'DELETE', `/api/ui-slot-assignments/${row.id}`)).status).toBe(204);
+    }
+  });
+  const pagesOf = async (page: Page, collectionId: string) => {
+    await signIn(page);
+    await page.goto(shellPath(`/collections/${collectionId}`));
+    await page.getByRole('link', { name: 'Pages', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}/pages$`));
+    await expect(page.getByTestId('collection-pages')).toBeVisible();
+  };
+
+  test("a collection's pages list who gets what, and say when the generated page shows", async ({ page, request }) => {
+    const { collection, collectionId } = await makeRecord(request, owned);
+    const view = await makeView(request, owned, recordPage(collection, 'Mine'), { displayName: 'Their page' });
+    const profile = await profileName(request, required('MEMBER_PROFILE'));
+    const slot = await makeSlot(request, owned, { slot: 'detail.page', collection, profile, target: viewOf(view.name) });
+    await pagesOf(page, collectionId);
+    const row = page.getByTestId(`assignment-${slot.name}`);
+    await expect(row).toContainText(profile);
+    await expect(row).toContainText('Their page');
+    await expect(page.getByTestId('assignments-page-generated')).toHaveText('Everyone else gets the generated page.');
+    await expect(page.getByTestId('assignments-form-generated')).toHaveText('Everyone gets the generated form.');
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
+    await row.getByRole('link', { name: 'Open' }).click();
+    await expect(page.getByTestId('builder-stage')).toBeVisible();
+    await expect(page.getByTestId('builder-usage')).toHaveText(`Shown to ${profile}`);
+    await page.goto(shellPath(`/collections/${collectionId}/pages`));
+    await page.getByRole('link', { name: 'Back to the collection' }).click();
+    await expect(page).toHaveURL(url => url.pathname === shellPath(`/collections/${collectionId}`));
+  });
+
+  test('turning off and removing an assignment brings the generated page back', async ({ page, request }) => {
+    const { collection, collectionId, record } = await makeRecord(request, owned);
+    const view = await makeView(request, owned, recordPage(collection, 'Arranged'));
+    const slot = await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
+    const arranged = page.getByRole('heading', { name: 'Arranged' });
+    const openRecord = () => page.goto(shellPath(`/app/o/${collection}/${record}`));
+    const row = page.getByTestId(`assignment-${slot.name}`);
+    await pagesOf(page, collectionId);
+    await openRecord();
+    await expect(arranged).toBeVisible();
+    await page.goto(shellPath(`/collections/${collectionId}/pages`));
+    await row.getByRole('button', { name: 'Turn off' }).click();
+    await expect(row).toContainText('Inactive');
+    await expect(page.getByTestId('assignments-page-generated')).toBeVisible();
+    await openRecord();
+    await expect(page.getByTestId('field-values')).toBeVisible();
+    await expect(arranged).toHaveCount(0);
+    await page.goto(shellPath(`/collections/${collectionId}/pages`));
+    await row.getByRole('button', { name: 'Turn on' }).click();
+    await expect(row.getByRole('button', { name: 'Turn off' })).toBeVisible();
+    await openRecord();
+    await expect(arranged).toBeVisible();
+    await page.goto(shellPath(`/collections/${collectionId}/pages`));
+    await row.getByRole('button', { name: 'Remove' }).click();
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm).toContainText('Acceptance records · Record page · Everyone');
+    await confirm.getByRole('button', { name: 'Remove' }).click();
+    await expect(row).toHaveCount(0);
+    expect(await assignments(request, collection)).toEqual([]);
+    await openRecord();
+    await expect(page.getByTestId('field-values')).toBeVisible();
+    await expect(arranged).toHaveCount(0);
+  });
+
+  test('a tab and a toolbar button are added from the collection', async ({ page, request }) => {
+    const { collection, collectionId, record } = await makeRecord(request, owned);
+    await makeView(request, owned, definition([heading('In the tab')]), { displayName: `Tab ${collection}` });
+    ownAssignments(request, collection);
+    await pagesOf(page, collectionId);
+    const dialog = page.getByTestId('assignment-dialog');
+    await page.getByTestId('assignments-parts-add').click();
+    await dialog.getByLabel('Place').selectOption('detail.tab');
+    await dialog.getByLabel(/^Shows/).selectOption({ label: `Tab ${collection}` });
+    await dialog.getByLabel(/^Tab title/).fill('Extra');
+    await dialog.getByTestId('assignment-save').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('assignments-parts')).toContainText(`Extra · Tab ${collection}`);
+    await page.getByTestId('assignments-parts-add').click();
+    await dialog.getByLabel('Place').selectOption('list.toolbar');
+    await dialog.getByLabel(/^Shows/).selectOption('component:kn.action-button');
+    await dialog.getByLabel(/^Label/).fill('Toolbar');
+    const route = dialog.getByRole('combobox', { name: /^Route/ });
+    await route.fill('core.app.home');
+    await dialog.getByRole('option', { name: 'core.app.home', exact: true }).click();
+    await dialog.getByTestId('assignment-save').click();
+    await expect(dialog).toHaveCount(0);
+    expect((await assignments(request, collection)).map(row => row.values.slot).sort()).toEqual(['detail.tab', 'list.toolbar']);
+    await page.goto(shellPath(`/app/o/${collection}/${record}`));
+    await page.getByRole('tab', { name: 'Extra' }).click();
+    await expect(page.getByText('In the tab')).toBeVisible();
+    await page.goto(shellPath(`/app/o/${collection}`));
+    await expect(page.getByRole('link', { name: 'Toolbar' })).toBeVisible();
+  });
+
+  test('a page assigned to one profile shows to that profile only', async ({ browser, page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    const { collection, record } = fixture;
+    await grantMemberRead(request, owned, fixture);
+    const view = await makeView(request, owned, recordPage(collection, 'For the member'));
+    ownAssignments(request, collection);
+    const profile = await profileName(request, required('MEMBER_PROFILE'));
+    await open(page, view.name);
+    await expect(page.getByTestId('builder-usage')).toHaveText('Not used yet');
+    await page.getByTestId('builder-usage').click();
+    await page.getByTestId('builder-assign-profiles').check();
+    await page.getByRole('checkbox', { name: profile, exact: true }).check();
+    await page.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(page.getByTestId('builder-usage')).toHaveText(`Shown to ${profile}`);
+    expect((await assignments(request, collection)).map(row => row.values.profile)).toEqual([profile]);
+    const arranged = (of: Page) => of.getByRole('heading', { name: 'For the member' });
+    // The admin has another profile: the generated page.
+    await page.goto(shellPath(`/app/o/${collection}/${record}`));
+    await expect(page.getByTestId('field-values')).toBeVisible();
+    await expect(arranged(page)).toHaveCount(0);
+    const context = await browser.newContext();
+    try {
+      const member = await context.newPage();
+      await signIn(member, true);
+      await member.goto(shellPath(`/app/o/${collection}/${record}`));
+      await expect(arranged(member)).toBeVisible();
+      await expect(member.getByText('Acceptance subject').first()).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 });

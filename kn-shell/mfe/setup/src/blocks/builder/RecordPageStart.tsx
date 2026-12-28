@@ -26,7 +26,8 @@ import { COLLECTIONS, VIEWS } from '../../api.ts';
 import { routeOf, text } from '../pages/props.ts';
 import {
   type Area,
-  assignedView,
+  assignmentFor,
+  assignmentsOf,
   DETAIL_PAGE,
   detailPageOf,
   formFromDetail,
@@ -34,6 +35,7 @@ import {
   pageSlotOf,
   recordPageCollection,
   recordPageName,
+  viewOf,
 } from './recordPage.ts';
 import { Omissions, TemplatePicker, templateOptions, useCopy } from './TemplatePicker.tsx';
 import { filledDefinition, type Template, templatesOf, type ViewTemplateFill } from './templates.ts';
@@ -76,7 +78,14 @@ export type RecordPageTarget =
   | { readonly view: string }
   | { readonly create: string; readonly collection: string; readonly displayName: string };
 
-/** Today's lookup (spec p2/35 R16), done before anything is offered: assigned, else its own. */
+/** How many names a collection's own view tries. */
+const VIEW_TRIES = 9;
+
+/**
+ * The lookup done before anything is offered (spec p2/35 R16): the active assignment for everyone,
+ * else the collection's own view. A view one profile already has is not that one: editing it would
+ * change that profile's page (spec p8/38 R13).
+ */
 export async function recordPageTarget(
   api: ApiClient,
   id: string,
@@ -85,13 +94,19 @@ export async function recordPageTarget(
   const collection = await records(api, COLLECTIONS).get(id);
   const attributes = collection.data.attributes;
   const name = attributes.name;
-  const assigned = await assignedView(api, name, AREA, slot);
+  const active = (await assignmentsOf(api, name, { area: AREA, slot })).filter((row) => row.active);
+  const assigned = viewOf(assignmentFor(active, null));
   if (assigned !== null) {
     return { view: assigned };
   }
+  const taken = new Set(active.map(viewOf));
   const base = recordPageName(name, slot);
   // A view of that name that is not this collection's app view of this kind belongs to someone else.
-  for (const candidate of [base, `${base}-2`, `${base}-3`]) {
+  for (let n = 1; n <= VIEW_TRIES; n += 1) {
+    const candidate = n === 1 ? base : recordPageName(name, slot, `-${n}`);
+    if (taken.has(candidate)) {
+      continue;
+    }
     const found = await records(api, VIEWS).list({ filter: { name: { eq: candidate } } });
     const [row] = found.data;
     if (row === undefined) {

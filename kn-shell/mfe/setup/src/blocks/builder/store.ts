@@ -12,7 +12,19 @@ import {
   type ViewDefinition,
 } from '@kn/sdk';
 import { commit, type EditHistory, redo, startHistory, undo } from './model.ts';
-import { assignRecordPage, defaultAssignment, type PageKind, recordPageOf } from './recordPage.ts';
+import {
+  type Assignment,
+  type Audience,
+  assignmentFor,
+  assignmentsOf,
+  assignRecordPage,
+  type PageKind,
+  profileNames,
+  type RecordPage,
+  recordPageOf,
+  viewDisplayNames,
+  viewOf,
+} from './recordPage.ts';
 
 /** A catalog entry, as `GET /api/components` serves it (spec p2/35 C2). */
 export interface Descriptor {
@@ -80,10 +92,32 @@ export const copyText = (
 
 export type Check = 'checking' | 'checked' | 'failed';
 /**
- * A record page's assignment after a publish (R16): `offered` until the author assigns it,
- * `failed` when the assignment was refused (the view stays published and unassigned).
+ * The offer to assign a published record page or form (R16, spec p8/38 R9-R11): `none` while it is
+ * closed, `failed` when at least one choice was refused (the view stays published).
  */
-export type Assigning = 'none' | 'offered' | 'assigning' | 'assigned' | 'failed';
+export type Assigning = 'none' | 'offered' | 'assigning' | 'failed';
+
+/** Where the stored view may be used: the assignments of its slot, collection and area. */
+export interface Usage extends RecordPage {
+  readonly rows: readonly Assignment[];
+  /** The profiles a page can be for; empty when the caller may not read them (spec p8/38 R15). */
+  readonly profiles: readonly string[];
+  /** The display names of the views the rows show, by name. */
+  readonly views: Readonly<Record<string, string>>;
+}
+
+/** A choice the server refused, with its detail (spec p8/38 R10). */
+export interface AssignFailure {
+  readonly profile: Audience;
+  readonly detail: string | null;
+}
+
+/** Whom the published view is shown to: the active rows that name it, everyone first. */
+export const shownTo = (usage: Usage, view: string): readonly Audience[] =>
+  usage.rows
+    .filter((row) => row.active && viewOf(row) === view)
+    .map((row) => row.profile)
+    .sort((a, b) => (a ?? '').localeCompare(b ?? ''));
 export type Panel = 'page' | 'history' | null;
 
 export interface BuilderState {
@@ -118,7 +152,15 @@ export interface BuilderState {
   readonly recordKind: PageKind | null;
   /** That collection's schema, for its fields; null until read, or when it cannot be. */
   readonly schema: CollectionSchema | null;
+  /**
+   * Who sees the published record view (spec p8/38 R11): `null` while there is none to show or it
+   * is being read, `'failed'` when it could not be.
+   */
+  readonly usage: Usage | 'failed' | null;
   readonly assigning: Assigning;
+  /** Whom Assign writes a row for: everyone (`null`), or profiles. */
+  readonly audience: readonly Audience[];
+  readonly assignFailures: readonly AssignFailure[];
 }
 
 export const VALIDATION_DEBOUNCE_MS = 400;
@@ -197,12 +239,17 @@ export class BuilderStore {
     recordCollection: null,
     recordKind: null,
     schema: null,
+    usage: null,
     assigning: 'none',
+    audience: [null],
+    assignFailures: [],
   };
   private readonly listeners = new Set<() => void>();
   private timer: unknown;
   /** The newest validation asked for: an older answer is dropped (R9). */
   private asked = 0;
+  /** The newest usage read asked for: an older answer is dropped. */
+  private usageAsked = 0;
 
   constructor(
     private readonly api: ApiClient,
@@ -282,6 +329,8 @@ export class BuilderStore {
     });
     this.followRecordPage();
     this.validate();
+    this.closeOffer();
+    void this.loadUsage();
   }
 
   /**
@@ -484,10 +533,13 @@ export class BuilderStore {
         saving: false,
         row: { ...rowOf(reply.data.data, reply.etag), definition },
         published: published === true,
-        ...(published === false ? { assigning: 'none' as const } : {}),
       });
+      if (published === false) {
+        this.closeOffer();
+      }
+      await this.loadUsage();
       if (published === true) {
-        await this.offerAssignment();
+        this.offerIfUnused();
       }
     } catch (error) {
       const stale = classifyError(error) === 'stale-write';
@@ -536,42 +588,103 @@ export class BuilderStore {
   }
 
   /**
-   * After a record page's publish (R16): offers to assign it, unless the collection's page for
-   * every profile in the view's area is this view already. A failed read offers it anyway; assigning answers.
+   * Reads who sees the stored view, while it is a published record page or form (spec p8/38 R11).
+   * The stored definition decides, not the draft: it is the one a row would show.
    */
-  private async offerAssignment(): Promise<void> {
-    const { row, recordCollection, recordKind } = this.value;
-    if (row === null || recordCollection === null || recordKind === null) {
+  private async loadUsage(): Promise<void> {
+    this.usageAsked += 1;
+    const ticket = this.usageAsked;
+    const { row } = this.value;
+    const page = row?.published === true ? recordPageOf(row.definition) : null;
+    if (row === null || page === null) {
+      this.set({ usage: null });
       return;
     }
+    let usage: Usage | 'failed';
     try {
-      const existing = await defaultAssignment(this.api, recordCollection, row.area, recordKind.slot);
-      const assigned =
-        existing?.active === true && existing.target?.kind === 'view' && existing.target.ref === row.name;
-      this.set({ assigning: assigned ? 'none' : 'offered' });
+      const [rows, profiles] = await Promise.all([
+        assignmentsOf(this.api, page.collection, { area: row.area, slot: page.kind.slot }),
+        // A caller who may not read profiles is offered everyone only (R15).
+        profileNames(this.api).catch((): readonly string[] => []),
+      ]);
+      const names = rows.map(viewOf).filter((name): name is string => name !== null && name !== row.name);
+      // Only names: without them a choice shows the view's own name.
+      const views = names.length === 0 ? {} : await viewDisplayNames(this.api, names).catch(() => ({}));
+      usage = { ...page, rows, profiles, views };
     } catch {
+      usage = 'failed';
+    }
+    if (ticket === this.usageAsked) {
+      this.set({ usage });
+    }
+  }
+
+  private closeOffer(): void {
+    this.set({ assigning: 'none', audience: [null], assignFailures: [] });
+  }
+
+  /**
+   * After a record view's publish (R16): offers to assign it while nobody sees it. One a profile
+   * already has is not offered to everyone unasked. A failed read offers it anyway; assigning answers.
+   */
+  private offerIfUnused(): void {
+    const { row, usage } = this.value;
+    if (row !== null && usage !== null && (usage === 'failed' || shownTo(usage, row.name).length === 0)) {
       this.set({ assigning: 'offered' });
     }
   }
 
+  /** Opens or closes the offer from the bar, without a publish (spec p8/38 R11). */
+  toggleOffer(): void {
+    const { assigning, usage } = this.value;
+    if (assigning === 'assigning') {
+      return;
+    }
+    if (assigning !== 'none') {
+      this.closeOffer();
+      return;
+    }
+    this.set({ assigning: 'offered' });
+    if (usage === 'failed') {
+      void this.loadUsage();
+    }
+  }
+
+  setAudience(audience: readonly Audience[]): void {
+    this.set({ audience });
+  }
+
   /**
-   * Assigns the published record page to its collection for every profile, in the view's area. The view's write came
-   * first, so a refusal here leaves a published, unassigned view, and says so (R16).
+   * Assigns the published record view for each choice, one after another, in the view's area (spec
+   * p8/38 R9). The view's write came first, so a refusal here leaves it published, and says so
+   * (R16). The finished choices stay; the refused ones stay chosen, so Assign retries only those (R10).
    */
   async assign(): Promise<boolean> {
-    const { row, recordCollection, recordKind, assigning } = this.value;
-    if (row === null || recordCollection === null || recordKind === null || assigning === 'assigning') {
+    const { row, usage, assigning, audience } = this.value;
+    const page = row === null ? null : recordPageOf(row.definition);
+    if (row?.published !== true || page === null || assigning === 'assigning' || audience.length === 0) {
       return false;
     }
-    this.set({ assigning: 'assigning' });
-    try {
-      await assignRecordPage(this.api, recordCollection, row.name, row.area, recordKind.slot);
-      this.set({ assigning: 'assigned' });
+    this.set({ assigning: 'assigning', assignFailures: [] });
+    const failures: AssignFailure[] = [];
+    for (const profile of audience) {
+      const current = usage === null || usage === 'failed' ? null : assignmentFor(usage.rows, profile);
+      if (current?.active === true && viewOf(current) === row.name) {
+        continue;
+      }
+      try {
+        await assignRecordPage(this.api, page.collection, row.name, row.area, page.kind.slot, profile);
+      } catch (error) {
+        failures.push({ profile, detail: refusalDetail(error) });
+      }
+    }
+    await this.loadUsage();
+    if (failures.length === 0) {
+      this.closeOffer();
       return true;
-    } catch {
-      this.set({ assigning: 'failed' });
-      return false;
     }
+    this.set({ assigning: 'failed', assignFailures: failures, audience: failures.map((item) => item.profile) });
+    return false;
   }
 
   /**
@@ -610,5 +723,6 @@ export class BuilderStore {
   dispose(): void {
     this.timers.clearTimeout(this.timer);
     this.asked += 1;
+    this.usageAsked += 1;
   }
 }

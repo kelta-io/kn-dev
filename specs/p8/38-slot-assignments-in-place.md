@@ -1,11 +1,11 @@
 # P8.38 — Slot assignments where the page is edited
 
-> **Status:** ⚪ Draft (2026-12-28). Q1–Q4 decided by Craig, each as
-> recommended (§5).
+> **Status:** 🟡 Built in kn-shell, kn-core and @kn/blocks (2026-12-28); the PR waits for review. Q1–Q4
+> decided by Craig, each as recommended (§5). What the build settled: §9.
 > **Security slice:** it touches a listed path (`ui-routes.json`, §7), so the PR waits for Craig's
 > review (rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-shell/` (the block, the builder, the catalog),
-> `kn-core/` (seeded routes, views and messages), `kn-protocol/` (generated files), `acceptance/`.
+> `kn-sdk-web/` (the reference picker, §9), `kn-core/` (seeded routes, views and messages), `kn-protocol/` (generated files), `acceptance/`.
 > One PR · **Extractor session:** the session that adds this file · **Implementer session:** a
 > different session.
 > **Reference:** none needed. [p2/34](../p2/34-record-pages-slots.md) read today's Kelta; this slice
@@ -60,12 +60,12 @@ the manifest and what members see do not change. Gate suite moved: `ui-runtime` 
 
 | # | Rule |
 |---|---|
-| R9 | The offer after publish gains **For**: Everyone (preselected) or one or more profiles. Assign writes one row per choice, one after another. Each choice names the view it replaces, if any, before the press. |
+| R9 | The offer gains **For**: Everyone (preselected) or one or more profiles. Assign writes one row per choice, one after another. Each choice names the view it replaces, if any, before the press. After a publish the offer opens by itself only while nobody sees the view (§9). |
 | R10 | On a refusal the finished choices stay assigned, the offer lists those that failed with the server's detail, and Assign retries only those. The view stays published (p2/35 R16). |
 | R11 | A published record page or form always shows where it is used in the builder's bar: "Shown to everyone", "Shown to Sales, Support", or "Not used yet", which opens the same offer without a publish. An unpublished view offers nothing: the server refuses it (`slotTargetInactive`). |
 | R12 | **Every lookup is by slot, collection, area and profile**, the key of the server's `slotDuplicate`. An `app` view never changes a `setup` row, or the reverse. An inactive row with the same key is reused and turned on. If several inactive rows match, the first by `name` is. |
-| R13 | "Record page" and "Record form" open the active `app` row for everyone. If only profile rows exist, they start the page for everyone as if none were assigned. A profile's page opens from Pages (R5). |
-| R14 | A new row for everyone keeps today's name (`tenant.record-page.<collection>`, `tenant.record-form.<collection>`). A profile's adds `.<profile>`, a setup row's adds `.setup` before it, each character the name grammar refuses as `-`. If the name is taken by a row with another key, `-2`, `-3` and so on follow. The whole name, suffix included, fits 100 characters. Nothing reads meaning from a name. |
+| R13 | "Record page" and "Record form" open the active `app` row for everyone. If only profile rows exist, they start the page for everyone as if none were assigned, and leave a view that an active profile row uses to that profile. A profile's page opens from Pages (R5). |
+| R14 | A new row for everyone keeps today's name (`tenant.record-page.<collection>`, `tenant.record-form.<collection>`). A profile's adds `.<profile>`, a setup row's adds `.setup` before it, each character the name grammar refuses as `-`. If the name is taken by a row with another key, `-2`, `-3` and so on follow. The profile's part is cut to 40 characters. An added part's row is `tenant.<slot, dots as dashes>.<collection>`. The whole name, suffix included, fits 100 characters. Nothing reads meaning from a name. |
 | R15 | A caller who may not read `profiles` gets Everyone only, with no error. |
 
 ### The old screen
@@ -110,8 +110,8 @@ All decided by Craig on 2026-12-28, each as recommended.
 
 ## 6. Test map
 
-Q4's fix has its unit tests in `recordPage.test.tsx` and `RecordPageStart.test.tsx` (`with rows in the
-two areas`): R12's and C3's unit half, and R14 for areas. No other test is written yet.
+Q4's fix came first, with its unit tests in `recordPage.test.tsx` and `RecordPageStart.test.tsx` (`with
+rows in the two areas`): R12's and C3's unit half, and R14 for areas.
 
 | Rule | Test | Where |
 |---|---|---|
@@ -138,7 +138,7 @@ No hand-written contract changes: no schema, operation, error code or permission
 
 - `kn-shell/catalog/components.json`: `kn.collection-pages` 1.0.0 (`bundle: setup`,
   `surface: authoring`, placement `view`, `authorPermission: CUSTOMIZE_APPLICATION`; props `id`,
-  `viewRoute`), and `kn.field-list-editor` gains the optional `pagesRoute` (a minor version).
+  `viewRoute` and `collectionRoute`), and `kn.field-list-editor` gains the optional `pagesRoute` (a minor version).
 - `kn-core/metadata/system/records/`: `ui-routes.json`, `ui-views.json`, `ui-messages.json`.
 - `kn-protocol`: the generated package files that embed those records.
 
@@ -150,3 +150,26 @@ implementer re-checks the list against the final diff.
 `kn-core/docs/ui-routes.md` (Slot assignments, Seeded views), `kn-shell/CLAUDE.md` (the block and
 the builder), `specs/p2/34` (Admin UI, C1), `specs/p2/35` (R16, C2), `specs/p8/README.md` (row 38),
 `inventory/features.yaml` (a note on both rows), this status line.
+
+## 9. Built
+
+What the build settled where the rules left room:
+
+- **The offer opens by itself only while nobody sees the view** (R9, R11). A new publish of the page
+  Sales already has must not put "Everyone", preselected, one press away. The bar's button opens the
+  offer at any time.
+- **The form also has "Where"** (`area`, R7), and offers views of `setup` only for a `setup` row, as the
+  server's `slotSetupCode` rule asks.
+- **Adding a page for someone who has one changes that row** (R12) and says which view it replaces
+  before the press, as the builder does.
+- **Within a page group, `setup` rows follow the `app` rows** and, for one audience, an inactive row
+  follows the active one (R4).
+- **A module's or a connected app's own profile is not offered**: it holds no person.
+- Making a page for one profile while everyone has one takes a new view from **Views**, then Assign:
+  "Record page" opens the page everyone has (R13).
+- **Pages has a link back to the collection** (`collectionRoute`): a setup screen's path shows only
+  Setup, so nothing else led back.
+- **R6 needed a fix in `@kn/blocks`.** `JsonSchemaForm`'s `x-kn-ref` picker put its query in the path,
+  which the client refuses, so it never offered a row: a toolbar button's required route could not be
+  chosen, here or in the builder's inspector. It now reads every row
+  (`JsonSchemaForm.test.tsx › x-kn-ref finds any row by its natural key`).

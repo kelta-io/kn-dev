@@ -7,7 +7,7 @@ import { type ApiHandler, apiError, jsonApi, list } from '../../../../../src/tes
 import { renderBlock } from '../../testing.tsx';
 import { Canvas } from './Canvas.tsx';
 import { Palette } from './Palette.tsx';
-import { placedFields, recordPageCollection, recordPageName } from './recordPage.ts';
+import { assignmentName, placedFields, recordPageCollection, recordPageName } from './recordPage.ts';
 import type { Descriptor } from './store.ts';
 import { ViewBuilder } from './ViewBuilder.tsx';
 
@@ -161,6 +161,32 @@ describe('record page model', () => {
     const long = recordPageName('x'.repeat(120), 'detail.page', '.setup-2');
     expect(long).toHaveLength(100);
     expect(long.endsWith('x.setup-2')).toBe(true);
+  });
+
+  // Spec p8/38 R14.
+  it('names are unique and within the grammar', () => {
+    const GRAMMAR = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+    const collections = ['orders', 'acc_ab12_cd', '9lives', '__', 'x'.repeat(120)];
+    const profiles = [null, 'Sales', 'Sales & Support (EU)', '42', 'P'.repeat(120)];
+    for (const slot of ['detail.page', 'form.page', 'detail.tab', 'list.toolbar']) {
+      for (const collection of collections) {
+        const names = (['app', 'setup'] as const).flatMap((area) =>
+          profiles.flatMap((profile) => [1, 2, 99].map((n) => assignmentName({ collection, area, slot, profile }, n))),
+        );
+        for (const name of names) {
+          expect(name).toMatch(GRAMMAR);
+          expect(name.length).toBeLessThanOrEqual(100);
+        }
+        expect(new Set(names).size).toBe(names.length);
+      }
+    }
+    const key = { collection: 'orders', area: 'app', slot: 'detail.page', profile: null } as const;
+    expect(assignmentName(key)).toBe('tenant.record-page.orders');
+    expect(assignmentName({ ...key, profile: 'Sales' })).toBe('tenant.record-page.orders.sales');
+    expect(assignmentName({ ...key, area: 'setup', profile: 'Sales' }, 2)).toBe(
+      'tenant.record-page.orders.setup.sales-2',
+    );
+    expect(assignmentName({ ...key, slot: 'detail.tab' })).toBe('tenant.detail-tab.orders');
   });
 });
 
@@ -456,6 +482,117 @@ describe('the builder on a record page', () => {
           attributes: expect.objectContaining({ name: 'tenant.record-page.orders-2', area: 'app' }),
         },
       ]);
+    });
+  });
+
+  // Spec p8/38 R9-R11, R15: an assignment is for everyone or for chosen profiles, at any time.
+  describe('for chosen profiles', () => {
+    const PATH = '/api/ui-slot-assignments';
+    const PROFILES =
+      (names: readonly string[]): ApiHandler =>
+      () =>
+        list(
+          names.map((name) => ({ type: 'profiles', id: `p-${name}`, attributes: { name } })),
+          '/api/profiles',
+        );
+    const PUBLISHED: Record<string, ApiHandler> = {
+      'GET /api/ui-views': () => list([row(true)], '/api/ui-views'),
+      'GET /api/ui-views/v1': () => jsonApi(200, { data: row(true) }, { ETag: '"1"' }),
+    };
+    /** The assignments API, keeping what is posted and refusing the profiles `refused` answers. */
+    const kept = (refused: (profile: unknown) => boolean = () => false): Record<string, ApiHandler> => {
+      const rows: { type: string; id: string; attributes: Record<string, unknown> }[] = [];
+      return {
+        [`GET ${PATH}`]: (request) => {
+          const name = request.query.get('filter[name][eq]');
+          return list(
+            rows.filter((item) => name === null || item.attributes.name === name),
+            PATH,
+          );
+        },
+        [`POST ${PATH}`]: (request) => {
+          const attributes = attributesOf(request) as Record<string, unknown>;
+          if (refused(attributes.profile)) {
+            return apiError(422, 'VALIDATION_FAILED', 'Support may not see this view', '/data/attributes/target');
+          }
+          rows.push({ type: 'ui-slot-assignments', id: `a${rows.length}`, attributes });
+          return jsonApi(201, { data: rows.at(-1) });
+        },
+      };
+    };
+
+    it('an unassigned published page can be assigned without a publish', async () => {
+      const { user, requests } = renderBuilder({
+        ...PUBLISHED,
+        ...kept(),
+        'GET /api/profiles': PROFILES(['Sales', 'Support']),
+      });
+      const usage = await screen.findByTestId('builder-usage');
+      expect(usage).toHaveTextContent('Not used yet');
+      expect(screen.queryByTestId('builder-assign')).toBeNull();
+      await user.click(usage);
+      await user.click(await screen.findByTestId('builder-assign-profiles'));
+      expect(screen.getByRole('button', { name: 'Assign' })).toBeDisabled();
+      await user.click(screen.getByRole('checkbox', { name: 'Sales' }));
+      await user.click(screen.getByRole('button', { name: 'Assign' }));
+      await waitFor(() => expect(screen.getByTestId('builder-usage')).toHaveTextContent('Shown to Sales'));
+      expect(screen.queryByTestId('builder-assign')).toBeNull();
+      const writes = requests.filter((request) => request.method !== 'GET' && request.path.startsWith('/api/ui-'));
+      const assigned = writes.filter((request) => !request.path.endsWith('validations'));
+      expect(assigned.map((request) => `${request.method} ${request.path}`)).toEqual([`POST ${PATH}`]);
+      expect(attributesOf(assigned[0])).toEqual({
+        name: 'tenant.record-page.orders.sales',
+        slot: 'detail.page',
+        area: 'app',
+        collection: 'orders',
+        profile: 'Sales',
+        target: { kind: 'view', ref: 'tenant.record-page.orders' },
+        active: true,
+      });
+    });
+
+    it('retries only the refused choices', async () => {
+      let refuse = true;
+      const { user, requests } = renderBuilder({
+        ...PUBLISHED,
+        ...kept((profile) => refuse && profile === 'Support'),
+        'GET /api/profiles': PROFILES(['Sales', 'Support']),
+      });
+      await user.click(await screen.findByTestId('builder-usage'));
+      await user.click(await screen.findByTestId('builder-assign-profiles'));
+      await user.click(screen.getByRole('checkbox', { name: 'Sales' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Support' }));
+      await user.click(screen.getByRole('button', { name: 'Assign' }));
+      const failures = await screen.findByTestId('builder-assign-failures');
+      expect(
+        within(failures)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Support: Support may not see this view']);
+      expect(screen.getByRole('checkbox', { name: /^Sales/ })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: /^Support/ })).toBeChecked();
+      refuse = false;
+      await user.click(screen.getByRole('button', { name: 'Assign' }));
+      await waitFor(() => expect(screen.getByTestId('builder-usage')).toHaveTextContent('Shown to Sales, Support'));
+      const posted = requests.filter((request) => request.method === 'POST' && request.path === PATH);
+      expect(posted.map((request) => (attributesOf(request) as { profile?: string }).profile)).toEqual([
+        'Sales',
+        'Support',
+        'Support',
+      ]);
+    });
+
+    it('no profile access leaves everyone', async () => {
+      const { user } = renderBuilder({
+        ...PUBLISHED,
+        ...kept(),
+        'GET /api/profiles': () => apiError(403, 'FORBIDDEN'),
+      });
+      await user.click(await screen.findByTestId('builder-usage'));
+      expect(await screen.findByTestId('builder-assign-everyone')).toBeChecked();
+      expect(screen.queryByTestId('builder-assign-profiles')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Assign' }));
+      await waitFor(() => expect(screen.getByTestId('builder-usage')).toHaveTextContent('Shown to everyone'));
     });
   });
 
