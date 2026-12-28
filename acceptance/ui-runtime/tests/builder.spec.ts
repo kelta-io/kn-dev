@@ -245,6 +245,25 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     owned.add('ui-slot-assignments', row.id);
   });
 
+  test('the stage draws the previewed record on a first visit', async ({ page, request }) => {
+    const { collectionId } = await makeRecord(request, owned);
+    await signIn(page);
+    await page.goto(shellPath(`/collections/${collectionId}`));
+    await page.getByRole('link', { name: 'Record page' }).click();
+    await expect(page.getByTestId('template-builtin')).toBeChecked();
+    const created = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/api/ui-views'));
+    // The record list answers after the page's draft and copy, as on a slow network.
+    await page.route(url => /\/api\/[^/]+$/.test(url.pathname) && url.searchParams.get('page[size]') === '25', async route => {
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Create record page' }).click();
+    owned.add('ui-views', ((await (await created).json()) as { data: { id: string } }).data.id);
+    const stage = page.getByTestId('builder-stage');
+    await expect(stage.getByTestId('view-node-record')).toContainText('Acceptance subject');
+    await expect(stage.getByTestId('view-node-record-error')).toHaveCount(0);
+  });
+
   test('history restores as a new version', async ({ page, request }) => {
     const view = await makeView(request, owned, definition([heading('Original')]));
     expect((await update(request, 'ui-views', view.id, { definition: definition([heading('Changed')]) })).status).toBe(200);

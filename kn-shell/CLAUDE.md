@@ -362,6 +362,8 @@ two intersect.
   which opens the view again after the interval; a 404 after the view was open shows not-found.
 - The builder's preview (`mfe/setup` `Preview.tsx`) opens a `{definition}` target with
   `preview: true`; a preview's `navigate`, `submitForm` or `invoke` is an `inert` effect.
+  `CoreView` reads its target once, on mount: the preview's `key` holds the draft's revision and the
+  route values, and a record page waits for its record's choice before it opens.
 - The shell's route pages (`src/pages/blocks.tsx`: detail and form; the list is the core's, p8/34, and `HierarchyPage.tsx`) still
   mount the standalone `@kn/blocks` blocks, outside the core (spec p2/46 → What PR 3 recorded),
   except the record page with no `detail.page` view: it opens the core's `recordPage` target

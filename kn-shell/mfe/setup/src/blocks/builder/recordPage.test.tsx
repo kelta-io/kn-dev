@@ -2,7 +2,7 @@
 // to preview, and the assignment offered after publish, written after the view.
 import type { ViewDefinition } from '@kn/sdk';
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiHandler, apiError, jsonApi, list } from '../../../../../src/testing/shell.tsx';
 import { renderBlock } from '../../testing.tsx';
 import { Canvas } from './Canvas.tsx';
@@ -228,6 +228,57 @@ describe('the builder on a record page', () => {
       const key = Object.keys(sessionStorage).find((name) => name.startsWith('kelta_builder_samples:'));
       expect(key).toBeDefined();
       expect(JSON.parse(sessionStorage.getItem(key ?? '') ?? '{}')).toMatchObject({ record: 'o1' });
+    });
+  });
+
+  // Spec p2/35 R16, R26: the stage draws the record the author previews, however late the choices come.
+  describe('the previewed record', () => {
+    const ORDERS = [
+      { type: 'orders', id: 'o1', attributes: { subject: 'First' } },
+      { type: 'orders', id: 'o2', attributes: { subject: 'Second' } },
+    ];
+    const reads = (choices: ApiHandler): Record<string, ApiHandler> => ({
+      'GET /api/orders': choices,
+      'GET /api/orders/o1': () => jsonApi(200, { data: ORDERS[0] }, { ETag: '"1"' }),
+      'GET /api/orders/o2': () => jsonApi(200, { data: ORDERS[1] }, { ETag: '"1"' }),
+    });
+    beforeEach(() => sessionStorage.clear());
+
+    it('waits for the first record on a first visit, then draws it', async () => {
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const { requests } = renderBuilder(
+        reads(async () => {
+          await answered;
+          return list(ORDERS, '/api/orders');
+        }),
+      );
+      const stage = await screen.findByTestId('builder-stage');
+      await waitFor(() => expect(requests.some((request) => request.path.endsWith('/api/orders'))).toBe(true));
+      // Long enough for a page opened with no record to fail.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(within(stage).queryByTestId('view-node-record-error')).toBeNull();
+      answer();
+      expect(await within(stage).findByRole('heading', { name: 'First' })).toBeVisible();
+      expect(within(stage).queryByTestId('view-node-record-error')).toBeNull();
+    });
+
+    it('draws the record the author picks', async () => {
+      const { user } = renderBuilder(reads(() => list(ORDERS, '/api/orders')));
+      const stage = await screen.findByTestId('builder-stage');
+      await within(stage).findByRole('heading', { name: 'First' });
+      await user.selectOptions(within(stage).getByRole('combobox', { name: 'Record to show' }), 'o2');
+      expect(await within(stage).findByRole('heading', { name: 'Second' })).toBeVisible();
+      expect(within(stage).queryByRole('heading', { name: 'First' })).toBeNull();
+    });
+
+    it('says there is no record to show, and shows no error', async () => {
+      renderBuilder(reads(() => list([], '/api/orders')));
+      const stage = await screen.findByTestId('builder-stage');
+      expect(await within(stage).findByText('There is no record to show')).toBeVisible();
+      expect(within(stage).queryByTestId('view-node-record-error')).toBeNull();
     });
   });
 
