@@ -11,11 +11,12 @@ import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { useWorkspace } from '@kn/shell-api';
 import { ViewBlocks } from '@kn/shell-api/setup';
-import { cn, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
+import { cn, EmptyState, Input, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { locate } from './model.ts';
+import { DETAIL_PAGE } from './recordPage.ts';
 import { StageOverlay } from './StageOverlay.tsx';
 import type { MessageCatalog } from './store.ts';
 
@@ -163,6 +164,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
   const workspace = useWorkspace();
   const [width, setWidth] = useState<Width>('desktop');
   const collection = useBuilder((state) => state.recordCollection);
+  const recordSlot = useBuilder((state) => state.recordKind?.slot);
   const definition = useBuilder((state) => state.history.present);
   const row = useBuilder((state) => state.row);
   const viewName = row?.name ?? '';
@@ -220,6 +222,13 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
     return <Skeleton />;
   }
   const area = row.area === 'setup' ? 'setup' : 'app';
+  const routeValues = given(samples, collection === null ? '' : record);
+  // A record page opens once its record is chosen: opened before that, it has no id to read. With no
+  // record to choose, a page that is only its record says so; one that holds more still draws, and
+  // so does a form, which adds a record when it has no id.
+  const unchosen = collection !== null && record === '';
+  const waiting = unchosen && !choices.isError && choices.data?.length !== 0;
+  const noRecord = unchosen && !waiting && recordSlot === DETAIL_PAGE && definition.nodes.length === 1;
   return (
     <section
       data-testid="builder-stage"
@@ -249,7 +258,9 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
             />
           </label>
         ))}
-        {collection === null ? null : <RecordChoice choices={choices.data} value={record} onChange={setRecord} />}
+        {collection === null || noRecord ? null : (
+          <RecordChoice choices={choices.data} value={record} onChange={setRecord} />
+        )}
       </div>
       <div
         ref={surface}
@@ -272,23 +283,30 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
       >
         {/* The shell resolves the draft's module keys and module record actions, as on the page
             (kn-dev spec p4/08 C10). */}
-        <ViewBlocks area={area}>
-          {(registry) => (
-            <CoreView
-              key={revision.current.count}
-              target={{
-                definition: definition as unknown as Readonly<Record<string, unknown>>,
-                name: row.name,
-                area,
-                params: given(samples, collection === null ? '' : record),
-                messages,
-              }}
-              options={{ area, preview: true, page: true }}
-              registry={registry}
-              onInert={onInert}
-            />
-          )}
-        </ViewBlocks>
+        {waiting ? (
+          <Skeleton className="h-48 w-full" />
+        ) : noRecord ? (
+          <EmptyState title={t('core.builder.previewNoRecord')} />
+        ) : (
+          <ViewBlocks area={area}>
+            {(registry) => (
+              <CoreView
+                // The session reads its target once, so new route values open a new one too.
+                key={`${revision.current.count}:${JSON.stringify(routeValues)}`}
+                target={{
+                  definition: definition as unknown as Readonly<Record<string, unknown>>,
+                  name: row.name,
+                  area,
+                  params: routeValues,
+                  messages,
+                }}
+                options={{ area, preview: true, page: true }}
+                registry={registry}
+                onInert={onInert}
+              />
+            )}
+          </ViewBlocks>
+        )}
         {designing && <StageOverlay surface={surface} />}
       </div>
     </section>
