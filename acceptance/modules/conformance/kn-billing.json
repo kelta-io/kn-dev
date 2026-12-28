@@ -1,7 +1,7 @@
 {
   "target": "kn-billing",
-  "moduleVersion": "0.6.0",
-  "description": "kn-billing (spec p4/12, p4/13, p6/16). Outcomes from the successful 0.6.0 main conformance report (run 51865944313, kit 0.47.0); the in-tree gate kit also declares seven connector checks, which skip because the module declares no connector.",
+  "moduleVersion": "0.6.2",
+  "description": "kn-billing (spec p4/12, p4/13, p6/16). Outcomes from the successful 0.6.2 main conformance report (run 52205622150, kit 0.48.1) for the commit tagged v0.6.2.",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
@@ -62,12 +62,12 @@
     "route.raw-body": "passed",
     "route.ui-claim": "passed",
     "route.acts-for": "passed",
-    "route.answer-media": "passed",
-    "route.sse-stream": "skipped",
-    "route.ws-handshake": "skipped",
     "route.principal-token": "passed",
     "route.principal-token-binding": "passed",
     "route.principal-token-undeclared": "passed",
+    "route.answer-media": "passed",
+    "route.sse-stream": "skipped",
+    "route.ws-handshake": "skipped",
     "token.only-to-the-api": "passed",
     "lifecycle.uninstalled-forgets": "passed"
   },
@@ -77,14 +77,14 @@
     "action.idempotent": "the version has no action",
     "action.async-202-only-with-task": "the version has no async action",
     "action.async-completes": "the version has no async action",
+    "connector.envelope-validated": "the version provides no connector port",
+    "connector.idempotent-replay": "the version provides no connector port",
+    "connector.key-conflict": "the version provides no connector port",
+    "connector.error-names": "the version provides no connector port",
+    "connector.timeout-inside": "the version provides no connector port",
+    "connector.no-canary": "the version provides no connector port",
+    "connector.inbound-fields": "the version provides no connector port",
     "route.sse-stream": "the version has no sse route",
-    "route.ws-handshake": "the version has no ws route",
-    "connector.envelope-validated": "the version provides no connector",
-    "connector.idempotent-replay": "the version provides no connector",
-    "connector.key-conflict": "the version provides no connector",
-    "connector.error-names": "the version provides no connector",
-    "connector.timeout-inside": "the version provides no connector",
-    "connector.no-canary": "the version provides no connector",
-    "connector.inbound-fields": "the version provides no connector"
+    "route.ws-handshake": "the version has no ws route"
   }
 }
