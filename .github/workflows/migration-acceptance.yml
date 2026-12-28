@@ -13,7 +13,7 @@ jobs:
   migration-source-contract:
     name: migration source contract
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       # Only the source converter is compiled locally.
       CARGO_INCREMENTAL: "0"
@@ -54,8 +54,8 @@ jobs:
       - uses: ./.github/actions/rust-setup
         timeout-minutes: 10
       - name: Build the migration converter
-        timeout-minutes: 10
-        run: cargo build --locked -p kn-migrate-from-kelta
+        timeout-minutes: 20
+        run: cargo build --locked -p kn-migrate-from-kelta --features configured-target
       - name: Execute synthetic source-contract acceptance
         timeout-minutes: 5
         env:
@@ -68,8 +68,8 @@ jobs:
           docker pull "$KN_MIGRATION_FIXTURE_POSTGRES_IMAGE"
           npm ci --no-audit --no-fund
           npm test
-      - name: Execute synthetic artifact-to-target rehearsal
-        timeout-minutes: 10
+      - name: Execute synthetic target rehearsals and the data-only import
+        timeout-minutes: 25
         env:
           KN_MIGRATION_REFERENCE_REPO: ${{ github.workspace }}/.reference/kelta
           KN_MIGRATION_CONVERTER: ${{ github.workspace }}/target/debug/kn-migrate-from-kelta
@@ -82,3 +82,4 @@ jobs:
           eval "$(scripts/test-db.sh up)"
           npm run target:rehearsal --prefix acceptance/migration
           npm run target:identity-rehearsal --prefix acceptance/migration
+          npm run test:data --prefix acceptance/migration

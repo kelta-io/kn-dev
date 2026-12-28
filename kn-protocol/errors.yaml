@@ -287,6 +287,12 @@ codes:
     detail: "Tenant status cannot change from '<from>' to '<to>'"
     since: p1/06
     description: "A tenant PATCH asks for a status transition the tenant lifecycle does not allow, or changes a `DECOMMISSIONED` tenant in any way (spec p1/06 C4). (kn-dev spec p9/12 R28, R37, R57) Also an `org-node-offboardings` `PATCH` whose transition the offboarding's state machine does not allow from its current status (a cancel once the purge has started, a confirm from any status but `EXPORTED`), a lost compare-and-set race, and `DELETE …/export` before the purge."
+  - code: IMPORT_IN_PROGRESS
+    status: 409
+    title: Conflict
+    detail: "A data import into this tenant has not been verified"
+    since: p7/03
+    description: A tenant PATCH asks for `SUSPENDED` to `ACTIVE` while an operator's data-only import has claimed the tenant and not passed `verify` (kn-dev spec p7/03 R20). An abandoned import keeps the refusal for good; the tenant can then only be decommissioned (R21).
   - code: LAST_PLATFORM_ADMIN
     status: 409
     title: Conflict

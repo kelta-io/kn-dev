@@ -464,6 +464,45 @@ pub fn hooks_with_authorization(
     builder.build(&|name| is_bindable(registry, name))
 }
 
+/// What an operator command writes through (`ui reset`, the tenant migration of kn-dev spec p7).
+pub struct Operator {
+    /// Core's pipeline and hooks, over settings read from the database.
+    pub pipeline: core_metadata::Pipeline,
+    /// The tenant provisioner on the same pipeline.
+    pub provisioner: core_tenancy::Provisioner,
+    /// The outbox the command's transactions commit into.
+    pub emitter: core_outbox::Emitter,
+}
+
+/// Builds [`Operator`] on `db`.
+///
+/// # Errors
+/// A database or wiring failure.
+pub async fn operator(db: &kn_db::Db) -> Result<Operator, kn_service::BoxError> {
+    let registry = Arc::new(registry().map_err(|problems| problems.join("; "))?);
+    let tenants = core_tenancy::TenantRegistry::new(db.clone());
+    let settings = crate::settings::over(db, &tenants);
+    settings.load().await?;
+    let outbox = kn_outbox::Outbox::connect(db).await?;
+    let audit = crate::audit::outbox();
+    audit.load(db).await?;
+    let emitter = core_outbox::Emitter::new(outbox, || None).with_audit(crate::audit::queue(audit));
+    let grants = core_authz::grant::Grants::new(db.clone(), tenants, emitter.clone());
+    let hooks = hooks(&registry, &settings, &grants).map_err(|problems| problems.join("; "))?;
+    let pipeline = core_metadata::Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+    let provisioner = core_tenancy::Provisioner::new(
+        pipeline.clone(),
+        core_metadata::loader::Loader::new(registry, emitter.clone()),
+        settings,
+        Arc::new(crate::tenancy::CoreSegments::new(None)),
+    );
+    Ok(Operator {
+        pipeline,
+        provisioner,
+        emitter,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

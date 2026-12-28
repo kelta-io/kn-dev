@@ -352,6 +352,22 @@ async fn parent_of(pipeline: &Pipeline, tx: &mut Tx<'_, '_>, name: &str) -> Resu
 }
 
 impl Pipeline {
+    /// Recomputes every rollup field of `parent` on every row (kn-dev spec p7/03 R13): an import
+    /// leaves rollups alone while it writes, and this runs once after its last batch. One statement
+    /// per field, no event, `updatedAt` untouched. Answers how many fields it rebuilt.
+    pub async fn rebuild_rollups(&self, tx: &mut Tx<'_, '_>, parent: &Collection) -> Result<usize, WriteError> {
+        let mut rebuilt = 0;
+        for field in &parent.fields {
+            let Some(spec) = &field.spec.rollup else { continue };
+            let child = parent_of(self, tx, &spec.child_collection)
+                .await?
+                .ok_or_else(|| WriteError::Internal(format!("rollup {} names no collection", field.name())))?;
+            backfill(tx, parent, &child, field, spec).await?;
+            rebuilt += 1;
+        }
+        Ok(rebuilt)
+    }
+
     /// Stage 10c, and the cascade's one recompute of its surviving parents: `parents` of `child`,
     /// locked in order, aggregated, and written where a value changed, one `record.updated` each.
     pub async fn maintain_rollups(

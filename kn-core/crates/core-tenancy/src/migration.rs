@@ -2,6 +2,8 @@
 //! a tenant-bound transaction for the typed mapping stage. Compiled only for rehearsal tests;
 //! there is no public API or ordinary service command that can reach these operations.
 
+/// Data-only import into a configured, suspended tenant (kn-dev spec p7/03).
+pub mod configured;
 /// Isolated synthetic identity-stage mapper and independent reconciliation.
 pub mod identity;
 /// Isolated password-policy mapper and reconciliation.
@@ -48,6 +50,18 @@ pub enum MigrationError {
     /// Deletion or compensation of committed target state requires its own verified runbook.
     #[error("migration rollback is not implemented")]
     RollbackBlocked,
+    /// A rule of the data-only import refused (kn-dev spec p7/03): the report's code.
+    #[error("{0}")]
+    Refused(&'static str),
+    /// The pipeline refused one row of an import batch: its place in the batch and, for a field
+    /// check, the constraint's code. Never a value.
+    #[error("an imported row was refused")]
+    Row {
+        /// The row's place in the batch.
+        index: usize,
+        /// The constraint's code.
+        constraint: Option<String>,
+    },
     /// The normal provisioning path refused.
     #[error(transparent)]
     Provision(#[from] ProvisionError),

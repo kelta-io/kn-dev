@@ -13,14 +13,12 @@
 //!   problem.
 
 use std::io::Write;
-use std::sync::Arc;
 
 use clap::Subcommand;
+use core_metadata::FieldError;
 use core_metadata::config::ConfigTypes;
 use core_metadata::reset::{self, Outcome, ResetError, Scope};
 use core_metadata::store::{Record, Tx};
-use core_metadata::{FieldError, Pipeline};
-use core_outbox::Emitter;
 use kn_db::{Db, DbOptions, TenantId};
 use kn_service::BoxError;
 use serde_json::{Value, json};
@@ -159,21 +157,6 @@ fn print(out: &mut dyn Write, line: &Value) -> std::io::Result<()> {
     writeln!(out, "{line}")
 }
 
-/// The pipeline `ui reset` writes through: core's hooks over settings read from the database, and
-/// an outbox the transaction commits into.
-async fn pipeline(db: &Db) -> Result<Pipeline, BoxError> {
-    let registry = crate::wiring::registry().map_err(|problems| problems.join("; "))?;
-    let registry = Arc::new(registry);
-    let tenants = core_tenancy::TenantRegistry::new(db.clone());
-    let settings = crate::settings::over(db, &tenants);
-    settings.load().await?;
-    let outbox = kn_outbox::Outbox::connect(db).await?;
-    let emitter = Emitter::new(outbox, || None);
-    let grants = core_authz::grant::Grants::new(db.clone(), tenants, emitter.clone());
-    let hooks = crate::wiring::hooks(&registry, &settings, &grants).map_err(|problems| problems.join("; "))?;
-    Ok(Pipeline::new(registry, Arc::new(hooks), emitter))
-}
-
 /// Runs `command` on `db`, writing the report to `out`. `Ok(true)` when the reset was done (or,
 /// with `--dry-run`, would be), `Ok(false)` when it was refused.
 ///
@@ -181,7 +164,7 @@ async fn pipeline(db: &Db) -> Result<Pipeline, BoxError> {
 /// A database or wiring failure.
 pub async fn run(db: &Db, command: &UiCommand, out: &mut dyn Write) -> Result<bool, BoxError> {
     let (slug, scope, dry_run) = command.scope();
-    let pipeline = pipeline(db).await?;
+    let pipeline = crate::wiring::operator(db).await?.pipeline;
     let tenant = reset::tenant_by_slug(db, slug).await?;
     let Some(tenant) = tenant else {
         print(out, &json!({"kind": "error", "step": STEP, "code": "TENANT_NOT_FOUND"}))?;

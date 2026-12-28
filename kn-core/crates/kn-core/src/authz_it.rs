@@ -3459,6 +3459,7 @@ mod config_git;
 mod config_items;
 mod config_order;
 mod config_plan;
+mod data_import;
 mod data_snapshots;
 mod defined_fields;
 mod definition_reads;

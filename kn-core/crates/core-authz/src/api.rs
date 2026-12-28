@@ -2054,7 +2054,9 @@ async fn update_tenant(
         .bind(0x6b6e_5f61_646d_696e_i64)
         .fetch_optional(prepared.conn())
         .await?;
-    let current_status: String = sqlx::query_scalar("SELECT status FROM tenant WHERE id=$1")
+    // Locked as the write below locks it, so an import batch (kn-dev spec p7/03 R2) and a status
+    // change wait for each other.
+    let current_status: String = sqlx::query_scalar("SELECT status FROM tenant WHERE id=$1 FOR NO KEY UPDATE")
         .bind(uuid)
         .fetch_one(prepared.conn())
         .await?;
@@ -2063,6 +2065,13 @@ async fn update_tenant(
             .parse()
             .map_err(|_| ApiError::busy(&"tenant status unavailable"))?;
         check_transition(from, to).map_err(|e| invalid_transition(e.to_string()))?;
+        if to == TenantStatus::Active && core_tenancy::import_open(prepared.platform(), tenant).await? {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                core_tenancy::IMPORT_IN_PROGRESS,
+                "A data import into this tenant has not been verified",
+            ));
+        }
     }
     if target.is_some_and(|to| current_status == "ACTIVE" && to != TenantStatus::Active) {
         let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))))").bind(uuid).fetch_one(prepared.conn()).await?;

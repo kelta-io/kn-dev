@@ -294,6 +294,11 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
         "core-tenancy:legacy-migration-identity",
         "P7.01: isolated synthetic identity stage scoped to the frozen PROVISIONING tenant",
     ),
+    (
+        "core-tenancy:legacy-migration-import",
+        "P7.03: the data-only import into one suspended tenant: an operator command with no caller, its \
+         status re-read under the tenant row's lock in every transaction",
+    ),
     ("core-api:formula_checks", ROUTE),
     ("core-api:records", GATE),
     ("core-authz:api", ENTRY),

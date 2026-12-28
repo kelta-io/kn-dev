@@ -3,6 +3,7 @@
 //! `PROVISIONING → ACTIVE` is the converter's alone (Phase 7), so no API transition leaves
 //! `PROVISIONING`.
 
+use kn_db::{PlatformTx, TenantId};
 use kn_service::TenantStatus;
 
 /// The error code of a refused transition.
@@ -34,6 +35,22 @@ pub fn check_transition(from: TenantStatus, to: TenantStatus) -> Result<(), Inva
     } else {
         Err(InvalidTransition { from, to })
     }
+}
+
+/// The error code of a reactivation that a data-only import still blocks (kn-dev spec p7/03 R20).
+pub const IMPORT_IN_PROGRESS: &str = "IMPORT_IN_PROGRESS";
+
+/// Whether a data-only import has claimed `tenant` and was not verified (kn-dev spec p7/03 R20,
+/// R21): such a tenant can only be decommissioned. The caller holds the tenant row's lock, which
+/// the import's claim takes too, so no import can start behind this answer.
+pub async fn import_open(tx: &mut PlatformTx<'_>, tenant: TenantId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM legacy_migration_run \
+         WHERE tenant_id = $1 AND target_kind = 'configured' AND stage <> 'VERIFIED')",
+    )
+    .bind(tenant.as_uuid())
+    .fetch_one(tx.conn())
+    .await
 }
 
 /// Whether any write may change a tenant with `status` (a `DECOMMISSIONED` tenant takes none).

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/source-contract.spec.mjs",
+    "test:data": "node --test --test-concurrency=1 tests/data-import.spec.mjs",
     "fixture:self-check": "node support/fixture-self-check.mjs",
     "target:rehearsal": "node support/target-rehearsal.mjs",
     "target:identity-rehearsal": "node support/identity-target-rehearsal.mjs"

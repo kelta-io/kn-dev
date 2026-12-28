@@ -18,7 +18,7 @@ use crate::report::{ArtifactEvidence, Blocker, SourceEvidence};
 use envelope::{Reader, Writer};
 
 const MAX_ROWS: u64 = 10_000;
-const KIND: &str = "synthetic-partial-v4";
+const KIND: &str = "synthetic-partial-v5";
 pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "tenant",
     "profile",
@@ -38,6 +38,44 @@ pub(crate) const PUBLIC_DATASETS: &[&str] = &[
     "user_api_token",
     "password_policy",
 ];
+
+/// The datasets a data-only import always reads (spec p7/03 R15): identity through the identity
+/// mapper. No
+/// grant, group or share leaves the source, so nothing like `MANAGE_TENANTS` can be carried over (R16).
+pub(crate) const CONFIGURED_DATASETS: &[&str] = &[
+    "tenant",
+    "profile",
+    "platform_user",
+    "user_credential",
+    "password_history",
+    "user_api_token",
+];
+
+/// What a configured export adds to the header: the mapping it was made for and the source's
+/// census of every table, imported or not.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Configured {
+    pub(crate) mapping_digest: String,
+    pub(crate) tables: Vec<SourceTable>,
+}
+
+/// One source table, empty or not: a mapping may name no table that is not here.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SourceTable {
+    /// The mapping's key: `collection:<name>` or `public.<table>`.
+    pub(crate) key: String,
+    /// The report's name, which holds no tenant name.
+    pub(crate) label: String,
+    pub(crate) rows: u64,
+    /// Rows with a value in a column that never leaves the source (R17).
+    pub(crate) protected_rows: u64,
+    /// Whether the rows are in this artifact as an import.
+    pub(crate) exported: bool,
+    /// The SQL types of an exported table's columns, and of the users'.
+    pub(crate) columns: BTreeMap<String, String>,
+}
 
 #[derive(Deserialize)]
 struct SourceUserProfile<'a> {
@@ -61,6 +99,9 @@ struct Header {
     tenant_id: String,
     expected_counts: BTreeMap<String, u64>,
     physical_collections: BTreeMap<String, String>,
+    /// Present only when the target is a configured tenant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    configured: Option<Configured>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,11 +161,18 @@ struct Accounting {
     digest: Sha256,
     dataset_digests: BTreeMap<String, Sha256>,
     rows: u64,
+    /// [`MAX_ROWS`] for the bounded synthetic artifact, none for a configured target (C4).
+    limit: u64,
+}
+
+fn limit(configured: bool) -> u64 {
+    if configured { u64::MAX } else { MAX_ROWS }
 }
 
 impl Accounting {
-    fn new(expected: &BTreeMap<String, u64>) -> Self {
+    fn new(expected: &BTreeMap<String, u64>, limit: u64) -> Self {
         Self {
+            limit,
             counts: expected.keys().map(|name| (name.clone(), 0)).collect(),
             identities: BTreeSet::new(),
             target_ids: BTreeSet::new(),
@@ -145,7 +193,7 @@ impl Accounting {
         let Some(count) = self.counts.get_mut(&record.dataset) else {
             return Err(Blocker::new(code));
         };
-        if self.rows >= MAX_ROWS
+        if self.rows >= self.limit
             || record.legacy_id.is_empty()
             || record.target_id.get_version_num() != 7
             || !self
@@ -195,6 +243,7 @@ pub(crate) struct ArtifactDatasets {
     pub(crate) counts: BTreeMap<String, u64>,
     /// Authenticated dataset label -> source collection ID correspondence from the same snapshot.
     pub(crate) physical_collections: BTreeMap<String, String>,
+    pub(crate) configured: Option<Configured>,
 }
 
 pub(crate) struct Export {
@@ -216,12 +265,14 @@ impl Export {
         let ArtifactDatasets {
             counts: expected_counts,
             physical_collections,
+            configured,
         } = datasets;
+        let limit = limit(configured.is_some());
         let code = "ARTIFACT_EXPORT_FAILED";
         if expected_counts
             .values()
             .try_fold(0_u64, |sum, count| sum.checked_add(*count))
-            .is_none_or(|count| count > MAX_ROWS)
+            .is_none_or(|count| count > limit)
         {
             return Err(Blocker::new("SYNTHETIC_ARTIFACT_LIMIT"));
         }
@@ -243,8 +294,9 @@ impl Export {
             tenant_id: tenant_id.to_owned(),
             expected_counts,
             physical_collections,
+            configured,
         };
-        let accounting = Accounting::new(&header.expected_counts);
+        let accounting = Accounting::new(&header.expected_counts, limit);
         let mut writer = Writer::create(path, &key, run_id)?;
         let frame = Frame::Header(Box::new(header));
         let encoded = secret_json(&frame, code)?;
@@ -333,6 +385,18 @@ pub(crate) struct VerifiedArtifact {
     pub(crate) physical_collections: BTreeMap<String, String>,
 }
 
+/// The parts of a configured artifact's header its reader needs before the first row.
+#[cfg(feature = "configured-target")]
+pub(crate) fn configured_header(path: &Path, key_path: &Path) -> Result<Configured, Blocker> {
+    let code = "ARTIFACT_INTEGRITY_FAILED";
+    let mut reader = Reader::open(path, &key(key_path)?)?;
+    let encoded = reader.frame()?.ok_or_else(|| Blocker::new(code))?;
+    match serde_json::from_slice(encoded.as_ref()) {
+        Ok(Frame::Header(header)) => header.configured.ok_or_else(|| Blocker::new("ARTIFACT_KIND_MISMATCH")),
+        _ => Err(Blocker::new(code)),
+    }
+}
+
 pub(crate) fn verify_with(
     path: &Path,
     key_path: &Path,
@@ -360,6 +424,13 @@ pub(crate) fn verify_with(
     };
     let header = Secret::new(header);
     let h = header.expose();
+    let configured = h.configured.is_some();
+    let fixed = if configured {
+        CONFIGURED_DATASETS
+    } else {
+        PUBLIC_DATASETS
+    };
+    let limit = limit(configured);
     if h.kind != KIND
         || h.run_id != reader.run_id()
         || h.run_id.get_version_num() != 7
@@ -374,32 +445,52 @@ pub(crate) fn verify_with(
         || h.expected_counts
             .values()
             .try_fold(0_u64, |sum, count| sum.checked_add(*count))
-            .is_none_or(|count| count > MAX_ROWS)
+            .is_none_or(|count| count > limit)
         || h.source_history_digest.len() != 64
         || !h.source_history_digest.bytes().all(|b| b.is_ascii_hexdigit())
         || !release.accepts_evidence(&h.source_tag, &h.source_commit, &h.source_history_digest)
         || h.expected_counts.get("public.tenant") != Some(&1)
-        || h.expected_counts
-            .get("public.password_policy")
-            .is_none_or(|count| *count > 1)
-        || PUBLIC_DATASETS
+        || (!configured
+            && h.expected_counts
+                .get("public.password_policy")
+                .is_none_or(|count| *count > 1))
+        || fixed
             .iter()
             .any(|table| !h.expected_counts.contains_key(&format!("public.{table}")))
     {
         return Err(Blocker::new(code));
     }
-    let physical_count = h
-        .expected_counts
-        .len()
-        .checked_sub(PUBLIC_DATASETS.len())
-        .ok_or_else(|| Blocker::new(code))?;
+    // A configured artifact holds only the tables its header marks as exported.
+    let imported: BTreeSet<String> = h
+        .configured
+        .iter()
+        .flat_map(|configured| &configured.tables)
+        .filter(|table| table.exported)
+        .map(|table| table.label.clone())
+        .collect();
+    if configured
+        && (h.expected_counts.len() != fixed.len() + imported.len()
+            || imported.iter().any(|label| !h.expected_counts.contains_key(label)))
+    {
+        return Err(Blocker::new(code));
+    }
+    let physical_count = if configured {
+        h.physical_collections.len()
+    } else {
+        h.expected_counts
+            .len()
+            .checked_sub(fixed.len())
+            .ok_or_else(|| Blocker::new(code))?
+    };
     let physical_ids: BTreeSet<_> = h.physical_collections.values().collect();
     if h.physical_collections.len() != physical_count
         || physical_ids.len() != physical_count
         || physical_ids.iter().any(|id| id.is_empty())
         || (1..=physical_count).any(|ordinal| {
-            !h.expected_counts
-                .contains_key(&format!("physical.collection-{ordinal}"))
+            (!configured
+                && !h
+                    .expected_counts
+                    .contains_key(&format!("physical.collection-{ordinal}")))
                 || !h
                     .physical_collections
                     .contains_key(&format!("physical.collection-{ordinal}"))
@@ -407,7 +498,7 @@ pub(crate) fn verify_with(
     {
         return Err(Blocker::new(code));
     }
-    let mut accounting = Accounting::new(&h.expected_counts);
+    let mut accounting = Accounting::new(&h.expected_counts, limit);
     let mut users = BTreeSet::new();
     let mut profiles = BTreeSet::new();
     let mut collections = BTreeSet::new();
@@ -422,10 +513,17 @@ pub(crate) fn verify_with(
                 let row = Secret::new(
                     serde_json::from_str::<serde_json::Value>(&record.row_json).map_err(|_| Blocker::new(code))?,
                 );
-                if row.expose().get("id").and_then(serde_json::Value::as_str) != Some(record.legacy_id.as_str()) {
+                // An imported table without an `id` is named by its primary key (kn-dev spec p7/03 R10).
+                let named = match row.expose().get("id") {
+                    Some(id) => id.as_str() == Some(record.legacy_id.as_str()),
+                    None => configured && imported.contains(record.dataset.as_str()),
+                };
+                if !named {
                     return Err(Blocker::new(code));
                 }
-                if let Some(row_tenant) = row.expose().get("tenant_id").and_then(serde_json::Value::as_str)
+                // A tenant's own collection may have any column, one named `tenant_id` included.
+                if !(configured && record.dataset.starts_with("physical."))
+                    && let Some(row_tenant) = row.expose().get("tenant_id").and_then(serde_json::Value::as_str)
                     && row_tenant != h.tenant_id
                 {
                     return Err(Blocker::new(code));
@@ -435,6 +533,7 @@ pub(crate) fn verify_with(
                 }
                 let row = row.expose();
                 match record.dataset.as_str() {
+                    dataset if imported.contains(dataset) => {}
                     "public.tenant" | "public.password_policy" => {}
                     "public.profile" => {
                         profiles.insert(record.legacy_id.clone());

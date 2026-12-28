@@ -14,8 +14,9 @@ use super::{
     MappedId, MigrationError, SyntheticImporter, SyntheticPlan, assert_tenant_provisioning, read_tenant_stage, record,
 };
 use core_metadata::store::Tx;
-use core_metadata::{PlatformWriter, Request};
+use core_metadata::{ImportedAudit, PlatformWriter, Request};
 use kn_db::{NodeBinding, PlatformTx, TenantTx};
+use kn_outbox::PendingReceipt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -166,8 +167,12 @@ pub struct Plan {
     pub pats: Vec<PatPlan>,
     /// Explicitly skipped expired or revoked malformed source token identities.
     pub skipped_pats: Vec<MappedId>,
-    /// Authenticated password-policy projection.
-    pub password_policy: super::password_policy::Plan,
+    /// Authenticated password-policy projection; `None` for a configured target, whose own policy
+    /// stays (kn-dev spec p7/03).
+    pub password_policy: Option<super::password_policy::Plan>,
+    /// The target's own profiles that source profiles bind to (kn-dev spec p7/03 R15): existing
+    /// rows, never written. Empty for a new tenant.
+    pub bound_profiles: BTreeSet<Uuid>,
 }
 
 /// The private stage progress, independent from the record mapper's journal status.
@@ -230,28 +235,40 @@ impl Plan {
         for row in &self.skipped_pats {
             add("pat", row, "skipped");
         }
-        rows.extend(self.password_policy.receipts());
+        if let Some(policy) = &self.password_policy {
+            rows.extend(policy.receipts());
+        }
         rows
+    }
+
+    /// Whether the plan owns every identity row of its tenant: a new tenant's does, a configured
+    /// target has users of its own.
+    fn whole_tenant(&self) -> bool {
+        self.password_policy.is_some()
     }
 
     fn validate(&self, base: &SyntheticPlan) -> Result<[u8; 32], MigrationError> {
         if self.run != base.run
             || self.tenant != base.tenant.target
             || self.manifest_digest != base.source_manifest_digest
-            || self.identity_schema_digest == [0; 32]
+            || !self.bound_profiles.is_empty()
+            || self.logical_receipts().len() > 10_000
         {
             return Err(invalid());
         }
-        self.password_policy.validate(self.run, self.tenant)?;
-        let receipts = self.logical_receipts();
-        if receipts.len() > 10_000 {
+        self.password_policy
+            .as_ref()
+            .ok_or_else(invalid)?
+            .validate(self.run, self.tenant)?;
+        self.commitment(base.identities().into_iter().map(|(_, id)| id.target).collect())
+    }
+
+    /// Checks every row and answers the plan's digest. `ids` are target ids already taken.
+    pub(super) fn commitment(&self, mut ids: BTreeSet<Uuid>) -> Result<[u8; 32], MigrationError> {
+        if self.identity_schema_digest == [0; 32] {
             return Err(invalid());
         }
-        let mut ids = base
-            .identities()
-            .into_iter()
-            .map(|(_, id)| id.target)
-            .collect::<BTreeSet<_>>();
+        let receipts = self.logical_receipts();
         let mut digests = BTreeSet::new();
         for receipt in &receipts {
             let id: Uuid = serde_json::from_value(receipt["identity"]["target"].clone()).map_err(|_| invalid())?;
@@ -261,7 +278,12 @@ impl Plan {
                 return Err(invalid());
             }
         }
-        let profiles = self.profiles.iter().map(|p| p.identity.target).collect::<BTreeSet<_>>();
+        let profiles = self
+            .profiles
+            .iter()
+            .map(|p| p.identity.target)
+            .chain(self.bound_profiles.iter().copied())
+            .collect::<BTreeSet<_>>();
         let users = self.users.iter().map(|u| u.identity.target).collect::<BTreeSet<_>>();
         let mut grant_names = BTreeSet::new();
         for grant in &self.grants {
@@ -366,7 +388,7 @@ impl Plan {
             .collect::<Vec<_>>();
         let encoded = serde_json::to_vec(&json!({"revision":REVISION,"run":self.run,"tenant":self.tenant,
             "manifest":self.manifest_digest,"schema":self.identity_schema_digest,"receipts":receipts,
-            "profiles":self.profiles,"grants":self.grants,"users":self.users,
+            "profiles":self.profiles,"boundProfiles":self.bound_profiles,"grants":self.grants,"users":self.users,
             "credentials":credentials,"histories":histories,"pats":pats,"passwordPolicy":self.password_policy}))
         .map_err(|_| invalid())?;
         Ok(Sha256::digest(encoded).into())
@@ -427,7 +449,8 @@ impl SyntheticImporter {
             return Err(invalid());
         }
         let settings = self.provisioner.migration_settings();
-        plan.password_policy.check_definitions(&mut platform, settings).await?;
+        let policy = plan.password_policy.as_ref().ok_or_else(invalid)?;
+        policy.check_definitions(&mut platform, settings).await?;
         platform.rollback().await.map_err(|_| invalid())?;
         let scope = self.scope(base).await?;
         let mut tx = self
@@ -468,20 +491,56 @@ impl SyntheticImporter {
             (None, None, None) => return Err(stage_error()),
             _ => return Err(invalid()),
         }
-        let request = Request::platform(PlatformWriter::CONVERTER, None, None);
+        let pending = self.write_identities(&mut tx, plan, false).await?;
+        let receipts = identity_readback(&mut tx, plan, settings).await?;
+        let changed = sqlx::query("UPDATE legacy_migration_run SET identity_plan_digest=$3,identity_stage='MAPPED',identity_receipts=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND identity_stage IS NULL")
+            .bind(plan.tenant).bind(plan.run).bind(digest.as_slice()).bind(receipts).execute(tx.conn()).await.map_err(|_|stage_error())?.rows_affected();
+        if changed != 1 {
+            return Err(stage_error());
+        }
+        self.emitter
+            .outbox()
+            .commit(tx, pending)
+            .await
+            .map_err(|_| MigrationError::Commit)?;
+        Ok(Stage::Mapped)
+    }
+
+    /// Writes every identity row of `plan` in `tx`. With `quiet` (a configured target) no record
+    /// event is published (kn-dev spec p7/03 R12).
+    pub(super) async fn write_identities(
+        &self,
+        tx: &mut TenantTx<'_>,
+        plan: &Plan,
+        quiet: bool,
+    ) -> Result<Vec<PendingReceipt>, MigrationError> {
+        // The clocks and authors are restored below, once every user exists.
+        let clocks = ImportedAudit {
+            created_by: None,
+            updated_by: None,
+            created_at: Timestamp::UNIX_EPOCH,
+            updated_at: Timestamp::UNIX_EPOCH,
+        };
+        let request = if quiet {
+            Request::import(&clocks)
+        } else {
+            Request::platform(PlatformWriter::CONVERTER, None, None)
+        };
         let registry = self.pipeline.registry();
         let profile_kind = registry.get("profiles").ok_or_else(stage_error)?;
         let grant_kind = registry.get("profile-system-permissions").ok_or_else(stage_error)?;
         let user_kind = registry.get("users").ok_or_else(stage_error)?;
         let mut pending = Vec::new();
-        plan.password_policy
-            .map(&mut tx, plan.tenant, &self.pipeline, &request, &mut pending)
-            .await?;
+        if let Some(policy) = &plan.password_policy {
+            policy
+                .map(tx, plan.tenant, &self.pipeline, &request, &mut pending)
+                .await?;
+        }
         for row in &plan.profiles {
             let saved = self
                 .pipeline
                 .create_identified(
-                    &mut Tx::Tenant(&mut tx),
+                    &mut Tx::Tenant(tx),
                     &request,
                     profile_kind,
                     record(json!({"name":row.name,"description":row.description})),
@@ -496,7 +555,7 @@ impl SyntheticImporter {
             let saved = self
                 .pipeline
                 .create_identified(
-                    &mut Tx::Tenant(&mut tx),
+                    &mut Tx::Tenant(tx),
                     &request,
                     grant_kind,
                     record(json!({"profileId":row.profile,"permissionName":row.name})),
@@ -508,7 +567,7 @@ impl SyntheticImporter {
             pending.extend(saved.pending);
         }
         for row in &plan.users {
-            let saved = self.pipeline.create_identified(&mut Tx::Tenant(&mut tx),&request,user_kind,
+            let saved = self.pipeline.create_identified(&mut Tx::Tenant(tx),&request,user_kind,
                 record(json!({"email":row.email,"username":row.username,"userType":row.user_type,"status":row.status,
                     "profileId":row.profile,"firstName":row.first_name,"lastName":row.last_name,"locale":row.locale,"timezone":row.timezone})),
                 Default::default(),row.identity.target).await.map_err(|_|stage_error())?;
@@ -519,7 +578,7 @@ impl SyntheticImporter {
                 let saved = self
                     .pipeline
                     .update(
-                        &mut Tx::Tenant(&mut tx),
+                        &mut Tx::Tenant(tx),
                         &request,
                         user_kind,
                         row.identity.target,
@@ -550,7 +609,7 @@ impl SyntheticImporter {
                 .bind(h.identity.target).bind(plan.tenant).bind(h.user).bind(h.hash.expose().as_str()).bind(&h.replaced_at)
                 .execute(tx.conn()).await.map_err(|_|stage_error())?;
         }
-        let assignments = root_assignments(&mut tx, plan).await?;
+        let assignments = root_assignments(tx, plan).await?;
         for p in &plan.pats {
             // An old PAT must bind its owner's root assignment. Even a revoked token retains
             // that identity; a user without a supported root assignment blocks the stage.
@@ -558,20 +617,13 @@ impl SyntheticImporter {
             sqlx::query("INSERT INTO personal_access_token (id,tenant_id,user_id,name,token_prefix,token_hash,expires_at,last_used_at,created_at,revoked_at,org_assignment_id,org_node_id) VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8::timestamptz,$9::timestamptz,$10::timestamptz,$11,$2)")
                 .bind(p.identity.target).bind(plan.tenant).bind(p.user).bind(&p.name).bind(&p.prefix).bind(p.digest.expose().as_slice())
                 .bind(&p.expires_at).bind(&p.last_used_at).bind(&p.created_at).bind(&p.revoked_at).bind(assignment)
-                .execute(tx.conn()).await.map_err(|_|stage_error())?;
+                .execute(tx.conn()).await.map_err(|error| match error.as_database_error().and_then(|e| e.constraint()) {
+                    // A token's hash is unique across tenants: a tenant that took this source before holds it.
+                    Some("personal_access_token_token_hash_key") => MigrationError::Refused("ACCESS_TOKEN_EXISTS"),
+                    _ => stage_error(),
+                })?;
         }
-        let receipts = identity_readback(&mut tx, plan, settings).await?;
-        let changed = sqlx::query("UPDATE legacy_migration_run SET identity_plan_digest=$3,identity_stage='MAPPED',identity_receipts=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND identity_stage IS NULL")
-            .bind(plan.tenant).bind(plan.run).bind(digest.as_slice()).bind(receipts).execute(tx.conn()).await.map_err(|_|stage_error())?.rows_affected();
-        if changed != 1 {
-            return Err(stage_error());
-        }
-        self.emitter
-            .outbox()
-            .commit(tx, pending)
-            .await
-            .map_err(|_| MigrationError::Commit)?;
-        Ok(Stage::Mapped)
+        Ok(pending)
     }
 }
 
@@ -588,9 +640,10 @@ async fn root_assignments(tx: &mut TenantTx<'_>, plan: &Plan) -> Result<BTreeMap
         .iter()
         .filter_map(|u| u.profile.map(|p| (u.identity.target, p)))
         .collect::<BTreeMap<_, _>>();
+    let users = plan.users.iter().map(|u| u.identity.target).collect::<BTreeSet<_>>();
     let mut assignments = BTreeMap::new();
     for (user, id, node, profile, status) in rows {
-        if !plan.users.iter().any(|u| u.identity.target == user) {
+        if !users.contains(&user) {
             continue;
         }
         if node != plan.tenant
@@ -607,7 +660,7 @@ async fn root_assignments(tx: &mut TenantTx<'_>, plan: &Plan) -> Result<BTreeMap
     Ok(assignments)
 }
 
-async fn identity_readback(
+pub(super) async fn identity_readback(
     tx: &mut TenantTx<'_>,
     plan: &Plan,
     settings: &kn_settings::Settings,
@@ -656,8 +709,11 @@ async fn identity_readback(
         return Err(readback_error());
     }
 
-    let rows: Vec<(Uuid,Value)> = sqlx::query_as("SELECT id,jsonb_build_object('email',email,'username',username,'userType',user_type,'status',status,'profile',profile_id,'manager',manager_id,'firstName',first_name,'lastName',last_name,'locale',locale,'timezone',timezone,'loginCount',login_count,'lastLogin',(extract(epoch FROM last_login_at)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint,'updated',(extract(epoch FROM updated_at)*1000000)::bigint,'createdBy',created_by,'updatedBy',updated_by,'mfa',mfa_enabled) FROM platform_user WHERE tenant_id=$1 AND user_type<>'SERVICE'")
-        .bind(plan.tenant).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
+    // A configured target has users of its own: only the imported ones are read back.
+    let whole = plan.whole_tenant();
+    let user_ids: Vec<Uuid> = plan.users.iter().map(|u| u.identity.target).collect();
+    let rows: Vec<(Uuid,Value)> = sqlx::query_as("SELECT id,jsonb_build_object('email',email,'username',username,'userType',user_type,'status',status,'profile',profile_id,'manager',manager_id,'firstName',first_name,'lastName',last_name,'locale',locale,'timezone',timezone,'loginCount',login_count,'lastLogin',(extract(epoch FROM last_login_at)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint,'updated',(extract(epoch FROM updated_at)*1000000)::bigint,'createdBy',created_by,'updatedBy',updated_by,'mfa',mfa_enabled) FROM platform_user WHERE tenant_id=$1 AND user_type<>'SERVICE' AND ($2 OR id=ANY($3))")
+        .bind(plan.tenant).bind(whole).bind(&user_ids).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
     let actual = rows.into_iter().collect::<BTreeMap<_, _>>();
     if actual.len() != plan.users.len() {
         return Err(readback_error());
@@ -672,8 +728,8 @@ async fn identity_readback(
         }
     }
     let assignments = root_assignments(tx, plan).await?;
-    let passwords: Vec<(Uuid,Value,String)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'set',(extract(epoch FROM password_set_at)*1000000)::bigint,'force',force_change,'failed',failed_attempts,'locked',(extract(epoch FROM locked_until)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint,'updated',(extract(epoch FROM updated_at)*1000000)::bigint),password_hash FROM identity.password_credential WHERE tenant_id=$1")
-        .bind(plan.tenant).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
+    let passwords: Vec<(Uuid,Value,String)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'set',(extract(epoch FROM password_set_at)*1000000)::bigint,'force',force_change,'failed',failed_attempts,'locked',(extract(epoch FROM locked_until)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint,'updated',(extract(epoch FROM updated_at)*1000000)::bigint),password_hash FROM identity.password_credential WHERE tenant_id=$1 AND ($2 OR user_id=ANY($3))")
+        .bind(plan.tenant).bind(whole).bind(&user_ids).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
     let passwords = passwords
         .into_iter()
         .map(|(id, fields, hash)| (id, (fields, Zeroizing::new(hash))))
@@ -690,8 +746,8 @@ async fn identity_readback(
             return Err(readback_error());
         }
     }
-    let histories: Vec<(Uuid,Value,String)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'replaced',(extract(epoch FROM replaced_at)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint),password_hash FROM identity.password_history WHERE tenant_id=$1")
-        .bind(plan.tenant).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
+    let histories: Vec<(Uuid,Value,String)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'replaced',(extract(epoch FROM replaced_at)*1000000)::bigint,'created',(extract(epoch FROM created_at)*1000000)::bigint),password_hash FROM identity.password_history WHERE tenant_id=$1 AND ($2 OR user_id=ANY($3))")
+        .bind(plan.tenant).bind(whole).bind(&user_ids).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
     let histories = histories
         .into_iter()
         .map(|(id, fields, hash)| (id, (fields, Zeroizing::new(hash))))
@@ -709,8 +765,8 @@ async fn identity_readback(
             return Err(readback_error());
         }
     }
-    let pats: Vec<(Uuid,Value,Vec<u8>)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'name',name,'prefix',token_prefix,'created',(extract(epoch FROM created_at)*1000000)::bigint,'expires',(extract(epoch FROM expires_at)*1000000)::bigint,'used',(extract(epoch FROM last_used_at)*1000000)::bigint,'revoked',(extract(epoch FROM revoked_at)*1000000)::bigint,'createdBy',created_by,'revokedBy',revoked_by,'assignment',org_assignment_id,'node',org_node_id),token_hash FROM personal_access_token WHERE tenant_id=$1")
-        .bind(plan.tenant).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
+    let pats: Vec<(Uuid,Value,Vec<u8>)> = sqlx::query_as("SELECT id,jsonb_build_object('user',user_id,'name',name,'prefix',token_prefix,'created',(extract(epoch FROM created_at)*1000000)::bigint,'expires',(extract(epoch FROM expires_at)*1000000)::bigint,'used',(extract(epoch FROM last_used_at)*1000000)::bigint,'revoked',(extract(epoch FROM revoked_at)*1000000)::bigint,'createdBy',created_by,'revokedBy',revoked_by,'assignment',org_assignment_id,'node',org_node_id),token_hash FROM personal_access_token WHERE tenant_id=$1 AND ($2 OR user_id=ANY($3))")
+        .bind(plan.tenant).bind(whole).bind(&user_ids).fetch_all(tx.conn()).await.map_err(|_|readback_error())?;
     let pats = pats
         .into_iter()
         .map(|(id, fields, hash)| (id, (fields, Zeroizing::new(hash))))
@@ -735,6 +791,8 @@ async fn identity_readback(
             .into_iter()
             .map(|(user, id)| json!({"resource":"root-assignment","user":user,"target":id})),
     );
-    receipts.push(plan.password_policy.readback(tx, plan.tenant, settings).await?);
+    if let Some(policy) = &plan.password_policy {
+        receipts.push(policy.readback(tx, plan.tenant, settings).await?);
+    }
     Ok(Value::Array(receipts))
 }

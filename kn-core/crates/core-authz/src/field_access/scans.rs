@@ -84,6 +84,23 @@ fn workflow_source_is_set_only_by_its_constructor() {
     );
 }
 
+/// Kn-dev spec p7/03 R12, C3: import mode takes no writer, so it is always the converter's; and only
+/// the converter's import builds such a request.
+#[test]
+fn only_the_converter_can_use_import_mode() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "import(")]),
+        set(&[
+            "core-tenancy/src/migration/configured.rs",
+            "core-tenancy/src/migration/identity.rs",
+        ])
+    );
+    assert_eq!(
+        users_of(&[concat!("imported: ", "Some(")]),
+        set(&["core-metadata/src/pipeline.rs"])
+    );
+}
+
 #[test]
 fn platform_writers_are_used_only_by_their_owners() {
     for (writer, owners) in [
@@ -122,6 +139,8 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "CONVERTER"),
             &[
                 "core-metadata/src/actor.rs",
+                // Kn-dev spec p7/03 C3: import mode names its writer itself.
+                "core-metadata/src/pipeline.rs",
                 "core-tenancy/src/provision.rs",
                 "core-tenancy/src/migration.rs",
                 "core-tenancy/src/migration/identity.rs",
@@ -445,6 +464,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-tenancy/src/provision.rs",
             // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
             "core-tenancy/src/migration.rs",
+            // Kn-dev spec p7/03: the operator-only data import; it answers counts and codes only.
+            "core-tenancy/src/migration/configured.rs",
             // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
             "kn-core/src/record_tools/literals.rs",
             // Spec p3/07 C4: a slim record event's record, read again to match a record trigger's
@@ -866,7 +887,11 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-tenancy/src/domains/claim.rs",
             "core-tenancy/src/provision.rs",
             // P7.01: private synthetic importer readback, scoped to its PROVISIONING tenant.
+            // Whether an import holds the tenant (kn-dev spec p7/03 R20).
+            "core-tenancy/src/lifecycle.rs",
             "core-tenancy/src/migration.rs",
+            // Kn-dev spec p7/03: the operator-only data import; it answers counts and codes only.
+            "core-tenancy/src/migration/configured.rs",
             // P7.01: isolated target identity rehearsal reads its own root grants, users,
             // credentials, history and PAT receipts; no credential or record field is served.
             "core-tenancy/src/migration/identity.rs",

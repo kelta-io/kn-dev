@@ -1,12 +1,27 @@
-//! Operator-only tenant migration converter. This initial slice performs source inspection and
-//! fail-closed planning. It has no target write or activation capability.
+//! Operator-only tenant migration converter: source inspection, fail-closed planning and, built
+//! with the feature `configured-target` and on synthetic databases only, the data-only import into
+//! a configured, suspended tenant (kn-dev spec p7/03). It activates no tenant.
 
 mod artifact;
+#[cfg(feature = "configured-target")]
+mod configured;
 mod connection;
 mod identity_mapper;
+#[cfg(any(test, feature = "configured-target"))]
+#[cfg_attr(
+    not(feature = "configured-target"),
+    allow(dead_code, reason = "tested without its caller")
+)]
+mod mapping;
 mod password_policy_mapper;
 mod report;
 mod source;
+#[cfg(any(test, feature = "configured-target"))]
+#[cfg_attr(
+    not(feature = "configured-target"),
+    allow(dead_code, reason = "tested without its caller")
+)]
+mod transform;
 
 #[cfg(feature = "synthetic-target")]
 pub mod synthetic_target;
@@ -29,10 +44,14 @@ enum Operation {
     Import,
     Verify,
     Activate,
+    /// End an unverified data-only import: its tenant can then only be decommissioned.
+    Abandon,
 }
 
 #[derive(Parser)]
-#[command(about = "Inspect a tagged legacy source and plan a tenant migration (read-only)")]
+#[command(
+    about = "Inspect a tagged legacy source and plan a tenant migration; import data into a configured synthetic one"
+)]
 struct Args {
     #[arg(value_enum)]
     operation: Operation,
@@ -58,10 +77,85 @@ struct Args {
     /// Protected one-purpose raw 32-byte artifact key file.
     #[arg(long, requires_all = ["synthetic", "artifact"])]
     artifact_key_file: Option<PathBuf>,
+    /// The operator's private data mapping: the target is a tenant that is already configured.
+    #[arg(long, requires_all = ["synthetic", "artifact"])]
+    mapping: Option<PathBuf>,
+    /// The configured, suspended tenant's slug.
+    #[arg(long, requires = "synthetic")]
+    target_tenant: Option<String>,
+    /// The `approval` of the plan report that was approved.
+    #[arg(long, requires = "mapping")]
+    approval: Option<String>,
+}
+
+/// How long one data-only operation may take. Each statement and lock wait has its own limit.
+#[cfg(feature = "configured-target")]
+const DATA_IMPORT_LIMIT: Duration = Duration::from_secs(12 * 3600);
+
+/// The data-only import (spec p7/03): every operation that names a mapping, and `abandon`.
+#[cfg(feature = "configured-target")]
+async fn data_import(args: Args) -> Report {
+    let mut report = Report::new(args.operation);
+    if let Err(blocker) = run_data_import(&args, &mut report).await {
+        report.block(blocker);
+    }
+    report
+}
+
+#[cfg(feature = "configured-target")]
+async fn run_data_import(args: &Args, report: &mut Report) -> Result<(), Blocker> {
+    let missing = || Blocker::new("ARGUMENT_MISSING");
+    let release = source::Release::supported(&args.source_tag)?;
+    if matches!(args.operation, Operation::Abandon) {
+        let slug = args.target_tenant.as_deref().ok_or_else(missing)?;
+        return configured::abandon(&configured::connect().await?, slug).await;
+    }
+    let mapping = mapping::Mapping::load(args.mapping.as_deref().ok_or_else(missing)?)?;
+    let artifact = args.artifact.as_deref().ok_or_else(missing)?;
+    let key = args.artifact_key_file.as_deref().ok_or_else(missing)?;
+    if matches!(args.operation, Operation::Export) {
+        let mut src = connection::source(true, None, &args.source_tag).await?;
+        source::inspect(&mut src.tx, &release, &args.tenant, false, report).await?;
+        source::configured(&mut src.tx, &args.tenant, report, &mapping, artifact, key).await?;
+        return src
+            .tx
+            .rollback()
+            .await
+            .map_err(|_| Blocker::new("SOURCE_SNAPSHOT_FAILED"));
+    }
+    let input = configured::Input {
+        release: &release,
+        source_tag: &args.source_tag,
+        source_tenant: &args.tenant,
+        target_tenant: args.target_tenant.as_deref().ok_or_else(missing)?,
+        mapping: &mapping,
+        artifact,
+        key,
+    };
+    let importer = configured::connect().await?;
+    let loaded = configured::load(&importer, &input).await?;
+    match args.operation {
+        Operation::Plan => configured::plan(&importer, &input, &loaded, report).await,
+        Operation::Import => {
+            let approval = args
+                .approval
+                .as_deref()
+                .ok_or_else(|| Blocker::new("APPROVAL_MISSING"))?;
+            configured::import(&importer, &input, &loaded, approval, report).await
+        }
+        Operation::Verify => configured::verify(&importer, &input, &loaded, report).await,
+        _ => Err(Blocker::new("STAGE_NOT_IMPLEMENTED")),
+    }
 }
 
 async fn preflight(args: Args) -> Report {
     let mut report = Report::new(args.operation);
+    // Without the import's feature, or without `--synthetic`, a mapping changes nothing: every
+    // write stays refused.
+    if args.mapping.is_some() || args.target_tenant.is_some() || matches!(args.operation, Operation::Abandon) {
+        report.block(Blocker::new("STAGE_NOT_IMPLEMENTED"));
+        return report;
+    }
     let diagnostic = args.synthetic && args.artifact.is_some() && args.artifact_key_file.is_some();
     if !matches!(args.operation, Operation::Inspect | Operation::Plan) && !diagnostic {
         report.block(Blocker::new("STAGE_NOT_IMPLEMENTED"));
@@ -168,7 +262,18 @@ async fn preflight(args: Args) -> Report {
 pub async fn cli() -> ExitCode {
     let args = Args::parse();
     let operation = args.operation;
-    let report = match tokio::time::timeout(Duration::from_secs(300), preflight(args)).await {
+    #[cfg(feature = "configured-target")]
+    let (limit, run) = if args.synthetic && (args.mapping.is_some() || matches!(operation, Operation::Abandon)) {
+        (DATA_IMPORT_LIMIT, futures::future::Either::Left(data_import(args)))
+    } else {
+        (
+            Duration::from_secs(300),
+            futures::future::Either::Right(preflight(args)),
+        )
+    };
+    #[cfg(not(feature = "configured-target"))]
+    let (limit, run) = (Duration::from_secs(300), preflight(args));
+    let report = match tokio::time::timeout(limit, run).await {
         Ok(report) => report,
         Err(_) => {
             let mut report = Report::new(operation);

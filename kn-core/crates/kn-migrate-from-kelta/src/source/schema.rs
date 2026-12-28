@@ -55,6 +55,17 @@ pub(super) fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+impl Table {
+    /// Each column's name and SQL type.
+    #[cfg(feature = "configured-target")]
+    pub(super) fn column_types(&self) -> Vec<(String, String)> {
+        self.columns
+            .iter()
+            .map(|(name, kind, ..)| (name.clone(), kind.clone()))
+            .collect()
+    }
+}
+
 impl Schema {
     pub(super) fn load() -> Result<Self, Blocker> {
         let tables: BTreeMap<String, Table> =

@@ -23,7 +23,7 @@ pub mod registry;
 pub mod resources;
 pub mod sandboxes;
 
-pub use lifecycle::{InvalidTransition, check_transition};
+pub use lifecycle::{IMPORT_IN_PROGRESS, InvalidTransition, check_transition, import_open};
 pub use provision::{NewTenant, ProvisionError, ProvisionedTenant, Provisioner, ReservedSegments};
 pub use registry::{Tenant, TenantRegistry, Tenants};
 pub use resources::PLATFORM_ADMINS;

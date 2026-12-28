@@ -17,7 +17,8 @@ use crate::report::Blocker;
 
 const MAGIC: &[u8; 7] = b"KNMIG\0\x01";
 const MAX_FRAME: usize = 4 * 1024 * 1024;
-const MAX_FILE: u64 = 64 * 1024 * 1024;
+/// The file is read frame by frame; the bound only refuses an absurd one.
+const MAX_FILE: u64 = 64 * 1024 * 1024 * 1024;
 const EXPORT: &str = "ARTIFACT_EXPORT_FAILED";
 const INTEGRITY: &str = "ARTIFACT_INTEGRITY_FAILED";
 

@@ -103,6 +103,8 @@ impl Release {
 }
 
 pub(crate) use export::diagnostic;
+#[cfg(feature = "configured-target")]
+pub(crate) use export::{configured, hex};
 
 pub(crate) async fn inspect(
     tx: &mut Transaction<'_, Postgres>,

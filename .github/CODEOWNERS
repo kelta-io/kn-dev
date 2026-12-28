@@ -471,6 +471,10 @@
 /kn-core/crates/core-tenancy/src/sandboxes.rs @cklinker
 # spec p7/01: private synthetic target identity mapping, root grants, credential and PAT insertion and scoped readback
 /kn-core/crates/core-tenancy/src/migration/identity.rs @cklinker
+# spec p7/03: the data-only import into a configured tenant: the suspended, quiet and empty checks, the converter's import writes under a root binding and their independent readback
+/kn-core/crates/core-tenancy/src/migration/configured.rs @cklinker
+# spec p7/03: the import run's target kind, checkpoints and end states, which decide when a tenant may be reactivated
+/kn-core/crates/kn-core/migrations/0440_phase7_data_import.sql @cklinker
 # spec p7/01: tenant migration identity stage commitment and private credential mapping receipts
 /kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql @cklinker
 # spec p7/01: private synthetic importer, target commitments and tenant-bound mapping readback
