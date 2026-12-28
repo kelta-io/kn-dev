@@ -1,6 +1,6 @@
 # P7.03 — Import data into a tenant that is already configured
 
-> **Status:** 🟡 Built for synthetic sources, in review (2026-12-28). Design and Q1–Q3 approved by Craig on 2026-12-27.
+> **Status:** 🟡 Built for synthetic sources (2026-12-28, kelta-io/kn-dev#1232). Design and Q1–Q3 approved by Craig on 2026-12-27. The amendment R24–R31 (watches without a channel, files) is a draft for review.
 > **Repos:** kn-dev (`kn-migrate-from-kelta`, `core-tenancy`, `core-metadata`, `kn-core`, `acceptance/migration`).
 > **Reference:** `kelta-io/kelta` at `migration-source/v227-8c7ea76` / `8c7ea76e978892002741c76c426acbaf84186321`, as in [P7.01](01-tenant-converter.md). Kelta Next examined at `c0f30de4e`.
 
@@ -92,6 +92,43 @@ A type change is allowed only where it loses nothing: an integer to a decimal, a
 }
 ```
 
+### Amendment: watches without a usable channel, and files (draft, 2026-12-28)
+
+Two kinds of row cannot come across with R1–R23: a row whose list has only values the target lacks, and
+a row that stands for a file. [P7.04](04-push-and-media-at-the-move.md) Q1 and Q2 hold the choices.
+
+| # | Rule | Basis |
+|---|---|---|
+| R24 | **A list can gain a fixed value.** An `enum` source that maps a list may name `include`: target values that every row's result holds, added once, after `values` and `omit`. The plan report counts the rows that gained one. With `values: {"push": "push", "email": "email"}`, `omit: ["sms"]` and `include: ["email"]`, a push-only row gets push and email, an SMS-only row gets email, and a row that has email is unchanged. | R22; P7.04 Q1 |
+| R25 | **A table can carry files.** An `import` table may have one `file` entry. It names the source column with the object's key and, where the source has them, the columns with its size, type and caption. A row has at most one file. Only a collection that a public media policy names can take files; another is refused with `FILE_TARGET_NOT_SUPPORTED`. | P7.01 R9; P6.15 R16 |
+| R26 | **The source store is read-only and confined.** The operator gives one S3-compatible endpoint, one bucket, one key prefix and a read-only credential, in a protected descriptor file like the database's. A key outside the prefix, with a `..` segment or a control character is refused with `FILE_KEY_REFUSED`. The converter follows no redirect and no URL from a row, and every call has a deadline. | P7.01 §3; rule 8 |
+| R27 | **`export` inventories the files.** For each one it reads the object once, and records its length, SHA-256, entity tag and sniffed type in the encrypted artifact. The bytes never enter the artifact, a report or a workstation disk. `plan` checks the target: the policy exists, each type is allowed, each size is within the policy, and all of it fits the tenant's storage. The report counts files and bytes per type and per problem. | R5; P6.15 R18 |
+| R28 | **`import` copies store to store.** It streams each object through memory from the source to the new tenant's private key and compares length and SHA-256 with the artifact. A changed object is refused with `FILE_CHANGED`. The file's receipt commits with its attachment row, so a repeat after a crash copies nothing twice. An object without a receipt is removed when the run continues or is abandoned. | R18; P7.01 R16 |
+| R29 | **A missing or unusable file never passes silently.** A missing object blocks with `FILE_MISSING`, a wrong size with `FILE_DIFFERS`, a type outside the policy with `FILE_TYPE_REFUSED`. For each of the three the mapping may instead state `skipRow` with a reason: the row and its file stay behind, and the report counts them. A caption the policy does not allow (switched off, over 280 characters, or with markup) blocks with `FILE_CAPTION_REFUSED`, unless the mapping states `dropCaption` with a reason: the photo then comes without it. An object in the prefix that no row names is counted and left behind. | R6; P7.01 R17; P6.15 R12 |
+| R30 | **Imported files wait for a person.** The `file` entry states `publication: review`, the only value: kn-files keeps each file private until someone approves it (P6.15 R16, R17). No source flag, date or author publishes a file. | P7.04 Q2 |
+| R31 | **`verify` reads the files back.** It reads every stored object from the target store, compares its length and SHA-256 with the artifact, checks its record, author, date and caption, and asserts that no imported file is public. | R19 |
+
+```json
+{
+  "collection:item-photos": {
+    "disposition": "import",
+    "target": "item-photos",
+    "fields": { "item": { "ref": "item_id", "table": "collection:items" } },
+    "file": {
+      "key": "storage_key",
+      "size": "file_size",
+      "contentType": "content_type",
+      "caption": "caption",
+      "publication": "review",
+      "onMissing": { "skipRow": "the old file is gone" }
+    },
+    "dropped": { "file_name": "not shown on the new site" }
+  }
+}
+```
+
+A column that `file` names counts as mapped (R8).
+
 ## 3. Deliberate changes to P7.01
 
 | # | Change | Visible to a client? | Why |
@@ -108,7 +145,7 @@ The approved decisions of P7.01 §5 stand, and so do its synthetic-only gates: t
 | What | Why |
 |---|---|
 | Translating source configuration | The other target kind's work: P7.01 and [P7.02](02-collection-field-record-types.md) |
-| File bytes | Needs an object-store reader and its own review. A mapped file reference without its bytes blocks. |
+| File bytes | Not in the first build. The amendment R24–R31 adds them for public media; the bytes of other attachments still block. |
 | Topping up a target after the first import | Rehearse again on a new tenant. The final import runs from a frozen source. |
 | Values in a ledger collection, and in file, money, encrypted and other multi-part fields | Refused at the plan (`TARGET_NOT_SUPPORTED`, `TARGET_FIELD_UNSUPPORTED`). Each needs its own mapping rule. |
 | Record history and audit logs | `retired` by default, with the count in the report. A tenant that needs them needs a further slice. |
@@ -148,11 +185,18 @@ All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/m
 | R22 | `data: the plan report lists unmapped target fields` | acceptance |
 | R23 | `data: reports hold no names or values` | acceptance |
 | `email-suppressions` | `data: a suppressed address stays suppressed`, `only_listed_system_collections_are_targets` | acceptance; converter unit |
+| R24 | `data: a list without a usable value gains the included one`; `include_adds_a_value_once` | acceptance; converter unit |
+| R25, R27 | `data: a photo collection without a policy is refused`; `data: the plan counts files by type and problem` | acceptance |
+| R26 | `a_key_outside_the_prefix_is_refused`, `the_reader_follows_no_redirect` | converter unit |
+| R28 | `data: a killed copy resumes without a second object`; `data: a changed object is refused` | acceptance |
+| R29 | `data: a missing file blocks unless the mapping skips its row`; `data: a caption the policy refuses blocks unless dropped`; `data: an object no row names is counted` | acceptance |
+| R30, R31 | `data: an imported photo is private until approved`; `data: verify finds one changed byte` | acceptance |
 | Mapping file | `every_source_kind_maps_exactly`, `a_lossy_type_change_blocks`, `a_parent_value_is_read_one_step_away` | converter unit |
 
 ## 7. Contracts touched
 
 - `kn-core/crates/kn-migrate-from-kelta/contracts/data-mapping.schema.json` (new, private to the tool).
+- The amendment adds `include` and `file` to that schema, the file inventory to the artifact (its version advances) and the file counts to the report. `acceptance/migration` gains a second bucket of its MinIO as the source store, filled with made-up images.
 - `contracts/report.schema.json` gains the `dataImport` part, the `abandon` operation and the place of a refusal.
 - The encrypted artifact gains the datasets an `import` disposition names, so its version advances.
 - `kn-protocol`: the tenant status change documents `409` `IMPORT_IN_PROGRESS`. No new route.
