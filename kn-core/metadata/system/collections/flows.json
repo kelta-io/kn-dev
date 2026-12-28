@@ -9,6 +9,10 @@
     "name"
   ],
   "displayField": "displayName",
+  "applyAfter": [
+    "llm-prompts",
+    "message-templates"
+  ],
   "immutableFields": [
     "name"
   ],

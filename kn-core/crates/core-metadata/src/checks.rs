@@ -148,6 +148,13 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
         let name = collection.name();
         let mut report =
             |field: &str, problem: String| problems.push(format!("collection {name}: field {field}: {problem}"));
+        // Spec p2/08: an `applyAfter` name is another config type, on a config type.
+        for after in &collection.spec.apply_after {
+            let known = registry.get(after).is_some_and(is_config);
+            if !is_config(collection) || !known || after == name {
+                report("applyAfter", format!("{after} is not another config type"));
+            }
+        }
         for field in &collection.fields {
             let fname = field.name();
             // Spec p2/21 R10, R14: a system collection has no `TenantTx`-bound identity to seal

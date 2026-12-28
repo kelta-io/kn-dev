@@ -533,7 +533,8 @@ fn in_order(
             .nodes()
             .cloned()
             .chain(packaged.keys().map(|n| (*n).clone()));
-        let graph = Graph::new(nodes, edges, &|to| platform.row(&to.kind, &to.key).is_some());
+        let graph = Graph::new(nodes, edges, &|to| platform.row(&to.kind, &to.key).is_some())
+            .with_type_order(types.apply_after());
         if let Some((row, error)) = crate::guards::references::required_cycle(&graph, &written) {
             return Err(ResetError::Invalid {
                 row,

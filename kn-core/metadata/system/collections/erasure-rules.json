@@ -11,6 +11,9 @@
   ],
   "naturalKeySeparator": ":",
   "displayField": "referenceField",
+  "applyAfter": [
+    "fields"
+  ],
   "immutableFields": [
     "collectionId",
     "referenceField"

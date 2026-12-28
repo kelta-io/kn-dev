@@ -248,6 +248,7 @@ refuses an unknown key, as today):
 | `widget` | field | control key | `x-kn-widget` |
 | `mediaType` | `STRING` field | media type | `contentMediaType` |
 | `personalField` | collection | a `LOOKUP` to `users` | `x-kn-personal` |
+| `applyAfter` | collection | config type names | nothing in the schema: `Graph::order` puts every item of the type after every item of the named types (a save that reads them by a name no reference declares). Order only: no edge in the graph, no guard, no `missing`; it gives way where references need the opposite order |
 
 **Package checks** (p1/03 "Package checks", the build and `migrate`) gain:
 
@@ -261,6 +262,7 @@ refuses an unknown key, as today):
   appear only on fields that exist (trivially true: they are field keys).
 - **P14.** The generated schema of every config type validates against the meta-schema
   `config-type-schema.v1` (embedded from kn-protocol).
+- **P16.** An `applyAfter` names another config type, on a config type.
 - **P15.** No cycle of required references among the package's types where every edge is
   required (a type-level cycle the required-cycle guard G5 could never let a tenant satisfy).
 

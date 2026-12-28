@@ -664,3 +664,30 @@ fn ui_views_references_unchanged() {
     assert!(!attributes.contains("definition"), "{attributes:?}");
     assert!(!include_str!("../../../../schemas/ui/view.v1.schema.json").contains("x-kn-ref"));
 }
+
+/// Spec p2/31 R17: `applyAfter` puts a type after the types it names, without an edge, and gives
+/// way where a reference needs the opposite order.
+#[test]
+fn a_type_comes_after_the_types_it_names() {
+    let app = node("connected-apps", "portal");
+    let flow = node("flows", "digest");
+    let profile = node("profiles", "Visitor");
+    let prompt = node("llm-prompts", "greet:1");
+    let nodes = [&app, &flow, &profile, &prompt].map(Clone::clone);
+    let after = BTreeMap::from([
+        ("connected-apps".to_owned(), vec!["profiles".to_owned()]),
+        ("flows".to_owned(), vec!["llm-prompts".to_owned()]),
+    ]);
+    let plain = Graph::new(nodes.clone(), [], &|_| true);
+    assert_eq!(plain.order()[0], app);
+    let ordered = plain.with_type_order(after.clone());
+    assert_eq!(ordered.order(), [&prompt, &flow, &profile, &app].map(Clone::clone));
+    assert!(ordered.edges().is_empty() && ordered.deferred().is_empty() && ordered.cycles().is_empty());
+    assert_eq!(ordered.retain(&|_| true).order(), ordered.order());
+    assert_eq!(ordered.without_edges(&|_| false).order(), ordered.order());
+
+    // The prompt references the flow, so the flow goes first; the app still waits for its profile.
+    let edges = [edge(&prompt, &flow, "/flow", true, OnDelete::Restrict)];
+    let opposed = Graph::new(nodes, edges, &|_| true).with_type_order(after);
+    assert_eq!(opposed.order(), [&profile, &app, &flow, &prompt].map(Clone::clone));
+}

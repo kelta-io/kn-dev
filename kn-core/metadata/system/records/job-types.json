@@ -1106,7 +1106,13 @@
           "flow": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,62}$",
-            "description": "The name of the flow."
+            "description": "The name of the flow.",
+            "x-kn-ref": {
+              "type": "flows",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
           },
           "input": {
             "type": "object",

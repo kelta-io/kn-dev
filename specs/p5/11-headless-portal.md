@@ -100,6 +100,9 @@ It moves no gate suite. Its cases are `acceptance/auth/tests/headless-portal.spe
   `signInLinks` or `selfSignup` to `true`, or changes `signupProfile` or `initiateLoginUri`, needs
   `amr` `oidc` (`403` `CONNECTED_APP_NEEDS_SESSION`). Setting either flag to `false` admits a PAT,
   like `active: false` (a kill switch).
+- A config apply writes the app after the profiles (`applyAfter`, spec p2/08), so one apply may create
+  both. The name stays no `x-kn-ref`: the delete rule below hides the app from a caller who may not
+  read it.
 - A profile delete that `signupProfile` names is refused `409` `PROFILE_IN_USE` (`meta.connectedApp`
   the app's name), as for a profile users hold.
 - **The internal row** (`schemas/internal/connected-app.v1`, minor version `v1.1`) gains `signInLinks`,

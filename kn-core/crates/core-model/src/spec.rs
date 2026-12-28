@@ -1038,6 +1038,11 @@ pub struct CollectionSpec {
     /// exposable by the tenant; this attribute is closed on every other system collection.
     #[serde(default, skip_serializing_if = "is_false")]
     pub analytics_exposable: bool,
+    /// The config types whose items a config apply writes before this type's (spec p2/08, p2/31
+    /// R17): this type's save reads them by a name no reference declares. Order only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(extend("uniqueItems" = true))]
+    pub apply_after: Vec<String>,
     /// `tenant`, or `self` for the kernel `tenants` only.
     #[serde(default, skip_serializing_if = "Tenancy::is_default")]
     pub tenancy: Tenancy,

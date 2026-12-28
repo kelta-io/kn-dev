@@ -1686,7 +1686,17 @@ impl UserWritePlan {
         touched: impl IntoIterator<Item = String>,
         touches_administrators: bool,
     ) -> Result<Self, WriteError> {
-        let footprint: BTreeSet<String> = touched.into_iter().collect();
+        let mut footprint: BTreeSet<String> = touched.into_iter().collect();
+        // What the steps' hooks write besides. Without the lock no such step is in the plan: its
+        // `touchesAdministrators` would be true.
+        if touches_administrators {
+            let companions: Vec<String> = footprint
+                .iter()
+                .flat_map(|kind| core_metadata::store::companion_writes(kind))
+                .map(|kind| (*kind).to_owned())
+                .collect();
+            footprint.extend(companions);
+        }
         if footprint.contains("users") && !touches_administrators {
             return Err(WriteError::Internal(
                 "an apply that writes users needs the administrator lock".into(),

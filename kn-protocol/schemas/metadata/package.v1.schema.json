@@ -267,6 +267,14 @@
           "description": "A system collection an `analytics-schemas` view may read (kn-dev spec p10/17 R2): core's\npackage sets it for `org-nodes` and `org-node-types` only. A user collection is always\nexposable by the tenant; this attribute is closed on every other system collection.",
           "type": "boolean"
         },
+        "applyAfter": {
+          "description": "The config types whose items a config apply writes before this type's (spec p2/08, p2/31\nR17): this type's save reads them by a name no reference declares. Order only.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "deprecated": {
           "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant OpenAPI document marks\nits operations `deprecated` and the definition serves the flag; nothing else changes.",
           "type": "boolean"
@@ -72084,6 +72092,9 @@
         "read": true,
         "write": "plan"
       },
+      "applyAfter": [
+        "fields"
+      ],
       "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
       "displayField": "referenceField",
       "displayName": "Erasure rules",
@@ -72837,6 +72848,10 @@
         "read": true,
         "write": "plan"
       },
+      "applyAfter": [
+        "collections",
+        "fields"
+      ],
       "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
       "displayField": "name",
       "displayName": "Analytics schemas",
@@ -76510,7 +76525,13 @@
               "flow": {
                 "description": "The name of the flow.",
                 "pattern": "^[a-z][a-z0-9-]{0,62}$",
-                "type": "string"
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "flows"
+                }
               },
               "input": {
                 "description": "The run's input, checked against the flow's inputSchema.",
@@ -78505,6 +78526,10 @@
         "read": true,
         "write": "direct"
       },
+      "applyAfter": [
+        "llm-prompts",
+        "message-templates"
+      ],
       "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
       "displayField": "displayName",
       "displayName": "Flows",
@@ -82958,6 +82983,10 @@
         "read": true,
         "write": "direct"
       },
+      "applyAfter": [
+        "fields",
+        "lifecycles"
+      ],
       "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
       "displayField": "displayName",
       "displayName": "Approval processes",
@@ -84832,6 +84861,12 @@
         "read": true,
         "write": "plan"
       },
+      "applyAfter": [
+        "collections",
+        "fields",
+        "permissions",
+        "profiles"
+      ],
       "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
       "displayField": "displayName",
       "displayName": "Connected apps",
@@ -86911,6 +86946,10 @@
         "read": true,
         "write": "direct"
       },
+      "applyAfter": [
+        "collections",
+        "fields"
+      ],
       "description": "A PDF layout of one data collection's records (kn-dev spec p6/12 C3, C4): page setup, header, body and footer as a block tree (kn-protocol document-template.v1). A save checks every path, format, condition and asset against the collection (C6). Only an active template generates; any template previews.",
       "displayField": "label",
       "displayName": "Document templates",
