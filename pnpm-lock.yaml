@@ -381,6 +381,9 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.3
         version: 2.6.3
+      '@kn/mfe-setup':
+        specifier: workspace:*
+        version: link:mfe/setup
       '@kn/mfe-vite':
         specifier: workspace:*
         version: link:../kn-sdk-web/packages/mfe-vite
