@@ -1,6 +1,4 @@
-/** P6/13 against the audited kn-alerting 0.3.0 image. The current gate remains on 0.2.3.
- * Activate only after the module release, pin and consent review have landed together.
- */
+/** Spec p6/13 against the pinned kn-alerting 0.4.0: wins, the public projections and target resolution. */
 import type { APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { wire } from '../../support/wire';
@@ -46,7 +44,7 @@ function publicItems(result: ApiResult): Record<string, unknown>[] {
 
 test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('p6/13'), () => {
   test.describe.configure({ mode: 'serial' });
-  test.skip(process.env.KN_ALERTING_P6_13 !== '1', 'enable with the reviewed 0.3.0 module pin and gate update');
+  test.skip(process.env.KN_ALERTING_P6_13 !== '1', 'needs KN_ALERTING_P6_13=1 and kn-alerting 0.4.0');
   let context: APIRequestContext | null = null;
   let versionId: string | null = null;
   let installId: string | null = null;
@@ -64,7 +62,7 @@ test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('
     versionId = await registerVersion(context, platformAdmin as Client, proxyAlerting(moduleFixture));
     const registered = await call(context, platformAdmin as Client, 'GET', `/api/admin/module-versions/${versionId}`);
     expect(registered.status, show(registered)).toBe(200);
-    expect(resourceOf(registered).attributes.version).toBe('0.3.0');
+    expect(resourceOf(registered).attributes.version).toBe('0.4.0');
     installId = await install(context, admin, versionId);
     const profile = await profileWith(context, { ...MEMBER_GRANTS, [WINS]: READ }, [WIN, RESOLVE]);
     const staffProfile = await profileWith(context, { [WINS]: READ }, ['VIEW_ALL_DATA']);
@@ -135,7 +133,7 @@ test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('
     expect([401, 403]).toContain((await win(request, anonymous, { summary: 'forbidden' })).status);
   });
 
-  test('delegated reference reads admit owned watches and reject foreign or inconsistent references', async ({ request }) => {
+  test('win references admit owned watches and reject foreign or inconsistent references', async ({ request }) => {
     const target = await newTarget(request);
     const wrong = await newTarget(request);
     const mine = await newWatch(request, memberA.client, target.id);

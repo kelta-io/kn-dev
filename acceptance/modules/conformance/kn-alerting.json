@@ -1,7 +1,7 @@
 {
   "target": "kn-alerting",
-  "moduleVersion": "0.3.0",
-  "description": "kn-alerting (spec p6/01, p6/02, p6/13) against kn-alerting-conformance (spec p6/11 C6). Outcomes from the successful 0.3.0 main module conformance report (run 51865919133, kit 0.47.0); the in-tree gate kit also declares seven connector checks, which skip because the module declares no connector.",
+  "moduleVersion": "0.4.0",
+  "description": "kn-alerting (spec p6/01, p6/02, p6/13) against kn-alerting-conformance (spec p6/11 C6). Outcomes from the successful 0.4.0 main module conformance report (run 52350296135, kit 0.48.1). No route declares principal or actsFor since 0.4.0 (spec p6/13 A1), so the two route.principal-token checks of such a route skip; the seven connector checks skip because the module declares no connector.",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
@@ -65,8 +65,8 @@
     "route.answer-media": "passed",
     "route.sse-stream": "skipped",
     "route.ws-handshake": "skipped",
-    "route.principal-token": "passed",
-    "route.principal-token-binding": "passed",
+    "route.principal-token": "skipped",
+    "route.principal-token-binding": "skipped",
     "route.principal-token-undeclared": "passed",
     "token.only-to-the-api": "passed",
     "lifecycle.uninstalled-forgets": "passed"
@@ -91,6 +91,8 @@
     "connector.error-names": "the version provides no connector",
     "connector.timeout-inside": "the version provides no connector",
     "connector.no-canary": "the version provides no connector",
-    "connector.inbound-fields": "the version provides no connector"
+    "connector.inbound-fields": "the version provides no connector",
+    "route.principal-token": "the version has no route that declares principal",
+    "route.principal-token-binding": "the version has no route that declares principal"
   }
 }
