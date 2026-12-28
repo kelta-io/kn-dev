@@ -3962,6 +3962,130 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the rows and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A section for each group; a refusal is an alert at its row; Remove names the collection, the slot and who it is for in its confirmation.",
+        "pattern": "table"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Who gets which record page and form of a collection, and the parts added to them, with add, change, turn off and confirmed remove.",
+      "displayName": "Collection pages",
+      "events": [],
+      "icon": "layout-grid",
+      "key": "kn.collection-pages",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "collectionRoute": {
+            "description": "Leads back to the collection, with its `id`.",
+            "title": "Collection route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "id": {
+            "description": "The collection's id; a route binds it.",
+            "title": "Collection",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "viewRoute": {
+            "description": "Opens a view in the builder, with its `name`.",
+            "title": "View route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "An assignment.",
+            "id": "assignment-{name}"
+          },
+          {
+            "description": "The form that adds or changes an assignment.",
+            "id": "assignment-dialog"
+          },
+          {
+            "description": "Saves the form.",
+            "id": "assignment-save"
+          },
+          {
+            "description": "Leads back to the collection.",
+            "id": "assignments-back"
+          },
+          {
+            "description": "The record forms.",
+            "id": "assignments-form"
+          },
+          {
+            "description": "Adds a record form.",
+            "id": "assignments-form-add"
+          },
+          {
+            "description": "Says who gets the generated form.",
+            "id": "assignments-form-generated"
+          },
+          {
+            "description": "The record pages.",
+            "id": "assignments-page"
+          },
+          {
+            "description": "Adds a record page.",
+            "id": "assignments-page-add"
+          },
+          {
+            "description": "Says who gets the generated page.",
+            "id": "assignments-page-generated"
+          },
+          {
+            "description": "The added parts.",
+            "id": "assignments-parts"
+          },
+          {
+            "description": "Adds a part.",
+            "id": "assignments-parts-add"
+          },
+          {
+            "description": "Says the list was read again after a change by someone else.",
+            "id": "assignments-stale"
+          }
+        ],
+        "root": "collection-pages"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "A description list and one labelled select.",
         "pattern": "none"
@@ -7757,6 +7881,18 @@
               "type": "ui-routes"
             }
           },
+          "pagesRoute": {
+            "description": "Opens who gets which page of the collection, with its `id`.",
+            "title": "Pages route",
+            "type": "string",
+            "x-kn-order": 5,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
           "rules": {
             "default": false,
             "title": "Validation rules",
@@ -7802,6 +7938,10 @@
             "id": "field-form-link"
           },
           {
+            "description": "Opens who gets which page.",
+            "id": "field-pages-link"
+          },
+          {
             "description": "A field.",
             "id": "field-row-{index}"
           },
@@ -7844,7 +7984,7 @@
         ],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

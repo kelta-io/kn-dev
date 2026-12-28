@@ -260,6 +260,14 @@ The hook `slot-assignment` checks a row: slot scope, target kind, the record blo
 setup code and duplicates. The hook `assigned-view` keeps an assigned view usable: it refuses
 unpublishing one, or moving its record block to another collection.
 
+A collection's rows are edited on its Pages screen (`core.collections.pages`, `/collections/:id/pages`,
+kn-dev spec p8/38), linked from the collection page: the setup block `kn.collection-pages` lists every
+row of the collection as it resolves, and adds, changes, turns off and removes them. The view builder
+assigns a published page to everyone or to chosen profiles. `/slot-assignments` is a redirect to
+`core.collections` with no hub entry; the view `core.slot-assignments` stays in the package for a
+tenant that edited the route. Every row, the shell slots' included, is also in the config editor
+(`/config/ui-slot-assignments`).
+
 The manifest's `slotAssignments` holds the caller's rows only. A row of another profile, and a view
 the caller may not render, never reach the browser. For `detail.page` and `form.page` the caller's
 profile row wins, else the row with no profile; a lost view falls to the next candidate. Setup rows
@@ -309,8 +317,8 @@ collection page `core.collections.detail` holds a `kn.action-button` "Record pag
 view holds the setup block `kn.record-page-start`: it opens `core.views.edit` on the view of the
 collection's general `detail.page` assignment of area `app`, else on the collection's own
 `tenant.record-page.<collection>` (made unpublished from `@kn/blocks`' `defaultRecordView` when
-missing); the builder offers Assign after publish, which writes the general row of the view's own
-area and never the other area's (spec p8/38 R12). Forms work the same: the "Record form" button
+missing); the builder's Assign, there whenever the view is published, writes a row for everyone or for
+each chosen profile, of the view's own area and never the other area's (spec p8/38 R9, R12). Forms work the same: the "Record form" button
 goes to `core.collections.record-form` (`/collections/:id/record-form`), whose
 `kn.record-page-start` has `slot: form.page`; a new `tenant.record-form.<collection>` starts from
 the detail page (its assigned view, else the generated one), and Assign writes `form.page`. With an

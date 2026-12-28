@@ -427,17 +427,19 @@ function RecordFields({
   );
 }
 
-/** The record mode: one saved collection's fields, its rules when `rules` is true, links to its page and form. */
+/** The record mode: one saved collection's fields, its rules when `rules` is true, links to its page, form and assignments. */
 function RecordMode({
   id,
   rules,
   pageRoute,
   formRoute,
+  pagesRoute,
 }: {
   readonly id: string;
   readonly rules: boolean;
   readonly pageRoute: string | null;
   readonly formRoute: string | null;
+  readonly pagesRoute: string | null;
 }): ReactNode {
   const t = useT();
   const collection = useRecord(COLLECTIONS, id);
@@ -472,6 +474,7 @@ function RecordMode({
   const links = [
     { route: pageRoute, label: t('core.collection.recordPage'), testId: 'field-page-link' },
     { route: formRoute, label: t('core.collection.recordForm'), testId: 'field-form-link' },
+    { route: pagesRoute, label: t('core.collection.pages'), testId: 'field-pages-link' },
   ].flatMap(({ route, ...link }) => (route === null ? [] : [{ ...link, route }]));
   return (
     <div data-testid="collection-detail-page" className="flex flex-col gap-4">
@@ -668,6 +671,7 @@ export function FieldListEditor({ props }: ViewComponentProps): ReactNode {
       rules={props.rules === true}
       pageRoute={text(props.pageRoute)}
       formRoute={text(props.formRoute)}
+      pagesRoute={text(props.pagesRoute)}
     />
   );
 }

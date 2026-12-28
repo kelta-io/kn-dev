@@ -141,6 +141,43 @@ describe('kn.record-page-start', () => {
     expect(requests.some((request) => request.method === 'POST')).toBe(false);
   });
 
+  // Spec p8/38 R13: a page some profiles have is theirs, so everyone's starts apart from it.
+  it('profile rows alone start the page for everyone', async () => {
+    const { router, requests } = renderBlock(RecordPageStart, PROPS, {
+      api: api({
+        'GET /api/ui-slot-assignments': () =>
+          list(
+            [
+              {
+                type: 'ui-slot-assignments',
+                id: 'a0',
+                attributes: {
+                  name: 'tenant.record-page.orders.sales',
+                  slot: 'detail.page',
+                  area: 'app',
+                  collection: 'orders',
+                  profile: 'Sales',
+                  active: true,
+                  target: { kind: 'view', ref: 'tenant.record-page.orders' },
+                },
+              },
+            ],
+            '/api/ui-slot-assignments',
+          ),
+        'GET /api/ui-views': (request) =>
+          list(
+            request.query.get('filter[name][eq]') === 'tenant.record-page.orders'
+              ? [view('tenant.record-page.orders', 'orders')]
+              : [],
+            '/api/ui-views',
+          ),
+      }),
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.record-page.orders-2/edit'));
+    const created = requests.filter((request) => request.method === 'POST');
+    expect(created.map((request) => request.path)).toEqual(['/api/ui-views']);
+  });
+
   // Spec p8/38 C3: the step is the app's page, whatever the setup area shows.
   describe('with rows in the two areas', () => {
     const assignment = (id: string, area: 'app' | 'setup', ref: string) => ({

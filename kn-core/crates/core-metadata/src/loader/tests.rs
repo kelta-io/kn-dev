@@ -1388,3 +1388,128 @@ async fn a_dropped_credential_type_is_orphaned_not_deleted(pool: PgPoolOptions, 
         1
     );
 }
+
+const UI_ROUTES_FILE: &str = "records/ui-routes.json";
+const SLOT_ROUTE: &str = "core.slot-assignments";
+
+/// Core's routes as they were before kn-dev spec p8/38: the slot assignments screen in the hub.
+fn routes_with_the_slot_screen() -> String {
+    let (_, core) = core_model::package::CORE_FILES
+        .iter()
+        .find(|(path, _)| *path == UI_ROUTES_FILE)
+        .unwrap();
+    let mut file: Value = serde_json::from_str(core).unwrap();
+    let row = file["records"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["name"] == SLOT_ROUTE)
+        .unwrap();
+    row["chrome"] = json!("setup");
+    row["target"] = json!({"kind": "view", "ref": SLOT_ROUTE, "params": {"slots": true}});
+    row["description"] = json!("Which view or component renders in each slot, per collection and profile.");
+    row["icon"] = json!("blocks");
+    row["setupCategory"] = json!("userInterface");
+    row["sortOrder"] = json!(41);
+    file.to_string()
+}
+
+/// Kn-dev spec p8/38 R16, R17: an upgrade turns the old screen's route into a redirect outside the
+/// hub, except where the tenant edited the route; the screen's view stays in both.
+#[sqlx::test(migrations = false)]
+async fn an_edited_slot_assignments_route_is_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let (edited, plain) = (tenant(&tdb, "acme").await, tenant(&tdb, "globex").await);
+    let before = routes_with_the_slot_screen();
+    for t in [edited, plain] {
+        install(&tdb.db(), registry_of(&[(UI_ROUTES_FILE, &before)], Vec::new()), t).await;
+    }
+    let mut admin = tdb.admin().await;
+    sqlx::query("UPDATE ui_route SET title = 'Placements' WHERE tenant_id = $1 AND name = $2")
+        .bind(edited.as_uuid())
+        .bind(SLOT_ROUTE)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+    for (t, action, expected) in [
+        (
+            edited,
+            "KEEP_MODIFIED",
+            (
+                "view".to_owned(),
+                SLOT_ROUTE.to_owned(),
+                Some("userInterface".to_owned()),
+            ),
+        ),
+        (
+            plain,
+            "UPDATE",
+            ("redirect".to_owned(), "core.collections".to_owned(), None),
+        ),
+    ] {
+        let items = install(&tdb.db(), registry_of(&[], Vec::new()), t).await;
+        let routes: Vec<_> = actions(&items)
+            .into_iter()
+            .filter(|(collection, key, _)| collection == "ui-routes" && key == SLOT_ROUTE)
+            .map(|(.., action)| action)
+            .collect();
+        assert_eq!(routes, [action]);
+        let row: (String, String, Option<String>) = sqlx::query_as(
+            "SELECT target->>'kind', target->>'ref', setup_category FROM ui_route WHERE tenant_id = $1 AND name = $2",
+        )
+        .bind(t.as_uuid())
+        .bind(SLOT_ROUTE)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(row, expected);
+        let view: bool =
+            sqlx::query_scalar("SELECT published AND active FROM ui_view WHERE tenant_id = $1 AND name = $2")
+                .bind(t.as_uuid())
+                .bind(SLOT_ROUTE)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert!(view, "the screen's view stays usable");
+    }
+}
+
+/// Kn-dev spec p8/38 R19: the upgrade writes no stored assignment, so what members see stays.
+#[sqlx::test(migrations = false)]
+async fn the_upgrade_writes_no_slot_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    let before = routes_with_the_slot_screen();
+    install(&tdb.db(), registry_of(&[(UI_ROUTES_FILE, &before)], Vec::new()), a).await;
+    let mut admin = tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO ui_slot_assignment (id, tenant_id, name, slot, area, collection, profile, target, sort_order, \
+                active, updated_at) \
+         SELECT gen_random_uuid(), $1, 'tenant.' || n, 'detail.page', 'app', 'orders', p, \
+                jsonb_build_object('kind', 'view', 'ref', 'tenant.' || n), 0, on_, now() \
+         FROM (VALUES ('everyone', NULL, true), ('sales', 'Sales', true), ('old', 'Support', false)) AS v (n, p, on_)",
+    )
+    .bind(a.as_uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    const ROWS: &str = "SELECT to_jsonb(s) FROM ui_slot_assignment s ORDER BY name";
+    let stored: Vec<Value> = sqlx::query_scalar(ROWS).fetch_all(&mut admin).await.unwrap();
+    assert_eq!(stored.len(), 3);
+
+    let items = install(&tdb.db(), registry_of(&[], Vec::new()), a).await;
+    assert!(
+        actions(&items)
+            .iter()
+            .any(|(_, key, action)| key == SLOT_ROUTE && *action == "UPDATE"),
+        "the upgrade ran"
+    );
+    assert!(
+        items
+            .iter()
+            .all(|item| item.collection.as_deref() != Some("ui-slot-assignments"))
+    );
+    let after: Vec<Value> = sqlx::query_scalar(ROWS).fetch_all(&mut admin).await.unwrap();
+    assert_eq!(after, stored);
+}

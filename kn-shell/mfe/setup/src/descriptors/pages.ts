@@ -260,7 +260,7 @@ export const collectionHeaderDescriptor: SetupDescriptor = {
 export const fieldListEditorDescriptor: SetupDescriptor = {
   ...BLOCK,
   key: 'kn.field-list-editor',
-  version: '1.1.0',
+  version: '1.2.0',
   icon: 'columns',
   displayName: 'Field list editor',
   description:
@@ -280,6 +280,7 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
       rules: { type: 'boolean', title: 'Validation rules', default: false, 'x-kn-order': 2 },
       pageRoute: route('Record page route', 3, "Opens the collection's record page, with its `id`."),
       formRoute: route('Record form route', 4, "Opens the collection's record form, with its `id`."),
+      pagesRoute: route('Pages route', 5, 'Opens who gets which page of the collection, with its `id`.'),
     },
     additionalProperties: false,
   },
@@ -293,6 +294,7 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
       { id: 'field-dialog', description: 'The field form: a panel beside the list, a dialog on a narrow window.' },
       { id: 'field-page-link', description: 'Opens the record page.' },
       { id: 'field-form-link', description: 'Opens the record form.' },
+      { id: 'field-pages-link', description: 'Opens who gets which page.' },
       { id: 'field-row-{index}', description: 'A field.' },
       { id: 'move-field-{index}', description: 'Moves a field: drag it, or Space and the arrow keys.' },
       { id: 'fields-table', description: 'The fields.' },
@@ -315,6 +317,57 @@ export const fieldListEditorDescriptor: SetupDescriptor = {
       },
     ],
     notes: 'A labelled table; system fields are marked and read-only; delete names the field in its confirmation.',
+  },
+};
+
+/** `kn.collection-pages`: who gets which record page, form and added part of a collection (spec p8/38). */
+export const collectionPagesDescriptor: SetupDescriptor = {
+  ...BLOCK,
+  key: 'kn.collection-pages',
+  version: '1.0.0',
+  icon: 'layout-grid',
+  displayName: 'Collection pages',
+  description:
+    'Who gets which record page and form of a collection, and the parts added to them, with add, change, turn off and confirmed remove.',
+  authorPermission: 'CUSTOMIZE_APPLICATION',
+  propsSchema: {
+    type: 'object',
+    properties: {
+      id: {
+        type: 'string',
+        title: 'Collection',
+        description: "The collection's id; a route binds it.",
+        'x-kn-bindable': true,
+        'x-kn-order': 0,
+      },
+      viewRoute: route('View route', 1, 'Opens a view in the builder, with its `name`.'),
+      collectionRoute: route('Collection route', 2, 'Leads back to the collection, with its `id`.'),
+    },
+    additionalProperties: false,
+  },
+  testIds: {
+    root: 'collection-pages',
+    parts: [
+      { id: 'assignment-{name}', description: 'An assignment.' },
+      { id: 'assignment-dialog', description: 'The form that adds or changes an assignment.' },
+      { id: 'assignment-save', description: 'Saves the form.' },
+      { id: 'assignments-back', description: 'Leads back to the collection.' },
+      { id: 'assignments-form', description: 'The record forms.' },
+      { id: 'assignments-form-add', description: 'Adds a record form.' },
+      { id: 'assignments-form-generated', description: 'Says who gets the generated form.' },
+      { id: 'assignments-page', description: 'The record pages.' },
+      { id: 'assignments-page-add', description: 'Adds a record page.' },
+      { id: 'assignments-page-generated', description: 'Says who gets the generated page.' },
+      { id: 'assignments-parts', description: 'The added parts.' },
+      { id: 'assignments-parts-add', description: 'Adds a part.' },
+      { id: 'assignments-stale', description: 'Says the list was read again after a change by someone else.' },
+    ],
+  },
+  a11y: {
+    pattern: 'table',
+    keyboard: [{ keys: 'Tab', action: 'Moves through the rows and their actions.' }],
+    notes:
+      'A section for each group; a refusal is an alert at its row; Remove names the collection, the slot and who it is for in its confirmation.',
   },
 };
 
