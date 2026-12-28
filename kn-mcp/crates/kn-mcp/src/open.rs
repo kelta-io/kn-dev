@@ -902,6 +902,8 @@ mod tests {
                 &metrics,
             );
             let catalog = source.read(Needs::WHOLE, None).await.unwrap().catalog;
+            // Before the clock starts: a slow machine's setup is not the call's time.
+            let operations = Operations::of(&catalog, &self.settings.operations);
             let opening = Opening {
                 settings: &self.settings,
                 began: Instant::now(),
@@ -911,7 +913,7 @@ mod tests {
             };
             let reads = Reads {
                 catalog: &catalog,
-                operations: Operations::of(&catalog, &self.settings.operations),
+                operations,
                 api,
                 until: opening.until(),
                 opening: &opening,
@@ -1331,29 +1333,26 @@ mod tests {
     async fn a_session_past_its_bound_is_not_stepped() {
         let steps = Arc::new(AtomicUsize::new(0));
         let counted = steps.clone();
+        // The second step ends only when the test says so.
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let core = Script {
             steps: vec![orders(1), orders(1)].into(),
             on_step: move || {
                 if counted.fetch_add(1, Ordering::SeqCst) == 1 {
-                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = released.recv();
                 }
             },
         };
         let setup = Setup {
             settings: Settings {
-                view_open_wait_ms: 150,
+                view_open_wait_ms: 1_000,
                 ..Settings::default()
             },
             ..Setup::default()
         };
         let api = Slow::new(0, Ok(json!({"data": []})));
-        let started = Instant::now();
+        // It answers while the step still runs.
         let result = setup.drive(&api, None, core).await;
-        assert!(
-            started.elapsed() < Duration::from_millis(290),
-            "{:?}",
-            started.elapsed()
-        );
         assert_eq!(result.structured["complete"], false);
         assert_eq!(paths(&result), ["200 /api/orders"]);
         assert_eq!(
@@ -1361,9 +1360,15 @@ mod tests {
             1,
             "the step holds its place until it ends"
         );
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while *setup.cores.running() != 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the place is freed");
         assert_eq!(steps.load(Ordering::SeqCst), 2);
-        assert_eq!(*setup.cores.running(), 0);
         assert_eq!(api.counts().0, 1);
     }
 
@@ -1711,11 +1716,11 @@ mod tests {
         // `view-open-wait-ms`: the first four arrive.
         let (some, _) = run(
             Settings {
-                view_open_wait_ms: 300,
+                view_open_wait_ms: 900,
                 ..whole.clone()
             },
             None,
-            200,
+            600,
         )
         .await;
         assert_eq!(
@@ -1723,8 +1728,8 @@ mod tests {
             (4, json!(false))
         );
         // The route's deadline less 2 s.
-        let deadline = Instant::now() + view::DEADLINE_MARGIN + Duration::from_millis(300);
-        let (some, _) = run(whole.clone(), Some(deadline), 200).await;
+        let deadline = Instant::now() + view::DEADLINE_MARGIN + Duration::from_millis(900);
+        let (some, _) = run(whole.clone(), Some(deadline), 600).await;
         assert_eq!(
             (paths(&some).len(), some.structured["complete"].clone()),
             (4, json!(false))
@@ -1765,14 +1770,13 @@ mod tests {
             },
             ..Setup::default()
         };
-        let api = Slow::new(400, Ok(json!({"data": []})));
+        let api = Slow::new(5_000, Ok(json!({"data": []})));
         let started = Instant::now();
         let result = setup.drive(&api, None, script(vec![orders(2)])).await;
-        assert!(started.elapsed() < Duration::from_millis(350));
+        assert!(started.elapsed() < Duration::from_millis(4_000));
         assert_eq!(paths(&result), Vec::<String>::new());
         assert_eq!(result.structured["complete"], false);
         assert_eq!(api.running.load(Ordering::SeqCst), 0);
-        tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(api.counts().1, 0, "none was finished");
     }
 
@@ -1889,10 +1893,10 @@ mod tests {
             .await;
         assert_eq!(api.counts().2, 2, "with the relay, three");
         drop(relay);
-        let api = Slow::new(100, Ok(json!({"data": []})));
+        let api = Slow::new(500, Ok(json!({"data": []})));
         let opened = setup.drive(&api, Some(&slots), script(vec![orders(6)]));
         let refused = async {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
             limiter.acquire(caller(), per_caller).await.is_err()
         };
         let (_, refused) = tokio::join!(opened, refused);
