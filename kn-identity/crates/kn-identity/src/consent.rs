@@ -780,8 +780,6 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
         .app_audit_window();
     let mut staged = crate::audit::Staged::new();
     if let Some((subject, name)) = audit_subject(&checked.client) {
-        let mut added = added;
-        added.extend(added_resources);
         let granted = audit::Granted {
             subject,
             name,
@@ -791,6 +789,7 @@ async fn approved(state: &Identity, ctx: &TenantCtx, checked: &Checked) -> Resul
             added,
             prompted: request.prompted,
             resource: request.grant.resource.clone(),
+            resource_added: !added_resources.is_empty(),
         };
         audit::observe_granted(&state.audit, &mut tx, &mut staged, ctx, &granted, window)
             .await

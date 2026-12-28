@@ -3638,7 +3638,7 @@ eventTypes:
     examples: [examples/audit.connected-app.grants-revoked.json]
   - eventType: consent.granted
     displayName: "Consent granted"
-    description: "A user approved a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the stored scopes, the scopes this approval added and whether `prompt=consent` asked. The target is the app; `user` is the user. An approval that adds no scope is coalesced per app and user, with `repeats`; one that adds a scope is never coalesced. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource` (p8/07 C15)."
+    description: "A user approved a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the stored scopes, the scopes this approval added and whether `prompt=consent` asked. The target is the app; `user` is the user. An approval that adds a scope or a resource is individual; any other is coalesced per app and user, with `repeats`. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource`; `added` never lists a resource (p8/07 C15)."
     category: connected-app
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.consent.granted
@@ -3650,7 +3650,7 @@ eventTypes:
     lane: ordinary
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "scope", "added", "prompted"], "properties": {"appId": {"type": ["string", "null"], "format": "uuid"}, "clientId": {"type": "string", "maxLength": 512, "pattern": "^(kca_[0-9a-hjkmnp-tv-z]{26}|https://.+)$"}, "scope": {"type": "array", "items": {"type": "string", "enum": ["openid", "profile", "email", "api"]}, "maxItems": 4, "uniqueItems": true, "minItems": 0}, "added": {"type": "array", "items": {"type": "string", "enum": ["openid", "profile", "email", "api"]}, "maxItems": 4, "uniqueItems": true}, "prompted": {"type": "boolean"}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}, "resource": {"type": "string", "maxLength": 2048, "pattern": "^https?://"}, "clientName": {"type": "string", "minLength": 1, "maxLength": 100}, "clientHost": {"type": "string", "maxLength": 253}}}
     since: p5/09
-    examples: [examples/audit.consent.granted.json]
+    examples: [examples/audit.consent.granted.json, examples/audit.consent.granted.resource.json]
   - eventType: consent.denied
     displayName: "Consent denied"
     description: "A user denied a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the requested scopes. Nothing is stored. The target is the app; `user` is the user. Coalesced per app and user, with `repeats`. A URL client's has `appId` null and its `clientName`, `clientHost` and `resource` (p8/07 C15)."

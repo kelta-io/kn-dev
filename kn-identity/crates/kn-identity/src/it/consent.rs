@@ -1175,6 +1175,59 @@ mod url_clients {
         );
     }
 
+    /// Kn-dev spec p8/07 C15: each approval that adds a resource is its own `consent.granted`,
+    /// never coalesced, and one that adds nothing is. Core's audit writer accepts them and the
+    /// denial.
+    #[sqlx::test(migrations = false)]
+    async fn resource_decisions_fit_the_audit_catalog(pool: PgPoolOptions, connect: PgConnectOptions) {
+        use crate::consent::audit::{DENIED, GRANTED};
+        let (s, _) = url_stack(pool, connect, vec![]).await;
+        s.h.core.add_resource(s.tenant, OTHER_RESOURCE, Uuid::now_v7());
+        let mut jar = s.signed_in(EMAIL).await;
+        for (resource, prompt, decision) in [
+            (RESOURCE, "", "approve"),
+            (OTHER_RESOURCE, "", "approve"),
+            (RESOURCE, "consent", "approve"),
+            (RESOURCE, "consent", "deny"),
+        ] {
+            let mut extra = vec![("resource", resource)];
+            if !prompt.is_empty() {
+                extra.push(("prompt", prompt));
+            }
+            let asked = s.url_authorize(&mut jar, URL_CLIENT, URL_REDIRECT, &extra).await;
+            let request = consent_request(&asked).unwrap_or_else(|| panic!("asked: {}", asked.location()));
+            assert_eq!(s.decide(&jar, &request, decision).await.status, 303);
+        }
+        let schemas = kn_core::audit::DetailsSchemas::load().unwrap();
+        let granted = crate::audit::it::named(&s, GRANTED).await;
+        let denied = crate::audit::it::named(&s, DENIED).await;
+        assert_eq!((granted.len(), denied.len()), (3, 1));
+        for event in granted.iter().chain(&denied) {
+            let details = &event["payload"]["details"];
+            let event_type = event["eventType"].as_str().unwrap();
+            assert!(schemas.accepts(event_type, details), "{event_type} {details}");
+        }
+        let mut seen: Vec<(String, bool)> = granted
+            .iter()
+            .map(|event| {
+                let details = &event["payload"]["details"];
+                assert_eq!(details["added"], json!([]));
+                (
+                    details["resource"].as_str().unwrap().to_owned(),
+                    details.get("coalescing").is_some(),
+                )
+            })
+            .collect();
+        seen.sort();
+        let mut expected = vec![
+            (RESOURCE.to_owned(), false),
+            (OTHER_RESOURCE.to_owned(), false),
+            (RESOURCE.to_owned(), true),
+        ];
+        expected.sort();
+        assert_eq!(seen, expected);
+    }
+
     /// A resource not in the row asks; an approved one does not.
     #[sqlx::test(migrations = false)]
     async fn resource_not_approved_asks(pool: PgPoolOptions, connect: PgConnectOptions) {
