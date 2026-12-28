@@ -164,6 +164,42 @@ export interface ConfigItem {
   readonly content: JsonObject;
 }
 
+/** Read one page of config items with the same bounded replica-convergence retry for every caller. */
+async function readItemsPage(
+  request: APIRequestContext,
+  type: string,
+  page: number,
+  size: number,
+  filters: Record<string, string>,
+): Promise<ApiResult> {
+  const query = Object.entries(filters)
+    .map(([k, v]) => `&filter[${k}]=${encodeURIComponent(v)}`)
+    .join('');
+  const url = `/api/admin/config/types/${type}/items?page[number]=${page}&page[size]=${size}${query}`;
+  // A `503` (the database is busy, or a replica converges) asks for a retry: read again for up to 15 s.
+  const deadline = Date.now() + 15_000;
+  let result = await call(request, 'GET', url);
+  while (result.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    result = await call(request, 'GET', url);
+  }
+  expect(result.status, show(result)).toBe(200);
+  return result;
+}
+
+/** The number of matching config items (spec p2/40 D5), without walking the full catalog. */
+export async function itemCount(
+  request: APIRequestContext,
+  type: string,
+  filters: Record<string, string> = {},
+): Promise<number> {
+  const result = await readItemsPage(request, type, 1, 1, filters);
+  const meta = isRecord(result.body.meta) && isRecord(result.body.meta.page) ? result.body.meta.page : {};
+  const total = meta.total;
+  expect(typeof total === 'number' && Number.isSafeInteger(total) && total >= 0, `${type}: matching item count`).toBe(true);
+  return Number(total);
+}
+
 /** Every item of `type` matching `filters` (`filter[...]` without the prefix), through every page. */
 export async function items(
   request: APIRequestContext,
@@ -171,19 +207,8 @@ export async function items(
   filters: Record<string, string> = {},
 ): Promise<ConfigItem[]> {
   const out: ConfigItem[] = [];
-  const query = Object.entries(filters)
-    .map(([k, v]) => `&filter[${k}]=${encodeURIComponent(v)}`)
-    .join('');
   for (let page = 1; ; page++) {
-    const url = `/api/admin/config/types/${type}/items?page[number]=${page}&page[size]=1000${query}`;
-    // A `503` (the database is busy, or a replica converges) asks for a retry: read again for up to 15 s.
-    const deadline = Date.now() + 15_000;
-    let result = await call(request, 'GET', url);
-    while (result.status === 503 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      result = await call(request, 'GET', url);
-    }
-    expect(result.status, show(result)).toBe(200);
+    const result = await readItemsPage(request, type, page, 1000, filters);
     const batch = resourcesOf(result);
     for (const r of batch) {
       expectValid(checks.configItemAttributes, r.attributes, `${type} item ${r.id}`);

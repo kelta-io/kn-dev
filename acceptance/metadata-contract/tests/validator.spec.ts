@@ -4,7 +4,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { call, expectErrorAt, resourceOf, show, type ApiResult } from '../support/api';
 import { builders, deactivateCurrency, type Prepared } from '../support/builders';
-import { configTypes, items, typeSchema, writableProperties, type JsonObject } from '../support/config';
+import { configTypes, itemCount, typeSchema, writableProperties, type JsonObject } from '../support/config';
 import { forSlice } from '../support/slices';
 
 interface Violation {
@@ -139,28 +139,35 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
   });
 
   test("the builder's body is accepted and becomes an item of the type", async ({ request }) => {
+    // The cumulative gate walks every writable type of the installed distribution and creates
+    // and cleans up its dependencies. A later distribution can require hundreds of requests.
+    // Keep the individual HTTP timeouts and the suite deadline; give this aggregate case the
+    // same ten-minute bound as the exhaustive config-items case in items.spec.ts.
+    test.setTimeout(600_000);
     for (const t of (await configTypes(request)).filter((c) => !c.readOnly)) {
-      const prepared = await builders[t.name]?.prepare(request);
-      if (prepared === undefined || prepared === null) continue;
-      try {
-        const before = (await items(request, t.name, { provenance: 'tenant' })).length;
-        const result = await post(request, t.name, prepared.body());
-        expect(result.status, `${t.name}: ${show(result)}`).toBe(201);
-        expect((await items(request, t.name, { provenance: 'tenant' })).length, `${t.name}: one more tenant item`).toBe(before + 1);
-        await undo(request, t.name, result);
-        if (t.name === 'llm-prompts') {
-          const body = prepared.body();
-          delete body.version;
-          const allocated = await post(request, t.name, body);
-          expect(allocated.status, show(allocated)).toBe(201);
-          const stored = await call(request, 'GET', `/api/llm-prompts/${resourceOf(allocated).id}`);
-          expect(stored.status, show(stored)).toBe(200);
-          expect(resourceOf(stored).attributes.version).toBe(1);
-          await undo(request, t.name, allocated);
+      await test.step(t.name, async () => {
+        const prepared = await builders[t.name]?.prepare(request);
+        if (prepared === undefined || prepared === null) return;
+        try {
+          const before = await itemCount(request, t.name, { provenance: 'tenant' });
+          const result = await post(request, t.name, prepared.body());
+          expect(result.status, `${t.name}: ${show(result)}`).toBe(201);
+          expect(await itemCount(request, t.name, { provenance: 'tenant' }), `${t.name}: one more tenant item`).toBe(before + 1);
+          await undo(request, t.name, result);
+          if (t.name === 'llm-prompts') {
+            const body = prepared.body();
+            delete body.version;
+            const allocated = await post(request, t.name, body);
+            expect(allocated.status, show(allocated)).toBe(201);
+            const stored = await call(request, 'GET', `/api/llm-prompts/${resourceOf(allocated).id}`);
+            expect(stored.status, show(stored)).toBe(200);
+            expect(resourceOf(stored).attributes.version).toBe(1);
+            await undo(request, t.name, allocated);
+          }
+        } finally {
+          await prepared.cleanup();
         }
-      } finally {
-        await prepared.cleanup();
-      }
+      });
     }
   });
 
