@@ -67,7 +67,9 @@ deletes what it made. `config-types.spec.ts › every writable config type has a
 it does. A type whose writes are read-only needs nothing here. The positive validator case checks
 that the matching tenant-item count increases using the items API's pagination total. It retains a
 ten-minute aggregate bound for all writable types, including their setup and cleanup; the suite's
-individual HTTP deadlines and complete item-validation cases still apply.
+individual HTTP deadlines and complete item-validation cases still apply. The temporary menu is
+created disabled so it cannot become the app's selected navigation if a test is interrupted before
+cleanup.
 
 ## Inventory rows
 

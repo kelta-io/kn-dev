@@ -555,7 +555,9 @@ export const builders: Readonly<Record<string, Builder>> = {
       const prefix = uniqueName('acc-p222').toLowerCase().replaceAll('_', '-');
       let n = 0;
       return {
-        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance menu',
+        // This case verifies metadata writes, not navigation. Keep the temporary app menu hidden
+        // so an interrupted cleanup cannot replace the normal menu in a later gate suite.
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance menu', enabled: false,
           items: [{ key: 'home', route: 'core.app.home' }] }),
         async cleanup() {
           const made = await call(request, 'GET', `/api/ui-menus?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
