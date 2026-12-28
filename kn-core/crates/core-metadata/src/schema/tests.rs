@@ -66,6 +66,7 @@ fn phase1_types_snapshot() {
             "fields",
             "flow-tools",
             "flows",
+            "form-templates",
             "global-picklists",
             "job-types",
             "lifecycles",

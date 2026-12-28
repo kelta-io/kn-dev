@@ -3945,6 +3945,218 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents",
+      "operationId": "listFormDocuments",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[collection]",
+        "filter[record]",
+        "filter[signer]",
+        "filter[status]",
+        "filter[template]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-documents",
+      "operationId": "startFormDocument",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "START_FORM_DOCUMENTS"
+        },
+        "toolset": "documents"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents/{id}",
+      "operationId": "getFormDocument",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "include"
+      ],
+      "familyParameters": [
+        "include"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/form-documents/{id}",
+      "operationId": "answerFormDocument",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "detail": "Fills in answers for the signer it acts for; the signer reviews and signs.",
+        "gate": "none",
+        "toolset": "documents"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/form-documents/{id}",
+      "operationId": "deleteFormDocument",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "kn-dev spec p6/17 Contract B: a delete is never a tool."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-reviews",
+      "operationId": "reviewFormDocument",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-reviews/{id}",
+      "operationId": "getFormReview",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-reviews/{id}/signature",
+      "operationId": "signFormReview",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/form-documents.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-inspections",
+      "operationId": "inspectFormTemplate",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/form-documents.yaml",
+      "noLocation": "An inspection is not stored, so there is nothing to locate.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Reads the pages and fields of an uploaded PDF; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-previews",
+      "operationId": "previewFormTemplate",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/form-documents.yaml",
+      "noLocation": "A preview is not stored, so there is nothing to locate.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Renders a preview of the form; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/formula-checks",
       "operationId": "createFormulaCheck",

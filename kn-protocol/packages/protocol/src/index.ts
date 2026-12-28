@@ -656,6 +656,45 @@ export type DocumentTemplate = {
 };
 
 /**
+ * Form template v1
+ *
+ * A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json`.
+ */
+export type FormTemplate = {
+  /** The natural key; a module's keys carry its `<moduleId>.` prefix. */
+  key: string;
+  label: string;
+  description?: string | null;
+  /** The root collection's name: a collection of kind `data`. */
+  collection: string;
+  active?: boolean;
+  source: FormTemplateSource;
+  /** A to-one path ending in a reference to `users`: who answers and signs (R9). */
+  signer: FormTemplatePath;
+  /** A permission a starter holds besides `START_FORM_DOCUMENTS`. */
+  permission?: string | null;
+  /** A permission a reader of a signed form other than its signer holds. */
+  readPermission?: string | null;
+  /** Inclusive, in the template's time zone. */
+  availableFrom?: string | null;
+  /** Inclusive, in the template's time zone. */
+  availableUntil?: string | null;
+  /** Days a signed form is kept from every delete (R33). */
+  keepDays?: number;
+  fileName?: DocumentTemplateFileName;
+  locale?: DocumentTemplateLocale;
+  timeZone?: DocumentTemplateTimeZone;
+  fields: FormTemplateFields;
+  rules?: FormTemplateRules;
+  signature: FormTemplateSignature;
+  /** The user, by email, the writes run as; required with `writes`. */
+  runAs?: string | null;
+  writes?: FormTemplateWrites;
+};
+
+/**
  * View render v1 (the view-renders resource)
  *
  * The answer of `GET /{slug}/api/ui-views/{name}/render` (kn-dev spec p2/29 → Metadata, admission and render, annex §2 and §4; p2/41 → Direct database updates): one admitted definition, from the live row. `id` is the view's name. No record data, no credential, no grant list, no catalog descriptor. `viewVersion` and `contentHash` are correlation and integrity data, never capabilities: a row changed by SQL moves no `viewVersion`, and only the hash shows it. `Cache-Control: private, no-store`; the first build has no `304`.
@@ -6687,6 +6726,149 @@ export type DocumentTemplateFirstPage = {
   header?: boolean;
   footer?: boolean;
 };
+
+/**
+ * A dot path of field names from the template's root record, every hop to-one.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/path`.
+ */
+export type FormTemplatePath = string;
+
+/**
+ * The PDF in standard base64, at most `documents.forms.max-source-bytes` decoded.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/source`.
+ */
+export type FormTemplateSource = string;
+
+/**
+ * A box on a page of the source. It lies wholly on the page (`formPlaceInvalid`, checked by kn-core against the source).
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/place`.
+ */
+export type FormTemplatePlace = {
+  /** 1-based page of the source. */
+  page: number;
+  /** From the page's left edge as it is displayed, in PDF points. */
+  x: number;
+  /** From the page's top edge as it is displayed, in PDF points. */
+  y: number;
+  width: number;
+  height: number;
+  /** `box` draws a frame, `comb` one cell per character of the field's `maxLength`: for a form that draws its box with the PDF field, not on the page. */
+  border?: "none" | "box" | "comb";
+};
+
+/**
+ * One option of a `choice`; its box is marked when it is chosen.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/option`.
+ */
+export type FormTemplateOption = {
+  /** Stored and signed; unique in the field. */
+  value: string;
+  label: string;
+  place: FormTemplatePlace;
+};
+
+/**
+ * One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/field`.
+ */
+export type FormTemplateField = {
+  /** Unique in the template (`formFieldDuplicate`); the key of `answers` and `values`. */
+  name: string;
+  label: string;
+  help?: string | null;
+  type: "text" | "number" | "money" | "date" | "checkbox" | "choice";
+  /** The PDF's own field name, for a new edition (R39). */
+  pdfField?: string | null;
+  place?: FormTemplatePlace;
+  options?: FormTemplateOption[];
+  /** A to-one path of the template's collection; it may reach an encrypted field, never a secret or server-only one (R4). */
+  prefill?: FormTemplatePath;
+  mode?: "editable" | "locked";
+  required?: boolean;
+  /** The value is served only as `{present, hint}` (R13). */
+  sensitive?: boolean;
+  /** How many last characters of a protected value the hint shows. */
+  hintLength?: number;
+  /** `text`: the most characters; also the cells of a `comb`. */
+  maxLength?: number;
+  /** `text`: an RFC 9485 (I-Regexp) expression the whole value matches. */
+  pattern?: string;
+  /** `number`, `money`: a decimal; `date`: `YYYY-MM-DD`. */
+  min?: string;
+  /** As `min`. */
+  max?: string;
+  /** `number`, `money`: the most fraction digits. */
+  decimals?: number;
+  format?: DocumentTemplateFormat;
+  align?: "start" | "center" | "end";
+  /** `text`: the lines the box holds; more than one wraps. */
+  lines?: number;
+};
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/fields`. */
+export type FormTemplateFields = FormTemplateField[];
+
+/**
+ * A refusal: when `when` is true at review, the form is refused (R6).
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/rule`.
+ */
+export type FormTemplateRule = {
+  name: string;
+  /** p6/12's condition grammar; a `path` is a form field's name. */
+  when: DocumentTemplateCondition;
+  /** The field the problem is shown at. */
+  field: string;
+  message: string;
+};
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/rules`. */
+export type FormTemplateRules = FormTemplateRule[];
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/signature`. */
+export type FormTemplateSignature = {
+  /** Shown to the signer directly before the signature, and recorded word for word. */
+  statement: string;
+  place: FormTemplatePlace;
+  /** Where the date of signing goes. */
+  datePlace?: (FormTemplatePlace | null);
+};
+
+/**
+ * What the target field gets: a form answer (a field's final value), a path of the root record as frozen at review, a constant, the time of signing, or the form document's id.
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/setSource`.
+ */
+export type FormTemplateSetSource = ({
+  answer: string;
+} | {
+  path: FormTemplatePath;
+} | {
+  value: string | number | boolean;
+} | {
+  signedAt: true;
+} | {
+  formDocument: true;
+});
+
+/**
+ * One record created with the signature, as `runAs` (R22).
+ *
+ * Source: `schemas/documents/form-template.v1.schema.json#/$defs/write`.
+ */
+export type FormTemplateWrite = {
+  /** A `data` collection whose `flowAccess` is `write`. */
+  collection: string;
+  set: { [key: string]: FormTemplateSetSource };
+};
+
+/** Source: `schemas/documents/form-template.v1.schema.json#/$defs/writes`. */
+export type FormTemplateWrites = FormTemplateWrite[];
 
 /**
  * A canonical positive decimal at most 9223372036854775807. Compared as a string of digits, never through a JavaScript number.

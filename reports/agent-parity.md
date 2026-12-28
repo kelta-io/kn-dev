@@ -10,16 +10,16 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-397 operations, 121 system collections.
+407 operations, 122 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 101 |
-| never (refused) | 86 |
+| tool read | 105 |
+| never (refused) | 90 |
 | never (platform) | 55 |
 | tool plan | 35 |
 | never (caller-credential) | 32 |
-| tool write | 21 |
+| tool write | 23 |
 | config read | 18 |
 | never (secret) | 10 |
 | never (transport) | 10 |
@@ -264,6 +264,21 @@ tool serves it.
 | GET | `/api/flow-signals` | listFlowSignals | tool read | flows |  |
 | POST | `/api/flow-signals` | createFlowSignal | tool write | flows |  |
 | GET | `/api/flow-signals/{id}` | getFlowSignal | tool read | flows |  |
+
+### core/form-documents
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/form-documents` | listFormDocuments | tool read | documents |  |
+| POST | `/api/form-documents` | startFormDocument | tool write | documents |  |
+| GET | `/api/form-documents/{id}` | getFormDocument | tool read | documents |  |
+| PATCH | `/api/form-documents/{id}` | answerFormDocument | tool write | documents | Fills in answers for the signer it acts for; the signer reviews and signs. |
+| DELETE | `/api/form-documents/{id}` | deleteFormDocument | never (refused) |  | kn-dev spec p6/17 Contract B: a delete is never a tool. |
+| POST | `/api/form-reviews` | reviewFormDocument | never (refused) |  | A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller. |
+| GET | `/api/form-reviews/{id}` | getFormReview | never (refused) |  | A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller. |
+| POST | `/api/form-reviews/{id}/signature` | signFormReview | never (refused) |  | A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller. |
+| POST | `/api/form-template-inspections` | inspectFormTemplate | tool read | checks | Reads the pages and fields of an uploaded PDF; stores nothing. |
+| POST | `/api/form-template-previews` | previewFormTemplate | tool read | checks | Renders a preview of the form; stores nothing. |
 
 ### core/formulas
 
@@ -848,6 +863,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | flow-signals | log | yes | direct |  | Send a signal to a waiting run, as the caller. |
 | flow-tools | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | flows | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| form-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | fx-rates | data | yes | plan |  | A rate moves money: an agent drafts plans a person approves. |
 | global-picklists | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | job-runs | log | yes | never | platform | The job engine records each run; run now goes through scheduled-jobs. |

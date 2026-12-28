@@ -2150,6 +2150,13 @@ codes:
     source: pointer
     since: p10/15
     description: "A connected app with `realtime: true` and `firstParty` false (kn-dev spec p10/15 R11). `source.pointer` is `/data/attributes/realtime`."
+  - code: SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY
+    status: 400
+    title: Bad Request
+    detail: "signsDocuments needs firstParty"
+    source: pointer
+    since: p6/17
+    description: "A connected app with `signsDocuments: true` and `firstParty` false (kn-dev spec p6/17 R18). `source.pointer` is `/data/attributes/signsDocuments`."
   - code: OPENAPI_TOO_LARGE
     status: 413
     title: Payload Too Large
@@ -2489,6 +2496,78 @@ codes:
     detail: "Too many documents were generated in the last hour"
     since: p6/12
     description: "A generation past the user's (`documents.generate.max-per-user-per-hour`) or the tenant's (`documents.generate.max-per-tenant-per-hour`) hourly bound (kn-dev spec p6/12 Generate step 8, C35). `Retry-After` is the seconds until enough counted generations leave the hour; `meta.scope` `user` or `tenant`, `meta.limit`. Nothing is written."
+  - code: FORM_TEMPLATE_UNAVAILABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The form is not available"
+    since: p6/17
+    description: "A start (`POST /api/form-documents`) whose template is unknown, inactive, of another collection, outside `availableFrom`-`availableUntil`, or gated by a `permission` the caller lacks: one answer for every cause (kn-dev spec p6/17 R8). A review or signature of a form whose template was deactivated or deleted, or a review outside the window (R7, R15). Nothing is written."
+  - code: FORM_SIGNER_UNAVAILABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The form has no active signer"
+    since: p6/17
+    description: "The template's `signer` path reaches no user from the record, or one who is not `ACTIVE` (kn-dev spec p6/17 R9): one answer for every cause, at a start and at a review. Nothing is written."
+  - code: FORM_SIGNER_CHANGED
+    status: 409
+    title: Conflict
+    detail: "The signer of this form changed"
+    since: p6/17
+    description: "A review or signature of a form whose template's `signer` path now reaches another user (kn-dev spec p6/17 R9). Delete the form and start it again. Nothing is written."
+  - code: FORM_SIGNER_CANNOT_READ
+    status: 422
+    title: Unprocessable Content
+    detail: "The signer cannot read a value the form needs"
+    since: p6/17
+    description: "A start whose signer cannot read the prefill of a `locked` field (kn-dev spec p6/17 R11): the form could never be signed. One error per field, `meta.field` its name. Nothing is written."
+  - code: FORM_DOCUMENT_OPEN
+    status: 409
+    title: Conflict
+    detail: "An open form of this template already exists for the record and signer"
+    since: p6/17
+    description: "A start while an unsigned form of the same template key, record and signer exists (kn-dev spec p6/17 R10). `meta.formDocument` is its id, so a client that lost the answer to a start finds its form. Nothing is written."
+  - code: FORM_DOCUMENT_SIGNED
+    status: 409
+    title: Conflict
+    detail: "The form is signed"
+    since: p6/17
+    description: "An answer, a review or a delete of a signed form (kn-dev spec p6/17 R14, R34). Its document is deleted through `DELETE /api/documents/{id}`, and the form document goes with it. Nothing is written."
+  - code: FORM_INCOMPLETE
+    status: 422
+    title: Unprocessable Content
+    detail: "The form cannot be reviewed yet"
+    since: p6/17
+    description: "A review whose content has problems (kn-dev spec p6/17 R15): every problem together, one error each. `meta.field` is the form field, `meta.reason` one of `required`, `type`, `length`, `pattern`, `range`, `option`, `unreadable` (a prefill the signer cannot read), `overflow` (the text does not fit its place at 6 pt) or `rule`; for `rule`, `meta.rule` is the rule's name and `detail` its message. No error holds a value. Nothing is written."
+  - code: FORM_REVIEW_ENDED
+    status: 409
+    title: Conflict
+    detail: "The review has ended; review the form again"
+    since: p6/17
+    description: "A signature with a wrong or expired challenge, an ended review or another `contentDigest`: one answer for all (kn-dev spec p6/17 R19). A repeat of the request that signed is a `200` replay instead (R24). Nothing is written."
+  - code: FORM_WRITE_REFUSED
+    status: 422
+    title: Unprocessable Content
+    detail: "The form could not be completed; contact an administrator"
+    since: p6/17
+    description: "A signature one of whose template `writes` was refused, whatever the cause (kn-dev spec p6/17 R22): the transaction rolls back and nothing is stored. The signer learns no more; the write's index and the refusal's code are in the audit event `form-document.write-refused`. The review stays usable until it expires."
+  - code: SIGNATURE_NOT_ALLOWED
+    status: 403
+    title: Forbidden
+    detail: "Only the signer, signed in in person, may do this"
+    since: p6/17
+    description: "A review, its file or a signature by the signer with a credential that is not theirs in person (kn-dev spec p6/17 R18): a personal access token, a delegated caller, an impersonation, or a connected app without `signsDocuments`. Accepted are `amr` `oidc` and `amr` `app` of an active `firstParty` app with `signsDocuments: true`. Nothing is written."
+  - code: DOCUMENT_KEPT
+    status: 409
+    title: Conflict
+    detail: "The document must be kept"
+    since: p6/17
+    description: "A delete of a signed form document, its record or its collection before the document's `keepUntil` (kn-dev spec p6/17 R33). `meta.keepUntil` is the date. Nothing is written."
+  - code: DOCUMENT_KEY_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "The encryption key of these documents is not available"
+    since: p6/17
+    description: "A read or write of a form's sealed content while the tenant's `documents` data key is revoked, destroyed or unreachable (kn-dev spec p6/17 R31). Nothing is written and no value is answered."
   - code: DOCUMENT_IMMUTABLE
     status: 403
     title: Forbidden
@@ -3137,7 +3216,7 @@ constraints:
     description: "A template path of the wrong shape: a to-many hop outside a table, a table `source` that does not end in exactly one to-many hop, a cell path that is not to-one, or a path deeper than `query.include.max-depth` or past `query.include.max-paths` (kn-dev spec p6/12 C5, C6)."
   - code: documentFieldNotMergeable
     since: p6/12
-    description: "A template field of a type that is not mergeable (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS`), or with `meta.reason` `protected` an encrypted field or a formula or rollup whose dependencies reach one, in any source of the fields used (kn-dev spec p6/12 C6)."
+    description: "A template field of a type that is not mergeable (`JSON`, `ARRAY`, `GEOLOCATION`, `ENTITLEMENTS`), or with `meta.reason` `protected` an encrypted field or a formula or rollup whose dependencies reach one, in any source of the fields used (kn-dev spec p6/12 C6). (kn-dev spec p6/17 R4) A form's `prefill` may reach an encrypted field; with `meta.reason` `secret` it reaches a secret or server-only one."
   - code: documentFormatInvalid
     since: p6/12
     description: "A `format` that does not fit the field's type, or a `BOOLEAN` field without a `boolean` format naming both labels (kn-dev spec p6/12 C6, C12)."
@@ -3156,6 +3235,48 @@ constraints:
   - code: documentAssetTooLarge
     since: p6/12
     description: "A `document-assets` image wider or taller than 4096 pixels, or larger than `documents.assets.max-bytes` decoded (kn-dev spec p6/12 C9). Pointer `/data/attributes/content`; `meta.limit`."
+  - code: formSourceUnreadable
+    since: p6/17
+    description: "A `form-templates` `source` (or an inspection's) that is not a PDF, is damaged, has no pages, needs a password to open, has optional content, or cannot be drawn: one answer for every cause (kn-dev spec p6/17 R2). Pointer at the source."
+  - code: formSourceTooLarge
+    since: p6/17
+    description: "A form source past a limit (kn-dev spec p6/17 R2): `meta.reason` `bytes` (`documents.forms.max-source-bytes`, decoded) or `pages` (`documents.forms.max-pages`); `meta.limit`."
+  - code: formFieldDuplicate
+    since: p6/17
+    description: "Two form fields with one `name`, or two options of a `choice` with one `value` (kn-dev spec p6/17 R3). Pointer at the second."
+  - code: formPlaceInvalid
+    since: p6/17
+    description: "A `place` on a page the source does not have, or not inside it (kn-dev spec p6/17 R3). Pointer at the place."
+  - code: formLockedWithoutPrefill
+    since: p6/17
+    description: "A `mode: locked` form field without a `prefill` (kn-dev spec p6/17 R3)."
+  - code: formPrefillType
+    since: p6/17
+    description: "A `prefill` path whose field type does not fit the form field's `type` (kn-dev spec p6/17 R4)."
+  - code: formSensitiveUnguarded
+    since: p6/17
+    description: "A `sensitive` form field whose `prefill` reaches no encrypted field, in a template without `readPermission` (kn-dev spec p6/17 R5)."
+  - code: formRuleFieldUnknown
+    since: p6/17
+    description: "A form rule's `field`, or a path of its `when`, that is no form field's name (kn-dev spec p6/17 R6)."
+  - code: formSignerPath
+    since: p6/17
+    description: "A form template's `signer` that is not a to-one path ending in a reference to `users` (kn-dev spec p6/17 R9)."
+  - code: formAnswerNotAllowed
+    since: p6/17
+    description: "An answer to an unknown or a `locked` form field (kn-dev spec p6/17 R12). Pointer at the answer."
+  - code: formAnswerInvalid
+    since: p6/17
+    description: "An answer of the wrong type or over one of its field's limits (kn-dev spec p6/17 R12). Pointer at the answer; the detail never repeats the value."
+  - code: formWriteUnprotected
+    since: p6/17
+    description: "A `writes` entry that puts a protected form field in a field that is not encrypted, or reads an encrypted field by a record path (kn-dev spec p6/17 R23). Pointer at the `set` member."
+  - code: formRunAsRequired
+    since: p6/17
+    description: "A form template with `writes` and no `runAs` (kn-dev spec p6/17 R23). Pointer at `runAs`."
+  - code: formWriteTarget
+    since: p6/17
+    description: "A `writes` entry whose `set` names a field that does not exist, is not writable, or does not take its source's type, or that leaves out a required field (kn-dev spec p6/17 R23). Pointer at the `set` member."
   - code: iconUnknown
     since: p8/14
     description: "An icon member (a schema member marked `x-kn-icon`: a menu, menu item, route, setup category, hierarchy level, collection or picklist value's `icon`) names no icon of the set: not a name or alias of kn-protocol `ui/icons/icon-set.json`, nor `flag:<code>` with a listed code (kn-dev spec p8/14 R3, R4). Pointer: the member's own, e.g. `/data/attributes/items/2/icon` or `/data/attributes/picklist/values/0/icon`."
@@ -3376,6 +3497,12 @@ meta:
   - key: constraint
     since: p3/02
     description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity). (kn-dev spec p9/06 R44, R46) In a fetched or registered version, `treeReachNotEnforced` (a route's `tree` is `reach`, which only an in-tree module may declare) and `treeNeedsActsFor` (a `self` route without `actsFor: caller`), both at the entry's `/tree`."
+  - key: formDocument
+    since: p6/17
+    description: "The id of the open form document that refused a start (`FORM_DOCUMENT_OPEN`, kn-dev spec p6/17 R10)."
+  - key: keepUntil
+    since: p6/17
+    description: "The date until which a signed document is kept (`DOCUMENT_KEPT`, kn-dev spec p6/17 R33)."
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).

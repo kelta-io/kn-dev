@@ -16,6 +16,11 @@ addFormats(ajv)
 const schema = read('schemas/documents/document-template.v1.schema.json')
 const validate = ajv.compile(schema)
 const dir = 'schemas/documents/examples'
+// The form template (kn-dev spec p6/17 -> Contract A), whose path, format and condition shapes are
+// the document template's.
+const formSchema = read('schemas/documents/form-template.v1.schema.json')
+const formDir = `${dir}/form-template`
+const validateForm = ajv.compile(formSchema)
 const jsonFiles = (sub) => readdirSync(join(root, dir, sub)).filter((f) => f.endsWith('.json') && f !== 'expectations.json')
 
 test('every valid template vector passes', () => {
@@ -58,4 +63,27 @@ test("the colour tokens are @kn/ui's COLOR_TOKENS", () => {
   const list = source.match(/export const COLOR_TOKENS = \[([^\]]*)\]/)[1]
   const tokens = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1])
   assert.deepEqual(schema.$defs.color.anyOf[0].enum, tokens)
+})
+
+test('every valid form template vector passes', () => {
+  const files = jsonFiles('form-template/valid')
+  assert.ok(files.length >= 2)
+  for (const file of files) {
+    assert.equal(validateForm(read(`${formDir}/valid/${file}`)), true, `${file}: ${JSON.stringify(validateForm.errors)}`)
+  }
+})
+
+test('every invalid form template vector fails at its pointer', () => {
+  const expectations = read(`${formDir}/invalid/expectations.json`)
+  const files = jsonFiles('form-template/invalid')
+  assert.deepEqual(files.map((f) => f.replace(/\.json$/, '')).sort(), Object.keys(expectations).sort())
+  for (const file of files) {
+    const { pointer } = expectations[file.replace(/\.json$/, '')]
+    assert.equal(validateForm(read(`${formDir}/invalid/${file}`)), false, `${file} must fail`)
+    const at = validateForm.errors.map((e) => e.instancePath)
+    assert.ok(
+      at.some((p) => p === pointer || p.startsWith(`${pointer}/`)),
+      `${file}: no error at ${pointer} (${at.join(', ')})`,
+    )
+  }
 })

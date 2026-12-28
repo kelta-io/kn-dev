@@ -217,6 +217,14 @@
       "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session."
     },
     {
+      "name": "signsDocuments",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session."
+    },
+    {
       "name": "rateLimitPerMinute",
       "type": "INTEGER",
       "access": true,

@@ -459,7 +459,16 @@ const APP_WIDENING: [&str; 7] = [
 ///
 /// Kn-dev spec p10/15 adds `firstParty` (no consent) and `realtime` (the socket) to them, and
 /// [`APP_UNBINDERS`] below: turning one on widens a customer app.
-const APP_SWITCHES: [&str; 5] = ["active", "signInLinks", "selfSignup", "firstParty", "realtime"];
+///
+/// Kn-dev spec p6/17 R18 adds `signsDocuments`: a person may sign in that app.
+const APP_SWITCHES: [&str; 6] = [
+    "active",
+    "signInLinks",
+    "selfSignup",
+    "firstParty",
+    "realtime",
+    "signsDocuments",
+];
 
 /// The members whose `false` widens the app (kn-dev spec p10/15 R3): a grant that is not tied to
 /// a browser session outlives the browser's sign-out.

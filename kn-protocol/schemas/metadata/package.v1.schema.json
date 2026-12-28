@@ -24247,6 +24247,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -24607,6 +24608,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -24895,6 +24897,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -25195,6 +25198,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -25560,6 +25564,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -25901,6 +25906,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -26207,6 +26213,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -26513,6 +26520,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -26803,6 +26811,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -27093,6 +27102,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -28071,6 +28081,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -28373,6 +28384,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -28683,6 +28695,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -28981,6 +28994,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -29406,6 +29420,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -29792,6 +29807,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -32282,6 +32298,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -32491,6 +32508,696 @@
           "since": "p6/12",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.document.deleted"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A form was started for a record: a person was asked to fill in and sign it (kn-dev spec p6/17 R8). The actor is the starter. The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "signer": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              },
+              "templateVersion": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "via": {
+                "enum": [
+                  "api",
+                  "flow"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "templateVersion",
+              "signer",
+              "via"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form started",
+          "lane": "ordinary",
+          "name": "form-document.started",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.started"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "The signer read a form, written once per form per documents.audit.view-window-seconds (kn-dev spec p6/17 R30). The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form opened",
+          "lane": "ordinary",
+          "name": "form-document.opened",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.opened"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "The signer saved answers (kn-dev spec p6/17 R12). Details name the changed form fields, never a value. The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": {
+                  "maxLength": 63,
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "fields"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form answered",
+          "lane": "ordinary",
+          "name": "form-document.answered",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.answered"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "The signer reviewed the finished form: its content was frozen and its PDF rendered (kn-dev spec p6/17 R15, R16). Never the challenge. The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              },
+              "templateVersion": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "templateVersion",
+              "contentDigest"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form reviewed",
+          "lane": "ordinary",
+          "name": "form-document.reviewed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.reviewed"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "The signer signed a form; the signed PDF is stored and the template's records are written (kn-dev spec p6/17 R19-R22). Never the typed name, a value or the file. The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "app": {
+                "description": "The connected app's client id; null for a signed-in session.",
+                "maxLength": 200,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentDigest": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "document": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "method": {
+                "enum": [
+                  "typed",
+                  "drawn"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              },
+              "templateVersion": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "templateVersion",
+              "method",
+              "app",
+              "contentDigest",
+              "document"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form signed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
+                    "properties": {
+                      "kind": {
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
+                      "type": {
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
+                      },
+                      "userId": {
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "kind",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "app": {
+                    "description": "The connected app's client id; null for a signed-in session.",
+                    "maxLength": 200,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "collection": {
+                    "maxLength": 63,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "contentDigest": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "document": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "method": {
+                    "enum": [
+                      "typed",
+                      "drawn"
+                    ],
+                    "type": "string"
+                  },
+                  "record": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "template": {
+                    "maxLength": 127,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "templateVersion": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "template",
+                  "collection",
+                  "record",
+                  "templateVersion",
+                  "method",
+                  "app",
+                  "contentDigest",
+                  "document"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "collection",
+                      "document",
+                      "form-document",
+                      "org-node",
+                      "org-assignment",
+                      "org-assignment-node",
+                      "org-node-domain",
+                      "org-node-email-domain",
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key",
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "form-document.signed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.signed",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A signature failed because one of the template's records could not be written; nothing was stored (kn-dev spec p6/17 R22). Details name the write and the refusal's code, never a value. The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              },
+              "write": {
+                "description": "The index in the template's writes.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "write",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form write refused",
+          "lane": "ordinary",
+          "name": "form-document.write-refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.write-refused"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A form was deleted: by a caller, with its record, its collection or its signed document, by retention or by an erasure (kn-dev spec p6/17 R33, R34). The target is the form document.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "caller",
+                  "record-deleted",
+                  "collection-deleted",
+                  "document-deleted",
+                  "retention",
+                  "erasure"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "template": {
+                "maxLength": 127,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "template",
+              "collection",
+              "record",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Form deleted",
+          "lane": "ordinary",
+          "name": "form-document.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.form-document.deleted"
         },
         {
           "audit": true,
@@ -35110,6 +35817,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -35412,6 +36120,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -37214,6 +37923,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -38321,6 +39031,7 @@
                       "bulk-job",
                       "collection",
                       "document",
+                      "form-document",
                       "org-node",
                       "org-assignment",
                       "org-assignment-node",
@@ -42666,6 +43377,18 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Start forms for records you can read, from the active form templates (kn-dev spec p6/17 R8)",
+          "displayName": "Start Form Documents",
+          "name": "START_FORM_DOCUMENTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 55
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
           "delegationGrantable": false,
           "description": "Delete generated documents of records you can edit (kn-dev spec p6/12 C28, C34)",
           "displayName": "Delete Documents",
@@ -43076,6 +43799,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "START_FORM_DOCUMENTS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "VIEW_ANALYTICS",
           "profileId": "System Administrator"
         },
@@ -43168,6 +43895,10 @@
           "profileId": "Standard User"
         },
         {
+          "permissionName": "START_FORM_DOCUMENTS",
+          "profileId": "Standard User"
+        },
+        {
           "permissionName": "VIEW_ALL_DATA",
           "profileId": "Read Only"
         },
@@ -43176,6 +43907,10 @@
           "profileId": "Read Only"
         },
         {
+          "permissionName": "START_FORM_DOCUMENTS",
+          "profileId": "Read Only"
+        },
+        {
           "permissionName": "API_ACCESS",
           "profileId": "Marketing User"
         },
@@ -43188,6 +43923,10 @@
           "profileId": "Marketing User"
         },
         {
+          "permissionName": "START_FORM_DOCUMENTS",
+          "profileId": "Marketing User"
+        },
+        {
           "permissionName": "API_ACCESS",
           "profileId": "Contract Manager"
         },
@@ -43197,6 +43936,10 @@
         },
         {
           "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "START_FORM_DOCUMENTS",
           "profileId": "Contract Manager"
         },
         {
@@ -43217,6 +43960,10 @@
         },
         {
           "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "START_FORM_DOCUMENTS",
           "profileId": "Solution Manager"
         },
         {
@@ -79941,6 +80688,103 @@
         },
         {
           "category": "documents",
+          "description": "Starts a form document for a record from an active form template, as the run's identity, with the checks of POST /api/form-documents (kn-dev spec p6/17 R29). An open form of the same template, record and signer is returned with created false, so a retried step is safe. Needs flow access on the template's collection.",
+          "displayName": "Start a form",
+          "errors": [
+            "Form.TemplateUnavailable",
+            "Form.Forbidden",
+            "Form.NotFound",
+            "Form.SignerUnavailable",
+            "Form.SignerCannotRead",
+            "Form.TemplateStale",
+            "Form.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The root collection; default: the template's. Another collection than the template's is `Form.TemplateUnavailable`.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string"
+              },
+              "record": {
+                "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "template": {
+                "description": "The `form-templates` key. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on the template's collection (`422 FLOW_PARAMETERS_INVALID`), and the template cannot be deleted while a flow names it (`409 IN_USE`). Every run checks it again (`Form.Forbidden`).",
+                "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "form-templates"
+                }
+              }
+            },
+            "required": [
+              "template",
+              "record"
+            ],
+            "type": "object"
+          },
+          "key": "form.start",
+          "kind": "core",
+          "maxTimeoutSeconds": 30,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The open form document. No value of it.",
+            "properties": {
+              "created": {
+                "description": "`false`: an open form of the same template, record and signer was returned.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "The form document's id, a UUID.",
+                "type": "string"
+              },
+              "signer": {
+                "description": "The signer's user id, a UUID.",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "in-review"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "signer",
+              "created"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "backoffRate": 1.5,
+              "errorEquals": [
+                "Form.Busy"
+              ],
+              "intervalSeconds": 5,
+              "maxRetries": 10
+            }
+          ],
+          "since": "p6/17",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "documents",
           "description": "Generates one PDF document of a record from an active document template, as the run's identity, with the checks of POST /api/documents (kn-dev spec p6/12 C29). The document commits with the step, so a retried or resumed step never makes a second one. Needs flow access on every collection the template reads.",
           "displayName": "Generate a document",
           "errors": [
@@ -85060,6 +85904,14 @@
         },
         {
           "access": true,
+          "default": false,
+          "description": "A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.",
+          "name": "signsDocuments",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
           "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
           "name": "rateLimitPerMinute",
           "type": "INTEGER",
@@ -87164,6 +88016,210 @@
         "VIEW_SETUP"
       ],
       "table": "document_asset",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "applyAfter": [
+        "collections",
+        "fields"
+      ],
+      "description": "An official PDF a person fills, reviews and signs through the API (kn-dev spec p6/17 R1): the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer (R2). A started form keeps the version it was started with (R7).",
+      "displayField": "label",
+      "displayName": "Form templates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 127,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+          }
+        },
+        {
+          "description": "Shown to the starter and the signer, and the default file name's first part.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": false,
+          "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7).",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list.",
+          "name": "source",
+          "required": true,
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 2796204,
+            "minLength": 1
+          }
+        },
+        {
+          "access": true,
+          "description": "A to-one path ending in a reference to users: who answers and signs (R9). An access attribute.",
+          "name": "signer",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 512
+          }
+        },
+        {
+          "access": true,
+          "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).",
+          "name": "permission",
+          "reference": {
+            "collection": "permissions"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "access": true,
+          "description": "A permission a reader of a signed form other than its signer holds (R28).",
+          "name": "readPermission",
+          "reference": {
+            "collection": "permissions"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "description": "The first day the form can be started and reviewed, in the template's time zone.",
+          "name": "availableFrom",
+          "type": "DATE"
+        },
+        {
+          "description": "The last day the form can be started and reviewed, in the template's time zone.",
+          "name": "availableUntil",
+          "type": "DATE"
+        },
+        {
+          "default": 0,
+          "description": "Days a signed form is kept from every delete (R33); 0 keeps none.",
+          "name": "keepDays",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 36500.0,
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.",
+          "name": "fileName",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
+          "type": "JSON"
+        },
+        {
+          "description": "Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
+          "name": "locale",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
+          "type": "JSON"
+        },
+        {
+          "description": "Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.",
+          "name": "timeZone",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
+          "type": "JSON"
+        },
+        {
+          "description": "The form's fields, each with its place on the page (R3-R5).",
+          "name": "fields",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/fields",
+          "type": "JSON"
+        },
+        {
+          "description": "Refusals judged at review, over form field names (R6).",
+          "name": "rules",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/rules",
+          "type": "JSON"
+        },
+        {
+          "description": "The statement shown before the signature, the signature's place and the date's.",
+          "name": "signature",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/signature",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute.",
+          "name": "runAs",
+          "principalEmail": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 320
+          }
+        },
+        {
+          "access": true,
+          "description": "Records created with the signature, in its transaction (R22, R23). An access attribute.",
+          "name": "writes",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/writes",
+          "type": "JSON"
+        }
+      ],
+      "idPrefix": "fte",
+      "immutableFields": [
+        "key"
+      ],
+      "listOmit": [
+        "source"
+      ],
+      "moduleWrite": "user",
+      "name": "form-templates",
+      "naturalKey": [
+        "key"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "form_template",
       "writePermission": [
         "CUSTOMIZE_APPLICATION"
       ]
@@ -95320,6 +96376,120 @@
           "label": "Document retention dry run",
           "schema": {
             "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 1048576,
+          "description": "The largest PDF a form template may hold, in bytes decoded; larger is 400 formSourceTooLarge (kn-dev spec p6/17 R2). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.forms.max-source-bytes",
+          "label": "Form PDF size",
+          "schema": {
+            "maximum": 2097152,
+            "minimum": 65536,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 50,
+          "description": "The most pages a form template's PDF may have; more is 400 formSourceTooLarge (kn-dev spec p6/17 R2). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.forms.max-pages",
+          "label": "Form PDF pages",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 300,
+          "description": "The most fields a form template may have (kn-dev spec p6/17 R3). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.forms.max-fields",
+          "label": "Form fields",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 900,
+          "description": "How long a review and its challenge can be signed, in seconds (kn-dev spec p6/17 R16). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.forms.review-ttl-seconds",
+          "label": "Form review time",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 60,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "documents",
+          "default": 262144,
+          "description": "The largest PNG a drawn signature may be, in bytes (kn-dev spec p6/17 R19). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "documents.forms.max-signature-bytes",
+          "label": "Drawn signature size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 16384,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 0,
+          "description": "core.documents.retention deletes unsigned forms untouched for this many days; 0 keeps them. A guard setting (kn-dev spec p6/17 R34).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "documents.forms.draft-max-age-days",
+          "label": "Unsigned form retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         {

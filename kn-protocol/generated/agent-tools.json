@@ -3688,6 +3688,272 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "list_form_documents",
+      "operationId": "listFormDocuments",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
+      },
+      "summary": "The caller's own forms, or a record's, newest first (R28).",
+      "description": "Needs `filter[signer]=me`, or both `filter[collection]` and `filter[record]` (`400` otherwise). Every check of R28(a) decides before paging, so a page is never short. Ordered by `createdAt` descending, then `id` descending.",
+      "parameters": [
+        {
+          "name": "filter[signer]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "const": "me"
+          }
+        },
+        {
+          "name": "filter[collection]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        {
+          "name": "filter[record]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        {
+          "name": "filter[status]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "enum": [
+              "draft",
+              "in-review",
+              "signed"
+            ]
+          }
+        },
+        {
+          "name": "filter[template]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "The cursor of `links.next`.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "1 to 100; default 20.",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "start_form_document",
+      "operationId": "startFormDocument",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-documents",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "START_FORM_DOCUMENTS"
+        },
+        "toolset": "documents"
+      },
+      "summary": "Starts a form for a record (`START_FORM_DOCUMENTS`, R8).",
+      "description": "Checks, in order: the body (`400`); the caller, a user holding `START_FORM_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held, inside its availability window (`422 FORM_TEMPLATE_UNAVAILABLE`, one answer for every cause); the record, readable (`404 NOT_FOUND`); the signer the template's `signer` path reaches, active (`422 FORM_SIGNER_UNAVAILABLE`, R9); every `locked` field, readable by the signer (`422 FORM_SIGNER_CANNOT_READ`, one error per field with `meta.field`, R11); no open form of the same template, record and signer (`409 FORM_DOCUMENT_OPEN`, `meta.formDocument` its id, R10). A client that lost the answer finds its form that way, so a start takes no idempotency key.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "openapi/core/form-documents.yaml#/components/schemas/start"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_form_document",
+      "operationId": "getFormDocument",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents/{id}",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none",
+        "toolset": "documents"
+      },
+      "summary": "One form document (R28); `include=form` adds what an app needs to draw it.",
+      "description": "A read by the signer is audited `form-document.opened` once per `documents.audit.view-window-seconds`. `values` is left out for a caller R28(c) does not give it to; a prefilled path the signer cannot read is left out and named in `meta.unavailableFields` (R11).",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "include",
+          "in": "query",
+          "required": false,
+          "family": "include",
+          "schema": {
+            "const": "form"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "answer_form_document",
+      "operationId": "answerFormDocument",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/form-documents/{id}",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "detail": "Fills in answers for the signer it acts for; the signer reviews and signs.",
+        "gate": "none",
+        "toolset": "documents"
+      },
+      "summary": "Saves the signer's answers (R12).",
+      "description": "By the signer only: a reader who is not is `403 FORBIDDEN`, an impersonation too; a delegated caller of the signer may answer. A name not sent is unchanged; `null` removes the answer, so the prefill shows again; an empty string is an answer. `400 formAnswerNotAllowed` for an unknown or `locked` field, `400 formAnswerInvalid` for a value of the wrong type or over a limit. Required fields and rules are not judged. A form `in-review` goes back to `draft` and its review ends (R14); a signed one is `409 FORM_DOCUMENT_SIGNED`.",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "name": "If-Match",
+          "in": "header",
+          "required": true,
+          "description": "The `ETag` of the last read; `428` without it, `412` when it is stale.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "openapi/core/form-documents.yaml#/components/schemas/answers"
+        }
+      },
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "inspect_form_template",
+      "operationId": "inspectFormTemplate",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-inspections",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Reads the pages and fields of an uploaded PDF; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
+      },
+      "summary": "The pages, form fields and page images of a PDF (`CUSTOMIZE_APPLICATION`); stores nothing.",
+      "description": "The PDF is parsed in the sandboxed renderer only (R27). `400 formSourceUnreadable` and `formSourceTooLarge` as a template save.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "openapi/core/form-documents.yaml#/components/schemas/inspectRequest"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "preview_form_template",
+      "operationId": "previewFormTemplate",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-previews",
+      "file": "openapi/core/form-documents.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Renders a preview of the form; stores nothing.",
+        "gate": {
+          "system": "CUSTOMIZE_APPLICATION"
+        },
+        "toolset": "checks"
+      },
+      "summary": "Pages of a saved or unsaved form template with a sample record's values (`CUSTOMIZE_APPLICATION`, R38); stores nothing.",
+      "description": "Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "openapi/core/form-documents.yaml#/components/schemas/previewRequest"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "create_formula_check",
       "operationId": "createFormulaCheck",
       "server": "/{tenantSlug}",
@@ -9745,6 +10011,237 @@
         }
       }
     },
+    "openapi/core/form-documents.yaml#/components/schemas/answers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "form-documents"
+            },
+            "id": {
+              "type": "string"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "answers"
+              ],
+              "properties": {
+                "answers": {
+                  "type": "object",
+                  "propertyNames": {
+                    "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+                  },
+                  "maxProperties": 1000,
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null",
+                      "object"
+                    ],
+                    "description": "By the field's type: `text`, `date` (`YYYY-MM-DD`), `choice` (an option's `value`) and `number` (a decimal) a string; `checkbox` a boolean; `money` `{amount, currency}`; `null` removes the answer."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "openapi/core/form-documents.yaml#/components/schemas/inspectRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "form-template-inspections"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2796204,
+                  "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+                  "description": "The PDF in standard base64."
+                },
+                "pages": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": [
+                    1
+                  ]
+                },
+                "dpi": {
+                  "type": "integer",
+                  "minimum": 48,
+                  "maximum": 200,
+                  "default": 96
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "openapi/core/form-documents.yaml#/components/schemas/previewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "form-template-previews"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "record"
+              ],
+              "properties": {
+                "template": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+                },
+                "definition": {
+                  "$ref": "schemas/documents/form-template.v1.schema.json#"
+                },
+                "record": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "A record of the template's collection."
+                },
+                "pages": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": [
+                    1
+                  ]
+                },
+                "dpi": {
+                  "type": "integer",
+                  "minimum": 48,
+                  "maximum": 200,
+                  "default": 96
+                }
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "template"
+                  ]
+                },
+                {
+                  "required": [
+                    "definition"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "openapi/core/form-documents.yaml#/components/schemas/start": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "form-documents"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "template",
+                "collection",
+                "record"
+              ],
+              "properties": {
+                "template": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+                  "description": "A `form-templates` key."
+                },
+                "collection": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "maxLength": 63
+                },
+                "record": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "openapi/core/records.yaml#/components/schemas/create-document": {
       "description": "A create body: `{\"data\": <resource object>}` (spec p2/40 rule 6). An attribute the\ncollection does not define is ignored.\n",
       "type": "object",
@@ -15009,6 +15506,1444 @@
           "pattern": "^[A-Za-z0-9_+\\-]+(/[A-Za-z0-9_+\\-]+)*$",
           "description": "An IANA zone such as `Europe/Amsterdam`."
         }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json",
+      "title": "Form template v1",
+      "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "collection",
+        "source",
+        "signer",
+        "fields",
+        "signature"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+          "description": "The natural key; a module's keys carry its `<moduleId>.` prefix."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "The root collection's name: a collection of kind `data`."
+        },
+        "active": {
+          "type": "boolean",
+          "default": false
+        },
+        "source": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/source"
+        },
+        "signer": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path",
+          "description": "A to-one path ending in a reference to `users`: who answers and signs (R9)."
+        },
+        "permission": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "A permission a starter holds besides `START_FORM_DOCUMENTS`."
+        },
+        "readPermission": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "A permission a reader of a signed form other than its signer holds."
+        },
+        "availableFrom": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Inclusive, in the template's time zone."
+        },
+        "availableUntil": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Inclusive, in the template's time zone."
+        },
+        "keepDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36500,
+          "default": 0,
+          "description": "Days a signed form is kept from every delete (R33)."
+        },
+        "fileName": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/fileName"
+        },
+        "locale": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/locale"
+        },
+        "timeZone": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/timeZone"
+        },
+        "fields": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/fields"
+        },
+        "rules": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/rules"
+        },
+        "signature": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/signature"
+        },
+        "runAs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 320,
+          "description": "The user, by email, the writes run as; required with `writes`."
+        },
+        "writes": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/writes"
+        }
+      },
+      "$defs": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+          "description": "A dot path of field names from the template's root record, every hop to-one."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2796204,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "description": "The PDF in standard base64, at most `documents.forms.max-source-bytes` decoded."
+        },
+        "place": {
+          "type": "object",
+          "description": "A box on a page of the source. It lies wholly on the page (`formPlaceInvalid`, checked by kn-core against the source).",
+          "required": [
+            "page",
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "1-based page of the source."
+            },
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 14400,
+              "description": "From the page's left edge as it is displayed, in PDF points."
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 14400,
+              "description": "From the page's top edge as it is displayed, in PDF points."
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 14400
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 14400
+            },
+            "border": {
+              "type": "string",
+              "enum": [
+                "none",
+                "box",
+                "comb"
+              ],
+              "default": "none",
+              "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength`: for a form that draws its box with the PDF field, not on the page."
+            }
+          }
+        },
+        "option": {
+          "type": "object",
+          "description": "One option of a `choice`; its box is marked when it is chosen.",
+          "required": [
+            "value",
+            "label",
+            "place"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Stored and signed; unique in the field."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "place": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+            }
+          }
+        },
+        "field": {
+          "type": "object",
+          "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+          "required": [
+            "name",
+            "label",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "description": "Unique in the template (`formFieldDuplicate`); the key of `answers` and `values`."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "help": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 0,
+              "maxLength": 1000
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "number",
+                "money",
+                "date",
+                "checkbox",
+                "choice"
+              ]
+            },
+            "pdfField": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The PDF's own field name, for a new edition (R39)."
+            },
+            "place": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+            },
+            "options": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 50,
+              "items": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/option"
+              }
+            },
+            "prefill": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path",
+              "description": "A to-one path of the template's collection; it may reach an encrypted field, never a secret or server-only one (R4)."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "editable",
+                "locked"
+              ],
+              "default": "editable"
+            },
+            "required": {
+              "type": "boolean",
+              "default": false
+            },
+            "sensitive": {
+              "type": "boolean",
+              "default": false,
+              "description": "The value is served only as `{present, hint}` (R13)."
+            },
+            "hintLength": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4,
+              "default": 0,
+              "description": "How many last characters of a protected value the hint shows."
+            },
+            "maxLength": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "description": "`text`: the most characters; also the cells of a `comb`."
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "`text`: an RFC 9485 (I-Regexp) expression the whole value matches."
+            },
+            "min": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30,
+              "description": "`number`, `money`: a decimal; `date`: `YYYY-MM-DD`."
+            },
+            "max": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30,
+              "description": "As `min`."
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "`number`, `money`: the most fraction digits."
+            },
+            "format": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "default": "start"
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 1,
+              "description": "`text`: the lines the box holds; more than one wraps."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "choice"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "options"
+                ],
+                "not": {
+                  "required": [
+                    "place"
+                  ]
+                }
+              },
+              "else": {
+                "required": [
+                  "place"
+                ],
+                "not": {
+                  "required": [
+                    "options"
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "text"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "max"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decimals"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "number"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maxLength"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pattern"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lines"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "money"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maxLength"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pattern"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lines"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "date"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maxLength"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pattern"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lines"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decimals"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "checkbox"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maxLength"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pattern"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lines"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "max"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decimals"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "choice"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "maxLength"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "pattern"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "lines"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "max"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "decimals"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/field"
+          }
+        },
+        "rule": {
+          "type": "object",
+          "description": "A refusal: when `when` is true at review, the form is refused (R6).",
+          "required": [
+            "name",
+            "when",
+            "field",
+            "message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+            },
+            "when": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/condition",
+              "description": "p6/12's condition grammar; a `path` is a form field's name."
+            },
+            "field": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+              "description": "The field the problem is shown at."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/rule"
+          }
+        },
+        "signature": {
+          "type": "object",
+          "required": [
+            "statement",
+            "place"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "statement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Shown to the signer directly before the signature, and recorded word for word."
+            },
+            "place": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+            },
+            "datePlace": {
+              "oneOf": [
+                {
+                  "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the date of signing goes."
+            }
+          }
+        },
+        "setSource": {
+          "description": "What the target field gets: a form answer (a field's final value), a path of the root record as frozen at review, a constant, the time of signing, or the form document's id.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "answer": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "signedAt"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "signedAt": {
+                  "const": true
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "formDocument"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "formDocument": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        },
+        "write": {
+          "type": "object",
+          "description": "One record created with the signature, as `runAs` (R22).",
+          "required": [
+            "collection",
+            "set"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "description": "A `data` collection whose `flowAccess` is `write`."
+            },
+            "set": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 200,
+              "propertyNames": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+              },
+              "additionalProperties": {
+                "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/setSource"
+              }
+            }
+          }
+        },
+        "writes": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/write"
+          }
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/field": {
+      "type": "object",
+      "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+      "required": [
+        "name",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "Unique in the template (`formFieldDuplicate`); the key of `answers` and `values`."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "date",
+            "checkbox",
+            "choice"
+          ]
+        },
+        "pdfField": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "The PDF's own field name, for a new edition (R39)."
+        },
+        "place": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 50,
+          "items": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/option"
+          }
+        },
+        "prefill": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path",
+          "description": "A to-one path of the template's collection; it may reach an encrypted field, never a secret or server-only one (R4)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "editable",
+            "locked"
+          ],
+          "default": "editable"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "sensitive": {
+          "type": "boolean",
+          "default": false,
+          "description": "The value is served only as `{present, hint}` (R13)."
+        },
+        "hintLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0,
+          "description": "How many last characters of a protected value the hint shows."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "`text`: the most characters; also the cells of a `comb`."
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "`text`: an RFC 9485 (I-Regexp) expression the whole value matches."
+        },
+        "min": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "`number`, `money`: a decimal; `date`: `YYYY-MM-DD`."
+        },
+        "max": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "As `min`."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "`number`, `money`: the most fraction digits."
+        },
+        "format": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/format"
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "default": "start"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 1,
+          "description": "`text`: the lines the box holds; more than one wraps."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "options"
+            ],
+            "not": {
+              "required": [
+                "place"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "place"
+            ],
+            "not": {
+              "required": [
+                "options"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "number"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "date"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "checkbox"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/fields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/field"
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/option": {
+      "type": "object",
+      "description": "One option of a `choice`; its box is marked when it is chosen.",
+      "required": [
+        "value",
+        "label",
+        "place"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Stored and signed; unique in the field."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "place": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+      "description": "A dot path of field names from the template's root record, every hop to-one."
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/place": {
+      "type": "object",
+      "description": "A box on a page of the source. It lies wholly on the page (`formPlaceInvalid`, checked by kn-core against the source).",
+      "required": [
+        "page",
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "1-based page of the source."
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 14400,
+          "description": "From the page's left edge as it is displayed, in PDF points."
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 14400,
+          "description": "From the page's top edge as it is displayed, in PDF points."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400
+        },
+        "border": {
+          "type": "string",
+          "enum": [
+            "none",
+            "box",
+            "comb"
+          ],
+          "default": "none",
+          "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength`: for a form that draws its box with the PDF field, not on the page."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/rule": {
+      "type": "object",
+      "description": "A refusal: when `when` is true at review, the form is refused (R6).",
+      "required": [
+        "name",
+        "when",
+        "field",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "when": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/condition",
+          "description": "p6/12's condition grammar; a `path` is a form field's name."
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "The field the problem is shown at."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/rules": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/rule"
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/setSource": {
+      "description": "What the target field gets: a form answer (a field's final value), a path of the root record as frozen at review, a constant, the time of signing, or the form document's id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "answer"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/path"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "signedAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "signedAt": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "formDocument"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "formDocument": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/signature": {
+      "type": "object",
+      "required": [
+        "statement",
+        "place"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Shown to the signer directly before the signature, and recorded word for word."
+        },
+        "place": {
+          "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+        },
+        "datePlace": {
+          "oneOf": [
+            {
+              "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/place"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the date of signing goes."
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2796204,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "The PDF in standard base64, at most `documents.forms.max-source-bytes` decoded."
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/write": {
+      "type": "object",
+      "description": "One record created with the signature, as `runAs` (R22).",
+      "required": [
+        "collection",
+        "set"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "A `data` collection whose `flowAccess` is `write`."
+        },
+        "set": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 200,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/setSource"
+          }
+        }
+      }
+    },
+    "schemas/documents/form-template.v1.schema.json#/$defs/writes": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "$ref": "schemas/documents/form-template.v1.schema.json#/$defs/write"
       }
     },
     "schemas/flows/launchable-flow.v1.schema.json#/$defs/name": {

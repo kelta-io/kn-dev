@@ -1,0 +1,41 @@
+{
+  "choice-without-options": {
+    "pointer": "/fields/1"
+  },
+  "choice-with-place": {
+    "pointer": "/fields/1"
+  },
+  "one-option": {
+    "pointer": "/fields/1/options"
+  },
+  "text-without-place": {
+    "pointer": "/fields/0"
+  },
+  "field-name": {
+    "pointer": "/fields/0/name"
+  },
+  "field-type": {
+    "pointer": "/fields/0/type"
+  },
+  "hint-too-long": {
+    "pointer": "/fields/0/hintLength"
+  },
+  "page-zero": {
+    "pointer": "/fields/2/place/page"
+  },
+  "empty-statement": {
+    "pointer": "/signature/statement"
+  },
+  "two-set-sources": {
+    "pointer": "/writes/0/set/status"
+  },
+  "signed-at-false": {
+    "pointer": "/writes/0/set/signed_at"
+  },
+  "unknown-member": {
+    "pointer": ""
+  },
+  "keep-too-long": {
+    "pointer": "/keepDays"
+  }
+}

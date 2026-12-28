@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/tools/form.start.v1.schema.json",
+  "title": "form.start v1",
+  "description": "The core tool `form.start` (kn-dev spec p6/17 R29): starts a form document for a record as the run's identity, with the checks of `POST /api/form-documents`. An open form is returned with `created: false`, so a retried step is safe. No tool answers, reviews or signs. `$defs/input` is its catalog entry's `inputSchema`, `$defs/output` its `outputSchema`.",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": [
+        "template",
+        "record"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "template": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+          "description": "The `form-templates` key. A literal is a reference of the flow (`x-kn-ref`): the save checks `flowAccess` on the template's collection (`422 FLOW_PARAMETERS_INVALID`), and the template cannot be deleted while a flow names it (`409 IN_USE`). Every run checks it again (`Form.Forbidden`).",
+          "x-kn-ref": {
+            "type": "form-templates",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "record": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "The root collection; default: the template's. Another collection than the template's is `Form.TemplateUnavailable`."
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "description": "The open form document. No value of it.",
+      "required": [
+        "id",
+        "status",
+        "signer",
+        "created"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The form document's id, a UUID."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "in-review"
+          ]
+        },
+        "signer": {
+          "type": "string",
+          "description": "The signer's user id, a UUID."
+        },
+        "created": {
+          "type": "boolean",
+          "description": "`false`: an open form of the same template, record and signer was returned."
+        }
+      }
+    }
+  }
+}

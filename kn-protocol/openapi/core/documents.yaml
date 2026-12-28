@@ -10,7 +10,7 @@ info:
 
     Only users generate and read documents: an `INTERNAL` or `PORTAL` user, or a delegated caller acting for one, for whom every check is the two-sided decision of kn-dev spec p5/01 C11. A service principal or a connected app's machine token is `403 FORBIDDEN` on every route. Every answer is `Cache-Control: no-store`. A `HEAD` is answered as its `GET` with no body and writes no audit event.
 
-    **Who reads a document** (C24), on every route and in the list's query: a reader of its record (the record's `GET` decision) who can see every field the template used, read each of their collections, and read every related record the document shows. A document that fails any of these, does not exist, or is another tenant's is `404 NOT_FOUND`, and the list leaves it out. Documents are never served by the records API.
+    **Who reads a document** (C24), on every route and in the list's query: a reader of its record (the record's `GET` decision) who can see every field the template used, read each of their collections, and read every related record the document shows. A document that fails any of these, does not exist, or is another tenant's is `404 NOT_FOUND`, and the list leaves it out. Documents are never served by the records API. (kn-dev spec p6/17 R28) A signed form (`kind: form`) is read by its signer while they may read the record, or by a reader who passes C24, every prefill path counting as a field used, and holds the `readPermission` of the revision it was signed under and of the current template.
 servers:
 - url: /{tenantSlug}
   variables:
@@ -193,7 +193,7 @@ paths:
       x-kn-tree: {scope: reach}
       summary: Deletes a document (`DELETE_DOCUMENTS` and update of its record, C28).
       description: |-
-        `404 NOT_FOUND` when the caller cannot read it (C24); `403 FORBIDDEN` when readable without `DELETE_DOCUMENTS` or without update access to the record. A holder of both may also delete a document that fails C24 only because a field or a record it used no longer exists. The document's rows go, the tenant's usage falls and `document.deleted` is audited.
+        `404 NOT_FOUND` when the caller cannot read it (C24); `403 FORBIDDEN` when readable without `DELETE_DOCUMENTS` or without update access to the record. A holder of both may also delete a document that fails C24 only because a field or a record it used no longer exists. The document's rows go, the tenant's usage falls and `document.deleted` is audited. (kn-dev spec p6/17 R33) A signed form before its `keepUntil` is `409 DOCUMENT_KEPT`, and one of a record on legal hold `409 RECORD_ON_HOLD`; otherwise its form document goes with it.
       responses:
         '204':
           description: Deleted.
@@ -205,6 +205,8 @@ paths:
         '403':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
   /api/documents/{id}/file:
     parameters:
@@ -494,6 +496,7 @@ components:
             sha256:
               type: string
               pattern: ^[0-9a-f]{64}$
+              description: Absent on a document of kind `form`; the digest is in its sealed evidence (kn-dev spec p6/17 R31).
             viewerPages:
               type: integer
               minimum: 0
@@ -553,6 +556,19 @@ components:
               enum:
               - api
               - flow
+              - form
+              description: '`form` for a signed form (kn-dev spec p6/17 R26).'
+            kind:
+              enum:
+              - generated
+              - form
+              description: '`generated` from a `document-templates` item; `form` a signed form of a `form-templates` item (kn-dev spec p6/17 R26), whose `template` is that item''s key, which keeps no page images (`viewerPages` 0) and serves no `sha256` (R31).'
+            keepUntil:
+              type:
+              - string
+              - 'null'
+              format: date
+              description: The document is kept until this date (kn-dev spec p6/17 R33); null when it need not be.
             flowRun:
               type:
               - string
@@ -566,7 +582,7 @@ components:
               format: date-time
         relationships:
           type: object
-          description: '`snapshot`, when the document names one (kn-dev spec p10/07 R25).'
+          description: '`snapshot`, when the document names one (kn-dev spec p10/07 R25); `formDocument`, on a document of `kind: form` (kn-dev spec p6/17 R26).'
         links:
           type: object
     documentDocument:

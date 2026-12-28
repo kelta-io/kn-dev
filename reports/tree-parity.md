@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 69 | 45 | 29 | 195 | 4 | 342 |
+| core | 79 | 45 | 29 | 197 | 4 | 354 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **78** | **61** | **45** | **219** | **38** | **441** |
+| **All** | **88** | **61** | **45** | **221** | **38** | **453** |
 
 ## What a non-root binding reaches today
 
-78 `reach` operations (on collections whose `treeScope` is not `root`: 33 of 121 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
+88 `reach` operations (on collections whose `treeScope` is not `root`: 33 of 122 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -288,6 +288,23 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/flow-signals` | listFlowSignals | reach |  |
 | POST | `/{slug}/api/flow-signals` | createFlowSignal | reach |  |
 | GET | `/{slug}/api/flow-signals/{id}` | getFlowSignal | reach |  |
+
+#### `openapi/core/form-documents.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/form-documents` | listFormDocuments | reach |  |
+| POST | `/{slug}/api/form-documents` | startFormDocument | reach |  |
+| GET | `/{slug}/api/form-documents/{id}` | getFormDocument | reach |  |
+| PATCH | `/{slug}/api/form-documents/{id}` | answerFormDocument | reach |  |
+| DELETE | `/{slug}/api/form-documents/{id}` | deleteFormDocument | reach |  |
+| GET | `/{slug}/api/form-documents/{id}/blank` | downloadBlankForm | reach |  |
+| POST | `/{slug}/api/form-reviews` | reviewFormDocument | reach |  |
+| GET | `/{slug}/api/form-reviews/{id}` | getFormReview | reach |  |
+| GET | `/{slug}/api/form-reviews/{id}/file` | downloadFormReview | reach |  |
+| POST | `/{slug}/api/form-reviews/{id}/signature` | signFormReview | reach |  |
+| POST | `/{slug}/api/form-template-inspections` | inspectFormTemplate | root-only |  |
+| POST | `/{slug}/api/form-template-previews` | previewFormTemplate | root-only |  |
 
 #### `openapi/core/formulas.yaml`
 
@@ -953,6 +970,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | flow-signals | node | down |
 | flow-tools | root |  |
 | flows | root |  |
+| form-templates | root |  |
 | fx-rates | root-write |  |
 | global-picklists | root |  |
 | job-runs | root |  |

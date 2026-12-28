@@ -1337,6 +1337,121 @@
       "toolset": "flows"
     },
     {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents",
+      "operationId": "listFormDocuments",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "documents"
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-documents",
+      "operationId": "startFormDocument",
+      "expose": "tool",
+      "tier": "write",
+      "gate": {
+        "system": "START_FORM_DOCUMENTS"
+      },
+      "toolset": "documents"
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-documents/{id}",
+      "operationId": "getFormDocument",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none",
+      "toolset": "documents"
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/form-documents/{id}",
+      "operationId": "answerFormDocument",
+      "expose": "tool",
+      "tier": "write",
+      "detail": "Fills in answers for the signer it acts for; the signer reviews and signs.",
+      "gate": "none",
+      "toolset": "documents"
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/form-documents/{id}",
+      "operationId": "deleteFormDocument",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "kn-dev spec p6/17 Contract B: a delete is never a tool."
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-reviews",
+      "operationId": "reviewFormDocument",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/form-reviews/{id}",
+      "operationId": "getFormReview",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-reviews/{id}/signature",
+      "operationId": "signFormReview",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-inspections",
+      "operationId": "inspectFormTemplate",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Reads the pages and fields of an uploaded PDF; stores nothing.",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks"
+    },
+    {
+      "area": "core/form-documents",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/form-template-previews",
+      "operationId": "previewFormTemplate",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Renders a preview of the form; stores nothing.",
+      "gate": {
+        "system": "CUSTOMIZE_APPLICATION"
+      },
+      "toolset": "checks"
+    },
+    {
       "area": "core/formulas",
       "server": "/{tenantSlug}",
       "method": "POST",
@@ -4763,6 +4878,14 @@
     },
     {
       "name": "flows",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "form-templates",
       "kind": "config",
       "readOnly": false,
       "read": true,

@@ -1,0 +1,31 @@
+{
+  "key": "declaration-2027",
+  "label": "Yearly declaration 2027",
+  "collection": "memberships",
+  "source": "JVBERi0xLjcK",
+  "signer": "person.account",
+  "signature": {
+    "statement": "I agree.",
+    "place": {
+      "page": 1,
+      "x": 100,
+      "y": 680,
+      "width": 120,
+      "height": 14
+    }
+  },
+  "fields": [
+    {
+      "name": "note",
+      "label": "Note",
+      "type": "text",
+      "place": {
+        "page": 1,
+        "x": 100,
+        "y": 90,
+        "width": 120,
+        "height": 14
+      }
+    }
+  ]
+}

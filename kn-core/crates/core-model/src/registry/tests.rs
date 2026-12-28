@@ -140,6 +140,7 @@ fn built_from_embedded_package_without_db() {
             "bulk-job-results",
             "document-templates",
             "document-assets",
+            "form-templates",
             "metrics",
         ]
     );
@@ -422,6 +423,7 @@ fn service_grantable_defaults_and_seeds() {
             "OVERRIDE_SEAL",
             "RUN_BULK_ACTIONS",
             "RUN_CALCULATIONS",
+            "START_FORM_DOCUMENTS",
             "VIEW_AUDIT",
             "WRITE_AUDIT",
         ]

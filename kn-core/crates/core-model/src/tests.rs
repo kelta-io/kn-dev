@@ -132,6 +132,7 @@ fn every_collection_is_served_at_api_name() {
             "bulk-job-results",
             "document-templates",
             "document-assets",
+            "form-templates",
             "org-assignment-nodes",
             "connector-events",
             "connector-requests",
