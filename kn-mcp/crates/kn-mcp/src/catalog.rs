@@ -1,11 +1,11 @@
 //! The tool catalog (kn-dev spec p5/14 C11, C12; p5/15 C2–C4): built per request from the
-//! caller's view, with no cache. [`Catalog::read`] reads `GET /api/collection-definitions` and
-//! `GET /api/me/permissions` with the call's delegated token and, for a config reader (the meet
-//! holds `VIEW_SETUP`), `GET /api/admin/config/types`; [`Catalog::of`] turns the answers into the
-//! seven record tools, each `collection` argument an `enum` of the user collections that tool may
-//! act on for this caller, and the eight config tools, each type argument an `enum` of the served
-//! `readable` or `writable` flags. Nothing is kept after the request, so a collection, field,
-//! type or grant change is in the next request's catalog and rule 3 has nothing to broadcast.
+//! caller's view. [`crate::parts`] reads the parts a call needs with the call's delegated token
+//! (the collections core lists, `GET /api/me/permissions` and, for a config reader (the meet holds
+//! `VIEW_SETUP`), `GET /api/admin/config/types`; kn-dev spec p8/37 R1, R2) or takes them from the
+//! process's [`crate::cache`]; [`Catalog::from_parts`] turns them into the seven record tools, each
+//! `collection` argument an `enum` of the user collections that tool may act on for this caller,
+//! and the eight config tools, each type argument an `enum` of the served `readable` or `writable`
+//! flags. A listing, and a refusal, always rests on parts read for it (p8/37 R8, R10).
 //!
 //! Kn-dev spec p8/06 R6: the read tools (`list_records`, `get_record`, `describe_collection`) also
 //! name each system collection the agent may read: one whose `readPermission` the meet holds (the
@@ -13,13 +13,12 @@
 //! `permissions.delegated.objects`). The write tools stay user collections only.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::{Map, Value, json};
 
 use crate::config_schema;
-use crate::metrics::{CatalogPart, Metrics};
-use crate::platform::{Api, ApiCall, ApiError};
+use crate::parts::{Entry, Index, Schemas};
 
 /// The record tools (spec p5/14 C12), in the order `tools/list` answers them.
 pub const RECORD_TOOL_NAMES: [&str; 7] = [
@@ -102,6 +101,8 @@ pub const CUSTOMIZE_APPLICATION: &str = "CUSTOMIZE_APPLICATION";
 
 /// The default of the module setting `max-seed-records` (spec p5/15 C13).
 pub const DEFAULT_MAX_SEED_RECORDS: usize = 200;
+/// The default of the module setting `max-listed-collection-names` (kn-dev spec p8/37 C5).
+pub const DEFAULT_MAX_LISTED_COLLECTION_NAMES: usize = 60;
 
 /// The install's catalog bounds (module settings, spec p5/14 C17, p5/15 C13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +111,8 @@ pub struct Limits {
     pub max_collections: usize,
     /// `max-seed-records`.
     pub max_seed_records: usize,
+    /// `max-listed-collection-names` (kn-dev spec p8/37 R23).
+    pub max_listed_collection_names: usize,
 }
 
 impl Default for Limits {
@@ -117,6 +120,7 @@ impl Default for Limits {
         Self {
             max_collections: 500,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+            max_listed_collection_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
         }
     }
 }
@@ -359,8 +363,9 @@ pub struct Collection {
     /// A system collection the agent may read for this caller (spec p8/06 R6): it is in the read
     /// tools' enums. Always false for a user collection.
     pub agent_read: bool,
-    /// Its JSON Schema in the caller's view (`collection-type-schema.v1`).
-    pub schema: Value,
+    /// Its JSON Schema in the caller's view (`collection-type-schema.v1`); `null` when the call
+    /// read no definition of it.
+    pub schema: Arc<Value>,
     /// `schemaHash`.
     pub schema_hash: Option<String>,
     /// The caller's actions on it.
@@ -385,6 +390,18 @@ impl Collection {
     }
 }
 
+impl Collection {
+    /// The collections this one's by-id references name (kn-dev spec p8/37 R3).
+    pub fn reference_targets(&self) -> impl Iterator<Item = &str> {
+        self.schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|properties| properties.keys())
+            .filter_map(|field| self.relationship_type(field))
+    }
+}
+
 /// JSON pointer escaping of one reference token (RFC 6901).
 fn escape(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
@@ -400,13 +417,14 @@ pub struct Catalog {
     /// The meet holds `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`.
     writer: bool,
     /// The served config types, for a reader whose types read answered.
-    config_types: Option<Vec<ConfigType>>,
+    config_types: Option<Arc<Vec<ConfigType>>>,
     max_seed_records: usize,
+    max_listed_names: usize,
     /// The system permissions the meet holds (`systemPermissions`), by name (spec p5/16 C10).
     system: Vec<String>,
     /// The `principal-permissions` attributes as served: the operation tools' gates read them
     /// (spec p8/05 C4).
-    permissions: Value,
+    permissions: Arc<Value>,
 }
 
 impl Default for Catalog {
@@ -418,58 +436,61 @@ impl Default for Catalog {
             writer: false,
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+            max_listed_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
             system: Vec::new(),
-            permissions: Value::Null,
+            permissions: Arc::default(),
         }
     }
 }
 
 impl Catalog {
-    /// The catalog of `definitions` (`collection-definitions` resources, sorted by name) and the
-    /// caller's `permissions` (the `principal-permissions` attributes), keeping the first
-    /// `max_collections` by name; `truncated` when there were more.
+    /// The catalog of whole `definitions` (`collection-definitions` resources) and the caller's
+    /// `permissions` (the `principal-permissions` attributes), keeping the first `max_collections`
+    /// by name: [`Catalog::from_parts`] with every definition known.
     pub fn of(definitions: &[Value], permissions: &Value, max_collections: usize) -> Self {
-        let objects = permissions.get("objectPermissions");
-        let mut collections: Vec<Collection> = definitions
+        let schemas: Schemas = definitions
             .iter()
             .filter_map(|resource| {
-                let attributes = resource.get("attributes")?;
-                let name = attributes
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .or_else(|| resource.get("id").and_then(Value::as_str))?
-                    .to_owned();
-                let schema = attributes.get("schema").cloned().unwrap_or(Value::Null);
-                let system = attributes
-                    .get("systemCollection")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let actions = Actions::of(objects.and_then(|objects| objects.get(&name)));
-                Some(Collection {
-                    agent_read: system && actions.read && agent_readable(&name, permissions),
-                    display_name: attributes
-                        .get("displayName")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    description: schema
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    system,
-                    schema_hash: attributes
-                        .get("schemaHash")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    actions,
-                    schema,
-                    name,
-                })
+                let schema = resource.pointer("/attributes/schema").cloned();
+                Some((
+                    Entry::of(resource)?.name,
+                    Arc::new(schema.unwrap_or(Value::Null)),
+                ))
             })
             .collect();
-        collections.sort_by(|a, b| a.name.cmp(&b.name));
-        collections.dedup_by(|a, b| a.name == b.name);
-        let truncated = collections.len() > max_collections;
-        collections.truncate(max_collections);
+        let entries = definitions.iter().filter_map(Entry::of).collect();
+        let mut catalog = Self::from_parts(
+            &Index::of(entries, max_collections),
+            Arc::new(permissions.clone()),
+        );
+        catalog.define(&schemas);
+        catalog
+    }
+
+    /// The catalog of the collections core lists and the caller's `permissions`: what every tool's
+    /// listing and admission need (kn-dev spec p8/37 R2). `truncated` when core listed more than
+    /// the install's bound.
+    pub fn from_parts(index: &Index, permissions: Arc<Value>) -> Self {
+        let objects = permissions.get("objectPermissions");
+        let collections = index
+            .entries
+            .iter()
+            .map(|entry| {
+                let actions = Actions::of(objects.and_then(|objects| objects.get(&entry.name)));
+                Collection {
+                    agent_read: entry.system
+                        && actions.read
+                        && agent_readable(&entry.name, &permissions),
+                    name: entry.name.clone(),
+                    display_name: entry.display_name.clone(),
+                    description: entry.description.clone(),
+                    system: entry.system,
+                    schema: Arc::default(),
+                    schema_hash: entry.schema_hash.clone(),
+                    actions,
+                }
+            })
+            .collect();
         let mut system: Vec<String> = permissions
             .get("systemPermissions")
             .and_then(Value::as_object)
@@ -483,32 +504,39 @@ impl Catalog {
         system.sort();
         Self {
             collections,
-            truncated,
-            reader: holds(permissions, VIEW_SETUP),
-            writer: holds(permissions, VIEW_SETUP) && holds(permissions, CUSTOMIZE_APPLICATION),
+            truncated: index.truncated,
+            reader: holds(&permissions, VIEW_SETUP),
+            writer: holds(&permissions, VIEW_SETUP) && holds(&permissions, CUSTOMIZE_APPLICATION),
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+            max_listed_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
             system,
-            permissions: permissions.clone(),
+            permissions,
         }
     }
 
-    /// This catalog with the served config types of `document` (a `config-types` document), for
-    /// a config reader; a document that is none leaves the config tools out.
+    /// Gives this catalog's collections the schemas `schemas` holds of them (kn-dev spec p8/37
+    /// R2, R3).
+    pub fn define(&mut self, schemas: &Schemas) {
+        for collection in &mut self.collections {
+            if let Some(schema) = schemas.get(&collection.name) {
+                collection.schema = schema.clone();
+            }
+        }
+    }
+
+    /// This catalog with the served config types, for a config reader whose types read answered.
     #[must_use]
-    pub fn with_config_types(mut self, document: &Value) -> Self {
-        self.config_types = if self.reader {
-            ConfigType::list(document)
-        } else {
-            None
-        };
+    pub fn with_types(mut self, types: Option<Arc<Vec<ConfigType>>>) -> Self {
+        self.config_types = types.filter(|_| self.reader);
         self
     }
 
-    /// This catalog with the install's `max-seed-records`.
+    /// This catalog with the install's bounds.
     #[must_use]
-    pub fn with_max_seed_records(mut self, max_seed_records: usize) -> Self {
-        self.max_seed_records = max_seed_records;
+    pub fn with_bounds(mut self, limits: Limits) -> Self {
+        self.max_seed_records = limits.max_seed_records;
+        self.max_listed_names = limits.max_listed_collection_names;
         self
     }
 
@@ -518,104 +546,6 @@ impl Catalog {
         self.system
             .binary_search_by(|held| held.as_str().cmp(name))
             .is_ok()
-    }
-
-    /// Reads the caller's catalog through `api` (spec p5/14 C11, p5/15 C2): the definitions,
-    /// `page[size]=200`, up to `max_collections`, then `/api/me/permissions`, then, for a config
-    /// reader only, `GET /api/admin/config/types` with no query. A failure of the types read
-    /// leaves the config tools out and keeps the record tools. Each read is counted in
-    /// `kn_mcp_catalog_reads_total{part, outcome}`.
-    ///
-    /// # Errors
-    /// The platform's [`ApiError`] of the definitions or the permissions read.
-    pub async fn read(api: &dyn Api, limits: Limits, metrics: &Metrics) -> Result<Self, ApiError> {
-        let catalog = Self::read_records(api, limits, metrics).await?;
-        if !catalog.reader {
-            return Ok(catalog);
-        }
-        let types = api
-            .send(ApiCall::get(&["admin", "config", "types"], Vec::new()))
-            .await;
-        let catalog = match types {
-            Ok(document) => catalog.with_config_types(&document),
-            Err(_) => catalog,
-        };
-        metrics.catalog_read(CatalogPart::ConfigTypes, catalog.config_types.is_some());
-        Ok(catalog)
-    }
-
-    /// The catalog of a caller whose definitions read is refused below the root (kn-dev spec p9/06
-    /// R54): `/api/me/permissions` only, no collection, no config types.
-    ///
-    /// # Errors
-    /// The platform's [`ApiError`] of the permissions read.
-    pub async fn read_permissions(
-        api: &dyn Api,
-        limits: Limits,
-        metrics: &Metrics,
-    ) -> Result<Self, ApiError> {
-        let permissions = api
-            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
-            .await;
-        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
-        let attributes = permissions?
-            .pointer("/data/attributes")
-            .cloned()
-            .unwrap_or(Value::Null);
-        Ok(Self::of(&[], &attributes, limits.max_collections)
-            .with_max_seed_records(limits.max_seed_records))
-    }
-
-    /// The narrow read of the view app's relay (kn-dev spec p8/08 R16a): the definitions and
-    /// `/api/me/permissions` only, never the config types (nor, in the caller, `/api/me`, the
-    /// flows or the module actions).
-    ///
-    /// # Errors
-    /// The platform's [`ApiError`] of the definitions or the permissions read.
-    pub async fn read_records(
-        api: &dyn Api,
-        limits: Limits,
-        metrics: &Metrics,
-    ) -> Result<Self, ApiError> {
-        Self::read_definitions_and_permissions(api, limits, metrics, None).await
-    }
-
-    /// The catalog of one record-tool call (spec p5/14 C11): the definition of `collection` alone
-    /// (`filter[name]`) and `/api/me/permissions`, never the config types. Its enums hold that
-    /// collection only when the caller's view holds it, so a caller checks the tool's
-    /// [`Self::enum_of`] and reads the whole catalog when it is absent: a refusal then names the
-    /// same enum the tool lists.
-    ///
-    /// # Errors
-    /// The platform's [`ApiError`] of the definition or the permissions read.
-    pub async fn read_one(
-        api: &dyn Api,
-        limits: Limits,
-        metrics: &Metrics,
-        collection: &str,
-    ) -> Result<Self, ApiError> {
-        Self::read_definitions_and_permissions(api, limits, metrics, Some(collection)).await
-    }
-
-    async fn read_definitions_and_permissions(
-        api: &dyn Api,
-        limits: Limits,
-        metrics: &Metrics,
-        only: Option<&str>,
-    ) -> Result<Self, ApiError> {
-        let definitions = read_definitions(api, limits.max_collections, only).await;
-        metrics.catalog_read(CatalogPart::Definitions, definitions.is_ok());
-        let definitions = definitions?;
-        let permissions = api
-            .send(ApiCall::get(&["me", "permissions"], Vec::new()))
-            .await;
-        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
-        let attributes = permissions?
-            .pointer("/data/attributes")
-            .cloned()
-            .unwrap_or(Value::Null);
-        Ok(Self::of(&definitions, &attributes, limits.max_collections)
-            .with_max_seed_records(limits.max_seed_records))
     }
 
     /// The caller's `principal-permissions` attributes, as served (spec p8/05 C4).
@@ -630,7 +560,7 @@ impl Catalog {
 
     /// The served config types, when this caller is a config reader whose types read answered.
     pub fn config_types(&self) -> Option<&[ConfigType]> {
-        self.config_types.as_deref()
+        self.config_types.as_ref().map(|types| types.as_slice())
     }
 
     /// The install's `max-seed-records`.
@@ -640,9 +570,9 @@ impl Catalog {
 
     /// The config types the caller may read (`readable: true`), as served.
     pub fn readable_types(&self) -> Vec<&str> {
-        self.config_types
+        self.config_types()
+            .unwrap_or_default()
             .iter()
-            .flatten()
             .filter(|t| t.readable)
             .map(|t| t.name.as_str())
             .collect()
@@ -654,9 +584,9 @@ impl Catalog {
         if !self.writer {
             return Vec::new();
         }
-        self.config_types
+        self.config_types()
+            .unwrap_or_default()
             .iter()
-            .flatten()
             .filter(|t| t.writable)
             .map(|t| t.name.as_str())
             .collect()
@@ -784,7 +714,17 @@ impl Catalog {
         let mut required = vec!["collection"];
         let mut min_properties = None;
         match tool {
-            DESCRIBE_COLLECTION => {}
+            DESCRIBE_COLLECTION => {
+                properties.insert(
+                    "detail".into(),
+                    json!({
+                        "type": "string",
+                        "enum": ["compact", "full"],
+                        "default": "compact",
+                        "description": "compact (the default): the JSON Schema and each type's operators. full: the platform's whole document, with fields, picklists, validation rules and the collection's own settings."
+                    }),
+                );
+            }
             LIST_RECORDS => {
                 properties.insert(
                     "filter".into(),
@@ -970,12 +910,47 @@ impl Catalog {
         }
     }
 
+    /// Kn-dev spec p8/37 R23: `tool` as `tools/list` answers it. A `collection` argument whose
+    /// enum names more than `max-listed-collection-names` of this caller's collections becomes a
+    /// string whose description says where the names are; a call is still checked against the
+    /// enum of [`Self::input_schema`].
+    #[must_use]
+    pub fn listed(&self, mut tool: Value) -> Value {
+        let long = tool
+            .pointer("/inputSchema/properties/collection/enum")
+            .and_then(Value::as_array)
+            .is_some_and(|names| {
+                names.len() > self.max_listed_names
+                    && names.iter().all(|name| {
+                        name.as_str()
+                            .is_some_and(|name| self.collection(name).is_some())
+                    })
+            });
+        if long
+            && let Some(collection) = tool
+                .pointer_mut("/inputSchema/properties/collection")
+                .and_then(Value::as_object_mut)
+        {
+            collection.remove("enum");
+            let said = collection
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("The collection's name.");
+            let said = format!("{said} list_collections names the ones you may use.");
+            collection.insert("description".to_owned(), Value::String(said));
+        }
+        tool
+    }
+
     /// The `list_collections` answer (C12), also the resource `kn://collections` (C15).
     pub fn list_collections(&self, include_system: bool) -> Value {
         let collections: Vec<Value> = self
             .collections
             .iter()
             .filter(|c| include_system || !c.system)
+            // Kn-dev spec p8/37 R5a: core's index names every active collection; one the caller
+            // may do nothing with is not theirs to know of.
+            .filter(|c| !c.actions.names().is_empty())
             .map(|c| {
                 let mut entry = json!({
                     "name": c.name,
@@ -996,53 +971,6 @@ impl Catalog {
     }
 }
 
-/// The attributes [`Catalog::of`] reads, the definitions read's sparse fieldset (C11). The rest of
-/// a definition (`fields`, `relatedLists`, the relationships) is about two thirds of its size and
-/// the catalog never reads it; `describe_collection` reads one whole definition by itself.
-pub const DEFINITION_FIELDS: &str = "name,displayName,systemCollection,schema,schemaHash";
-
-/// The definitions pages, up to one more than `max_collections` (C11), with the sparse fieldset
-/// [`DEFINITION_FIELDS`]. Each page's resources are moved out of its document, never copied: the
-/// catalog is built for every request, so its peak memory is what bounds kn-mcp's.
-/// `only` names the one collection of a record-tool call (`filter[name]`): one short page.
-async fn read_definitions(
-    api: &dyn Api,
-    max_collections: usize,
-    only: Option<&str>,
-) -> Result<Vec<Value>, ApiError> {
-    let page_size = DEFINITIONS_PAGE_SIZE.min(max_collections.max(1));
-    let mut definitions = Vec::new();
-    let mut number = 1usize;
-    // One more than the bound tells a full catalog from a truncated one.
-    while definitions.len() <= max_collections {
-        let mut query = vec![
-            ("page[size]".to_owned(), page_size.to_string()),
-            ("page[number]".to_owned(), number.to_string()),
-            (
-                "fields[collection-definitions]".to_owned(),
-                DEFINITION_FIELDS.to_owned(),
-            ),
-        ];
-        if let Some(name) = only {
-            query.push(("filter[name]".to_owned(), name.to_owned()));
-        }
-        let mut document = api
-            .send(ApiCall::get(&["collection-definitions"], query))
-            .await?;
-        let page = match document.get_mut("data").map(Value::take) {
-            Some(Value::Array(page)) => page,
-            _ => return Err(ApiError::Answer),
-        };
-        let last = page.len() < page_size || document.pointer("/links/next").is_none();
-        definitions.extend(page);
-        if last {
-            break;
-        }
-        number += 1;
-    }
-    Ok(definitions)
-}
-
 /// A tool's title, description and annotations (C12; `openWorldHint: false` on all, and an
 /// explicit `destructiveHint` on every tool that is not read-only, since MCP defaults it to
 /// `true`).
@@ -1056,7 +984,7 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
         ),
         DESCRIBE_COLLECTION => (
             "Describe a collection",
-            "Answers a collection's definition as you see it: its JSON Schema (every field you may read, x-kn-type, x-kn-ref for references, readOnly, required), its fields and its related lists.",
+            "Answers a collection as you see it: its JSON Schema (every field you may read, x-kn-type, x-kn-ref for references, readOnly, required), the filter operators of each field type and its related lists. detail: full answers the platform's whole document.",
             read_only,
         ),
         LIST_RECORDS => (
@@ -1132,6 +1060,39 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 pub(crate) mod tests {
     use super::*;
+    use crate::metrics::Metrics;
+    use crate::parts::{Bounds, DEFINITION_FIELDS, Definitions as _, Needs, Source};
+    use crate::platform::{Api, ApiCall, ApiError};
+    use std::sync::Arc;
+
+    impl Catalog {
+        /// This catalog with a served types document's.
+        pub(crate) fn with_config_types(self, document: &Value) -> Self {
+            self.with_types(ConfigType::list(document).map(Arc::new))
+        }
+    }
+
+    pub(crate) fn bounds() -> Bounds {
+        Bounds {
+            catalog: Limits::default(),
+            automation: crate::automation::Limits::default(),
+        }
+    }
+
+    /// The catalog of the parts `needs` names.
+    async fn read(api: &dyn Api, needs: Needs) -> Catalog {
+        let metrics = Metrics::global();
+        Source::new(api, bounds(), crate::tree::Reach::ROOT, &metrics)
+            .read(needs, None)
+            .await
+            .unwrap()
+            .catalog
+    }
+
+    const TYPES: Needs = Needs {
+        config_types: true,
+        ..Needs::INDEX
+    };
 
     /// The counting allocator of [`catalog_read_peak_is_bounded`]: kn-mcp's unit test binary
     /// allocates through it. nextest runs each test in its own process, so the counts a test reads
@@ -1173,7 +1134,7 @@ pub(crate) mod tests {
     }
 
     /// Kn-dev spec p8/21 R10: one copy of a page. Over the 75-collection fixture, everything
-    /// `read_definitions` allocates beyond the decoded page it is handed (and so its peak above
+    /// a definitions read allocates beyond the decoded page it is handed (and so its peak above
     /// the decoded size) stays under a quarter of that size; a clone of the page would double it.
     #[test]
     fn catalog_read_peak_is_bounded() {
@@ -1201,12 +1162,9 @@ pub(crate) mod tests {
         );
         let api = Decoded(std::sync::Mutex::new(vec![page]));
         let region = alloc_probe::region();
-        let definitions = futures::executor::block_on(read_definitions(
-            &api,
-            Limits::default().max_collections,
-            None,
-        ))
-        .unwrap();
+        let metrics = Metrics::global();
+        let source = Source::new(&api, bounds(), crate::tree::Reach::ROOT, &metrics);
+        let definitions = futures::executor::block_on(source.schemas(None)).unwrap();
         let change = region.change();
         assert_eq!(definitions.len(), 75);
         let grown =
@@ -1408,11 +1366,17 @@ pub(crate) mod tests {
 
     /// The answers of a catalog read: one definitions page, the permissions, then the types.
     fn reads(permissions: Value, types: Result<Value, ApiError>) -> Fake {
-        Fake::new(vec![
+        let fake = Fake::new(Vec::new());
+        fake.answer_at(
+            "collection-definitions",
             Ok(json!({"data": [definition("notes", false, json!({}))]})),
+        );
+        fake.answer_at(
+            "me/permissions",
             Ok(json!({"data": {"type": "principal-permissions", "attributes": permissions}})),
-            types,
-        ])
+        );
+        fake.answer_at("admin/config/types", types);
+        fake
     }
 
     /// C2: a caller without `VIEW_SETUP` lists the record tools only and the catalog reads no
@@ -1420,9 +1384,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn config_tools_need_view_setup() {
         let fake = reads(system(&[CUSTOMIZE_APPLICATION]), Ok(types_document(&[])));
-        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
-            .await
-            .unwrap();
+        let catalog = read(&fake, TYPES).await;
         assert_eq!(fake.requests.lock().unwrap().len(), 2, "no types read");
         for name in CONFIG_TOOL_NAMES {
             assert!(!names(&catalog).contains(&name.to_owned()), "{name}");
@@ -1431,9 +1393,7 @@ pub(crate) mod tests {
             system(&[VIEW_SETUP]),
             Ok(types_document(&[("global-picklists", true, true)])),
         );
-        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
-            .await
-            .unwrap();
+        let catalog = read(&fake, TYPES).await;
         let listed = names(&catalog);
         for name in [
             LIST_CONFIG_TYPES,
@@ -1538,9 +1498,7 @@ pub(crate) mod tests {
             Ok(json!({"data": {"not": "a list"}})),
         ] {
             let fake = reads(system(&[VIEW_SETUP, CUSTOMIZE_APPLICATION]), failure);
-            let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
-                .await
-                .unwrap();
+            let catalog = read(&fake, TYPES).await;
             assert!(catalog.config_types().is_none());
             assert_eq!(
                 names(&catalog),
@@ -1559,9 +1517,7 @@ pub(crate) mod tests {
             system(&[VIEW_SETUP]),
             Ok(types_document(&[("flows", true, false)])),
         );
-        Catalog::read(&fake, Limits::default(), &Metrics::global())
-            .await
-            .unwrap();
+        read(&fake, TYPES).await;
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent.len(), 3);
         assert_eq!(sent[2].method, http::Method::GET);
@@ -1576,9 +1532,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn definitions_read_asks_for_the_catalog_attributes_only() {
         let fake = reads(system(&[]), Ok(types_document(&[])));
-        Catalog::read(&fake, Limits::default(), &Metrics::global())
-            .await
-            .unwrap();
+        read(&fake, Needs::WHOLE).await;
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent[0].segments, ["collection-definitions"]);
         assert_eq!(
@@ -1588,14 +1542,18 @@ pub(crate) mod tests {
                 ("page[number]".to_owned(), "1".to_owned()),
                 (
                     "fields[collection-definitions]".to_owned(),
-                    DEFINITION_FIELDS.to_owned()
+                    crate::parts::SUMMARY_FIELDS.to_owned()
                 ),
             ]
         );
+        assert!(sent.iter().any(|call| call.query.contains(&(
+            "fields[collection-definitions]".to_owned(),
+            DEFINITION_FIELDS.to_owned()
+        ))));
     }
 
-    /// C11: a definition cut to [`DEFINITION_FIELDS`] builds the same catalog as the whole one, so
-    /// the fieldset leaves out nothing [`Catalog::of`] reads.
+    /// C11: a definition cut to the parts' fieldsets builds the same catalog as the whole one, so
+    /// they leave out nothing [`Catalog::of`] reads.
     #[test]
     fn the_fieldset_keeps_what_the_catalog_reads() {
         let schema = json!({"description": "Notes", "properties": {
@@ -1606,7 +1564,7 @@ pub(crate) mod tests {
         attributes.insert("relatedLists".to_owned(), json!([]));
         attributes.insert("displayField".to_owned(), json!("owner"));
         let mut sparse = whole.clone();
-        let kept: Vec<&str> = DEFINITION_FIELDS.split(',').collect();
+        let kept: Vec<&str> = crate::parts::SUMMARY_FIELDS.split(',').collect();
         sparse["attributes"]
             .as_object_mut()
             .unwrap()
@@ -1624,9 +1582,7 @@ pub(crate) mod tests {
     async fn an_older_install_lists_no_config_tool() {
         let meet = json!({"systemPermissions": {"VIEW_SETUP": false, "CUSTOMIZE_APPLICATION": false, "KN_MCP__USE": true}});
         let fake = reads(meet, Ok(types_document(&[("flows", true, true)])));
-        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
-            .await
-            .unwrap();
+        let catalog = read(&fake, TYPES).await;
         assert_eq!(fake.requests.lock().unwrap().len(), 2);
         assert_eq!(
             names(&catalog),
@@ -2137,5 +2093,347 @@ pub(crate) mod tests {
                 .len(),
             1
         );
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The parts a call reads (kn-dev spec p8/37 R1–R5a, R23)
+    // ---------------------------------------------------------------------------------------
+
+    use crate::fixture::{self, HIDDEN, Tenant};
+    use crate::transport::{Host, Rpc, Settings, answer};
+    use std::time::Duration;
+
+    fn call_of(method: &str, params: Value) -> Rpc {
+        Rpc {
+            id: json!(1),
+            method: method.to_owned(),
+            params,
+            version: crate::transport::LATEST,
+        }
+    }
+
+    async fn ask(tenant: &Tenant, method: &str, params: Value, settings: &Settings) -> Value {
+        answer(
+            &call_of(method, params),
+            tenant,
+            settings,
+            "1.0.0",
+            &Metrics::global(),
+            None,
+            &Host::default(),
+        )
+        .await
+    }
+
+    async fn call_tool(tenant: &Tenant, tool: &str, arguments: Value) -> Value {
+        let params = json!({"name": tool, "arguments": arguments});
+        ask(tenant, "tools/call", params, &Settings::default()).await
+    }
+
+    /// The parts a call of `tool` about `orders` reads beside the index and the permissions
+    /// (R2's table, written a second time).
+    fn expected_parts(tool: &str) -> Vec<&'static str> {
+        match tool {
+            "list_collections" => vec!["permissions", "summary"],
+            "create_record" | "update_record" | "show_view" | "show_record" | "view_open" => {
+                vec!["definition:orders", "index", "permissions"]
+            }
+            "seed_records" => vec!["definition:orders", "index", "permissions", "types"],
+            "list_config_types"
+            | "describe_config_type"
+            | "list_config_items"
+            | "get_config_item"
+            | "plan_config"
+            | "apply_config"
+            | "export_config" => {
+                vec!["index", "permissions", "types"]
+            }
+            "describe_flow" | "run_flow" | "list_flow_runs" => {
+                vec!["flows", "index", "permissions"]
+            }
+            "list_approvals" => vec!["index", "me", "permissions"],
+            "acme.refund" => vec!["actions", "index", "permissions"],
+            _ => vec!["index", "permissions"],
+        }
+    }
+
+    /// R1, R2: every tool, every generated operation and every draft reads its own parts and no
+    /// other, once each.
+    #[tokio::test]
+    async fn each_tool_reads_its_parts_and_no_other() {
+        let tenant = Tenant::new(fixture::rows());
+        for tool in fixture::every_tool() {
+            // These send, as their own request, what a listing reads as a part.
+            let own = match tool.as_str() {
+                "list_config_types" => Some("types"),
+                "get_me" => Some("me"),
+                "get_my_permissions" => Some("permissions"),
+                _ => None,
+            };
+            call_tool(&tenant, &tool, fixture::arguments(&tool)).await;
+            let (mut parts, _) = tenant.take_parts();
+            let mut expected = expected_parts(&tool);
+            if let Some(own) = own
+                && parts.len() == expected.len() + 1
+            {
+                expected.push(own);
+                expected.sort_unstable();
+            }
+            parts.sort();
+            assert_eq!(parts, expected, "{tool}");
+        }
+    }
+
+    /// R2: a name without an arm is no tool: the call is refused before any read.
+    #[tokio::test]
+    async fn a_tool_without_an_arm_fails() {
+        let tenant = Tenant::new(fixture::rows());
+        for name in ["no_such_tool", "LIST_RECORDS", "draft_nothing", ""] {
+            assert_eq!(crate::parts::needs(name), None, "{name}");
+            let answer = call_tool(&tenant, name, json!({})).await;
+            assert_eq!(answer["error"]["message"], "Unknown tool", "{answer}");
+        }
+        assert!(tenant.take().is_empty());
+        // Every listed tool has one.
+        let listed = ask(&tenant, "tools/list", json!({}), &Settings::default()).await;
+        let listed = listed["result"]["tools"].as_array().unwrap();
+        assert!(listed.len() > 30, "{}", listed.len());
+        for tool in listed {
+            let name = tool["name"].as_str().unwrap();
+            assert!(crate::parts::needs(name).is_some(), "{name}");
+        }
+    }
+
+    const STEP: Duration = Duration::from_millis(100);
+
+    /// R4: what a call needs is sent at once, so it waits for the slowest read, not for their sum.
+    #[tokio::test(start_paused = true)]
+    async fn missing_parts_are_sent_together() {
+        let tenant = Tenant::slow(fixture::rows(), STEP);
+        let begun = tokio::time::Instant::now();
+        call_tool(
+            &tenant,
+            "create_record",
+            fixture::arguments("create_record"),
+        )
+        .await;
+        let sent = tenant.take();
+        assert_eq!(sent.len(), 4);
+        assert!(sent[..3].iter().all(|read| read.at == begun), "{sent:?}");
+        assert_eq!(sent[3].call.method, http::Method::POST);
+        assert_eq!(begun.elapsed(), STEP * 2);
+        let begun = tokio::time::Instant::now();
+        ask(&tenant, "tools/list", json!({}), &Settings::default()).await;
+        let at_once = tenant.take().iter().filter(|r| r.at == begun).count();
+        assert_eq!(at_once, 5, "index, permissions, me, flows, actions");
+    }
+
+    /// R4: the config types are read once the permissions show `VIEW_SETUP`, and never without.
+    #[tokio::test(start_paused = true)]
+    async fn config_types_wait_for_view_setup() {
+        let tenant = Tenant::slow(fixture::rows(), STEP);
+        let begun = tokio::time::Instant::now();
+        call_tool(&tenant, "plan_config", json!({})).await;
+        let sent = tenant.take();
+        let types = sent.iter().find(|r| r.part().as_deref() == Some("types"));
+        assert_eq!(types.unwrap().at, begun + STEP);
+        tenant.change(|rows| rows.permissions = fixture::permissions(&[], &[]));
+        call_tool(&tenant, "plan_config", json!({})).await;
+        assert_eq!(tenant.take_parts().0, ["index", "permissions"]);
+    }
+
+    /// R4: a failed actions read leaves only the action tools out; a failed flows read fails the
+    /// listing, as it did.
+    #[tokio::test]
+    async fn a_failed_actions_read_drops_only_action_tools() {
+        let names = |answer: &Value| -> Vec<String> {
+            answer["result"]["tools"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{answer}"))
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let tenant = Tenant::new(fixture::rows());
+        let settings = Settings::default();
+        let mut whole = names(&ask(&tenant, "tools/list", json!({}), &settings).await);
+        tenant.change(|rows| {
+            let failed = Err(fixture::refused(http::StatusCode::INTERNAL_SERVER_ERROR));
+            rows.answers.insert("module-actions".to_owned(), failed);
+        });
+        let cut = names(&ask(&tenant, "tools/list", json!({}), &settings).await);
+        whole.retain(|name| name != "acme.refund");
+        assert_eq!(cut, whole);
+        tenant.change(|rows| {
+            let failed = Err(ApiError::Unavailable);
+            rows.answers.insert("launchable-flows".to_owned(), failed);
+        });
+        let failed = ask(&tenant, "tools/list", json!({}), &settings).await;
+        assert!(failed.get("error").is_some(), "{failed}");
+        // A call that needs no flows does not notice.
+        let read = call_tool(&tenant, "list_records", json!({"collection": "orders"})).await;
+        assert_eq!(read["result"]["isError"], false, "{read}");
+    }
+
+    /// R4, p9/06 R54: below the root a `403` of the flows leaves their tools out and keeps the
+    /// record tools; any other failure of theirs is still the answer's.
+    #[tokio::test]
+    async fn below_root_reads_as_p9_06() {
+        let tenant = Tenant::new(fixture::rows());
+        let settings = Settings {
+            reach: crate::tree::Reach::BELOW_ROOT,
+            ..Settings::default()
+        };
+        let refuse = |status| {
+            tenant.change(|rows| {
+                let refused = Err(fixture::refused(status));
+                rows.answers.insert("launchable-flows".to_owned(), refused);
+            });
+        };
+        refuse(http::StatusCode::FORBIDDEN);
+        let listed = ask(&tenant, "tools/list", json!({}), &settings)
+            .await
+            .to_string();
+        assert!(listed.contains("list_records"), "{listed}");
+        assert!(!listed.contains("run_flow"), "{listed}");
+        refuse(http::StatusCode::INTERNAL_SERVER_ERROR);
+        let failed = ask(&tenant, "tools/list", json!({}), &settings).await;
+        assert!(failed.get("error").is_some(), "{failed}");
+        // Another part's failure is not taken for the refusal of one.
+        refuse(http::StatusCode::FORBIDDEN);
+        tenant.change(|rows| {
+            rows.answers
+                .insert("me".to_owned(), Err(ApiError::Unavailable));
+        });
+        let failed = ask(&tenant, "tools/list", json!({}), &settings).await;
+        assert!(failed.get("error").is_some(), "{failed}");
+    }
+
+    /// R5a: core's index names a collection the caller cannot read; no listing, enum, error,
+    /// resource, view refusal or log does.
+    #[tokio::test]
+    async fn an_unreadable_collection_is_named_nowhere() {
+        let tenant = Tenant::new(fixture::rows());
+        let logs = fixture::Logs::default();
+        let _guard = tracing::subscriber::set_default(logs.clone());
+        let settings = Settings::default();
+        let mut answers = vec![
+            ask(&tenant, "tools/list", json!({}), &settings).await,
+            ask(&tenant, "resources/list", json!({}), &settings).await,
+            ask(
+                &tenant,
+                "resources/read",
+                json!({"uri": "kn://collections"}),
+                &settings,
+            )
+            .await,
+        ];
+        for tool in fixture::every_tool() {
+            for mut arguments in [
+                fixture::arguments(&tool),
+                json!({}),
+                json!({"collection": "no-such-collection"}),
+            ] {
+                // `get_my_permissions` is core's own answer to the caller, every entry included.
+                if tool != "get_my_permissions" {
+                    answers.push(call_tool(&tenant, &tool, arguments.clone()).await);
+                }
+                // Asked about it by name, only the caller's own word comes back.
+                if arguments.get("collection").is_some() {
+                    arguments["collection"] = json!(HIDDEN);
+                    let answer = call_tool(&tenant, &tool, arguments).await;
+                    let told = answer.to_string().replace("a value of its list", "");
+                    assert!(!told.contains("Who earns what"), "{tool}: {told}");
+                }
+            }
+        }
+        let system = json!({"includeSystem": true});
+        answers.push(call_tool(&tenant, "list_collections", system).await);
+        let sent = tenant.take();
+        assert!(
+            sent.iter()
+                .any(|read| read.part().as_deref() == Some("index"))
+        );
+        // A view that does not check reads every definition, and still names none of the others.
+        let bad = json!({"definition": fixture::table_view("no-such-collection", &["title"])});
+        answers.push(call_tool(&tenant, "show_view", bad).await);
+        for answer in &mut answers {
+            // A view result carries the caller's own `/api/me/permissions` as core answers it
+            // (p8/08 R4), which has an entry for every collection.
+            if let Some(content) = answer.pointer_mut("/result/structuredContent")
+                && content["kind"] == "kn-view"
+            {
+                content["permissions"].take();
+            }
+            let text = answer.to_string();
+            assert!(!text.contains(HIDDEN), "{text}");
+        }
+        let logged = logs.text();
+        assert!(logged.contains("mcp catalog read"), "{logged}");
+        assert!(!logged.contains(HIDDEN), "{logged}");
+    }
+
+    /// R23: an enum of more collections than `max-listed-collection-names` becomes a described
+    /// string that says where the names are; one of as many stays.
+    #[tokio::test]
+    async fn a_long_enum_becomes_a_described_string() {
+        let tenant = Tenant::new(fixture::rows());
+        let collection_of = |listed: &Value, tool: &str| {
+            listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|one| one["name"] == tool)
+                .unwrap()["inputSchema"]["properties"]["collection"]
+                .clone()
+        };
+        let with = |max| Settings {
+            max_listed_collection_names: max,
+            ..Settings::default()
+        };
+        // The caller creates in two user collections and reads three.
+        let whole = ask(&tenant, "tools/list", json!({}), &with(2)).await;
+        let create = collection_of(&whole, "create_record");
+        assert_eq!(create["enum"].as_array().unwrap().len(), 2, "{create}");
+        let read = collection_of(&whole, "show_record");
+        assert_eq!(read["type"], "string");
+        assert!(read.get("enum").is_none(), "{read}");
+        let described = read["description"].as_str().unwrap();
+        assert!(described.contains("list_collections"), "{described}");
+        assert!(
+            whole["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|tool| {
+                    tool["inputSchema"]["properties"]["collection"]["enum"]
+                        .as_array()
+                        .is_none_or(|names| names.len() <= 2)
+                })
+        );
+        let short = ask(&tenant, "tools/list", json!({}), &with(1)).await;
+        assert!(collection_of(&short, "create_record").get("enum").is_none());
+    }
+
+    /// R23: a call is checked as before: the refusal has the same code and pointer and names the
+    /// same collections, whatever the listing showed.
+    #[tokio::test]
+    async fn the_call_still_checks_the_name() {
+        let tenant = Tenant::new(fixture::rows());
+        for collection in ["no-such-collection", HIDDEN, "notes"] {
+            let params = json!({"name": "create_record", "arguments":
+                {"collection": collection, "attributes": {}}});
+            let settings = |max| Settings {
+                max_listed_collection_names: max,
+                ..Settings::default()
+            };
+            let short = ask(&tenant, "tools/call", params.clone(), &settings(0)).await;
+            let long = ask(&tenant, "tools/call", params, &settings(2000)).await;
+            assert_eq!(short, long);
+            let error = &short["result"]["structuredContent"]["errors"][0];
+            assert_eq!(error["code"], "INVALID_ARGUMENT");
+            assert_eq!(error["source"]["pointer"], "/collection");
+            assert!(error["detail"].to_string().contains("orders"), "{error}");
+        }
     }
 }

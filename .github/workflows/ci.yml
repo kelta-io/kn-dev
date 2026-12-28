@@ -1415,7 +1415,7 @@ jobs:
             echo "::warning::Built from the UI core WASM job's build of this commit, not the committed WASM."
           fi
           if ! pnpm --filter @kn/mcp-view run check; then
-            echo "::error::Run kn-ui-core/scripts/write-built.sh (or pnpm --filter @kn/mcp-view build) and commit, or download the artifact mcp-view-${GITHUB_SHA} into kn-sdk-web/packages/mcp-view/built/ (catalog.json also into kn-protocol/ui/mcp-view/), or fix the budget overrun."
+            echo "::error::Run kn-ui-core/scripts/write-built.sh (or pnpm --filter @kn/mcp-view build) and commit, or download the artifact mcp-view-${GITHUB_SHA} into kn-sdk-web/packages/mcp-view/built/ (catalog.json, core-catalog.json and core-requests.json into kn-protocol/ui/mcp-view/), or fix the budget overrun."
             exit 1
           fi
       - name: The image contexts hold the view app
@@ -1427,7 +1427,7 @@ jobs:
           for image in kn-mcp kn; do
             probe="$image/Dockerfile.context-probe"
             cp "$image/Dockerfile.dockerignore" "$probe.dockerignore"
-            printf 'FROM %s\nCOPY . /src\nRUN test -s /src/kn-sdk-web/packages/mcp-view/built/view.html && test -s /src/kn-protocol/ui/mcp-view/catalog.json && test -s /src/kn-protocol/schemas/mcp/view-result.v1.schema.json\n' "$BUSYBOX_IMAGE" > "$probe"
+            printf 'FROM %s\nCOPY . /src\nRUN test -s /src/kn-sdk-web/packages/mcp-view/built/view.html && test -s /src/kn-protocol/ui/mcp-view/catalog.json && test -s /src/kn-protocol/ui/mcp-view/core-catalog.json && test -s /src/kn-protocol/schemas/mcp/view-result.v1.schema.json && test -s /src/kn-protocol/schemas/mcp/view-open.v1.schema.json\n' "$BUSYBOX_IMAGE" > "$probe"
             docker build --quiet --no-cache -f "$probe" . > /dev/null \
               || { echo "::error::$image/Dockerfile.dockerignore drops a file kn-mcp embeds (spec p8/08 R21)."; exit 1; }
             rm "$probe" "$probe.dockerignore"

@@ -11,8 +11,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::catalog::{Catalog, Limits};
 use crate::metrics::Metrics;
+use crate::parts::{Needs, Source};
 use crate::platform::{Api, ApiCall, ApiError};
 
 /// The docs index, embedded.
@@ -177,14 +177,14 @@ pub fn templates() -> Vec<Value> {
     ]
 }
 
-/// `resources/read` of `uri` as the caller (`limits`: the install's settings).
+/// `resources/read` of `uri` as the caller; `source` reads the catalog's parts.
 ///
 /// # Errors
 /// [`ReadError`].
 pub async fn read(
     uri: &str,
     api: &dyn Api,
-    limits: Limits,
+    source: &Source<'_>,
     metrics: &Metrics,
 ) -> Result<Value, ReadError> {
     // Kn-dev spec p8/08 R6: the view app, the one UI resource; any other `ui://` is not found.
@@ -204,7 +204,7 @@ pub async fn read(
         return Ok(contents(uri, MARKDOWN, text.to_owned()));
     }
     // Kn-dev spec p8/17 R5: the components index and one block's descriptor, as the caller.
-    if let Some(read) = crate::components::read(uri, api, limits, metrics).await {
+    if let Some(read) = crate::components::read(uri, api, source, metrics).await {
         return match read {
             Ok(Some(document)) => Ok(contents(uri, JSON, document.to_string())),
             Ok(None) => Err(ReadError::NotFound),
@@ -215,9 +215,11 @@ pub async fn read(
         };
     }
     if uri == COLLECTIONS_URI {
-        let catalog = Catalog::read(api, limits, metrics)
+        let catalog = source
+            .read(Needs::SUMMARY, None)
             .await
-            .map_err(ReadError::Platform)?;
+            .map_err(ReadError::Platform)?
+            .catalog;
         return Ok(contents(
             uri,
             JSON,
@@ -400,11 +402,16 @@ mod tests {
     }
 
     async fn read_as(uri: &str, fake: &Fake, max_collections: usize) -> Result<Value, ReadError> {
-        let limits = Limits {
-            max_collections,
-            ..Limits::default()
+        let bounds = crate::parts::Bounds {
+            catalog: crate::catalog::Limits {
+                max_collections,
+                ..crate::catalog::Limits::default()
+            },
+            automation: crate::automation::Limits::default(),
         };
-        read(uri, fake, limits, &Metrics::global()).await
+        let metrics = Metrics::global();
+        let source = Source::new(fake, bounds, crate::tree::Reach::ROOT, &metrics);
+        read(uri, fake, &source, &metrics).await
     }
 
     /// Spec p5/15 C15: `kn://config-types/{type}` is `describe_config_type` as the caller: its

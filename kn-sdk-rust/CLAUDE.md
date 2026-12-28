@@ -999,3 +999,15 @@ The earlier buffered, streamed and upgraded rebinding fixtures accept `Unreachab
 time out instead of refusing the connection immediately; all three parent-build tests reproduced
 the distinction. Each test still asserts exactly two lookups across two calls and exactly one
 accepted fixture connection. Runtime error classification is unchanged.
+
+## P8/37 MCP fast path
+
+kn-dev spec p8/37 R9, R11a, R19d. `kn-nats`: `BroadcastSubscription::with_discarded` and
+`ConfigSubscription::with_discarded` call a payload-free hook for every event the follower throws away
+unread (the tenant check refuses it, its payload cannot be read, or its type, tenant or collection does
+not match its subject), before the next event is handled; a follower that sets none is unchanged.
+`kn-module`: `PlatformClient::authority_digest()` (the SHA-256 of the call's token, never the token),
+`PlatformClient::request_answer_within(…, max_bytes)`, and `RouteCall::try_admit(per_caller)` beside
+`admit`, on `InFlight::try_acquire`. Additions only. Tests: `kn_nats::config::tests::{a_discarded_event_calls_the_hook_before_the_next,
+a_follower_without_the_hook_is_unchanged}`, `kn_module::client::tests::{an_answer_is_read_only_to_the_given_bound,
+the_authority_digest_is_not_the_token}`.

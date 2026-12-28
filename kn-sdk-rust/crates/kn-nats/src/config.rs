@@ -594,6 +594,7 @@ impl ConfigDispatcher {
             backstop: None,
             invalidation: None,
             resynchronized: None,
+            discarded: None,
         })
     }
 
@@ -671,6 +672,7 @@ pub struct ConfigSubscription {
     backstop: Option<Live<Duration>>,
     invalidation: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     resynchronized: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    discarded: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ConfigSubscription {
@@ -681,6 +683,7 @@ impl std::fmt::Debug for ConfigSubscription {
             .field("backstop", &self.backstop)
             .field("invalidation", &self.invalidation.is_some())
             .field("resynchronized", &self.resynchronized.is_some())
+            .field("discarded", &self.discarded.is_some())
             .finish()
     }
 }
@@ -717,6 +720,20 @@ impl ConfigSubscription {
         }
     }
 
+    /// Calls `callback` for every event this follower throws away unread, before the next event is
+    /// dispatched (kn-dev spec p8/37 R11a): one the tenant check refuses, one whose payload cannot
+    /// be read, or one whose type, tenant or collection does not match its subject. The callback
+    /// learns nothing of the event. A follower that sets no callback behaves as before. Keep it
+    /// short and synchronous.
+    #[must_use]
+    pub fn with_discarded(self, callback: std::sync::Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            broadcast: self.broadcast.with_discarded(callback.clone()),
+            discarded: Some(callback),
+            ..self
+        }
+    }
+
     /// Also hands every handler a `reloaded` delivery every `period` (the setting
     /// `cache.backstop-ttl-seconds`, spec p1/04 C11), so an event that was lost without a
     /// reconnect leaves a cache stale for at most that long. The period is read before each
@@ -738,14 +755,21 @@ impl ConfigSubscription {
             backstop,
             invalidation,
             resynchronized,
+            discarded,
         } = self;
         let dispatcher = &dispatcher;
+        let discarded = discarded.as_ref();
         let resynchronized = resynchronized.as_ref();
         let retry = broadcast.retry();
         let deliveries = broadcast.run_stamped(cancel.clone(), |delivery, held| async move {
             match ConfigDispatcher::from_broadcast(delivery, held) {
                 Some(delivery) => dispatch_resynchronized(dispatcher, delivery, resynchronized).await,
-                None => Ok(()),
+                None => {
+                    if let Some(callback) = discarded {
+                        callback();
+                    }
+                    Ok(())
+                }
             }
         });
         let backstop = async {
@@ -1346,5 +1370,96 @@ mod tests {
             ]
         );
         assert_eq!(invalidated.load(Ordering::SeqCst), 1);
+    }
+
+    /// What a follower of `fields` saw, in order: `event` for a dispatched one, `discarded` for
+    /// the hook, when `hooked`. Three events are published: one good, one whose payload cannot be
+    /// read, one the tenant check refuses, then one good.
+    async fn seen(hooked: bool) -> Vec<&'static str> {
+        let server = crate::testing::SharedNats::acquire().await;
+        let nats = Nats::connect(
+            &server.config(),
+            "config-discarded",
+            crate::connection::NatsOptions::default(),
+        )
+        .unwrap();
+        nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+        crate::streams::provision(&nats, &[KN_CONFIG], crate::streams::StreamDecl::defaults)
+            .await
+            .unwrap();
+        let cancel = CancellationToken::new();
+        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let dispatcher = ConfigDispatcher::new().on("fields", {
+            let sent = sent.clone();
+            move |_| {
+                let sent = sent.clone();
+                async move {
+                    sent.send("event").unwrap();
+                    Ok(())
+                }
+            }
+        });
+        let mut subscription = dispatcher
+            .subscribe(&nats, "config-discarded", BroadcastSettings::default(), &cancel)
+            .await
+            .unwrap();
+        if hooked {
+            subscription = subscription.with_discarded(Arc::new(move || sent.send("discarded").unwrap()));
+        } else {
+            drop(sent);
+        }
+        let event = |change: &str| {
+            let event = PlatformEvent::new(
+                event_types::CONFIG_CHANGED,
+                None,
+                &crate::envelope::EventContext::default(),
+                changed("fields"),
+            );
+            let mut body = serde_json::to_value(event).unwrap();
+            match change {
+                "unreadable" => body["payload"]["change"] = serde_json::json!("NO_SUCH_CHANGE"),
+                "tenant" => body["tenantId"] = serde_json::json!(Uuid::now_v7()),
+                _ => {}
+            }
+            serde_json::to_vec(&body).unwrap()
+        };
+        for change in ["good", "unreadable", "tenant", "good"] {
+            nats.jetstream()
+                .publish(subject("fields", None), event(change).into())
+                .await
+                .unwrap()
+                .await
+                .unwrap();
+        }
+        let stop = cancel.clone();
+        let runner = tokio::spawn(async move { subscription.run(stop).await });
+        let mut seen = Vec::new();
+        for _ in 0..if hooked { 4 } else { 2 } {
+            seen.push(
+                tokio::time::timeout(Duration::from_secs(10), received.recv())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+        }
+        cancel.cancel();
+        runner.await.unwrap();
+        while let Ok(more) = received.try_recv() {
+            seen.push(more);
+        }
+        seen
+    }
+
+    /// Kn-dev spec p8/37 R11a: an event the tenant check refuses and one whose payload cannot be
+    /// read each call the hook, before the next event is dispatched.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_discarded_event_calls_the_hook_before_the_next() {
+        assert_eq!(seen(true).await, ["event", "discarded", "discarded", "event"]);
+    }
+
+    /// Kn-dev spec p8/37 R11a: a follower that sets no hook takes the same events as before.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_follower_without_the_hook_is_unchanged() {
+        assert_eq!(seen(false).await, ["event", "event"]);
     }
 }

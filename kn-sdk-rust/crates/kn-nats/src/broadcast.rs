@@ -119,6 +119,7 @@ pub struct Broadcast {
     seen_connects: u64,
     reload_pending: bool,
     invalidation: Option<Arc<dyn Fn() + Send + Sync>>,
+    discarded: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for Broadcast {
@@ -167,6 +168,7 @@ impl Broadcast {
             seen_connects: 0,
             reload_pending: false,
             invalidation: None,
+            discarded: None,
         };
         broadcast.create_until_ok(cancel).await?;
         Ok(broadcast)
@@ -179,6 +181,17 @@ impl Broadcast {
     pub fn with_invalidation(mut self, callback: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.nats.on_loss(&callback);
         self.invalidation = Some(callback);
+        self
+    }
+
+    /// Calls `callback` for every message this follower takes and throws away because the tenant
+    /// check refuses it, before the next message is handed out (kn-dev spec p8/37 R11a). The
+    /// callback learns nothing of the message. A follower whose state must not outlive an event
+    /// it could not read drops that state here; one that sets no callback behaves as before. Keep
+    /// it short and synchronous.
+    #[must_use]
+    pub fn with_discarded(mut self, callback: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.discarded = Some(callback);
         self
     }
 
@@ -390,6 +403,9 @@ impl Broadcast {
                 Verdict::Discard(reason) => {
                     tracing::warn!(consumer = %self.name, %subject, reason, "message discarded by the tenant check");
                     self.metrics.discarded(&self.name, reason);
+                    if let Some(callback) = &self.discarded {
+                        callback();
+                    }
                 }
                 Verdict::Accept(owner) => {
                     let received = Received {

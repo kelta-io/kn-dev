@@ -118,6 +118,7 @@ kn-routes = {path = "kn-sdk-rust/crates/kn-routes"}
 kn-service = {path = "kn-sdk-rust/crates/kn-service"}
 kn-settings = {path = "kn-sdk-rust/crates/kn-settings"}
 kn-sns = {path = "kn-sdk-rust/crates/kn-sns"}
+kn-ui-core = {path = "kn-ui-core/crates/kn-ui-core"}
 kn-telemetry = {path = "kn-sdk-rust/crates/kn-telemetry"}
 kn-wire-id = {path = "kn-sdk-rust/crates/kn-wire-id"}
 kn-template = {path = "kn-sdk-rust/crates/kn-template"}

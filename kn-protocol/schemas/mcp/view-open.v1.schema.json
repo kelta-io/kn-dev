@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-open.v1.schema.json",
+  "title": "MCP view_open v1",
+  "description": "kn-dev spec p8/37 R16–R19: `view_open`, the app-only tool that does a view's first reads in one call. The root is its input: the view result's `definition`, `params`, `routes` and `origin`, and the View's own context. The caller's permissions are never in it. `$defs/result` is its `structuredContent`. kn-mcp, the view app (`@kn/mcp-view`) and the acceptance cases read this one file (rule 9).",
+  "$ref": "#/$defs/input",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["definition", "params", "routes", "origin", "context"],
+      "additionalProperties": false,
+      "properties": {
+        "definition": { "type": "object", "description": "The `view.v1` definition as the view result carries it. At most the install's `max-view-bytes` for `agent` and `draft`, 262144 bytes for `saved` and `record` (R16a)." },
+        "params": { "type": "object", "description": "The `$route` values the definition binds.", "additionalProperties": { "type": "string" } },
+        "routes": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json#/$defs/routes" },
+        "origin": { "enum": ["agent", "saved", "record", "draft"], "description": "Which checks run on the definition; it grants nothing (R16a)." },
+        "context": { "$ref": "#/$defs/context" }
+      }
+    },
+    "context": {
+      "type": "object",
+      "required": ["now", "timeZone", "locale", "sizeClass", "weekStart"],
+      "additionalProperties": false,
+      "description": "The values the View opens its own core with (`core-input.v1` `$defs/coreContext`). `params`, `routes` and `context` together are at most 262144 bytes (R16a).",
+      "properties": {
+        "now": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "timeZone": { "type": "string", "minLength": 1, "maxLength": 64, "description": "A known IANA zone." },
+        "locale": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", "description": "A well-formed BCP 47 tag." },
+        "sizeClass": { "enum": ["compact", "regular", "wide"] },
+        "weekStart": { "type": "integer", "minimum": 1, "maximum": 7, "description": "ISO weekday, 1 is Monday." }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["contractVersion", "answers", "complete"],
+      "additionalProperties": false,
+      "properties": {
+        "contractVersion": { "const": 1 },
+        "answers": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/answer" } },
+        "complete": { "type": "boolean", "description": "False when a bound stopped it, or an answer was left out (R19): the View reads the rest through `view_request`." }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["path", "query", "status", "headers", "body"],
+      "additionalProperties": false,
+      "description": "One read, its path and ordered query exactly as the core asked, and the answer `view_request` would have given (`view-result.v1` `$defs/relayResult`).",
+      "properties": {
+        "path": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json#/$defs/relayInput/properties/path" },
+        "query": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json#/$defs/relayInput/properties/query" },
+        "status": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json#/$defs/relayResult/properties/status" },
+        "headers": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/mcp/view-result.v1.schema.json#/$defs/relayResult/properties/headers" },
+        "body": { "description": "The answer's parsed JSON, or null." }
+      }
+    }
+  }
+}

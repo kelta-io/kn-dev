@@ -7,7 +7,8 @@
 //! checked definition with the caller's permissions: never record data (R1–R5). The View reads its
 //! own data, each read one `view_request` call, which kn-mcp admits only when a tool of the
 //! caller's own catalog already serves that read (R13–R17): the relay adds a way to call the
-//! tools, not a power. Nothing is kept between requests (K2).
+//! tools, not a power. Nothing of a view is kept between requests (K2); the catalog's parts may be
+//! (kn-dev spec p8/37 R7).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -16,15 +17,16 @@ use std::time::{Duration, Instant};
 use core_formula::ValueType;
 use core_views::{
     Area, Catalog as ViewCatalogTrait, CollectionField, Descriptor, Input, Metric, ModuleRoute,
-    Severity,
+    Severity, record_collections,
 };
 use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 
-use crate::catalog::{Catalog, DESCRIBE_COLLECTION, GET_RECORD, LIST_RECORDS};
+use crate::catalog::{Catalog, Collection, DESCRIBE_COLLECTION, GET_RECORD, LIST_RECORDS};
 use crate::metrics::{Metrics, SavedViewOutcome, ToolOutcome, ViewRequestOutcome};
 use crate::operations::{self, GateCollection, Operations};
-use crate::platform::{Api, ApiCall};
+use crate::parts::Definitions;
+use crate::platform::{Api, ApiCall, ApiError};
 use crate::schema_deref;
 use crate::tools::{ToolResult, escape, invalid, platform_error, problems, sized, too_large};
 use crate::transport::Workspace;
@@ -37,7 +39,8 @@ pub const SHOW_RECORD: &str = "show_record";
 pub const VIEW_REQUEST: &str = "view_request";
 /// The view tools, in listing order (C5: hand-written meta tools, listed after the record
 /// tools).
-pub const VIEW_TOOL_NAMES: [&str; 3] = [SHOW_VIEW, SHOW_RECORD, VIEW_REQUEST];
+pub const VIEW_TOOL_NAMES: [&str; 4] =
+    [SHOW_VIEW, SHOW_RECORD, VIEW_REQUEST, crate::open::VIEW_OPEN];
 /// The contract version kn-mcp sends (kn-dev spec p8/10 R10).
 pub const CONTRACT_VERSION: u64 = 3;
 /// No offered view of that name for this caller (kn-dev spec p8/10 R11).
@@ -733,6 +736,95 @@ fn binds_route_id(value: &Value) -> bool {
     }
 }
 
+/// Which check a definition gets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// [`check`]: a model's view.
+    Agent,
+    /// [`check_saved`] with these routes.
+    Saved(BTreeSet<String>),
+    /// [`check_draft`] with these routes.
+    Draft(BTreeSet<String>),
+}
+
+impl Check {
+    /// Every error of `definition` for the caller of `catalog`.
+    pub fn run(&self, catalog: &Catalog, definition: &Value) -> Vec<Problem> {
+        match self {
+            Self::Agent => check(catalog, definition),
+            Self::Saved(routes) => check_saved(catalog, definition, routes.clone()),
+            Self::Draft(routes) => check_draft(catalog, definition, routes.clone()),
+        }
+    }
+}
+
+/// Kn-dev spec p8/37 R3: the definitions a check still needs, a step at a time. A definition that
+/// checks reads only the collections it names; one that does not is checked last against every
+/// definition, so its refusal is the whole catalog's.
+#[derive(Debug, Default)]
+pub struct Checking {
+    step: usize,
+    known: BTreeSet<String>,
+}
+
+impl Checking {
+    /// What to read before the next check: the names (`None`: every definition), or nothing left
+    /// to try. `catalog` holds what was read so far.
+    pub fn next(&mut self, catalog: &Catalog, definition: &Value) -> Option<Option<Vec<String>>> {
+        let readable: BTreeSet<&str> = user_enum(catalog, LIST_RECORDS).into_iter().collect();
+        loop {
+            self.step += 1;
+            let wanted: BTreeSet<String> = match self.step {
+                1 => record_collections(definition),
+                2 => self
+                    .known
+                    .iter()
+                    .filter_map(|name| catalog.collection(name))
+                    .flat_map(Collection::reference_targets)
+                    .map(str::to_owned)
+                    .collect(),
+                // Nothing a check may use is left to read.
+                3 if readable.iter().all(|name| self.known.contains(*name)) => return None,
+                3 => return Some(None),
+                _ => return None,
+            };
+            let names: Vec<String> = wanted
+                .into_iter()
+                .filter(|name| readable.contains(name.as_str()) && self.known.insert(name.clone()))
+                .collect();
+            if self.step == 1 || !names.is_empty() {
+                return Some(Some(names));
+            }
+        }
+    }
+}
+
+/// Every error of `definition`, reading through `definitions` only what the check needs (kn-dev
+/// spec p8/37 R3).
+///
+/// # Errors
+/// The platform's [`ApiError`] of a definitions read.
+pub async fn checked(
+    catalog: &Catalog,
+    definitions: &dyn Definitions,
+    definition: &Value,
+    check: &Check,
+) -> Result<Vec<Problem>, ApiError> {
+    let mut catalog = catalog.clone();
+    let mut checking = Checking::default();
+    let mut problems = Vec::new();
+    while let Some(names) = checking.next(&catalog, definition) {
+        if names.as_ref().is_none_or(|names| !names.is_empty()) {
+            catalog.define(&definitions.schemas(names).await?);
+        }
+        problems = check.run(&catalog, definition);
+        if problems.is_empty() {
+            break;
+        }
+    }
+    Ok(problems)
+}
+
 fn check_with(view_catalog: ViewCatalog, definition: &Value, written: Written) -> Vec<Problem> {
     let renderers = ["web".to_owned()];
     let report = core_views::validate(&Input {
@@ -803,14 +895,55 @@ fn invalid_view(problems: &[Problem]) -> ToolResult {
 /// What a result over `max-result-bytes` asks for (R4).
 const VIEW_HINT: &str = "Show a smaller definition.";
 
-/// `show_view` (R2–R5): no platform request beyond the catalog read the call already made.
-pub fn show(
+/// `show_view` (R2–R5): no platform request beyond the catalog's parts.
+///
+/// # Errors
+/// The platform's [`ApiError`] of a definitions read.
+async fn show(
     catalog: &Catalog,
+    definitions: &dyn Definitions,
     arguments: &Value,
     max_view_bytes: usize,
     max_result_bytes: usize,
     workspace: &Workspace,
-) -> ToolResult {
+) -> Result<ToolResult, ApiError> {
+    let written = match written(arguments, max_view_bytes) {
+        Ok(written) => written,
+        Err(refused) => return Ok(refused),
+    };
+    let (title, definition, params) = written;
+    let found = checked(catalog, definitions, definition, &Check::Agent).await?;
+    if !found.is_empty() {
+        return Ok(invalid_view(&found));
+    }
+    let link = workspace_link(workspace);
+    let text = format!(
+        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\nTo keep it as a page, call plan_config with a ui-views item whose definition is this one."
+    );
+    Ok(shown(
+        catalog,
+        workspace,
+        max_result_bytes,
+        Shown {
+            title,
+            definition,
+            params,
+            origin: ORIGIN_AGENT,
+            view: None,
+            routes: Vec::new(),
+            text,
+        },
+    ))
+}
+
+/// The title, the definition and the params of a `show_view {definition}` call, by R2's argument
+/// rules and `max-view-bytes`.
+#[allow(clippy::result_large_err)]
+fn written(
+    arguments: &Value,
+    max_view_bytes: usize,
+) -> Result<(String, &Value, Map<String, Value>), ToolResult> {
+    let invalid = |pointer: &str, detail: &str| Err(invalid(pointer, detail));
     let Some(members) = arguments.as_object() else {
         return invalid("", "The arguments are an object");
     };
@@ -820,7 +953,7 @@ pub fn show(
     {
         return invalid(
             &child("", unknown),
-            format!(
+            &format!(
                 "{unknown} is not an argument of show_view with a definition: definition, title, params"
             ),
         );
@@ -842,31 +975,10 @@ pub fn show(
     if size > max_view_bytes {
         return invalid(
             "/definition",
-            format!("The definition is over {max_view_bytes} bytes (max-view-bytes)"),
+            &format!("The definition is over {max_view_bytes} bytes (max-view-bytes)"),
         );
     }
-    let found = check(catalog, definition);
-    if !found.is_empty() {
-        return invalid_view(&found);
-    }
-    let link = workspace_link(workspace);
-    let text = format!(
-        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\nTo keep it as a page, call plan_config with a ui-views item whose definition is this one."
-    );
-    shown(
-        catalog,
-        workspace,
-        max_result_bytes,
-        Shown {
-            title,
-            definition,
-            params,
-            origin: ORIGIN_AGENT,
-            view: None,
-            routes: Vec::new(),
-            text,
-        },
-    )
+    Ok((title, definition, params))
 }
 
 /// p8/08 R4's workspace link line, empty when the workspace is unknown.
@@ -913,7 +1025,11 @@ fn shown(
         "routes": view.routes,
         "readOnly": true,
         // Kn-dev spec p8/21 R9: the View's relay bound, capped by the caller's.
-        "limits": {"maxRelaysInFlight": workspace.max_relays_in_flight},
+        // Kn-dev spec p8/37 R19b: how long the View waits for `view_open`.
+        "limits": {
+            "maxRelaysInFlight": workspace.max_relays_in_flight,
+            "viewOpenWaitMs": workspace.view_open_wait_ms,
+        },
     });
     let size =
         serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + view.text.len();
@@ -926,32 +1042,44 @@ fn shown(
 }
 
 /// `show_view` (R2–R5; kn-dev spec p8/10 R10): a definition, or a saved view's name.
+///
+/// # Errors
+/// The platform's [`ApiError`] of a definitions read.
 pub async fn show_view(
     catalog: &Catalog,
+    definitions: &dyn Definitions,
     api: &dyn Api,
     arguments: &Value,
     limits: (usize, usize),
     workspace: &Workspace,
     metrics: &Metrics,
-) -> ToolResult {
+) -> Result<ToolResult, ApiError> {
     let (max_view_bytes, max_result_bytes) = limits;
     let has = |key: &str| arguments.get(key).is_some();
     match (has("definition"), has("view")) {
-        (true, true) => invalid(
+        (true, true) => Ok(invalid(
             "",
             "Pass a definition or a saved view's name (view), not both",
-        ),
-        (false, false) => invalid("", "Pass a definition, or a saved view's name as view"),
-        (true, false) => show(
-            catalog,
-            arguments,
-            max_view_bytes,
-            max_result_bytes,
-            workspace,
-        ),
+        )),
+        (false, false) => Ok(invalid(
+            "",
+            "Pass a definition, or a saved view's name as view",
+        )),
+        (true, false) => {
+            show(
+                catalog,
+                definitions,
+                arguments,
+                max_view_bytes,
+                max_result_bytes,
+                workspace,
+            )
+            .await
+        }
         (false, true) => {
             show_saved(
                 catalog,
+                definitions,
                 api,
                 arguments,
                 max_result_bytes,
@@ -1012,51 +1140,52 @@ fn not_showable(problems: &[Problem]) -> ToolResult {
 /// `submitForm` and `invoke` admitted, and no `max-view-bytes`.
 async fn show_saved(
     catalog: &Catalog,
+    definitions: &dyn Definitions,
     api: &dyn Api,
     arguments: &Value,
     max_result_bytes: usize,
     workspace: &Workspace,
     metrics: &Metrics,
-) -> ToolResult {
+) -> Result<ToolResult, ApiError> {
     let Some(members) = arguments.as_object() else {
-        return invalid("", "The arguments are an object");
+        return Ok(invalid("", "The arguments are an object"));
     };
     if let Some(unknown) = members
         .keys()
         .find(|k| !["view", "params"].contains(&k.as_str()))
     {
-        return invalid(
+        return Ok(invalid(
             &child("", unknown),
             format!("{unknown} is not an argument of show_view with a view: view, params"),
-        );
+        ));
     }
     let Some(name) = members
         .get("view")
         .and_then(Value::as_str)
         .filter(|name| name.len() <= 100 && is_view_key(name))
     else {
-        return invalid("/view", "view is a saved view's name");
+        return Ok(invalid("/view", "view is a saved view's name"));
     };
     let params = match members.get("params") {
         None => Map::new(),
         Some(Value::Object(params)) if params.values().all(Value::is_string) => params.clone(),
-        Some(_) => return invalid("/params", "params is an object of string values"),
+        Some(_) => return Ok(invalid("/params", "params is an object of string values")),
     };
     let document = match api
         .send(ApiCall::get(&["agent-views", name], Vec::new()))
         .await
     {
         Ok(document) => document,
-        Err(crate::platform::ApiError::Api { status, .. }) if status == StatusCode::NOT_FOUND => {
+        Err(ApiError::Api { status, .. }) if status == StatusCode::NOT_FOUND => {
             metrics.saved_view(SavedViewOutcome::NotFound);
-            return ToolResult::local(
+            return Ok(ToolResult::local(
                 StatusCode::NOT_FOUND,
                 VIEW_NOT_FOUND,
                 "No view with that name is offered to you; list the offered views in show_view's description".to_owned(),
                 Map::new(),
-            );
+            ));
         }
-        Err(error) => return platform_error(error, max_result_bytes, VIEW_HINT),
+        Err(error) => return Ok(platform_error(error, max_result_bytes, VIEW_HINT)),
     };
     let attributes = document
         .pointer("/data/attributes")
@@ -1064,10 +1193,10 @@ async fn show_saved(
         .unwrap_or(Value::Null);
     let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
     let (routes, names) = routes_of(&attributes);
-    let found = check_saved(catalog, &definition, names);
+    let found = checked(catalog, definitions, &definition, &Check::Saved(names)).await?;
     if !found.is_empty() {
         metrics.saved_view(SavedViewOutcome::NotShowable);
-        return not_showable(&found);
+        return Ok(not_showable(&found));
     }
     let bound: Vec<String> = attributes
         .get("params")
@@ -1077,7 +1206,7 @@ async fn show_saved(
         .filter_map(|p| p.as_str().map(str::to_owned))
         .collect();
     if let Some(problem) = params_problem(&params, &bound) {
-        return problem;
+        return Ok(problem);
     }
     let title: String = attributes
         .get("displayName")
@@ -1096,7 +1225,7 @@ async fn show_saved(
         workspace_link(workspace)
     );
     metrics.saved_view(SavedViewOutcome::Shown);
-    shown(
+    Ok(shown(
         catalog,
         workspace,
         max_result_bytes,
@@ -1109,7 +1238,7 @@ async fn show_saved(
             routes,
             text,
         },
-    )
+    ))
 }
 
 /// R11: every key of `params` is a bound key, and every bound key is passed.
@@ -1152,43 +1281,50 @@ fn is_view_key(name: &str) -> bool {
 
 /// Kn-dev spec p8/10 R12: `show_record {collection, id}`. Core resolves the caller's record page
 /// of the collection; kn-mcp runs R11's check on it and reads no record.
+///
+/// # Errors
+/// The platform's [`ApiError`] of a definitions read.
 pub async fn show_record(
     catalog: &Catalog,
+    definitions: &dyn Definitions,
     api: &dyn Api,
     arguments: &Value,
     limits: (usize, usize),
     workspace: &Workspace,
     metrics: &Metrics,
-) -> ToolResult {
+) -> Result<ToolResult, ApiError> {
     let (max_view_bytes, max_result_bytes) = limits;
     let found = problems(&record_arguments(catalog), arguments);
     if let Some((pointer, detail)) = found.into_iter().next() {
-        return invalid(&pointer, detail);
+        return Ok(invalid(&pointer, detail));
     }
     let (Some(collection), Some(id)) = (
         arguments.get("collection").and_then(Value::as_str),
         arguments.get("id").and_then(Value::as_str),
     ) else {
-        return invalid("", "collection and id are strings");
+        return Ok(invalid("", "collection and id are strings"));
     };
     let draft = arguments.get("definition");
     if draft.is_none() && arguments.get("title").is_some() {
-        return invalid("/title", "title names a draft: pass it with definition");
+        return Ok(invalid(
+            "/title",
+            "title names a draft: pass it with definition",
+        ));
     }
     // Kn-dev spec p8/17 R19 step 1: a draft is bounded as a written view is.
     if let Some(draft) = draft {
         let size = serde_json::to_vec(draft).map_or(usize::MAX, |bytes| bytes.len());
         if size > max_view_bytes {
-            return invalid(
+            return Ok(invalid(
                 "/definition",
                 format!("The definition is over {max_view_bytes} bytes (max-view-bytes)"),
-            );
+            ));
         }
     }
     let call = ApiCall::get(&["agent-record-pages", collection], Vec::new());
     let document = match api.send(call).await {
         Ok(document) => document,
-        Err(error) => return platform_error(error, max_result_bytes, VIEW_HINT),
+        Err(error) => return Ok(platform_error(error, max_result_bytes, VIEW_HINT)),
     };
     let attributes = document
         .pointer("/data/attributes")
@@ -1198,6 +1334,7 @@ pub async fn show_record(
     if let Some(draft) = draft {
         return show_draft(
             catalog,
+            definitions,
             Draft {
                 collection,
                 id,
@@ -1208,13 +1345,14 @@ pub async fn show_record(
             max_result_bytes,
             workspace,
             metrics,
-        );
+        )
+        .await;
     }
     let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
-    let problems = check_saved(catalog, &definition, names);
+    let problems = checked(catalog, definitions, &definition, &Check::Saved(names)).await?;
     if !problems.is_empty() {
         metrics.saved_view(SavedViewOutcome::NotShowable);
-        return not_showable(&problems);
+        return Ok(not_showable(&problems));
     }
     let assigned = attributes.get("page").and_then(Value::as_str) == Some("assigned");
     metrics.saved_view(if assigned {
@@ -1236,7 +1374,7 @@ pub async fn show_record(
         "{title}\n\nThe record's page, as the person's Kelta app draws it. It loads the record in the person's client, as them; this result holds no record data. If the record does not exist or you cannot read it, the page says so.{}",
         workspace_link(workspace)
     );
-    shown(
+    Ok(shown(
         catalog,
         workspace,
         max_result_bytes,
@@ -1252,7 +1390,7 @@ pub async fn show_record(
             routes,
             text,
         },
-    )
+    ))
 }
 
 /// A draft record page and the record it is drawn on (kn-dev spec p8/17 R19).
@@ -1266,17 +1404,24 @@ struct Draft<'a> {
 }
 
 /// Kn-dev spec p8/17 R20, R21: a draft that checks is drawn inert and unlinked, `origin` `draft`.
-fn show_draft(
+async fn show_draft(
     catalog: &Catalog,
+    definitions: &dyn Definitions,
     draft: Draft<'_>,
     max_result_bytes: usize,
     workspace: &Workspace,
     metrics: &Metrics,
-) -> ToolResult {
-    let found = check_draft(catalog, draft.definition, draft.routes);
+) -> Result<ToolResult, ApiError> {
+    let found = checked(
+        catalog,
+        definitions,
+        draft.definition,
+        &Check::Draft(draft.routes),
+    )
+    .await?;
     if !found.is_empty() {
         metrics.saved_view(SavedViewOutcome::DraftInvalid);
-        return invalid_view(&found);
+        return Ok(invalid_view(&found));
     }
     let title = draft.title.map_or_else(
         || {
@@ -1298,7 +1443,7 @@ fn show_draft(
         draft.collection
     );
     metrics.saved_view(SavedViewOutcome::Draft);
-    shown(
+    Ok(shown(
         catalog,
         workspace,
         max_result_bytes,
@@ -1311,7 +1456,7 @@ fn show_draft(
             routes: Vec::new(),
             text,
         },
-    )
+    ))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1387,10 +1532,17 @@ pub struct Refusal {
     pub reason: ViewRequestOutcome,
     /// A fixed sentence.
     pub detail: &'static str,
+    /// Whether another catalog of this caller could admit the read (kn-dev spec p8/37 R10, R18): a
+    /// collection made or granted since a kept part was read.
+    pub rests_on_catalog: bool,
 }
 
 fn refuse(reason: ViewRequestOutcome, detail: &'static str) -> Refusal {
-    Refusal { reason, detail }
+    Refusal {
+        reason,
+        detail,
+        rests_on_catalog: false,
+    }
 }
 
 /// An admitted request: the operation and the decoded segments after `api/`.
@@ -1624,32 +1776,47 @@ pub fn relayable(
     params: &BTreeMap<String, String>,
     query: &[(String, String)],
 ) -> Result<(), Refusal> {
-    let refused = || {
-        refuse(
-            ViewRequestOutcome::NotInCatalog,
-            "No tool of yours serves this read",
-        )
-    };
     let in_enum = |tool: &str, value: Option<&String>| {
         value.is_some_and(|value| user_enum(catalog, tool).contains(&value.as_str()))
     };
-    let ok = match op.operation_id.as_str() {
+    // The name of a system collection never becomes a user collection's.
+    let system = |value: Option<&String>| {
+        value.is_some_and(|value| catalog.collection(value).is_some_and(|c| c.system))
+    };
+    // Whether the catalog admits the read, and whether nothing else refuses it.
+    let (ok, otherwise) = match op.operation_id.as_str() {
         "listRecords" => {
-            in_enum(LIST_RECORDS, params.get("collection"))
-                && query.iter().all(|(name, _)| record_list_query(name))
+            let collection = params.get("collection");
+            (
+                in_enum(LIST_RECORDS, collection),
+                !system(collection) && query.iter().all(|(name, _)| record_list_query(name)),
+            )
         }
         "getRecord" => {
-            in_enum(GET_RECORD, params.get("collection"))
-                && query.iter().all(|(name, _)| record_get_query(name))
+            let collection = params.get("collection");
+            (
+                in_enum(GET_RECORD, collection),
+                !system(collection) && query.iter().all(|(name, _)| record_get_query(name)),
+            )
         }
         "getCollectionDefinition" => {
-            in_enum(DESCRIBE_COLLECTION, params.get("name")) && query.is_empty()
+            let name = params.get("name");
+            (
+                in_enum(DESCRIBE_COLLECTION, name),
+                !system(name) && query.is_empty(),
+            )
         }
         // Always listed (spec p5/16), within its tool's two parameters.
-        "search" => search_query(query),
-        claimed if operations::claimed(claimed) => false,
+        "search" => (true, search_query(query)),
+        claimed if operations::claimed(claimed) => (false, false),
         operation_id => match operations.listed_operation(operation_id) {
-            None => false,
+            // Without a generated tool no catalog lists it.
+            None => (
+                false,
+                operations::GENERATED
+                    .iter()
+                    .any(|tool| tool.operation_id == operation_id),
+            ),
             Some((tool, input)) => {
                 let collection_ok = match &tool.gate.collection {
                     Some((GateCollection::PathParameter, _)) => {
@@ -1662,11 +1829,23 @@ pub fn relayable(
                     }
                     _ => true,
                 };
-                collection_ok && query.iter().all(|(name, _)| tool.admits_query(name))
+                (
+                    collection_ok,
+                    query.iter().all(|(name, _)| tool.admits_query(name)),
+                )
             }
         },
     };
-    if ok { Ok(()) } else { Err(refused()) }
+    if ok && otherwise {
+        return Ok(());
+    }
+    Err(Refusal {
+        rests_on_catalog: otherwise,
+        ..refuse(
+            ViewRequestOutcome::NotInCatalog,
+            "No tool of yours serves this read",
+        )
+    })
 }
 
 /// R14's admission, checks in the order 1, 2, 4, 3; the first that fails names the reason.
@@ -1743,33 +1922,48 @@ async fn relay_inner(
         Ok(admitted) => admitted,
         Err(refusal) => {
             metrics.view_request(refusal.reason);
-            let mut extra = Map::new();
-            extra.insert("meta".into(), json!({"reason": refusal.reason.label()}));
-            return ToolResult::local(
-                StatusCode::FORBIDDEN,
-                VIEW_REQUEST_REFUSED,
-                refusal.detail.to_owned(),
-                extra,
-            );
+            return refused(&refusal);
         }
     };
     metrics.view_request(ViewRequestOutcome::Sent);
+    match sent(api, admitted, query, max_bytes, deadline).await {
+        Ok(answer) => sized(ToolResult::ok(answer), max_bytes, RELAY_HINT),
+        Err(error) => platform_error(error, max_bytes, RELAY_HINT),
+    }
+}
+
+/// The relay's `403` (R15).
+pub(crate) fn refused(refusal: &Refusal) -> ToolResult {
+    let mut extra = Map::new();
+    extra.insert("meta".into(), json!({"reason": refusal.reason.label()}));
+    ToolResult::local(
+        StatusCode::FORBIDDEN,
+        VIEW_REQUEST_REFUSED,
+        refusal.detail.to_owned(),
+        extra,
+    )
+}
+
+/// One admitted read, answered as `{status, headers, body}` (R15), read up to `max_bytes`; the
+/// wait ends at `deadline` less [`DEADLINE_MARGIN`].
+pub(crate) async fn sent(
+    api: &dyn Api,
+    admitted: Admitted,
+    query: Vec<(String, String)>,
+    max_bytes: usize,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Value, ApiError> {
     let segments: Vec<&str> = admitted.segments.iter().map(String::as_str).collect();
     let call = ApiCall::new(Method::GET, &segments, query, None);
-    let sent = api.answer(call);
-    let answered = match deadline {
+    let sent = api.answer(call, max_bytes);
+    let answer = match deadline {
         Some(deadline) => {
             let end = deadline.checked_sub(DEADLINE_MARGIN).unwrap_or(deadline);
-            match tokio::time::timeout_at(end, sent).await {
-                Ok(answered) => answered,
-                Err(_) => Err(crate::platform::ApiError::Timeout),
-            }
+            tokio::time::timeout_at(end, sent)
+                .await
+                .unwrap_or(Err(ApiError::Timeout))?
         }
-        None => sent.await,
-    };
-    let answer = match answered {
-        Ok(answer) => answer,
-        Err(error) => return platform_error(error, max_bytes, RELAY_HINT),
+        None => sent.await?,
     };
     let mut headers = Map::new();
     for (name, value) in [
@@ -1781,15 +1975,11 @@ async fn relay_inner(
             headers.insert(name.to_owned(), json!(value));
         }
     }
-    sized(
-        ToolResult::ok(json!({
-            "status": answer.status.as_u16(),
-            "headers": headers,
-            "body": answer.body.unwrap_or(Value::Null),
-        })),
-        max_bytes,
-        RELAY_HINT,
-    )
+    Ok(json!({
+        "status": answer.status.as_u16(),
+        "headers": headers,
+        "body": answer.body.unwrap_or(Value::Null),
+    }))
 }
 
 #[cfg(test)]
@@ -1798,7 +1988,7 @@ mod tests {
     use super::*;
     use crate::catalog::tests::definition;
     use crate::tools::tests::Fake;
-    use crate::transport::{Rpc, Settings, answer};
+    use crate::transport::{Host, Rpc, Settings, answer};
 
     fn orders_schema() -> Value {
         json!({"type": "object", "required": ["name"], "properties": {
@@ -1918,7 +2108,8 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(names, VIEW_TOOL_NAMES);
+        // `view_open` follows them, by its own setting (kn-dev spec p8/37 C5).
+        assert_eq!(names, VIEW_TOOL_NAMES[..3]);
         let system_only = Catalog::of(
             &[definition("users", true, json!({}))],
             &permissions(&[("users", true)]),
@@ -2082,6 +2273,36 @@ mod tests {
         }
     }
 
+    /// Definitions of a catalog that already holds every schema.
+    struct Whole;
+
+    impl Definitions for Whole {
+        fn schemas<'a>(
+            &'a self,
+            _names: Option<Vec<String>>,
+        ) -> futures::future::BoxFuture<'a, Result<crate::parts::Schemas, ApiError>> {
+            Box::pin(async { Ok(crate::parts::Schemas::new()) })
+        }
+    }
+
+    fn show(
+        catalog: &Catalog,
+        arguments: &Value,
+        max_view_bytes: usize,
+        max_result_bytes: usize,
+        workspace: &Workspace,
+    ) -> ToolResult {
+        futures::executor::block_on(super::show(
+            catalog,
+            &Whole,
+            arguments,
+            max_view_bytes,
+            max_result_bytes,
+            workspace,
+        ))
+        .unwrap()
+    }
+
     fn settings() -> Settings {
         Settings {
             workspace: Workspace {
@@ -2102,7 +2323,7 @@ mod tests {
         }
     }
 
-    fn platform() -> Vec<Result<Value, crate::platform::ApiError>> {
+    fn platform() -> Vec<Result<Value, ApiError>> {
         vec![
             Ok(json!({"data": [definition("orders", false, orders_schema())]})),
             Ok(json!({"data": {"attributes": permissions(&[("orders", true)])}})),
@@ -2136,7 +2357,7 @@ mod tests {
             json!({}),
         );
         for (bound, expected) in [(None, 4), (Some(3), 3)] {
-            let fake = Fake::new(platform());
+            let fake = Routed::new(vec![]);
             let mut settings = settings();
             if let Some(bound) = bound {
                 settings.workspace.max_relays_in_flight = bound;
@@ -2148,11 +2369,12 @@ mod tests {
                 "1.7.0",
                 &Metrics::global(),
                 None,
+                &Host::default(),
             )
             .await;
             assert_eq!(
                 response["result"]["structuredContent"]["limits"],
-                json!({"maxRelaysInFlight": expected}),
+                json!({"maxRelaysInFlight": expected, "viewOpenWaitMs": 1500}),
                 "{response}"
             );
         }
@@ -2162,7 +2384,7 @@ mod tests {
     /// with no record data and no platform request beyond the catalog read.
     #[tokio::test]
     async fn show_view_makes_no_platform_request_beyond_the_catalog() {
-        let fake = Fake::new(platform());
+        let fake = Routed::new(vec![]);
         let definition = view(
             json!([table("open")]),
             json!({"open": query("orders", &["name"])}),
@@ -2178,6 +2400,7 @@ mod tests {
             "1.7.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let result = &response["result"];
@@ -2203,16 +2426,16 @@ mod tests {
         let schema: Value = serde_json::from_str(RESULT_SCHEMA).unwrap();
         let errors = problems(&schema, structured);
         assert!(errors.is_empty(), "{errors:?}");
-        let paths: Vec<String> = fake
-            .requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|call| call.segments.join("/"))
-            .collect();
-        // The catalog read every tools/call makes (spec p5/16: definitions, permissions, /api/me)
+        // The index, the permissions and the named collection's definition (kn-dev spec p8/37 R2),
         // and nothing else: no record is read.
-        assert!(paths.iter().all(|p| !p.starts_with("orders")), "{paths:?}");
+        assert_eq!(
+            fake.paths(),
+            [
+                "collection-definitions",
+                "me/permissions",
+                "collection-definitions"
+            ]
+        );
     }
 
     /// R2, R3: a member outside the input, and a definition over `max-view-bytes`, are
@@ -2683,6 +2906,7 @@ mod tests {
             "1.7.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let result = &response["result"];
@@ -2718,6 +2942,7 @@ mod tests {
             "1.7.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let structured = &refused["result"]["structuredContent"];
@@ -2737,6 +2962,7 @@ mod tests {
             "1.7.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert_eq!(
@@ -2749,7 +2975,7 @@ mod tests {
     #[tokio::test]
     async fn a_platform_404_is_an_answer() {
         let mut answers = platform();
-        answers.push(Err(crate::platform::ApiError::Api {
+        answers.push(Err(ApiError::Api {
             status: StatusCode::NOT_FOUND,
             errors: vec![json!({"status": "404", "code": "NOT_FOUND"})],
         }));
@@ -2764,6 +2990,7 @@ mod tests {
             "1.7.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert_eq!(response["result"]["isError"], json!(false));
@@ -2776,12 +3003,12 @@ mod tests {
     type Sent = (String, Vec<(String, String)>);
 
     struct Routed {
-        answers: Vec<(&'static str, Result<Value, crate::platform::ApiError>)>,
+        answers: Vec<(&'static str, Result<Value, ApiError>)>,
         requests: std::sync::Mutex<Vec<Sent>>,
     }
 
     impl Routed {
-        fn new(extra: Vec<(&'static str, Result<Value, crate::platform::ApiError>)>) -> Self {
+        fn new(extra: Vec<(&'static str, Result<Value, ApiError>)>) -> Self {
             let mut answers = extra;
             answers.push((
                 "collection-definitions",
@@ -2811,7 +3038,7 @@ mod tests {
         fn send<'a>(
             &'a self,
             call: ApiCall,
-        ) -> futures::future::BoxFuture<'a, Result<Value, crate::platform::ApiError>> {
+        ) -> futures::future::BoxFuture<'a, Result<Value, ApiError>> {
             let path = call.segments.join("/");
             self.requests
                 .lock()
@@ -2863,6 +3090,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let tools = listed["result"]["tools"].as_array().unwrap();
@@ -2906,6 +3134,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert!(
@@ -2933,6 +3162,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert_eq!(response["result"]["isError"], json!(false), "{response}");
@@ -2957,6 +3187,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let show = listed["result"]["tools"]
@@ -2978,6 +3209,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let show = listed["result"]["tools"]
@@ -2999,10 +3231,7 @@ mod tests {
                 .unwrap()
                 .contains("More views exist; ask the person for the view's name.")
         );
-        let failed = Routed::new(vec![(
-            "agent-views",
-            Err(crate::platform::ApiError::Unavailable),
-        )]);
+        let failed = Routed::new(vec![("agent-views", Err(ApiError::Unavailable))]);
         let listed = answer(
             &list_rpc(),
             &failed,
@@ -3010,6 +3239,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let show = listed["result"]["tools"]
@@ -3171,6 +3401,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let structured = &response["result"]["structuredContent"];
@@ -3200,6 +3431,7 @@ mod tests {
                 "1.10.0",
                 &Metrics::global(),
                 None,
+                &Host::default(),
             )
             .await;
             assert_eq!(
@@ -3209,7 +3441,7 @@ mod tests {
         }
         let missing = Routed::new(vec![(
             "agent-views/tenant.gone",
-            Err(crate::platform::ApiError::Api {
+            Err(ApiError::Api {
                 status: StatusCode::NOT_FOUND,
                 errors: vec![json!({"code": "VIEW_NOT_FOUND"})],
             }),
@@ -3221,6 +3453,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert_eq!(
@@ -3243,6 +3476,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let structured = &response["result"]["structuredContent"];
@@ -3273,6 +3507,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         let structured = &response["result"]["structuredContent"];
@@ -3299,6 +3534,7 @@ mod tests {
             "1.10.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert_eq!(
@@ -3329,6 +3565,7 @@ mod tests {
                 "1.12.0",
                 &Metrics::global(),
                 None,
+                &Host::default(),
             )
             .await;
             let structured = &response["result"]["structuredContent"];
@@ -3400,6 +3637,7 @@ mod tests {
                 "1.10.0",
                 &Metrics::global(),
                 None,
+                &Host::default(),
             )
             .await;
             let structured = &response["result"]["structuredContent"];
@@ -3416,5 +3654,143 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The definitions a check reads (kn-dev spec p8/37 R3)
+    // ---------------------------------------------------------------------------------------
+
+    use crate::fixture::{self, Tenant};
+    use crate::parts::{Needs, Source};
+
+    /// The definitions reads of `check` on `definition` as `tenant`'s caller, and its problems.
+    async fn staged(
+        tenant: &Tenant,
+        definition: &Value,
+        check: &Check,
+    ) -> (Vec<String>, Vec<String>) {
+        let metrics = Metrics::global();
+        let bounds = crate::catalog::tests::bounds();
+        let source = Source::new(tenant, bounds, crate::tree::Reach::ROOT, &metrics);
+        let catalog = source.read(Needs::INDEX, None).await.unwrap().catalog;
+        tenant.take();
+        let found = checked(&catalog, &source, definition, check).await.unwrap();
+        let read = tenant
+            .take()
+            .iter()
+            .filter_map(|sent| sent.part())
+            .collect();
+        (read, codes(&found))
+    }
+
+    /// R3: one read of the collections the view names, those the caller may read.
+    #[tokio::test]
+    async fn a_view_reads_only_the_definitions_it_names() {
+        let tenant = Tenant::new(fixture::rows());
+        let orders = fixture::table_view("orders", &["title"]);
+        let (read, found) = staged(&tenant, &orders, &Check::Agent).await;
+        assert_eq!(
+            (read, found),
+            (vec!["definition:orders".to_owned()], vec![])
+        );
+        let mut two = orders.clone();
+        two["sources"]["more"] = query("customers", &["name"]);
+        let (read, found) = staged(&tenant, &two, &Check::Agent).await;
+        assert_eq!(read, ["definition:customers,orders"]);
+        assert!(found.is_empty(), "{found:?}");
+        let none = view(
+            json!([{"kind": "text", "id": "x", "value": "Hello"}]),
+            json!({}),
+            json!({}),
+        );
+        let (read, found) = staged(&tenant, &none, &Check::Agent).await;
+        assert!(read.is_empty() && found.is_empty(), "{read:?} {found:?}");
+        // A collection the caller may not read is never asked for by name.
+        let hidden = fixture::table_view(fixture::HIDDEN, &["amount"]);
+        let (read, found) = staged(&tenant, &hidden, &Check::Agent).await;
+        assert!(!read.iter().any(|part| part.contains(fixture::HIDDEN)));
+        assert!(!found.is_empty());
+    }
+
+    /// R3: a definition that does not check on the collections it names reads their reference
+    /// targets once, then every definition.
+    #[tokio::test]
+    async fn a_related_target_is_read_once_more() {
+        let tenant = Tenant::new(fixture::rows());
+        let broken = |collection: &str| {
+            let mut view = fixture::table_view(collection, &["title"]);
+            view["nodes"][0]["props"]["source"] = json!("missing");
+            view
+        };
+        let bad = broken("orders");
+        let (read, found) = staged(&tenant, &bad, &Check::Agent).await;
+        assert_eq!(
+            read,
+            ["definition:orders", "definition:customers", "definitions"]
+        );
+        assert!(!found.is_empty());
+        // `customers` references nothing: nothing to read between.
+        let bad = broken("customers");
+        let (read, _) = staged(&tenant, &bad, &Check::Agent).await;
+        assert_eq!(read, ["definition:customers", "definitions"]);
+        // The steps end: a check that passes with the targets reads no more.
+        let catalog = catalog();
+        let mut checking = Checking::default();
+        let orders = fixture::table_view("orders", &["title"]);
+        let first = checking.next(&catalog, &orders);
+        assert_eq!(first, Some(Some(vec!["orders".to_owned()])));
+        assert_eq!(checking.next(&catalog, &orders), None, "all is known");
+        assert_eq!(checking.next(&catalog, &orders), None);
+    }
+
+    /// R3: over the view corpus, each check finds the same problems, in the same order, as on the
+    /// whole catalog.
+    #[tokio::test]
+    async fn a_refusal_equals_the_whole_catalogs() {
+        let corpus: Value =
+            serde_json::from_str(include_str!("../ui-schemas/view-corpus.v1.json")).unwrap();
+        let cases = corpus["cases"].as_array().unwrap();
+        let mut names: BTreeSet<String> = cases
+            .iter()
+            .flat_map(|case| record_collections(&case["definition"]))
+            .collect();
+        names.extend(["orders".to_owned(), "accounts".to_owned()]);
+        let names: Vec<String> = names.into_iter().collect();
+        let mut rows = fixture::rows();
+        rows.definitions = names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| {
+                let mut schema = orders_schema();
+                let target = &names[(n + 1) % names.len()];
+                schema["properties"]["account"] =
+                    json!({"type": "string", "x-kn-ref": {"type": target, "by": "id"}});
+                definition(name, false, schema)
+            })
+            .collect();
+        let objects: Vec<(&str, [bool; 4])> = names
+            .iter()
+            .map(|name| (name.as_str(), [true; 4]))
+            .collect();
+        rows.permissions = fixture::permissions(&[], &objects);
+        let whole = Catalog::of(&rows.definitions, &rows.permissions, 500);
+        let tenant = Tenant::new(rows);
+        let checks = [
+            Check::Agent,
+            Check::Saved(BTreeSet::from(["core.app.record".to_owned()])),
+            Check::Draft(BTreeSet::new()),
+        ];
+        let mut passed = 0;
+        for case in cases {
+            for check in &checks {
+                let definition = &case["definition"];
+                let (_, found) = staged(&tenant, definition, check).await;
+                let expected = codes(&check.run(&whole, definition));
+                assert_eq!(found, expected, "{} {check:?}", case["name"]);
+                passed += usize::from(expected.is_empty());
+            }
+        }
+        assert!(passed > 0, "some of the corpus checks");
+        assert!(passed < cases.len() * checks.len(), "and some does not");
     }
 }

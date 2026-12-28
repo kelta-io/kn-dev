@@ -7,6 +7,10 @@
 //! C9), follows no redirect and gives up at the least of `KN_MODULE_API_TIMEOUT_MS` and the time
 //! left before the route call's deadline.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
 use futures::future::BoxFuture;
 use http::{Method, StatusCode};
 use kn_module::client::ModuleBytes;
@@ -126,12 +130,18 @@ pub trait Api: Send + Sync {
     }
 
     /// Sends `call` and returns the whole answer, a `4xx` or `5xx` included (kn-dev spec p8/08
-    /// R15: `kn-module`'s `request_answer`). This default derives it from [`Api::send`], with no
-    /// headers: [`Platform`] answers the platform's own.
+    /// R15: `kn-module`'s `request_answer_within`), reading at most `max_bytes` of it (kn-dev spec
+    /// p8/37 R19d). This default derives it from [`Api::send`], with no headers and no bound:
+    /// [`Platform`] answers the platform's own.
     ///
     /// # Errors
     /// [`ApiError`] other than [`ApiError::Api`]: no answer.
-    fn answer<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Answer, ApiError>> {
+    fn answer<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<Answer, ApiError>> {
+        let _ = max_bytes;
         Box::pin(async move {
             match self.send(call).await {
                 Ok(body) => Ok(Answer {
@@ -150,6 +160,109 @@ pub trait Api: Send + Sync {
                 }),
                 Err(other) => Err(other),
             }
+        })
+    }
+}
+
+/// An [`Api`] that knows how long its call waited for the platform and whether it sent anything
+/// but a `GET` (kn-dev spec p8/37 R10, R24).
+pub struct Observed<'a> {
+    api: &'a dyn Api,
+    wrote: AtomicBool,
+    waits: Mutex<Waits>,
+}
+
+/// The requests running now, since when at least one is, and the time before that.
+#[derive(Default)]
+struct Waits {
+    running: usize,
+    since: Option<Instant>,
+    spent: Duration,
+}
+
+impl<'a> Observed<'a> {
+    /// `api`, observed from now.
+    pub fn new(api: &'a dyn Api) -> Self {
+        Self {
+            api,
+            wrote: AtomicBool::new(false),
+            waits: Mutex::default(),
+        }
+    }
+
+    /// The API itself, for the catalog's parts: their time is counted by their own source.
+    pub fn inner(&self) -> &'a dyn Api {
+        self.api
+    }
+
+    /// Whether a request other than a `GET` was sent: such a call is never decided again.
+    pub fn wrote(&self) -> bool {
+        self.wrote.load(Ordering::Relaxed)
+    }
+
+    /// The time at least one request was waited for.
+    pub fn spent(&self) -> Duration {
+        self.waits().spent
+    }
+
+    fn waits(&self) -> MutexGuard<'_, Waits> {
+        self.waits.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn start(&self, call: &ApiCall) -> Waiting<'_> {
+        if call.method != Method::GET {
+            self.wrote.store(true, Ordering::Relaxed);
+        }
+        let mut waits = self.waits();
+        waits.running += 1;
+        waits.since.get_or_insert_with(Instant::now);
+        drop(waits);
+        Waiting(&self.waits)
+    }
+}
+
+/// One running request of an [`Observed`]: ended when dropped, so a cancelled one ends too.
+struct Waiting<'a>(&'a Mutex<Waits>);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waits = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        waits.running = waits.running.saturating_sub(1);
+        if waits.running == 0
+            && let Some(since) = waits.since.take()
+        {
+            waits.spent += since.elapsed();
+        }
+    }
+}
+
+impl Api for Observed<'_> {
+    fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>> {
+        Box::pin(async move {
+            let _waiting = self.start(&call);
+            self.api.send(call).await
+        })
+    }
+
+    fn bytes<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<ModuleBytes, ApiError>> {
+        Box::pin(async move {
+            let _waiting = self.start(&call);
+            self.api.bytes(call, max_bytes).await
+        })
+    }
+
+    fn answer<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<Answer, ApiError>> {
+        Box::pin(async move {
+            let _waiting = self.start(&call);
+            self.api.answer(call, max_bytes).await
         })
     }
 }
@@ -200,11 +313,15 @@ impl Api for Platform<'_> {
         })
     }
 
-    fn answer<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Answer, ApiError>> {
+    fn answer<'a>(
+        &'a self,
+        call: ApiCall,
+        max_bytes: usize,
+    ) -> BoxFuture<'a, Result<Answer, ApiError>> {
         Box::pin(async move {
             let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
             self.0
-                .request_answer(call.method, &segments, &call.query)
+                .request_answer_within(call.method, &segments, &call.query, max_bytes)
                 .await
                 .map_err(ApiError::from)
         })

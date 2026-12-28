@@ -1,7 +1,9 @@
 # Collection schemas
 
-`describe_collection` (and the resource `kn://collections/{name}`) answers a collection's
-definition as you see it. Its `schema` is a JSON Schema of the collection's own fields: it has
+`describe_collection` answers a collection as you see it, in a compact form: `name`,
+`displayName`, `displayField`, `schemaHash`, `schema`, `operators` and `relatedLists`. With
+`detail: "full"` it answers the platform's whole document (a JSON:API resource, the members under
+`data.attributes`), and so does the resource `kn://collections/{name}`. Either way, `schema` is a JSON Schema of the collection's own fields: it has
 no `id` and no audit field (those are the record's envelope). A field you cannot read is not in
 it.
 
@@ -16,7 +18,10 @@ it.
 | `enum` | a picklist's allowed values; send one of them exactly |
 | `maxLength`, `minimum`, `maximum`, `pattern` | the value's checks |
 | `x-kn-unique`, `x-kn-immutable` | no two records share the value; the value cannot change after the create |
-| `description`, `title` | what the field is for |
+| `derive` | the platform fills the value (below) |
+| `applicableWhen` | a condition over the record: the field applies only while it is true |
+| `deprecated` | `true` on a field kept for old data; do not use it for new records |
+| `description`, `title` | what the field is for, and its label |
 
 The schema's `required` lists the fields a create must set. At the root, `x-kn-type` is the
 collection's name (the records' `type`) and `x-kn-display-field` names the field that labels a
@@ -33,12 +38,18 @@ field, never a formula field. Send a derived field only when it is `editable`; y
 stands until a later write sends a source again. When you cannot read one of its sources, `derive`
 shows only `editable`.
 
-## The rest of the definition
+## The rest of the answer
 
-- `fields` lists each field with its label (`displayName`) and its rules.
+- `operators` names the filter operators `list_records` takes for each field type
+  (`x-kn-field-type`). A field whose operators differ from its type's has its own entry under its
+  name; an empty list means the field cannot be filtered.
 - `displayField` names the field that labels a record; `get_record` reads a record by its value
   when that field is unique and required.
 - `relatedLists` names the collections whose records point at this one: list them with
   `list_records` and a filter on the reference field, such as `{"account": "<id>"}`.
 - `schemaHash` changes exactly when the schema does: a schema you read earlier with the same
   hash is still current.
+
+The whole document adds `fields` (each field once more, with its operators' operands, its picklist
+and its default), `validationRules`, and the collection's own settings such as `readOnly`,
+`keyFields` and `icon`.

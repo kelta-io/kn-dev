@@ -4,6 +4,7 @@
 
 use super::module_installs::{Fixture, Version};
 use super::*;
+use futures::StreamExt as _;
 
 const WIDGETS: &str = "widgets";
 
@@ -1220,4 +1221,143 @@ async fn a_delegated_member_run_records_actor_via(pool: PgPoolOptions, connect: 
             .await
             .unwrap();
     assert_eq!(actor, (Some(rep), Some(via), "CALLER".to_owned()));
+}
+
+/// The subjects a change of `f`'s tenant b publishes, one subscription for the whole test.
+struct Heard(async_nats::Subscriber);
+
+impl Heard {
+    /// Waits for the events of earlier changes to end.
+    async fn quiet(&mut self) {
+        while tokio::time::timeout(std::time::Duration::from_millis(700), self.0.next())
+            .await
+            .is_ok()
+        {}
+    }
+
+    /// Fails unless one of `subjects` comes within 15 s.
+    async fn hears(&mut self, what: &str, subjects: &[String]) {
+        let mut seen = Vec::new();
+        let found = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            loop {
+                let subject = self.0.next().await.unwrap().subject.to_string();
+                if subjects.contains(&subject) {
+                    return;
+                }
+                seen.push(subject);
+            }
+        })
+        .await;
+        assert!(found.is_ok(), "{what}: none of {subjects:?} in {seen:?}");
+        self.quiet().await;
+    }
+}
+
+/// Kn-dev spec p8/37 R11: kn-mcp keeps a caller's catalog, so every change of what the two-sided
+/// meet or the served definitions rest on publishes an event kn-mcp drops it on: a grant, a
+/// field's visibility, a profile, a collection, a field, the install's own grants and state, an
+/// org assignment and a node's status.
+#[sqlx::test(migrations = false)]
+async fn every_input_of_the_meet_broadcasts(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (h, t) = (&f.h, &f.h.b);
+    let tenant = t.uuid();
+    widgets(h).await;
+    let (install, _) = f.acting_install(&acting(json!({"system": ["VIEW_SETUP"]}))).await;
+    let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
+    let standard = h.profile(t, "Standard User").await;
+    // A built-in profile's system permissions never change.
+    let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Field staff"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let staff = resource_id(&body);
+    let north = h.region_node(t, "North").await;
+    let mut heard = Heard(h.nats.client().subscribe("kn.>").await.unwrap());
+    heard.quiet().await;
+    let authz = [format!("kn.config.authz-generations.changed.{tenant}")];
+    let installs = [format!("kn.config.tenant-modules.changed.{tenant}")];
+    let user = [format!("kn.inval.principal.{member}")];
+
+    let collection = h.collection_id(t, WIDGETS).await;
+    let (status, body) = h
+        .patch(
+            t,
+            t.admin,
+            "collections",
+            &collection.to_string(),
+            json!({"displayName": "Parts"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    heard.hears("collection", &authz).await;
+
+    let field = json!({"data": {"type": "fields", "attributes": {"name": "size", "fieldType": "STRING"},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": collection}}}}});
+    let (status, body) = h
+        .call(Method::POST, &api_path(t, "fields"), t, Some(t.admin), Some(field))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let field = resource_id(&body);
+    heard.hears("field", &authz).await;
+
+    for (kind, attributes) in [
+        (
+            "profile-object-permissions",
+            json!({"profileId": standard, "collectionId": collection, "canRead": true}),
+        ),
+        (
+            "profile-field-permissions",
+            json!({"profileId": standard, "fieldId": field, "visibility": "HIDDEN"}),
+        ),
+        (
+            "profile-system-permissions",
+            json!({"profileId": staff, "permissionName": "VIEW_SETUP"}),
+        ),
+    ] {
+        let (status, body) = h.post(t, t.admin, kind, attributes).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {body}");
+        heard.hears(kind, &authz).await;
+        let (status, body) = h.delete(t, t.admin, kind, &resource_id(&body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{kind}: {body}");
+        heard.hears(kind, &authz).await;
+    }
+
+    // Another profile for the user, by the user row and by an org assignment.
+    let read_only = h.profile(t, "Read Only").await;
+    let (status, body) = h
+        .patch(
+            t,
+            t.admin,
+            "users",
+            &member.to_string(),
+            json!({"profileId": read_only}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    heard.hears("the user's profile", &user).await;
+    let (status, body) = h.assign(t, t.admin, member, north, standard).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    heard.hears("org assignment", &user).await;
+
+    let node = json!({"data": {"type": "org-nodes", "id": north, "attributes": {"status": "SUSPENDED"}}});
+    let path = api_path(t, &format!("org-nodes/{north}"));
+    let (status, body) = h.call(Method::PATCH, &path, t, Some(t.admin), Some(node)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    heard
+        .hears("node status", &[format!("kn.inval.org-node.{north}")])
+        .await;
+
+    // The install's delegated grants (an upgrade) and its switch.
+    let wider = Version {
+        version: "1.1.0",
+        ..acting(json!({"system": ["VIEW_SETUP", "MANAGE_WORKFLOWS"]}))
+    };
+    let wider = f.stored(&wider).await;
+    f.applied(&super::module_installs::upgrade_of(install, &wider), false)
+        .await;
+    heard.hears("install grants", &installs).await;
+    f.settled(install).await;
+    heard.quiet().await;
+    let (status, body) = f.patch_enabled(install, false, false).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    heard.hears("install disabled", &installs).await;
 }

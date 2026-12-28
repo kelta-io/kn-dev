@@ -10,9 +10,11 @@
 //! body. `GET` is `405`: there is no server-initiated stream, no session and no resumption. Every
 //! HTTP-level refusal carries a JSON-RPC error body.
 //!
-//! Nothing is kept between requests: each request reads the caller's catalog again with the call's
-//! delegated token ([`crate::platform::Platform`]) and the install's settings from the call's
-//! signed `route.settings`.
+//! No session is kept: each request carries the call's delegated token
+//! ([`crate::platform::Platform`]) and the install's settings (the call's signed
+//! `route.settings`), and any replica answers any request. A process keeps the catalog's parts it
+//! read for a token ([`crate::cache`], kn-dev spec p8/37 R7–R15), so a call reads what it needs
+//! only when no kept part answers it.
 
 use std::sync::Arc;
 
@@ -24,14 +26,20 @@ use kn_module::{Busy, InFlight};
 use serde_json::{Map, Value, json};
 use tracing::Instrument as _;
 
-use crate::automation::{self, AUTOMATION_TOOL_NAMES, Automation};
+use crate::automation::{self, AUTOMATION_TOOL_NAMES};
 use crate::automation_tools;
-use crate::catalog::{Catalog, Limits, TOOL_NAMES};
-use crate::metrics::{Metrics, RequestOutcome, method_label};
+use crate::cache::{CatalogCache, Key, Shape};
+use crate::catalog::{Limits, TOOL_NAMES};
+use crate::metrics::{
+    Metrics, Phase, RequestOutcome, ToolOutcome, ViewRequestOutcome, method_label,
+};
+use crate::open::{Opening, Slots, VIEW_OPEN, ViewCores};
 use crate::operations::{self, Operations};
-use crate::platform::{Api, ApiError, Platform};
+use crate::parts::{self, Kept, Needs, Read, Source};
+use crate::platform::{Api, ApiError, Observed, Platform};
 use crate::resources::{self, ReadError};
-use crate::tools;
+use crate::tools::{self, ToolResult};
+use crate::view;
 
 /// The route key of `module-routes.json`.
 pub const ROUTE: &str = "mcp";
@@ -157,6 +165,12 @@ pub struct Settings {
     pub max_in_flight_per_caller: usize,
     /// `max-view-relays-in-flight` (kn-dev spec p8/21 R3, C4).
     pub max_view_relays_in_flight: usize,
+    /// `max-view-open-reads` (kn-dev spec p8/37 R19, C5): 0 turns `view_open` off.
+    pub max_view_open_reads: usize,
+    /// `view-open-wait-ms` (kn-dev spec p8/37 R19, C5).
+    pub view_open_wait_ms: u64,
+    /// `max-listed-collection-names` (kn-dev spec p8/37 R23, C5).
+    pub max_listed_collection_names: usize,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
     /// Where the caller is bound, from the route call's `caller.nid` (kn-dev spec p9/06 R54), not
@@ -175,6 +189,9 @@ pub struct Workspace {
     pub slug: String,
     /// `limits.maxRelaysInFlight`: [`Settings::view_relays_in_flight`].
     pub max_relays_in_flight: usize,
+    /// `limits.viewOpenWaitMs` (kn-dev spec p8/37 R19b): `view-open-wait-ms`, 0 when `view_open`
+    /// is off.
+    pub view_open_wait_ms: u64,
 }
 
 impl Default for Workspace {
@@ -183,6 +200,7 @@ impl Default for Workspace {
             origin: String::new(),
             slug: String::new(),
             max_relays_in_flight: DEFAULT_VIEW_RELAYS_IN_FLIGHT,
+            view_open_wait_ms: DEFAULT_VIEW_OPEN_WAIT_MS,
         }
     }
 }
@@ -191,6 +209,10 @@ impl Default for Workspace {
 pub const DEFAULT_MAX_IN_FLIGHT_PER_CALLER: usize = 8;
 /// `max-view-relays-in-flight`'s default, and the View's bound when a result names none (R9).
 pub const DEFAULT_VIEW_RELAYS_IN_FLIGHT: usize = 4;
+/// `max-view-open-reads`'s default (kn-dev spec p8/37 C5).
+pub const DEFAULT_MAX_VIEW_OPEN_READS: usize = 40;
+/// `view-open-wait-ms`'s default (kn-dev spec p8/37 C5).
+pub const DEFAULT_VIEW_OPEN_WAIT_MS: u64 = 1_500;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -208,6 +230,9 @@ impl Default for Settings {
             list_ttl_ms: Some(DEFAULT_LIST_TTL_MS),
             max_in_flight_per_caller: DEFAULT_MAX_IN_FLIGHT_PER_CALLER,
             max_view_relays_in_flight: DEFAULT_VIEW_RELAYS_IN_FLIGHT,
+            max_view_open_reads: DEFAULT_MAX_VIEW_OPEN_READS,
+            view_open_wait_ms: DEFAULT_VIEW_OPEN_WAIT_MS,
+            max_listed_collection_names: crate::catalog::DEFAULT_MAX_LISTED_COLLECTION_NAMES,
             workspace: Workspace::default(),
             reach: crate::tree::Reach::ROOT,
         }
@@ -245,6 +270,18 @@ impl Settings {
                 1,
                 16,
                 d.max_view_relays_in_flight,
+            ),
+            max_view_open_reads: bounded("max-view-open-reads", 0, 100, d.max_view_open_reads),
+            view_open_wait_ms: values
+                .get("view-open-wait-ms")
+                .and_then(Value::as_u64)
+                .filter(|value| (100..=10_000).contains(value))
+                .unwrap_or(d.view_open_wait_ms),
+            max_listed_collection_names: bounded(
+                "max-listed-collection-names",
+                1,
+                2_000,
+                d.max_listed_collection_names,
             ),
             list_ttl_ms: values.get(LIST_TTL_KEY).map(|value| {
                 value
@@ -303,6 +340,15 @@ impl Settings {
         Limits {
             max_collections: self.max_collections,
             max_seed_records: self.max_seed_records,
+            max_listed_collection_names: self.max_listed_collection_names,
+        }
+    }
+
+    /// The bounds the catalog's parts are read with.
+    pub fn bounds(&self) -> parts::Bounds {
+        parts::Bounds {
+            catalog: self.limits(),
+            automation: self.automation_limits(),
         }
     }
 
@@ -752,6 +798,8 @@ pub struct Mcp {
     origin: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     in_flight: InFlight,
     shed: Arc<ShedLog>,
+    cache: Option<CatalogCache>,
+    view_cores: ViewCores,
 }
 
 impl Default for Mcp {
@@ -771,6 +819,8 @@ impl Mcp {
             origin: Arc::new(|| None),
             in_flight: InFlight::new(limits),
             shed: Arc::new(ShedLog::default()),
+            cache: None,
+            view_cores: ViewCores::default(),
         }
     }
 
@@ -791,6 +841,21 @@ impl Mcp {
         origin: impl Fn() -> Option<String> + Send + Sync + 'static,
     ) -> Self {
         self.origin = Arc::new(origin);
+        self
+    }
+
+    /// These handlers with the process's catalog cache (kn-dev spec p8/37 R7), which only
+    /// [`crate::wiring`]'s followers drop entries of.
+    #[must_use]
+    pub fn with_cache(mut self, cache: CatalogCache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// These handlers with the process's places for a view's core (kn-dev spec p8/37 R17a).
+    #[must_use]
+    pub fn with_view_cores(mut self, cores: ViewCores) -> Self {
+        self.view_cores = cores;
         self
     }
 
@@ -902,12 +967,18 @@ impl Mcp {
                 .unwrap_or_default(),
             slug: call.tenant_slug().unwrap_or_default().to_owned(),
             max_relays_in_flight: settings.view_relays_in_flight(),
+            view_open_wait_ms: if settings.max_view_open_reads == 0 {
+                0
+            } else {
+                settings.view_open_wait_ms
+            },
         };
         let deadline = call.deadline().map(|deadline| {
             tokio::time::Instant::now()
                 + deadline.saturating_duration_since(std::time::Instant::now())
         });
         let (version, metrics) = (self.version.clone(), self.metrics.clone());
+        let (cache, cores) = (self.cache.clone(), self.view_cores.clone());
         let label = method_label(&rpc.method);
         let era = rpc.era().label();
         let span = tracing::info_span!(
@@ -919,13 +990,31 @@ impl Mcp {
         );
         let events = futures::stream::once(
             async move {
-                let api: Box<dyn Api + '_> = match call.platform() {
+                let platform = call.platform();
+                let host = Host {
+                    kept: platform
+                        .as_ref()
+                        .and_then(|client| kept_for(&call, client, &settings, cache?)),
+                    cores,
+                    slots: Some(Box::new(|| {
+                        call.try_admit(Some(settings.max_in_flight_per_caller))
+                    })),
+                };
+                let api: Box<dyn Api + '_> = match platform {
                     Some(client) => Box::new(Platform(client)),
                     None => Box::new(NoPlatform),
                 };
                 let started = std::time::Instant::now();
-                let messages =
-                    answer_all(&rpc, api.as_ref(), &settings, &version, &metrics, deadline).await;
+                let messages = answer_all(
+                    &rpc,
+                    api.as_ref(),
+                    &settings,
+                    &version,
+                    &metrics,
+                    deadline,
+                    &host,
+                )
+                .await;
                 drop(api);
                 let response = messages.last().cloned().unwrap_or(Value::Null);
                 let error_code = response.pointer("/error/code").and_then(Value::as_i64);
@@ -944,6 +1033,7 @@ impl Mcp {
                     "mcp request answered"
                 );
                 metrics.request(&rpc.method, era, outcome);
+                drop(host);
                 drop(call);
                 futures::stream::iter(messages.into_iter().map(|message| SseEvent {
                     event: Some("message".to_owned()),
@@ -964,6 +1054,30 @@ impl Mcp {
             },
         )))
     }
+}
+
+/// The cache and `call`'s key in it (kn-dev spec p8/37 R9): the digest of the delegated token, the
+/// tenant, the user and the settings that shape a part. A call without one of them has no entry.
+fn kept_for(
+    call: &RouteCall,
+    client: &kn_module::PlatformClient<'_>,
+    settings: &Settings,
+    cache: CatalogCache,
+) -> Option<Kept> {
+    let user = uuid::Uuid::try_parse(&call.caller()?.sub).ok()?;
+    Some(Kept {
+        cache,
+        key: Key {
+            token: client.authority_digest(),
+            tenant: call.context().tenant_id()?,
+            user,
+            shape: Shape {
+                max_collections: settings.max_collections,
+                max_flows: settings.max_flows,
+                max_action_tools: settings.max_action_tools,
+            },
+        },
+    })
 }
 
 /// Records `kn.mcp.in_flight` when dropped: after the slot it follows was released.
@@ -1127,45 +1241,77 @@ fn headers_of(call: &RouteCall) -> Headers {
     }
 }
 
-/// The caller's whole catalog: the record tools', spec p5/16's and spec p8/05's operation tools
-/// (which need no read of their own: the gates read the permissions the record catalog read).
-async fn catalogs(
+/// What a call uses of the process that runs it, beside its own platform client.
+#[derive(Default)]
+pub struct Host<'c> {
+    /// The catalog cache and the call's key (kn-dev spec p8/37 R9); `None` for a call whose
+    /// authority is not wholly known, which then reads as if the cache were off.
+    pub kept: Option<Kept>,
+    /// The process's places for a view's core (kn-dev spec p8/37 R17a).
+    pub cores: ViewCores,
+    /// The in-flight slots of a `view_open`'s further reads (R19d); `None` in a process without
+    /// a limiter.
+    pub slots: Option<Slots<'c>>,
+}
+
+impl Host<'_> {
+    /// The parts of `api`'s caller for one attempt of a call.
+    fn source<'a>(
+        &'a self,
+        api: &'a dyn Api,
+        settings: &Settings,
+        metrics: &'a Metrics,
+        deadline: Option<tokio::time::Instant>,
+    ) -> Source<'a> {
+        Source::new(api, settings.bounds(), settings.reach, metrics)
+            .with_cache(self.kept.as_ref(), deadline)
+    }
+}
+
+/// `tools/list`'s tools for this caller. Its parts are always read, and kept for the calls that
+/// follow (kn-dev spec p8/37 R8).
+async fn list_tools(
     api: &dyn Api,
     settings: &Settings,
-    metrics: &Metrics,
-) -> Result<(Catalog, Automation, Operations), ApiError> {
-    let started = std::time::Instant::now();
-    // Kn-dev spec p9/06 R54: below the root, a refused definitions read is not asked; the
-    // permissions alone build the catalog, and a refused automation read leaves its tools out.
-    let catalog = if settings.reach.catalog_refused() {
-        Catalog::read_permissions(api, settings.limits(), metrics).await?
-    } else {
-        Catalog::read(api, settings.limits(), metrics).await?
-    };
-    let automation = match Automation::read(api, &catalog, settings.automation_limits()).await {
-        Ok(automation) => automation,
-        Err(ApiError::Api { status, .. })
-            if settings.reach.is_below_root() && status == StatusCode::FORBIDDEN =>
-        {
-            Automation::of(
-                false,
-                &[],
-                None,
-                &catalog,
-                &[],
-                settings.automation_limits(),
-            )
-        }
-        Err(error) => return Err(error),
-    };
+    source: &Source<'_>,
+) -> Result<Vec<Value>, ApiError> {
+    let Read {
+        catalog,
+        automation,
+    } = source.read(Needs::LIST, None).await?;
     let operations = Operations::of(&catalog, &settings.operations);
-    // Every `tools/list` and `tools/call` pays for these reads: their time is the floor of each.
-    tracing::info!(
-        duration_ms = started.elapsed().as_secs_f64() * 1000.0,
-        collections = catalog.collections().len(),
-        "mcp catalog read"
-    );
-    Ok((catalog, automation, operations))
+    // The hand-written tools, then the action tools, then the operation tools by toolset and name
+    // (spec p8/05 C7).
+    let mut tools = if settings.reach.catalog_refused() {
+        Vec::new()
+    } else {
+        catalog.tools()
+    };
+    // Kn-dev spec p8/08 C5: the view tools follow the record and config tools. Kn-dev spec p8/10
+    // R9: the offered views are read here, only for a caller who gets them.
+    let saved = if crate::view::listed(&catalog) {
+        crate::view::saved_views(api, settings.max_listed_views).await
+    } else {
+        None
+    };
+    tools.extend(crate::view::tools(&catalog, saved.as_ref()));
+    // Kn-dev spec p8/37 R16, C5: beside `view_request`; 0 reads turn it off.
+    if view::listed(&catalog) && settings.max_view_open_reads > 0 {
+        tools.push(crate::open::tool());
+    }
+    // Kn-dev spec p8/17 R4: the blocks a view may place, after the view tools.
+    tools.extend(crate::components::tools(&catalog));
+    tools.extend(automation.tools());
+    tools.extend(operations.tools());
+    // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
+    // `self`, and none that needs a refused catalog read.
+    tools.retain(|tool| {
+        tool.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| settings.reach.admits_tool(name))
+    });
+    // Kn-dev spec p8/37 R23: a long enum of collections is described, not repeated.
+    Ok(tools.into_iter().map(|tool| catalog.listed(tool)).collect())
 }
 
 /// Every message of `rpc`'s event stream: the JSON-RPC response, preceded for a 2026
@@ -1177,11 +1323,12 @@ pub async fn answer_all(
     version: &str,
     metrics: &Metrics,
     deadline: Option<tokio::time::Instant>,
+    host: &Host<'_>,
 ) -> Vec<Value> {
     if rpc.era() == Era::Modern && rpc.method == "subscriptions/listen" {
         return listen(&rpc.id, version);
     }
-    vec![answer(rpc, api, settings, version, metrics, deadline).await]
+    vec![answer(rpc, api, settings, version, metrics, deadline, host).await]
 }
 
 /// Kn-dev spec p8/12 C12: kn-mcp honours no notification type, so `subscriptions/listen` is
@@ -1254,6 +1401,7 @@ pub async fn answer(
     version: &str,
     metrics: &Metrics,
     deadline: Option<tokio::time::Instant>,
+    host: &Host<'_>,
 ) -> Value {
     let id = rpc.id.clone();
     let modern = rpc.era() == Era::Modern;
@@ -1261,39 +1409,14 @@ pub async fn answer(
         "initialize" if !modern => Ok(initialize(&rpc.params, settings, version)),
         "ping" if !modern => Ok(json!({})),
         "server/discover" if modern => Ok(discover(settings)),
-        "tools/list" => match catalogs(api, settings, metrics).await {
-            // The hand-written tools, then the action tools, then the operation tools by toolset
-            // and name (spec p8/05 C7).
-            Ok((catalog, automation, operations)) => {
-                let mut tools = if settings.reach.catalog_refused() {
-                    Vec::new()
-                } else {
-                    catalog.tools()
-                };
-                // Kn-dev spec p8/08 C5: the view tools follow the record and config tools. Kn-dev
-                // spec p8/10 R9: the offered views are read here, only for a caller who gets them.
-                let saved = if crate::view::listed(&catalog) {
-                    crate::view::saved_views(api, settings.max_listed_views).await
-                } else {
-                    None
-                };
-                tools.extend(crate::view::tools(&catalog, saved.as_ref()));
-                // Kn-dev spec p8/17 R4: the blocks a view may place, after the view tools.
-                tools.extend(crate::components::tools(&catalog));
-                tools.extend(automation.tools());
-                tools.extend(operations.tools());
-                // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations
-                // are `reach` or `self`, and none that needs a refused catalog read.
-                tools.retain(|tool| {
-                    tool.get("name")
-                        .and_then(Value::as_str)
-                        .is_some_and(|name| settings.reach.admits_tool(name))
-                });
-                Ok(json!({"tools": tools}))
-            }
-            Err(error) => Err(platform(&error)),
-        },
-        "tools/call" => tools_call(&rpc.params, api, settings, metrics, deadline).await,
+        "tools/list" => {
+            let source = host.source(api, settings, metrics, deadline).fresh();
+            list_tools(api, settings, &source)
+                .await
+                .map(|tools| json!({"tools": tools}))
+                .map_err(|error| platform(&error))
+        }
+        "tools/call" => tools_call(&rpc.params, api, settings, metrics, deadline, host).await,
         "resources/list" => Ok(json!({"resources": resources::list()})),
         "resources/templates/list" => Ok(json!({"resourceTemplates": resources::templates()})),
         "resources/read" => match rpc.params.get("uri").and_then(Value::as_str) {
@@ -1302,7 +1425,7 @@ pub async fn answer(
                 "Invalid params: uri is required".to_owned(),
                 None,
             )),
-            Some(uri) => match resources::read(uri, api, settings.limits(), metrics).await {
+            Some(uri) => match read_resource(uri, api, settings, metrics, deadline, host).await {
                 Ok(contents) => Ok(contents),
                 // Kn-dev spec p8/12 C8: the 2026 era MUST NOT emit `-32002`.
                 Err(ReadError::NotFound) => Err((
@@ -1373,12 +1496,51 @@ fn initialize(params: &Value, settings: &Settings, version: &str) -> Value {
     })
 }
 
+/// `resources/read` of `uri`. A resource that is not found by a kept part is looked for again on a
+/// fresh one (kn-dev spec p8/37 R10).
+async fn read_resource(
+    uri: &str,
+    api: &dyn Api,
+    settings: &Settings,
+    metrics: &Metrics,
+    deadline: Option<tokio::time::Instant>,
+    host: &Host<'_>,
+) -> Result<Value, ReadError> {
+    let source = host.source(api, settings, metrics, deadline);
+    match resources::read(uri, api, &source, metrics).await {
+        Err(ReadError::NotFound) if source.held() => {
+            resources::read(uri, api, &source.fresh(), metrics).await
+        }
+        read => read,
+    }
+}
+
+/// The metrics' label of tool `name`, `None` when no tool has it. Spec p5/16 C19: a module-action
+/// tool's is `module_action`, never its key; spec p8/05 C12: an operation tool's is
+/// `operation:<toolset>`.
+fn label_of(name: &str) -> Option<&'static str> {
+    TOOL_NAMES
+        .iter()
+        .chain(crate::view::VIEW_TOOL_NAMES.iter())
+        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS].iter())
+        .chain(AUTOMATION_TOOL_NAMES.iter())
+        .copied()
+        .find(|t| *t == name)
+        .or_else(|| automation::is_action_name(name).then_some(automation::MODULE_ACTION))
+        .or_else(|| {
+            operations::generated(name)
+                .or_else(|| operations::draft(name))
+                .map(|op| operations::label_of(op.toolset.as_deref().unwrap_or_default()))
+        })
+}
+
 async fn tools_call(
     params: &Value,
     api: &dyn Api,
     settings: &Settings,
     metrics: &Metrics,
     deadline: Option<tokio::time::Instant>,
+    host: &Host<'_>,
 ) -> Result<Value, RpcFailure> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err((
@@ -1398,23 +1560,9 @@ async fn tools_call(
             None,
         ));
     }
+    let began = tokio::time::Instant::now();
     let unknown = || (INVALID_PARAMS, "Unknown tool".to_owned(), None);
-    // Spec p5/16 C19: a module-action tool's span and metrics name `module_action`, never its key.
-    let label = TOOL_NAMES
-        .iter()
-        .chain(crate::view::VIEW_TOOL_NAMES.iter())
-        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS].iter())
-        .chain(AUTOMATION_TOOL_NAMES.iter())
-        .copied()
-        .find(|t| *t == name)
-        .or_else(|| automation::is_action_name(name).then_some(automation::MODULE_ACTION))
-        // Spec p8/05 C12: an operation tool labels with its toolset, `operation:<toolset>`.
-        .or_else(|| {
-            operations::generated(name)
-                .or_else(|| operations::draft(name))
-                .map(|op| operations::label_of(op.toolset.as_deref().unwrap_or_default()))
-        });
-    let Some(label) = label else {
+    let (Some(label), Some(needs)) = (label_of(name), parts::needs(name)) else {
         return Err(unknown());
     };
     // Kn-dev spec p9/06 R54: a tool left out of this caller's list is unknown.
@@ -1422,161 +1570,198 @@ async fn tools_call(
         return Err(unknown());
     }
     tracing::Span::current().record("mcp.tool", label);
-    // Kn-dev spec p8/08 R16a: the relay reads only the definitions and the permissions.
-    if name == crate::view::VIEW_REQUEST {
-        let catalog = Catalog::read_records(api, settings.limits(), metrics)
-            .await
-            .map_err(|error| platform(&error))?;
-        if !crate::view::listed(&catalog) {
-            return Err(unknown());
+    let started = std::time::Instant::now();
+    let api = Observed::new(api);
+    let mut catalog_time = std::time::Duration::ZERO;
+    let mut fresh = false;
+    // Kn-dev spec p8/37 R10: a refusal that rests on a kept part is decided once more, on parts
+    // read for it; never after the call wrote anything.
+    let decided = loop {
+        let mut source = host.source(api.inner(), settings, metrics, deadline);
+        if fresh {
+            source = source.fresh();
         }
-        let operations = Operations::of(&catalog, &settings.operations);
-        let result = crate::view::relay(
-            &catalog,
-            &operations,
-            api,
-            &arguments,
-            settings.max_result_bytes,
+        let attempt = metrics.attempt();
+        let call = ToolCall {
+            name,
+            needs,
+            arguments: &arguments,
+            settings,
             deadline,
-            metrics,
-        )
-        .await;
-        return Ok(result.to_json());
+            began,
+            host,
+        };
+        let decided = decide(&call, &api, &source, &attempt).await;
+        catalog_time += source.spent();
+        if !fresh && source.held() && !api.wrote() && refused_here(&decided) {
+            fresh = true;
+            continue;
+        }
+        attempt.commit();
+        break decided;
+    };
+    let platform_time = api.spent();
+    metrics.call_phase(Phase::Catalog, catalog_time);
+    metrics.call_phase(Phase::Platform, platform_time);
+    metrics.call_phase(
+        Phase::Render,
+        started
+            .elapsed()
+            .saturating_sub(catalog_time + platform_time),
+    );
+    decided
+        .map_err(|error| platform(&error))?
+        .map(|result| result.to_json())
+        .ok_or_else(unknown)
+}
+
+/// Whether kn-mcp itself refused the call by what the catalog says: an unknown tool, an argument
+/// outside its schema, a definition that does not check, a read no tool serves. The platform's own
+/// refusals rest on its current state.
+fn refused_here(decided: &Result<Option<ToolResult>, ApiError>) -> bool {
+    match decided {
+        Ok(None) => true,
+        Ok(Some(result)) if result.outcome == ToolOutcome::ToolError => {
+            let error = &result.structured["errors"][0];
+            let code = result.structured.get("code").or_else(|| error.get("code"));
+            match code.and_then(Value::as_str) {
+                Some(tools::INVALID_ARGUMENT | view::VIEW_INVALID | view::VIEW_NOT_SHOWABLE) => {
+                    true
+                }
+                Some(view::VIEW_REQUEST_REFUSED) => {
+                    error["meta"]["reason"] == ViewRequestOutcome::NotInCatalog.label()
+                }
+                _ => false,
+            }
+        }
+        _ => false,
     }
-    // Spec p5/14 C11: a record tool that names a collection reads that collection's definition
-    // and the permissions only. A collection the tool's enum does not then hold falls through to
-    // the whole catalog, so a refusal names the same enum as before.
-    if let Some(collection) = narrow_collection(name, &arguments) {
-        let catalog = Catalog::read_one(api, settings.limits(), metrics, collection)
-            .await
-            .map_err(|error| platform(&error))?;
-        if catalog.enum_of(name).contains(&collection) {
-            return tools::call(
+}
+
+/// One `tools/call`, admitted by its name.
+struct ToolCall<'a> {
+    name: &'a str,
+    needs: Needs,
+    arguments: &'a Value,
+    settings: &'a Settings,
+    deadline: Option<tokio::time::Instant>,
+    began: tokio::time::Instant,
+    host: &'a Host<'a>,
+}
+
+/// Runs `call` on the parts `source` reads: `Ok(None)` for a tool this caller has not (spec p5/16
+/// C10; kn-dev spec p8/37 C2).
+async fn decide(
+    call: &ToolCall<'_>,
+    api: &dyn Api,
+    source: &Source<'_>,
+    metrics: &Metrics,
+) -> Result<Option<ToolResult>, ApiError> {
+    let &ToolCall {
+        name,
+        needs,
+        arguments,
+        settings,
+        deadline,
+        began,
+        host,
+    } = call;
+    let collection = arguments.get("collection").and_then(Value::as_str);
+    let Read {
+        catalog,
+        automation,
+    } = source.read(needs, collection).await?;
+    let view_limits = (settings.max_view_bytes, settings.max_result_bytes);
+    if view::VIEW_TOOL_NAMES.contains(&name) && !view::listed(&catalog)
+        || name == VIEW_OPEN && settings.max_view_open_reads == 0
+    {
+        return Ok(None);
+    }
+    let started = std::time::Instant::now();
+    if name == view::VIEW_REQUEST {
+        let operations = Operations::of(&catalog, &settings.operations);
+        return Ok(Some(
+            view::relay(
                 &catalog,
+                &operations,
                 api,
-                name,
-                &arguments,
+                arguments,
                 settings.max_result_bytes,
+                deadline,
                 metrics,
             )
-            .await
-            .map(|result| result.to_json())
-            .ok_or_else(unknown);
-        }
+            .await,
+        ));
     }
-    // Spec p5/16 C10: the catalog is rebuilt first, so a lost tool is unknown.
-    let (catalog, automation, operations) = catalogs(api, settings, metrics)
-        .await
-        .map_err(|error| platform(&error))?;
-    if name == crate::view::SHOW_VIEW {
-        if !crate::view::listed(&catalog) {
-            return Err(unknown());
-        }
-        let started = std::time::Instant::now();
-        let result = crate::view::show_view(
+    if name == VIEW_OPEN {
+        let opening = Opening {
+            settings,
+            began,
+            deadline,
+            cores: &host.cores,
+            slots: host.slots.as_ref(),
+        };
+        let held = || source.held();
+        let result =
+            crate::open::open(&catalog, source, api, arguments, &opening, &held, metrics).await?;
+        metrics.tool_call(VIEW_OPEN, result.outcome, started.elapsed());
+        return Ok(Some(result));
+    }
+    if name == view::SHOW_VIEW {
+        let result = view::show_view(
             &catalog,
+            source,
             api,
-            &arguments,
-            (settings.max_view_bytes, settings.max_result_bytes),
+            arguments,
+            view_limits,
             &settings.workspace,
             metrics,
         )
-        .await;
-        metrics.tool_call(crate::view::SHOW_VIEW, result.outcome, started.elapsed());
-        return Ok(result.to_json());
+        .await?;
+        metrics.tool_call(view::SHOW_VIEW, result.outcome, started.elapsed());
+        return Ok(Some(result));
+    }
+    if name == view::SHOW_RECORD {
+        let result = view::show_record(
+            &catalog,
+            source,
+            api,
+            arguments,
+            view_limits,
+            &settings.workspace,
+            metrics,
+        )
+        .await?;
+        metrics.tool_call(view::SHOW_RECORD, result.outcome, started.elapsed());
+        return Ok(Some(result));
     }
     if name == crate::components::DESCRIBE_VIEW_COMPONENTS {
         if !crate::components::listed(&catalog) {
-            return Err(unknown());
+            return Ok(None);
         }
-        let started = std::time::Instant::now();
-        let result = crate::components::call(
-            &catalog,
-            api,
-            &arguments,
-            settings.max_result_bytes,
-            metrics,
-        )
-        .await;
+        let result =
+            crate::components::call(&catalog, api, arguments, settings.max_result_bytes, metrics)
+                .await;
         metrics.tool_call(
             crate::components::DESCRIBE_VIEW_COMPONENTS,
             result.outcome,
             started.elapsed(),
         );
-        return Ok(result.to_json());
+        return Ok(Some(result));
     }
-    if name == crate::view::SHOW_RECORD {
-        if !crate::view::listed(&catalog) {
-            return Err(unknown());
-        }
-        let started = std::time::Instant::now();
-        let result = crate::view::show_record(
-            &catalog,
-            api,
-            &arguments,
-            (settings.max_view_bytes, settings.max_result_bytes),
-            &settings.workspace,
-            metrics,
-        )
-        .await;
-        metrics.tool_call(crate::view::SHOW_RECORD, result.outcome, started.elapsed());
-        return Ok(result.to_json());
+    let max_bytes = settings.max_result_bytes;
+    if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
+        return Ok(tools::call(&catalog, api, tool, arguments, max_bytes, metrics).await);
     }
-    let result = if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
-        tools::call(
-            &catalog,
-            api,
-            tool,
-            &arguments,
-            settings.max_result_bytes,
-            metrics,
-        )
-        .await
-    } else if operations::generated(name).is_some() || operations::draft(name).is_some() {
-        operations::call(
-            &operations,
-            api,
-            name,
-            &arguments,
-            settings.max_result_bytes,
-            metrics,
-        )
-        .await
-    } else {
-        automation_tools::call(
-            &automation,
-            api,
-            name,
-            &arguments,
-            automation_tools::Call {
-                max_bytes: settings.max_result_bytes,
-                deadline,
-            },
-            metrics,
-        )
-        .await
+    if operations::generated(name).is_some() || operations::draft(name).is_some() {
+        let operations = Operations::of(&catalog, &settings.operations);
+        return Ok(operations::call(&operations, api, name, arguments, max_bytes, metrics).await);
+    }
+    let bounds = automation_tools::Call {
+        max_bytes,
+        deadline,
     };
-    result.map(|result| result.to_json()).ok_or_else(unknown)
-}
-
-/// The record tools whose call needs the definition of the one collection it names (spec p5/14
-/// C11): every other tool reads the whole catalog.
-const NARROW_TOOLS: [&str; 6] = [
-    crate::catalog::DESCRIBE_COLLECTION,
-    crate::catalog::LIST_RECORDS,
-    crate::catalog::GET_RECORD,
-    crate::catalog::CREATE_RECORD,
-    crate::catalog::UPDATE_RECORD,
-    crate::catalog::DELETE_RECORD,
-];
-
-/// The collection a narrow call reads: the `collection` argument of a [`NARROW_TOOLS`] call.
-fn narrow_collection<'a>(tool: &str, arguments: &'a Value) -> Option<&'a str> {
-    NARROW_TOOLS
-        .contains(&tool)
-        .then(|| arguments.get("collection").and_then(Value::as_str))
-        .flatten()
-        .filter(|collection| !collection.is_empty())
+    Ok(automation_tools::call(&automation, api, name, arguments, bounds, metrics).await)
 }
 
 /// The bytes of one `message` event (what the stream sends for `response`).
@@ -1588,6 +1773,7 @@ pub fn event_bytes(response: &Value) -> Bytes {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::fixture::{self, Tenant};
     use crate::tools::tests::Fake;
 
     const ACCEPT: &str = "application/json, text/event-stream";
@@ -1626,6 +1812,7 @@ mod tests {
             "1.1.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await
     }
@@ -1916,22 +2103,15 @@ mod tests {
     /// and nothing is sent for it.
     #[tokio::test]
     async fn a_lost_tool_is_32602() {
-        let reads = || {
-            vec![
-                Ok(json!({"data": []})),
-                Ok(
-                    json!({"data": {"attributes": {"systemPermissions": {}, "objectPermissions": {}}}}),
-                ),
-                Ok(json!({"data": {"type": "users", "id": "u-1"}})),
-                Ok(json!({"data": []})),
-            ]
-        };
         for (name, arguments) in [
             ("run_flow", json!({"flow": "alpha"})),
             ("acme.refund", json!({"parameters": {}})),
             ("no_such_tool", json!({})),
         ] {
-            let fake = Fake::new(reads());
+            let mut rows = fixture::rows();
+            rows.permissions = fixture::permissions(&[], &[]);
+            (rows.flows, rows.actions) = (Vec::new(), Vec::new());
+            let fake = Tenant::new(rows);
             let rpc = Rpc {
                 id: json!(1),
                 method: "tools/call".to_owned(),
@@ -1945,17 +2125,15 @@ mod tests {
                 "1.1.0",
                 &Metrics::global(),
                 None,
+                &Host::default(),
             )
             .await;
             assert_eq!(
                 response["error"]["code"], INVALID_PARAMS,
                 "{name}: {response}"
             );
-            let sent = fake.requests.lock().unwrap().clone();
-            assert!(
-                sent.iter().all(|call| call.method == Method::GET),
-                "{name}: {sent:?}"
-            );
+            let (_, others) = fake.take_parts();
+            assert!(others.is_empty(), "{name}: {others:?}");
         }
     }
 
@@ -1983,8 +2161,8 @@ mod tests {
         }}}})
     }
 
-    /// Spec p5/14 C11: a record tool that names a collection reads that one definition
-    /// (`filter[name]`) and the permissions, then sends its request: no other catalog read.
+    /// Spec p5/14 C11, kn-dev spec p8/37 R2: a record read reads the index and the permissions,
+    /// then sends its request: no schema.
     #[tokio::test]
     async fn a_record_call_reads_only_its_collection() {
         let fake = Fake::new(vec![
@@ -1999,6 +2177,7 @@ mod tests {
             "1.1.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert!(response.get("error").is_none(), "{response}");
@@ -2009,56 +2188,42 @@ mod tests {
             ["collection-definitions", "me/permissions", "orders/o-1"]
         );
         assert!(
-            sent[0]
-                .query
-                .contains(&("filter[name]".to_owned(), "orders".to_owned())),
+            sent[0].query.contains(&(
+                "fields[collection-definitions]".to_owned(),
+                parts::INDEX_FIELDS.to_owned()
+            )),
             "{:?}",
             sent[0].query
         );
     }
 
-    /// Spec p5/14 C11: when the tool's enum does not hold the named collection after the narrow
-    /// read (here: readable, not editable), the call reads the whole catalog, so its refusal is
-    /// the one a whole catalog gives, and nothing is written.
+    /// Spec p5/14 C11, kn-dev spec p8/37 R5: a collection the tool does not take (here: readable,
+    /// not editable) is refused with the whole catalog's enum, from the parts every write reads,
+    /// and nothing is written.
     #[tokio::test]
-    async fn a_collection_the_tool_does_not_take_reads_the_whole_catalog() {
-        let notes = crate::catalog::tests::definition(
-            "notes",
-            false,
-            json!({"properties": {"body": {"type": "string"}}}),
-        );
-        let fake = Fake::new(vec![
-            Ok(json!({"data": [orders_definition()]})),
-            Ok(orders_permissions(false)),
-            Ok(json!({"data": [notes, orders_definition()]})),
-            Ok(orders_permissions(false)),
-        ]);
+    async fn a_collection_the_tool_does_not_take_is_refused_with_the_whole_enum() {
+        let tenant = Tenant::new(fixture::rows());
         let response = answer(
             &call_rpc(
                 "update_record",
-                json!({"collection": "orders", "id": "o-1", "attributes": {"title": "B"}}),
+                json!({"collection": "notes", "id": "n-1", "attributes": {"body": "B"}}),
             ),
-            &fake,
+            &tenant,
             &Settings::default(),
             "1.1.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
-        let sent = fake.requests.lock().unwrap().clone();
-        assert!(
-            sent.iter().all(|call| call.method == Method::GET),
-            "{sent:?}"
-        );
-        let whole = &sent[2];
-        assert_eq!(whole.segments, ["collection-definitions"]);
-        assert!(
-            !whole.query.iter().any(|(key, _)| key == "filter[name]"),
-            "{:?}",
-            whole.query
-        );
+        let (parts, others) = tenant.take_parts();
+        assert_eq!(parts, ["definition:notes", "index", "permissions"]);
+        assert!(others.is_empty(), "{others:?}");
         let text = response.to_string();
-        assert!(text.contains("notes"), "the whole catalog's enum: {text}");
+        assert!(
+            text.contains("orders") && text.contains("customers"),
+            "{text}"
+        );
     }
 
     /// C8: while a request waits on the platform, the SDK writes `: keep-alive` comments every
@@ -2374,6 +2539,7 @@ mod tests {
             "1.11.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await
     }
@@ -2709,6 +2875,7 @@ mod tests {
             "1.11.0",
             &Metrics::global(),
             None,
+            &Host::default(),
         )
         .await;
         assert!(fake.requests.lock().unwrap().is_empty());
@@ -3002,5 +3169,308 @@ mod tests {
             )
             .await;
         assert_eq!(held.status, StatusCode::BAD_REQUEST);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kn-dev spec p8/37: narrow parts and the catalog cache
+    // ---------------------------------------------------------------------------------------------
+
+    use crate::cache::CatalogCache;
+    use crate::settings::CacheLimits;
+
+    fn hosted(cache: &CatalogCache) -> Host<'static> {
+        Host {
+            kept: Some(fixture::kept(cache)),
+            ..Host::default()
+        }
+    }
+
+    async fn ask(tenant: &Tenant, rpc: &Rpc, host: &Host<'_>) -> Value {
+        answer(
+            rpc,
+            tenant,
+            &Settings::default(),
+            "1.0.0",
+            &Metrics::global(),
+            None,
+            host,
+        )
+        .await
+    }
+
+    fn list_of() -> Rpc {
+        Rpc {
+            id: json!(1),
+            method: "tools/list".to_owned(),
+            params: json!({}),
+            version: LATEST,
+        }
+    }
+
+    /// R5: for every tool, with arguments it takes, with none, and naming a collection the caller
+    /// cannot use, the narrow parts give the answer and send the requests that the whole catalog
+    /// does.
+    #[tokio::test]
+    async fn narrow_and_whole_catalogs_answer_alike() {
+        let tenant = Tenant::new(fixture::rows());
+        let settings = Settings::default();
+        let metrics = Metrics::global();
+        let mut compared = 0;
+        for tool in fixture::every_tool() {
+            let named = |collection: &str| {
+                let mut arguments = fixture::arguments(&tool);
+                arguments["collection"] = json!(collection);
+                arguments
+            };
+            for arguments in [
+                fixture::arguments(&tool),
+                json!({}),
+                named("notes"),
+                named("users"),
+                named("no-such-collection"),
+                named(fixture::HIDDEN),
+            ] {
+                let mut seen = Vec::new();
+                for needs in [parts::needs(&tool).unwrap(), Needs::WHOLE] {
+                    let host = Host::default();
+                    let source = host.source(&tenant, &settings, &metrics, None);
+                    let call = ToolCall {
+                        name: &tool,
+                        needs,
+                        arguments: &arguments,
+                        settings: &settings,
+                        deadline: None,
+                        began: tokio::time::Instant::now(),
+                        host: &host,
+                    };
+                    let decided = decide(&call, &tenant, &source, &metrics).await;
+                    let result = decided.map(|r| r.map(|r| r.to_json()));
+                    seen.push((result, tenant.take_parts().1));
+                }
+                assert_eq!(seen[0], seen[1], "{tool} {arguments}");
+                compared += 1;
+            }
+        }
+        assert!(compared > 300, "{compared}");
+        // The listing is the one built from every definition too.
+        let listed = ask(&tenant, &list_of(), &Host::default()).await;
+        let whole = Source::new(
+            &tenant,
+            settings.bounds(),
+            crate::tree::Reach::ROOT,
+            &metrics,
+        )
+        .read(Needs::WHOLE, None)
+        .await
+        .unwrap()
+        .catalog;
+        for tool in whole.tools() {
+            let name = tool["name"].clone();
+            let shown = listed["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|one| one["name"] == name)
+                .unwrap();
+            assert_eq!(*shown, whole.listed(tool), "{name}");
+        }
+    }
+
+    /// R8: every `tools/list` reads its parts, however fresh the kept ones are.
+    #[tokio::test]
+    async fn tools_list_never_answers_from_the_cache() {
+        let tenant = Tenant::new(fixture::rows());
+        let host = hosted(&fixture::cache_of(CacheLimits::default()));
+        let every = ["actions", "flows", "index", "me", "permissions", "types"];
+        for _ in 0..2 {
+            ask(&tenant, &list_of(), &host).await;
+            assert_eq!(tenant.take_parts().0, every);
+        }
+        tenant.change(|rows| {
+            rows.definitions.push(crate::catalog::tests::definition(
+                "tickets",
+                false,
+                json!({}),
+            ));
+            rows.permissions["objectPermissions"]["tickets"] = json!({"canRead": true});
+        });
+        let listed = ask(&tenant, &list_of(), &host).await.to_string();
+        assert!(listed.contains("tickets"), "no broadcast was needed");
+    }
+
+    /// R8: the calls after a listing read no catalog part: only their own request is sent.
+    #[tokio::test]
+    async fn a_call_after_tools_list_reads_no_catalog() {
+        let tenant = Tenant::new(fixture::rows());
+        let host = hosted(&fixture::cache_of(CacheLimits::default()));
+        ask(&tenant, &list_of(), &host).await;
+        tenant.take();
+        for tool in [
+            "list_records",
+            "delete_record",
+            "submit_for_approval",
+            "run_flow",
+            "acme.refund",
+            "list_approvals",
+            "plan_config",
+            "view_request",
+            "describe_collection",
+        ] {
+            let called = call_rpc(tool, fixture::arguments(tool));
+            let answer = ask(&tenant, &called, &host).await;
+            assert!(answer.get("error").is_none(), "{tool}: {answer}");
+            let (parts, _) = tenant.take_parts();
+            assert!(parts.is_empty(), "{tool}: {parts:?}");
+        }
+        // A definition no listing reads is read once.
+        let create = call_rpc("create_record", fixture::arguments("create_record"));
+        ask(&tenant, &create, &host).await;
+        assert_eq!(tenant.take_parts().0, ["definition:orders"]);
+        ask(&tenant, &create, &host).await;
+        assert!(tenant.take_parts().0.is_empty());
+    }
+
+    /// R10: each refusal kn-mcp makes itself is decided again on parts read for it when a kept one
+    /// was used: what the caller may do now is done, and what it may not is refused with today's
+    /// names. A refusal on fresh parts, or the platform's own, is not decided twice.
+    #[tokio::test]
+    async fn a_cached_refusal_reads_again_before_it_refuses() {
+        let grant = |rows: &mut fixture::Rows| {
+            let whole = fixture::rows();
+            rows.permissions = whole.permissions;
+            rows.definitions = whole.definitions;
+            rows.flows = whole.flows;
+            rows.actions = whole.actions;
+            rows.types = whole.types;
+        };
+        let mut bare = fixture::rows();
+        // A collection without an entry reads as every action, so each is named.
+        bare.permissions = fixture::permissions(
+            &["VIEW_SETUP"],
+            &[
+                ("notes", [false, true, false, false]),
+                ("orders", [false; 4]),
+                ("customers", [false; 4]),
+                (fixture::HIDDEN, [false; 4]),
+            ],
+        );
+        bare.flows.clear();
+        bare.actions.clear();
+        bare.types = crate::catalog::tests::types_document(&[("flows", true, false)]);
+        for (kind, tool) in [
+            ("a collection outside the enum", "list_records"),
+            ("a write outside the enum", "create_record"),
+            ("a flow outside the enum", "run_flow"),
+            ("an action that is no tool yet", "acme.refund"),
+            ("a tool the meet did not give", "plan_config"),
+            ("a config type outside the enum", "describe_config_type"),
+            ("an operation tool's gate", "list_flow_signals"),
+            ("a view that did not check", "show_view"),
+            ("a read no tool served", "view_request"),
+        ] {
+            let tenant = Tenant::new(bare.clone());
+            let host = hosted(&fixture::cache_of(CacheLimits::default()));
+            let called = call_rpc(tool, fixture::arguments(tool));
+            // Decided on fresh parts: once.
+            let refused = ask(&tenant, &called, &host).await;
+            let failed = |answer: &Value| {
+                answer.get("error").is_some() || answer["result"]["isError"] == true
+            };
+            assert!(failed(&refused), "{kind}: {refused}");
+            let (parts, others) = tenant.take_parts();
+            assert_eq!(
+                parts.iter().filter(|part| *part == "permissions").count(),
+                1,
+                "{kind}: {parts:?}"
+            );
+            assert!(others.is_empty(), "{kind}: {others:?}");
+            // Still so: read again, and refused in the same words.
+            let again = ask(&tenant, &called, &host).await;
+            assert_eq!(again, refused, "{kind}");
+            let (parts, others) = tenant.take_parts();
+            assert!(
+                parts.contains(&"permissions".to_owned()),
+                "{kind}: {parts:?}"
+            );
+            assert!(others.is_empty(), "{kind}: {others:?}");
+            // Granted a moment ago, no broadcast yet: the call goes through.
+            tenant.change(grant);
+            let granted = ask(&tenant, &called, &host).await;
+            assert!(granted.get("error").is_none(), "{kind}: {granted}");
+            if tool != "plan_config" {
+                assert!(!failed(&granted), "{kind}: {granted}");
+            }
+        }
+
+        // The platform's refusal rests on its own state: sent once.
+        let tenant = Tenant::new(fixture::rows());
+        tenant.change(|rows| {
+            let refused = Err(fixture::refused(StatusCode::FORBIDDEN));
+            rows.answers.insert("orders".to_owned(), refused);
+        });
+        let host = hosted(&fixture::cache_of(CacheLimits::default()));
+        for tool in ["list_records", "create_record"] {
+            let called = call_rpc(tool, fixture::arguments(tool));
+            ask(&tenant, &called, &host).await;
+            tenant.take();
+            let answer = ask(&tenant, &called, &host).await;
+            assert_eq!(answer["result"]["isError"], true, "{answer}");
+            assert_eq!(
+                tenant.take().len(),
+                1,
+                "{tool}: its own request and no other"
+            );
+        }
+    }
+
+    /// R10 for resources: one a kept part does not name is looked for again.
+    #[tokio::test]
+    async fn a_cached_missing_resource_is_looked_for_again() {
+        let tenant = Tenant::new(fixture::rows());
+        let host = hosted(&fixture::cache_of(CacheLimits::default()));
+        tenant.change(|rows| {
+            rows.definitions.clear();
+            rows.permissions = fixture::permissions(&[], &[]);
+        });
+        let read = Rpc {
+            method: "resources/read".to_owned(),
+            params: json!({"uri": "kn://components"}),
+            ..list_of()
+        };
+        let missing = ask(&tenant, &read, &host).await;
+        assert_eq!(missing["error"]["code"], RESOURCE_NOT_FOUND, "{missing}");
+        tenant.change(|rows| *rows = fixture::rows());
+        let found = ask(&tenant, &read, &host).await;
+        assert!(found.get("error").is_none(), "{found}");
+    }
+
+    /// C1: two processes with their own caches answer one caller's calls in turn as one would.
+    #[tokio::test]
+    async fn two_processes_answer_alike() {
+        let tenant = Tenant::new(fixture::rows());
+        let hosts = [
+            hosted(&fixture::cache_of(CacheLimits::default())),
+            hosted(&fixture::cache_of(CacheLimits::default())),
+        ];
+        let calls: Vec<Rpc> = [
+            "list_records",
+            "create_record",
+            "show_view",
+            "run_flow",
+            "search",
+        ]
+        .iter()
+        .map(|tool| call_rpc(tool, fixture::arguments(tool)))
+        .chain([list_of()])
+        .collect();
+        for round in 0..2 {
+            for (n, call) in calls.iter().enumerate() {
+                let turn = ask(&tenant, call, &hosts[(n + round) % 2]).await;
+                let other = ask(&tenant, call, &hosts[(n + round + 1) % 2]).await;
+                let alone = ask(&tenant, call, &Host::default()).await;
+                assert_eq!(turn, other);
+                assert_eq!(turn, alone);
+            }
+        }
     }
 }

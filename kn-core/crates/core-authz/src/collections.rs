@@ -887,6 +887,10 @@ async fn definitions_once(
     let (size, requested) = list_page_size(&params)?;
     let wanted = definition_fields(&params)?;
     let other_fields = included_fields(&params);
+    // Kn-dev spec p8/37 R6: a fieldset the `collections` rows alone answer reads nothing else.
+    let index = wanted
+        .as_ref()
+        .filter(|names| !with_collection && !with_fields && index_only(names));
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
@@ -931,12 +935,30 @@ async fn definitions_once(
         let skip = usize::try_from(number.saturating_sub(1).saturating_mul(size)).unwrap_or(usize::MAX);
         let take = usize::try_from(size).unwrap_or(usize::MAX);
         let page: Vec<String> = listed.into_iter().skip(skip).take(take).collect();
-        let read = active.load(&mut Tx::Tenant(&mut tx), registry, &page).await?;
+        let read = if index.is_some() {
+            Page::Index(page.iter().filter_map(|name| active.index(name)).collect())
+        } else {
+            Page::Definitions(Box::new(active.load(&mut Tx::Tenant(&mut tx), registry, &page).await?))
+        };
         Ok::<_, core_metadata::WriteError>((total, page, read))
     }
     .await;
     let (total, page, read) = match read {
-        Ok(read) => read,
+        Ok((total, _, Page::Index(rows))) => {
+            tx.commit().await?;
+            let links = LinkBuilder::new(&slug);
+            let mut data = Vec::with_capacity(rows.len());
+            for attributes in rows {
+                let item = definition_resource(Value::Object(attributes), "", &[], &links)?;
+                data.push(match index {
+                    Some(names) => sparse(item, names),
+                    None => item,
+                });
+            }
+            let page = (number, size, requested);
+            return Ok(definitions_page(&links, &params, page, total, data, Vec::new()));
+        }
+        Ok((total, page, Page::Definitions(read))) => (total, page, read),
         Err(error) => {
             tx.rollback().await?;
             return Err(error.into());
@@ -953,7 +975,6 @@ async fn definitions_once(
         }
     };
     tx.commit().await?;
-    let pages = total.div_ceil(size);
     let links = LinkBuilder::new(&slug);
     let zone = time_zone(&state, &caller).await?;
     let mut data = Vec::new();
@@ -982,13 +1003,42 @@ async fn definitions_once(
         }
     }
     let included = sparse_included(included, &other_fields);
+    let page = (number, size, requested);
+    Ok(definitions_page(&links, &params, page, total, data, included))
+}
+
+/// What one page of the definitions list read: its index rows alone (kn-dev spec p8/37 R6), or
+/// what builds each definition.
+enum Page {
+    Index(Vec<serde_json::Map<String, Value>>),
+    Definitions(Box<collection_schema::Definitions>),
+}
+
+/// Whether the `collections` rows alone answer the fieldset `names` (kn-dev spec p8/37 R6).
+fn index_only(names: &BTreeSet<String>) -> bool {
+    names
+        .iter()
+        .all(|name| collection_schema::INDEX_ATTRIBUTES.contains(&name.as_str()))
+}
+
+/// The definitions list's document; `page` is its number, its size and the size the caller asked.
+fn definitions_page(
+    links: &LinkBuilder,
+    params: &QueryParams,
+    page: (u64, u64, Option<u64>),
+    total: u64,
+    data: Vec<Value>,
+    included: Vec<Value>,
+) -> Response {
+    let (number, size, requested) = page;
+    let pages = total.div_ceil(size);
     let path = links.path(&[RESOURCE_TYPE]);
     let page_links = LinkBuilder::page_links(&path, params.pairs(), number, size, pages);
     let document_ = Document::collection(data)
         .include(included)
         .meta("page", page_meta(number, size, total, pages, requested))
         .links(page_links);
-    Ok(document(StatusCode::OK, document_.to_value()))
+    document(StatusCode::OK, document_.to_value())
 }
 
 /// `generated/app-surface.json` (kn-protocol): the operations an app calls, the error codes and the

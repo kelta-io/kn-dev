@@ -166,7 +166,10 @@ the caller is the assertion's tenant and `sub`; past the per-caller bound it ans
 once, past the process bound and its wait `503`, both with `Retry-After: 1` and the body your
 closure gives for the `Busy` reason. Hold the returned `Slot` for the work's life: for an `sse`
 route, `slot.hold(stream)` frees it when the stream ends or the client drops it. A module that
-sets no limiter gets `Slot::unbounded()`, so nothing changes. kn-mcp is the first user.
+sets no limiter gets `Slot::unbounded()`, so nothing changes. A handler that itself runs several
+platform reads at once takes a further slot of the same caller for each with
+`call.try_admit(per_caller)`: it never waits, and `None` means run them one at a time (kn-dev spec
+p8/37 R19d). kn-mcp is the first user.
 
 ## Calling the platform (C24)
 
@@ -187,7 +190,10 @@ refuses before any request a path that is not absolute, has an empty, `.` or `..
 `/modules/`. `module_get(module, path, query)` and `module_bytes(module, path, query, max_bytes)`
 send a `GET` to another module's route, `/{slug}/modules/{module}{path}` (kn-dev spec p8/05 C9,
 p8/06 R7): JSON:API for `module_get`, any body for `module_bytes` (`ModuleBytes {content_type,
-body}`, read up to `max_bytes`, a longer answer refused). They send only `GET`, check the module
+body}`, read up to `max_bytes`, a longer answer refused). `request_answer_within` is `request_answer`
+that stops reading at the bytes the caller still has room for (kn-dev spec p8/37 R19d), and
+`authority_digest()` is the SHA-256 of the call's token: a cache key that is safe across callers,
+installs and credentials, without the token itself (R9). They send only `GET`, check the module
 id and the path like `request_path`, and the platform admits a delegated token only on a route
 that declares `delegatedCallers` and that the calling install consented to
 (`permissions.delegated.moduleRoutes`). The

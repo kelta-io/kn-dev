@@ -561,6 +561,9 @@ impl Definitions {
     }
 }
 
+/// The attributes of a definition that its `collections` row alone holds (kn-dev spec p8/37 R6).
+pub const INDEX_ATTRIBUTES: [&str; 3] = ["name", "displayName", "systemCollection"];
+
 /// The active collections of the transaction's tenant, sorted by name: what the definitions list
 /// filters and pages on before it reads any field (one read).
 #[derive(Debug)]
@@ -583,6 +586,21 @@ impl ActiveCollections {
     /// The names, in order (code point; spec p2/10 K5).
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.rows.iter().map(name_of)
+    }
+
+    /// The [`INDEX_ATTRIBUTES`] of the collection `name` as [`Definitions::build`] serves them,
+    /// from its row alone (kn-dev spec p8/37 R6).
+    pub fn index(&self, name: &str) -> Option<Map<String, Value>> {
+        let at = self.rows.binary_search_by(|row| name_of(row).cmp(name)).ok()?;
+        let row = &self.rows[at];
+        Some(Map::from_iter([
+            ("name".to_owned(), json!(name)),
+            (
+                "displayName".to_owned(),
+                row.get("displayName").cloned().unwrap_or(Value::Null),
+            ),
+            ("systemCollection".to_owned(), json!(is_system(row))),
+        ]))
     }
 
     /// The rows [`Definitions::build`] needs for `names` and nothing more: their fields, their

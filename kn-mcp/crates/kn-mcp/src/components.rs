@@ -18,8 +18,9 @@ use std::sync::LazyLock;
 use http::StatusCode;
 use serde_json::{Map, Value, json};
 
-use crate::catalog::{Catalog, Limits};
+use crate::catalog::Catalog;
 use crate::metrics::{CatalogPart, Metrics};
+use crate::parts::{Needs, Source};
 use crate::platform::{Api, ApiCall, ApiError};
 use crate::tools::{ToolResult, invalid, platform_error, problems, sized, too_large};
 
@@ -409,7 +410,7 @@ fn described<'k>(blocks: &Blocks, keys: impl Iterator<Item = &'k str>) -> (Vec<V
 pub async fn read(
     uri: &str,
     api: &dyn Api,
-    limits: Limits,
+    source: &Source<'_>,
     metrics: &Metrics,
 ) -> Option<Result<Option<Value>, ApiError>> {
     let key = if uri == COMPONENTS_URI {
@@ -417,19 +418,19 @@ pub async fn read(
     } else {
         Some(uri.strip_prefix(COMPONENT_PREFIX)?)
     };
-    Some(read_inner(key, api, limits, metrics).await)
+    Some(read_inner(key, api, source, metrics).await)
 }
 
 async fn read_inner(
     key: Option<&str>,
     api: &dyn Api,
-    limits: Limits,
+    source: &Source<'_>,
     metrics: &Metrics,
 ) -> Result<Option<Value>, ApiError> {
     if key.is_some_and(|key| key.is_empty() || key.contains('/')) {
         return Ok(None);
     }
-    let catalog = Catalog::read(api, limits, metrics).await?;
+    let catalog = source.read(Needs::INDEX, None).await?.catalog;
     if !listed(&catalog) {
         return Ok(None);
     }

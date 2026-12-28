@@ -75,6 +75,8 @@ pub(crate) struct Walk<'a> {
     /// `kn.record-list`s write each entry (`selectState`).
     pagers: Vec<(String, String)>,
     selecting_lists: BTreeMap<String, u64>,
+    /// The view's compiled patterns, bounded together (kn-dev spec p8/37 R17b).
+    patterns: std::rc::Rc<crate::pattern::Patterns>,
 }
 
 impl Walk<'_> {
@@ -119,6 +121,7 @@ pub fn validate(input: &Input<'_>) -> Report {
         drawers: BTreeMap::new(),
         pagers: Vec::new(),
         selecting_lists: BTreeMap::new(),
+        patterns: std::rc::Rc::default(),
     };
     for name in root.keys() {
         if !matches!(
@@ -204,7 +207,12 @@ fn declare_state<'a>(entries: &'a Map<String, Value>, walk: &mut Walk<'a>) {
         state::schema(&members["schema"], &child(&at, "schema"), 1, depth, &mut walk.report);
         walk.state.insert(name, &members["schema"]);
         if walk.report.diagnostics.len() == before {
-            for mismatch in state::mismatches(&members["schema"], &members["default"], &child(&at, "default")) {
+            for mismatch in state::mismatches(
+                &walk.patterns,
+                &members["schema"],
+                &members["default"],
+                &child(&at, "default"),
+            ) {
                 walk.report
                     .error("VIEW_STATE_DEFAULT", mismatch.pointer, &mismatch.message);
             }
@@ -1276,6 +1284,7 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
         let mut bindings = Vec::new();
         let mut mismatches = Vec::new();
         check(
+            &walk.patterns,
             sub,
             value,
             &prop_at,
@@ -1875,7 +1884,7 @@ fn set_state(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
         binding::check(value, &value_at, Position::Value, walk);
         return;
     }
-    for mismatch in state::mismatches(schema, value, &value_at) {
+    for mismatch in state::mismatches(&walk.patterns, schema, value, &value_at) {
         walk.report
             .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, &mismatch.message);
     }

@@ -4,7 +4,7 @@ import { loadUiCore } from '@kn/ui-core';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { COPY, viewResultOf } from './app.tsx';
-import { type FakeHost, fakeHost, mountView, node, relayed, settle, text, viewResult } from './testing.tsx';
+import { type FakeHost, fakeHost, mountView, node, openedWith, relayed, settle, text, viewResult } from './testing.tsx';
 
 const JOBS = [
   { type: 'jobs', id: 'j1', attributes: { name: 'Import', status: 'done' } },
@@ -240,6 +240,96 @@ describe('the view app', () => {
   });
 });
 
+/** Kn-dev spec p8/37 R19a, R19b: the first open's reads in one call. */
+describe('the first open reads through view_open', () => {
+  const rows = (query: unknown) => ({
+    path: '/api/jobs',
+    query,
+    status: 200,
+    headers: {},
+    body: { data: JOBS, links: {} },
+  });
+  /** The query the View's core asks `/api/jobs` with, learnt from a View without `view_open`. */
+  async function asked(definition: Record<string, unknown>, now: string): Promise<[string, string][]> {
+    const host = fakeHost(() => relayed(200, { data: JOBS, links: {} }));
+    const view = await mountView(host, { now: () => now });
+    host.emit('ui/notifications/tool-result', viewResult(definition));
+    await settle();
+    view.unmount();
+    return host.relayed.find((call) => call.path === '/api/jobs')?.query ?? [];
+  }
+
+  it('a refresh reads through view_request', async () => {
+    const query = await asked(TABLE, '2026-12-27T10:00:00.000Z');
+    const host = fakeHost(
+      () => relayed(200, { data: JOBS, links: {} }),
+      undefined,
+      () => openedWith([rows(query)]),
+    );
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', viewResult(TABLE, { contractVersion: 3, origin: 'agent' }));
+    await settle();
+    expect(await screen.findAllByTestId('view-node-table-table-row')).toHaveLength(2);
+    expect(host.opened).toHaveLength(1);
+    expect(host.opened[0]).toMatchObject({ origin: 'agent', params: {}, routes: [] });
+    expect(host.relayed).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('mcp-view-refresh'));
+    await settle();
+    expect(host.relayed.map((call) => call.path)).toEqual(['/api/jobs']);
+    // A re-open does not ask again either.
+    host.emit('ui/notifications/host-context-changed', { theme: 'dark' });
+    await settle();
+    expect(host.relayed).toHaveLength(2);
+    expect(host.opened).toHaveLength(1);
+  });
+
+  it('the core opens with the now it sent', async () => {
+    const recent = {
+      ...TABLE,
+      sources: {
+        jobs: {
+          ...TABLE.sources.jobs,
+          filter: { createdAt: { gte: { $formula: 'NOW()' } } },
+        },
+      },
+    };
+    // A clock that moves at every reading.
+    let second = 0;
+    const now = () => new Date(Date.UTC(2026, 11, 27, 10, 0, second++)).toISOString();
+    const host = fakeHost(
+      () => relayed(200, { data: JOBS, links: {} }),
+      undefined,
+      () => openedWith([]),
+    );
+    await mountView(host, { now });
+    host.emit('ui/notifications/tool-result', viewResult(recent));
+    await settle();
+    const sent = (host.opened[0]?.context as { now: string } | undefined)?.now ?? 'never sent';
+    expect(host.opened[0]?.context).toEqual({
+      now: sent,
+      timeZone: 'UTC',
+      locale: 'en-US',
+      sizeClass: 'regular',
+      weekStart: 1,
+    });
+    const query = JSON.stringify(host.relayed.find((call) => call.path === '/api/jobs')?.query);
+    expect(query).toContain(sent.slice(0, 19));
+  });
+
+  it('with no view_open on the install none is called', async () => {
+    const host = fakeHost(
+      () => relayed(200, { data: JOBS, links: {} }),
+      undefined,
+      () => openedWith([]),
+    );
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', viewResult(TABLE, { limits: { viewOpenWaitMs: 0 } }));
+    await settle();
+    expect(host.opened).toHaveLength(0);
+    expect(host.relayed.some((call) => call.path === '/api/jobs')).toBe(true);
+  });
+});
+
 /** Kn-dev spec p8/21 R1, R2: when the View opens again, and never twice at once. */
 describe('the view app opens once per material change', () => {
   /** `loadUiCore`, counted; `hold` makes each later load wait until the test releases it. */
@@ -327,7 +417,8 @@ describe('the view app opens once per material change', () => {
     const host: FakeHost = {
       ...base,
       request(method, params, signal) {
-        if (method === 'tools/call' && signal !== undefined) signals.push(signal);
+        const relay = (params as { name?: unknown } | null)?.name === 'view_request';
+        if (relay && signal !== undefined) signals.push(signal);
         return base.request(method, params, signal);
       },
     };

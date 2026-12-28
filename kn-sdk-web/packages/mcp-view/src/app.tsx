@@ -6,7 +6,8 @@
  * through `view_request` as the caller, the core's reads and `@kn/sdk`'s alike (R17). A refresh closes and re-opens the
  * session; a host context change re-opens it only when its theme, locale, zone or size class
  * changed (kn-dev spec p8/21 R1), one start at a time (R2). Every read of the View passes one
- * relay gate (R3–R5). Nothing polls, and nothing is kept in browser storage.
+ * relay gate (R3–R5). The first open's reads come in one `view_open` call, sent while the core
+ * compiles (kn-dev spec p8/37 R19a). Nothing polls, and nothing is kept in browser storage.
  */
 import { blocksMessages } from '@kn/blocks';
 import { CoreRuntimeContext, CoreView } from '@kn/blocks/view-runtime';
@@ -20,7 +21,7 @@ import { type BlocksNavigation, BlocksProvider } from '../../blocks/src/context.
 import { NO_FILES } from '../../blocks/src/files.ts';
 import type { Bridge } from './bridge.ts';
 import { coreCatalog } from './catalog.ts';
-import { createViewHost, guardBridge, RelayGate, relayFetch, type ViewLinks, workspaceUrl } from './host.ts';
+import { createViewHost, guardBridge, openReads, RelayGate, relayFetch, type ViewLinks, workspaceUrl } from './host.ts';
 import { permissionMaps, type ViewRoute, viewManifest, viewRoutes } from './manifest.ts';
 import { createViewRegistry } from './registry.tsx';
 
@@ -79,6 +80,8 @@ export interface ViewResult {
   readonly routes: readonly ViewRoute[];
   /** Kn-dev spec p8/21 R9: the View's relay bound, 4 when the result names none. */
   readonly maxRelaysInFlight: number;
+  /** Kn-dev spec p8/37 R19b: the install's `view-open-wait-ms`; 0 when it has no `view_open`. */
+  readonly viewOpenWaitMs: number;
 }
 
 /** Whether a tool result's `structuredContent` is a Kelta view this View draws. */
@@ -110,6 +113,7 @@ export function viewResultOf(params: unknown): ViewResult | null {
     view: second && !modelWritten && typeof result.view === 'string' ? result.view : null,
     routes: modelWritten ? [] : viewRoutes(result.routes),
     maxRelaysInFlight: relaysOf((structured as { limits?: unknown }).limits),
+    viewOpenWaitMs: openWaitOf((structured as { limits?: unknown }).limits),
   };
 }
 
@@ -117,6 +121,12 @@ export function viewResultOf(params: unknown): ViewResult | null {
 function relaysOf(limits: unknown): number {
   const value = (limits as { maxRelaysInFlight?: unknown } | null | undefined)?.maxRelaysInFlight;
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 16 ? value : 4;
+}
+
+/** `limits.viewOpenWaitMs` when it is an integer 0–10000, else 1500 (kn-dev spec p8/37 R19b). */
+function openWaitOf(limits: unknown): number {
+  const value = (limits as { viewOpenWaitMs?: unknown } | null | undefined)?.viewOpenWaitMs;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000 ? value : 1_500;
 }
 
 /** Kn-dev spec p8/10 R19, p8/17 R21: the caption by who wrote the view; no definition changes it. */
@@ -301,6 +311,8 @@ export function App(options: AppOptions): ReactNode {
     runtime: CoreRuntime | null;
     /** A start is loading the core (R2). */
     starting: boolean;
+    /** The first open was made: only it uses `view_open` (kn-dev spec p8/37 R19a). */
+    openedOnce: boolean;
     /** The start to run once it is done: the latest material change wins. */
     next: { result: ViewResult; context: ViewContext } | null;
   }>({
@@ -310,6 +322,7 @@ export function App(options: AppOptions): ReactNode {
     context: null,
     runtime: null,
     starting: false,
+    openedOnce: false,
     next: null,
   });
 
@@ -340,16 +353,38 @@ export function App(options: AppOptions): ReactNode {
         signedOut: () => setPhase({ kind: 'signed-out' }),
         applyTheme: () => latest.current.applyTheme(context.theme),
       };
+      const clock = now ?? (() => new Date().toISOString());
+      // One instant for this open: kn-mcp's core asks for the reads this one asks for.
+      const opensAt = clock();
+      const startsWeek = weekStart(settings['calendar.week-start']);
+      const first = !state.current.openedOnce;
+      state.current.openedOnce = true;
+      if (first && result.viewOpenWaitMs > 0) {
+        const opening = {
+          definition: result.definition,
+          params: result.params,
+          routes: result.routes,
+          origin: result.origin,
+          context: {
+            now: opensAt,
+            timeZone: context.timeZone,
+            locale: context.locale,
+            sizeClass: sizeClassOf(context.width ?? width()),
+            weekStart: startsWeek,
+          },
+        };
+        gate.prime(openReads(bridge, opening, result.viewOpenWaitMs));
+      }
       let core: Awaited<ReturnType<typeof loadUiCore>>;
       try {
         core = await loadCore(
           coreCatalog(),
           { ...(viewManifest(result.permissions, settings, result.routes) as object), messages: MESSAGES },
           {
-            now: (now ?? (() => new Date().toISOString()))(),
+            now: opensAt,
             timeZone: context.timeZone,
             locale: context.locale,
-            weekStart: weekStart(settings['calendar.week-start']),
+            weekStart: startsWeek,
             renderer: 'web',
             capabilities: [],
             slug: result.workspace.slug,
@@ -366,12 +401,13 @@ export function App(options: AppOptions): ReactNode {
       // new one can send a read.
       state.current.runtime?.dispose();
       state.current.runtime = null;
+      if (!first) gate.unprime();
       if (state.current.result === null) return;
       gate.setLimit(result.maxRelaysInFlight);
       const runtime = new CoreRuntime({
         core,
         host: createViewHost(bridge, ui, links, gate),
-        ...(now === undefined ? {} : { now }),
+        now: () => (gate.opening ? opensAt : clock()),
       });
       state.current.runtime = runtime;
       setPhase({ kind: 'ready', runtime, result, links, context: { ...context, width: context.width ?? width() } });
@@ -463,7 +499,10 @@ export function App(options: AppOptions): ReactNode {
     return () => observer.disconnect();
   }, [bridge]);
 
-  const refresh = useCallback(() => setOpened((count) => count + 1), []);
+  const refresh = useCallback(() => {
+    gate.unprime();
+    setOpened((count) => count + 1);
+  }, [gate]);
 
   return (
     <I18nProvider messages={MESSAGES}>

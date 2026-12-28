@@ -148,7 +148,7 @@ pub fn operations_of(tool: &str) -> Option<Vec<String>> {
     if tool == crate::catalog::SEED_RECORDS {
         return Some(owned(&["createRecord"]));
     }
-    if tool == crate::view::VIEW_REQUEST {
+    if tool == crate::view::VIEW_REQUEST || tool == crate::open::VIEW_OPEN {
         return Some(owned(&[CATALOG_READ]));
     }
     if let Some(operation) = crate::operations::generated(tool) {
@@ -161,4 +161,27 @@ pub fn operations_of(tool: &str) -> Option<Vec<String>> {
         ]);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::open::VIEW_OPEN;
+    use crate::view::VIEW_REQUEST;
+
+    /// Kn-dev spec p8/37 R16: below the root `view_open` is left out and let in as
+    /// `view_request` is.
+    #[test]
+    fn view_open_is_admitted_as_view_request() {
+        assert!(needs_catalog(VIEW_OPEN));
+        assert_eq!(operations_of(VIEW_OPEN), operations_of(VIEW_REQUEST));
+        assert!(operations_of(VIEW_OPEN).is_some());
+        for scope in [None, scope_of("getMyPermissions"), scope_of(CATALOG_READ)] {
+            for below_root in [false, true] {
+                let admits = |tool| admits_tool_with(below_root, tool, &|_| scope);
+                assert_eq!(admits(VIEW_OPEN), admits(VIEW_REQUEST));
+            }
+        }
+        assert!(!admits_tool_with(true, VIEW_OPEN, &|_| None));
+    }
 }

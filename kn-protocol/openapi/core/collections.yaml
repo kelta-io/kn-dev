@@ -46,6 +46,10 @@ paths:
         (`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`
         and `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.
 
+        A `fields[collection-definitions]` of only `name`, `displayName` and `systemCollection`,
+        with no `include`, is the cheap read (kn-dev spec p8/37 R6): it answers the same document
+        from the collections alone and builds no schema.
+
         At an org node (kn-dev spec p9/05 R23) the list leaves out the `root` system collections, which a binding below the root never reaches.
       parameters:
         - { $ref: '#/components/parameters/filterName' }

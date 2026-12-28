@@ -5,7 +5,16 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { admin, call, show, uniqueName } from "../support/api";
-import { callTool, dropScratch, ensureLatest, scratchCollection, type Scratch, type ToolResult } from "../support/mcp";
+import {
+  callTool,
+  dropScratch,
+  ensureLatest,
+  scratchCollection,
+  setSettings,
+  settingsOf,
+  type Scratch,
+  type ToolResult,
+} from "../support/mcp";
 import {
   breakWasm,
   DEFAULT_POLICY,
@@ -14,10 +23,12 @@ import {
   type HostedView,
   type HostOptions,
 } from "../support/mcp-view-host";
-import { forSlice } from "../support/slices";
+import { forSlice, sliceBuilt } from "../support/slices";
 
 const SHOW_VIEW = "show_view";
 const VIEW_REQUEST = "view_request";
+/** The first open's reads in one call (kn-dev spec p8/37). */
+const VIEW_OPEN = "view_open";
 const CAPTION = "Drawn by your agent from your Kelta data";
 const NOT_A_VIEW = "This result is not a Kelta view";
 const CANNOT_DRAW = "This client cannot draw Kelta views yet";
@@ -127,7 +138,7 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
     const init = hosted.seen.find((message) => message.method === "ui/initialize");
     expect(init?.params).toMatchObject({ appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } });
     expect(hosted.proxied.length).toBeGreaterThan(0);
-    expect(new Set(hosted.proxied)).toEqual(new Set([VIEW_REQUEST]));
+    for (const name of new Set(hosted.proxied)) expect([VIEW_OPEN, VIEW_REQUEST]).toContain(name);
     expect(hosted.refused).toEqual([]);
     expect(hosted.failures).toEqual([]);
     expect(await hosted.violations()).toEqual([]);
@@ -209,7 +220,8 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
     await expect(frame.getByTestId("mcp-view-cannot-draw")).toHaveText(CANNOT_DRAW, { timeout: DRAWN_MS });
     await expect(frame.getByTestId("mcp-view-caption")).toHaveText(CAPTION);
     await expect(frame.getByTestId("mcp-view-title")).toHaveCount(0);
-    expect(hosted.proxied).toEqual([]);
+    // `view_open` is sent while the core compiles (kn-dev spec p8/37 R19a); no core, no other read.
+    expect(hosted.proxied.filter((name) => name !== VIEW_OPEN)).toEqual([]);
   });
 
   // R23's second case: what Chromium does under the extension's default CSP, against R6a's baseline.
@@ -228,7 +240,7 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
         violations.some((violation) => violation.directive.startsWith("script-src") && violation.blocked === "wasm-eval"),
         JSON.stringify(violations),
       ).toBe(true);
-      expect(hosted.proxied).toEqual([]);
+      expect(hosted.proxied.filter((name) => name !== VIEW_OPEN)).toEqual([]);
     } finally {
       await refusing.close();
     }
@@ -253,9 +265,14 @@ test.describe("P8.08 kn-mcp view app in a host", forSlice("p8/08"), () => {
 test.describe("P8.21 the View opens once per material change", forSlice("p8/21"), () => {
   const SOURCES = 12;
   let scratch: Scratch | null = null;
+  let installId = "";
+  let saved: Record<string, unknown> = {};
 
   test.beforeAll(async ({ request }) => {
-    await ensureLatest(request, admin);
+    installId = await ensureLatest(request, admin);
+    saved = await settingsOf(request, admin, installId);
+    // Each open is counted by its relays, so none comes through `view_open` (kn-dev spec p8/37).
+    if (sliceBuilt("p8/37")) await setSettings(request, admin, installId, { ...saved, "max-view-open-reads": 0 });
     scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_view_load"), ["title"], false, { canRead: true, canCreate: true });
     const made = await call(request, admin, "POST", `/api/${scratch.name}`, {
       data: { type: scratch.name, attributes: { title: "only" } },
@@ -264,6 +281,7 @@ test.describe("P8.21 the View opens once per material change", forSlice("p8/21")
   });
 
   test.afterAll(async ({ request }) => {
+    await setSettings(request, admin, installId, saved);
     await dropScratch(request, admin, scratch);
   });
 

@@ -3,7 +3,8 @@
 # push passes (kn-dev .claude/docs/ci.md → Before every push): @kn/ui-core's WASM
 # (kn-sdk-web/packages/ui-core/wasm/, built in Docker by build-wasm-linux.sh and verified by
 # ui-core-wasm-proof.mjs) and the MCP view app that inlines it (@kn/mcp-view's built/ and
-# kn-protocol/ui/mcp-view/catalog.json). A build equal to the committed one leaves its files alone,
+# kn-protocol/ui/mcp-view/: catalog.json, and kn-mcp's core-catalog.json and core-requests.json,
+# kn-dev spec p8/37). A build equal to the committed one leaves its files alone,
 # so only a real change shows in `git status`.
 #
 #   kn-ui-core/scripts/write-built.sh          # Docker, Node and pnpm; wasm-bindgen 0.2.130 on PATH

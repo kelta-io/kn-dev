@@ -5,7 +5,7 @@
 // (R21). The JSON-RPC cases are mcp-view-authoring.spec.ts. Kelta Next only.
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { admin, call, isRecord, resourceOf, show, uniqueName } from "../support/api";
+import { admin, call, resourceOf, show, uniqueName } from "../support/api";
 import { callTool, dropScratch, ensureLatest, scratchCollection, type Scratch, type ToolResult } from "../support/mcp";
 import { openView, type HostedView } from "../support/mcp-view-host";
 import { forSlice } from "../support/slices";
@@ -19,15 +19,6 @@ function opened(hosted: HostedView): string[] {
   return hosted.seen
     .filter((message) => message.method === "ui/open-link")
     .map((message) => String((message.params as { url?: unknown } | undefined)?.url));
-}
-
-/** The paths the View read through `view_request`, in order. */
-function relayedPaths(hosted: HostedView): string[] {
-  return hosted.seen
-    .filter((message) => message.method === "tools/call")
-    .map((message) => (isRecord(message.params) ? message.params : {}))
-    .filter((params) => params.name === "view_request")
-    .map((params) => (isRecord(params.arguments) ? String(params.arguments.path) : ""));
 }
 
 function node(id: string, type: string, componentVersion: string, props: Record<string, unknown>, slots: Record<string, unknown> = {}, events: Record<string, unknown> = {}): Record<string, unknown> {
@@ -141,10 +132,10 @@ test.describe("P8.17 record lists and drafts in a host", forSlice("p8/17"), () =
     // No bulk selection and no inline edit.
     await expect(list.getByRole("checkbox")).toHaveCount(0);
     await expect(list.getByRole("row").getByRole("textbox")).toHaveCount(0);
-    // It read no list view, and every read went through the relay.
-    expect(relayedPaths(hosted).length).toBeGreaterThan(0);
-    expect(relayedPaths(hosted).filter((path) => path.includes("list-views"))).toEqual([]);
-    expect(new Set(hosted.proxied)).toEqual(new Set(["view_request"]));
+    // It read no list view, and every read went through kn-mcp.
+    expect(hosted.reads.length).toBeGreaterThan(0);
+    expect(hosted.reads.filter((path) => path.includes("list-views"))).toEqual([]);
+    for (const name of new Set(hosted.proxied)) expect(["view_open", "view_request"]).toContain(name);
     expect(hosted.failures).toEqual([]);
   });
 
@@ -181,7 +172,7 @@ test.describe("P8.17 record lists and drafts in a host", forSlice("p8/17"), () =
     await expect(toasts).toContainText(DRAFT_INERT);
     await expect(toasts.getByTestId("mcp-view-toast-link")).toHaveCount(0);
     // Inert: no flow was read or launched.
-    expect(relayedPaths(hosted).filter((path) => path.includes("flow"))).toEqual([]);
+    expect(hosted.reads.filter((path) => path.includes("flow"))).toEqual([]);
     expect(hosted.failures).toEqual([]);
   });
 

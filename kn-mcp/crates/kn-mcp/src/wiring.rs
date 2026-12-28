@@ -1,6 +1,7 @@
 //! Explicit lifecycle wiring (rule 6): the native module behind kn-service's listener, its
 //! tenant check, the config subscription, the module task and the shutdown step. Serve opens no
 //! database (kn-dev spec p5/14 C20).
+use crate::cache::{CONFIG_NAMES, CatalogCache, Follower, INVALIDATION_FILTERS};
 use crate::config::Config;
 use crate::settings::McpSettings;
 use crate::transport::Mcp;
@@ -12,7 +13,8 @@ use kn_config::{Live, Secret};
 use kn_module::Module;
 use kn_module::installs::{KeyRefresh, KeyRefreshSender, TenantCheck, TenantCheckError};
 use kn_nats::config::{ConfigDelivery, ConfigDispatcher};
-use kn_nats::{BroadcastSettings, Nats};
+use kn_nats::streams::KN_INVAL;
+use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats};
 use kn_service::{
     BackgroundTask, BoxError, HealthCheck, HealthStatus, Routes, ShutdownPhase, ShutdownStep,
     StartupTask, Timings,
@@ -40,6 +42,11 @@ pub const KEYS_CONFIG: &str = "module-signing-keys";
 pub const MODULE_TASK: &str = "mcp module";
 /// The config subscription task.
 pub const CONFIG_TASK: &str = "mcp settings events";
+
+/// The catalog cache's config follower.
+pub const CATALOG_CONFIG_TASK: &str = "mcp catalog config events";
+/// The catalog cache's invalidation follower.
+pub const CATALOG_TASK: &str = "mcp catalog invalidations";
 
 /// The built module and its router, set once by [`MODULE_TASK`].
 #[derive(Clone, Default)]
@@ -199,33 +206,68 @@ pub async fn on_settings(
     Ok(())
 }
 
-/// The config follower: the platform settings and the module-call keys (spec C3, C20).
-pub fn config_task(
-    nats: Nats,
-    settings: McpSettings,
+/// The dispatcher of [`config_task`] (rule 3): the settings, with the catalog cache's bounds, and
+/// the module-call keys change in these handlers.
+fn config_handlers(
+    settings: &McpSettings,
     keys: KeyRefreshSender,
-    loaded: Arc<AtomicBool>,
-) -> BackgroundTask {
+    cache: &CatalogCache,
+) -> ConfigDispatcher {
     let mut dispatcher = ConfigDispatcher::new().on(KEYS_CONFIG, move |_delivery| {
         keys.refresh();
         async { Ok(()) }
     });
     for name in kn_settings::CONFIG_NAMES {
-        let settings = settings.clone();
+        let (settings, cache) = (settings.clone(), cache.clone());
         dispatcher = dispatcher.on(name, move |delivery| {
-            let settings = settings.clone();
-            async move { on_settings(&delivery, &settings).await }
+            let (settings, cache) = (settings.clone(), cache.clone());
+            async move {
+                on_settings(&delivery, &settings).await?;
+                cache.on_limits();
+                Ok(())
+            }
         });
     }
+    dispatcher
+}
+
+/// The dispatcher of [`catalog_config_task`]: what each part of a caller's catalog is read from
+/// (kn-dev spec p8/37 R11).
+fn catalog_handlers(cache: &CatalogCache) -> ConfigDispatcher {
+    CONFIG_NAMES
+        .iter()
+        .fold(ConfigDispatcher::new(), |dispatcher, name| {
+            let cache = cache.clone();
+            dispatcher.on(name, move |delivery| {
+                cache.on_config(&delivery);
+                async { Ok(()) }
+            })
+        })
+}
+
+/// The broadcast followers' timings, from the shared `events.*` settings.
+fn broadcast_settings(settings: &McpSettings) -> Live<BroadcastSettings> {
     let view = settings.settings().clone();
-    let broadcast = Live::from_fn(move || {
+    Live::from_fn(move || {
         let v = view.platform();
         let d = BroadcastSettings::default();
         BroadcastSettings {
             idle_heartbeat: v.millis_or("events.broadcast.idle-heartbeat-ms", d.idle_heartbeat),
             subscribe_retry: v.millis_or("events.subscribe.retry-ms", d.subscribe_retry),
         }
-    });
+    })
+}
+
+/// The config follower: the platform settings and the module-call keys (spec C3, C20).
+pub fn config_task(
+    nats: Nats,
+    settings: McpSettings,
+    keys: KeyRefreshSender,
+    loaded: Arc<AtomicBool>,
+    cache: &CatalogCache,
+) -> BackgroundTask {
+    let dispatcher = config_handlers(&settings, keys, cache);
+    let broadcast = broadcast_settings(&settings);
     let view = settings.settings().clone();
     let backstop = Live::from_fn(move || {
         view.platform()
@@ -254,6 +296,93 @@ pub fn config_task(
             Ok(())
         }
     })
+}
+
+/// Tells the cache a follower stopped, when dropped (kn-dev spec p8/37 R12).
+struct Unheard(CatalogCache, Follower);
+
+impl Drop for Unheard {
+    fn drop(&mut self) {
+        self.0.lost(self.1);
+    }
+}
+
+/// The `KN_CONFIG` follower of the catalog cache (kn-dev spec p8/37 R11, R12), apart from
+/// [`config_task`]: that one's backstop reloads while the connection is down too, and a cache that
+/// took it for a resynchronization would keep parts whose changes it does not hear. Here a
+/// `reloaded` delivery comes only from a subscription that is live again.
+pub fn catalog_config_task(
+    nats: Nats,
+    settings: &McpSettings,
+    cache: CatalogCache,
+) -> BackgroundTask {
+    let dispatcher = catalog_handlers(&cache);
+    let broadcast = broadcast_settings(settings);
+    BackgroundTask::restartable(CATALOG_CONFIG_TASK, move |cancel| {
+        let (nats, dispatcher, broadcast, cache) = (
+            nats.clone(),
+            dispatcher.clone(),
+            broadcast.clone(),
+            cache.clone(),
+        );
+        async move {
+            // Whatever ends this follower, the cache stops with it.
+            let _stopped = Unheard(cache.clone(), Follower::Config);
+            let (lost, discarded) = (cache.clone(), cache.clone());
+            dispatcher
+                .subscribe(&nats, "kn-mcp-catalog-config", broadcast, &cancel)
+                .await?
+                .with_initial_reload()
+                .with_invalidation(Arc::new(move || lost.lost(Follower::Config)))
+                .with_discarded(Arc::new(move || discarded.discarded()))
+                .with_resynchronized(Arc::new(move || cache.synchronized(Follower::Config)))
+                .run(cancel)
+                .await;
+            Ok(())
+        }
+    })
+}
+
+/// The `KN_INVAL` follower of the catalog cache (kn-dev spec p8/37 R11, R12): a user's or an org
+/// node's change drops the entries it touches. The cache holds nothing until both followers run,
+/// so the service is ready without them.
+pub fn catalog_task(nats: Nats, settings: &McpSettings, cache: CatalogCache) -> BackgroundTask {
+    let broadcast = broadcast_settings(settings);
+    BackgroundTask::restartable(CATALOG_TASK, move |cancel| {
+        let (nats, broadcast, cache) = (nats.clone(), broadcast.clone(), cache.clone());
+        async move {
+            let _stopped = Unheard(cache.clone(), Follower::Invalidations);
+            let (lost, discarded) = (cache.clone(), cache.clone());
+            let follower = Broadcast::subscribe(
+                &nats,
+                KN_INVAL,
+                INVALIDATION_FILTERS.map(str::to_owned).to_vec(),
+                "kn-mcp-catalog-inval",
+                broadcast,
+                &cancel,
+            )
+            .await?
+            .with_invalidation(Arc::new(move || lost.lost(Follower::Invalidations)))
+            .with_discarded(Arc::new(move || discarded.discarded()));
+            // The subscription is live and nothing is kept yet: a first reload needs no event.
+            on_invalidation(&cache, &Delivery::Reloaded);
+            follower
+                .run(cancel, move |delivery| {
+                    on_invalidation(&cache, &delivery);
+                    async { Ok::<(), std::convert::Infallible>(()) }
+                })
+                .await;
+            Ok(())
+        }
+    })
+}
+
+/// One `KN_INVAL` delivery: the cache drops what it touches, and a reload resynchronizes it.
+fn on_invalidation(cache: &CatalogCache, delivery: &Delivery) {
+    cache.on_invalidation(delivery);
+    if matches!(delivery, Delivery::Reloaded) {
+        cache.synchronized(Follower::Invalidations);
+    }
 }
 
 /// What [`module_task`] builds the module from.
@@ -411,4 +540,65 @@ pub fn shutdown(nats: Nats) -> ShutdownStep {
                 .await;
         },
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    /// Kn-dev spec p8/37 R11, rule 3: the catalog cache changes only in the NATS followers'
+    /// handlers: no other file calls what drops, synchronizes or bounds it, and the config
+    /// follower's handlers are exactly the names the cache follows.
+    #[tokio::test]
+    async fn the_cache_mutates_only_in_its_handlers() {
+        const HANDLERS: [&str; 7] = [
+            ".on_config(",
+            ".on_invalidation(",
+            ".on_limits(",
+            ".discarded(",
+            ".lost(",
+            ".synchronized(",
+            ".reloading(",
+        ];
+        let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for entry in std::fs::read_dir(sources).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if ["cache.rs", "wiring.rs", "fixture.rs"].contains(&name.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for handler in HANDLERS {
+                assert!(!text.contains(handler), "{name} calls {handler}");
+            }
+        }
+
+        let cache = crate::fixture::cache_of(crate::settings::CacheLimits::default());
+        let handlers = catalog_handlers(&cache);
+        let mut followed: Vec<&str> = handlers.collections().collect();
+        followed.sort_unstable();
+        let mut names = CONFIG_NAMES.to_vec();
+        names.sort_unstable();
+        assert_eq!(followed, names);
+        let kept = crate::fixture::kept(&cache);
+        let tenant = crate::fixture::Tenant::new(crate::fixture::rows());
+        let metrics = crate::metrics::Metrics::global();
+        for name in CONFIG_NAMES {
+            let source = crate::parts::Source::new(
+                &tenant,
+                crate::catalog::tests::bounds(),
+                crate::tree::Reach::ROOT,
+                &metrics,
+            )
+            .with_cache(Some(&kept), None);
+            source.read(crate::parts::Needs::LIST, None).await.unwrap();
+            assert!(cache.bytes() > 0);
+            handlers
+                .deliver(kn_nats::testing::requested_reload_delivery(name, None))
+                .await
+                .unwrap();
+            assert_eq!(cache.bytes(), 0, "{name}");
+        }
+    }
 }

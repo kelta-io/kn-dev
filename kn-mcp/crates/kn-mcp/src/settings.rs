@@ -2,7 +2,8 @@
 //! client: `platform.public-base-url` (the module-call issuer when `KN_MODULE_ISSUER` is unset),
 //! the `service.*`, `events.*` and `telemetry.*` knobs every service follows, and its own
 //! `mcp.max-in-flight` and `mcp.max-in-flight-wait-ms` (kn-dev spec p8/21 C3: a process's bound,
-//! the package's `platform/setting-definitions.json`). Its per-install knobs are module settings
+//! the package's `platform/setting-definitions.json`), and kn-dev spec p8/37 C4's bounds of the
+//! catalog cache and of the view cores. Its per-install knobs are module settings
 //! (C17), read from each call's signed `route.settings`. The registry, and the in-flight bounds
 //! the module's limiter reads, change only in [`McpSettings::apply`], the `ConfigChanged` handler
 //! (rule 3).
@@ -27,6 +28,18 @@ pub const MAX_IN_FLIGHT_WAIT_MS: &str = "mcp.max-in-flight-wait-ms";
 pub const DEFAULT_MAX_IN_FLIGHT: u64 = 32;
 /// `mcp.max-in-flight-wait-ms`'s default.
 pub const DEFAULT_MAX_IN_FLIGHT_WAIT_MS: u64 = 2_000;
+/// `mcp.catalog-cache-max-bytes` (kn-dev spec p8/37 R14, C4).
+pub const CATALOG_CACHE_MAX_BYTES: &str = "mcp.catalog-cache-max-bytes";
+/// `mcp.catalog-cache-max-age-seconds` (kn-dev spec p8/37 R14, C4).
+pub const CATALOG_CACHE_MAX_AGE_SECONDS: &str = "mcp.catalog-cache-max-age-seconds";
+/// `mcp.max-view-cores` (kn-dev spec p8/37 R17a, C4).
+pub const MAX_VIEW_CORES: &str = "mcp.max-view-cores";
+/// `mcp.catalog-cache-max-bytes`'s default.
+pub const DEFAULT_CATALOG_CACHE_MAX_BYTES: u64 = 67_108_864;
+/// `mcp.catalog-cache-max-age-seconds`'s default.
+pub const DEFAULT_CATALOG_CACHE_MAX_AGE_SECONDS: u64 = 60;
+/// `mcp.max-view-cores`'s default.
+pub const DEFAULT_MAX_VIEW_CORES: u64 = 2;
 /// The owner of kn-mcp's definitions in core's registry.
 pub const OWNER: &str = "module:kn-mcp";
 
@@ -107,22 +120,73 @@ impl Values {
     /// and `mcp.max-in-flight-wait-ms` (0–10000), each its default when unset or out of range. The
     /// per-caller bound is the install's, from each call ([`crate::transport::Settings`]).
     pub fn in_flight_limits(&self) -> InFlightLimits {
-        let bounded = |key: &str, low: u64, high: u64, default: u64| {
-            self.view
-                .get::<u64>(key)
-                .ok()
-                .filter(|value| (low..=high).contains(value))
-                .unwrap_or(default)
-        };
         in_flight_limits(
-            bounded(MAX_IN_FLIGHT, 1, 1_024, DEFAULT_MAX_IN_FLIGHT),
-            bounded(
+            self.bounded(MAX_IN_FLIGHT, 1, 1_024, DEFAULT_MAX_IN_FLIGHT),
+            self.bounded(
                 MAX_IN_FLIGHT_WAIT_MS,
                 0,
                 10_000,
                 DEFAULT_MAX_IN_FLIGHT_WAIT_MS,
             ),
         )
+    }
+
+    /// The catalog cache's bounds (kn-dev spec p8/37 R14, C4), each its default when unset or out
+    /// of range.
+    pub fn cache_limits(&self) -> CacheLimits {
+        CacheLimits {
+            max_bytes: usize::try_from(self.bounded(
+                CATALOG_CACHE_MAX_BYTES,
+                0,
+                268_435_456,
+                DEFAULT_CATALOG_CACHE_MAX_BYTES,
+            ))
+            .unwrap_or(usize::MAX),
+            max_age: Duration::from_secs(self.bounded(
+                CATALOG_CACHE_MAX_AGE_SECONDS,
+                0,
+                3_600,
+                DEFAULT_CATALOG_CACHE_MAX_AGE_SECONDS,
+            )),
+        }
+    }
+
+    /// `mcp.max-view-cores` (kn-dev spec p8/37 R17a, C4): 1–16.
+    pub fn max_view_cores(&self) -> usize {
+        usize::try_from(self.bounded(MAX_VIEW_CORES, 1, 16, DEFAULT_MAX_VIEW_CORES)).unwrap_or(1)
+    }
+
+    fn bounded(&self, key: &str, low: u64, high: u64, default: u64) -> u64 {
+        self.view
+            .get::<u64>(key)
+            .ok()
+            .filter(|value| (low..=high).contains(value))
+            .unwrap_or(default)
+    }
+}
+
+/// The bounds of the catalog cache (kn-dev spec p8/37 R14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheLimits {
+    /// `mcp.catalog-cache-max-bytes`; 0 turns the cache off.
+    pub max_bytes: usize,
+    /// `mcp.catalog-cache-max-age-seconds`; 0 turns the cache off.
+    pub max_age: Duration,
+}
+
+impl Default for CacheLimits {
+    fn default() -> Self {
+        Self {
+            max_bytes: 67_108_864,
+            max_age: Duration::from_secs(DEFAULT_CATALOG_CACHE_MAX_AGE_SECONDS),
+        }
+    }
+}
+
+impl CacheLimits {
+    /// Whether nothing is kept: either bound is 0.
+    pub fn is_off(self) -> bool {
+        self.max_bytes == 0 || self.max_age.is_zero()
     }
 }
 
@@ -146,6 +210,8 @@ pub struct McpSettings {
     settings: Settings,
     limits: Arc<tokio::sync::watch::Sender<InFlightLimits>>,
     in_flight: InFlight,
+    cache: Arc<tokio::sync::watch::Sender<CacheLimits>>,
+    view_cores: Arc<tokio::sync::watch::Sender<usize>>,
 }
 
 impl McpSettings {
@@ -157,7 +223,21 @@ impl McpSettings {
             settings,
             limits: Arc::new(limits),
             in_flight: InFlight::new(receiver),
+            cache: Arc::new(tokio::sync::watch::Sender::new(CacheLimits::default())),
+            view_cores: Arc::new(tokio::sync::watch::Sender::new(2)),
         }
+    }
+
+    /// The catalog cache's bounds, live (kn-dev spec p8/37 C4): they change only in
+    /// [`McpSettings::apply`].
+    pub fn cache_limits(&self) -> tokio::sync::watch::Receiver<CacheLimits> {
+        self.cache.subscribe()
+    }
+
+    /// `mcp.max-view-cores`, live (kn-dev spec p8/37 C4): it changes only in
+    /// [`McpSettings::apply`].
+    pub fn view_cores(&self) -> tokio::sync::watch::Receiver<usize> {
+        self.view_cores.subscribe()
     }
 
     /// The module's in-flight limiter (kn-dev spec p8/21 R7, R11), whose bounds follow
@@ -184,14 +264,21 @@ impl McpSettings {
     /// The layers could not be reloaded; the delivery is retried.
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), SettingsError> {
         self.settings.apply(delivery).await?;
-        let limits = self.platform().in_flight_limits();
-        self.limits.send_if_modified(|current| {
-            let changed = *current != limits;
-            *current = limits;
-            changed
-        });
+        let values = self.platform();
+        set(&self.limits, values.in_flight_limits());
+        set(&self.cache, values.cache_limits());
+        set(&self.view_cores, values.max_view_cores());
         Ok(())
     }
+}
+
+/// Writes `value` into `watched` when it differs.
+fn set<T: PartialEq>(watched: &tokio::sync::watch::Sender<T>, value: T) {
+    watched.send_if_modified(|current| {
+        let changed = *current != value;
+        *current = value;
+        changed
+    });
 }
 
 #[cfg(test)]
@@ -263,7 +350,16 @@ mod tests {
     #[test]
     fn the_package_defines_the_process_bounds() {
         let keys: Vec<String> = definitions().into_iter().map(|d| d.key).collect();
-        assert_eq!(keys, [MAX_IN_FLIGHT, MAX_IN_FLIGHT_WAIT_MS]);
+        assert_eq!(
+            keys,
+            [
+                MAX_IN_FLIGHT,
+                MAX_IN_FLIGHT_WAIT_MS,
+                CATALOG_CACHE_MAX_BYTES,
+                CATALOG_CACHE_MAX_AGE_SECONDS,
+                MAX_VIEW_CORES
+            ]
+        );
         let values = Values {
             view: View::new(Arc::new(fallback_registry()), None),
         };
@@ -304,5 +400,63 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(limiter.limits(), default_in_flight_limits());
+    }
+
+    /// Kn-dev spec p8/37 C4: the package's three definitions, their ranges and defaults, as the
+    /// code reads them.
+    #[test]
+    fn fast_path_settings_and_defaults() {
+        let definitions = definitions();
+        let of = |key: &str| {
+            let d = definitions.iter().find(|d| d.key == key).unwrap();
+            assert_eq!(d.allowed_scopes, [Scope::Platform]);
+            (
+                d.schema["minimum"].as_u64().unwrap(),
+                d.schema["maximum"].as_u64().unwrap(),
+                d.default.as_u64().unwrap(),
+            )
+        };
+        assert_eq!(
+            of(CATALOG_CACHE_MAX_BYTES),
+            (0, 268_435_456, DEFAULT_CATALOG_CACHE_MAX_BYTES)
+        );
+        assert_eq!(
+            of(CATALOG_CACHE_MAX_AGE_SECONDS),
+            (0, 3_600, DEFAULT_CATALOG_CACHE_MAX_AGE_SECONDS)
+        );
+        assert_eq!(of(MAX_VIEW_CORES), (1, 16, DEFAULT_MAX_VIEW_CORES));
+        let values = Values {
+            view: View::new(Arc::new(fallback_registry()), None),
+        };
+        assert_eq!(values.cache_limits(), CacheLimits::default());
+        assert_eq!(values.max_view_cores(), 2);
+    }
+
+    /// Kn-dev spec p8/37 C4, rule 3: the cache's and the view cores' bounds move only when the
+    /// `ConfigChanged` delivery applies the change.
+    #[tokio::test]
+    async fn cache_settings_change_only_in_apply() {
+        let mut base = layers(&[]);
+        base.definitions.extend(definitions());
+        let source = Arc::new(StaticLayers::new(base));
+        let settings = McpSettings::new(Settings::new(source.clone(), fallback_registry()));
+        settings.settings().load().await.unwrap();
+        let (cache, cores) = (settings.cache_limits(), settings.view_cores());
+        let mut changed = layers(&[
+            (CATALOG_CACHE_MAX_BYTES, Value::from(1_000)),
+            (CATALOG_CACHE_MAX_AGE_SECONDS, Value::from(0)),
+            (MAX_VIEW_CORES, Value::from(5)),
+        ]);
+        changed.definitions.extend(definitions());
+        source.set_platform(changed);
+        assert_eq!(*cache.borrow(), CacheLimits::default());
+        assert_eq!(*cores.borrow(), 2);
+        settings
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
+        assert_eq!(cache.borrow().max_bytes, 1_000);
+        assert!(cache.borrow().is_off());
+        assert_eq!(*cores.borrow(), 5);
     }
 }

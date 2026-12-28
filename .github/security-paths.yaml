@@ -807,6 +807,9 @@ paths:
   - path: /kn-ui-core/crates/kn-ui-core/src/read_only.rs
     spec: p8/10
     reason: "the read-only session: the guard the MCP view app's no-write rests on, so a View never sends anything but a GET (kn-dev spec p8/10 R14, R23)."
+  - path: /kn-core/crates/core-views/src/pattern.rs
+    spec: p8/37
+    reason: "the bounds on the patterns a view's author writes: kn-mcp compiles them in its own process, in the check and in the core, for any caller's view_open (kn-dev spec p8/37 R17b)."
   - path: /kn-sdk-web/packages/ui-core/src/host/
     spec: p2/46
     reason: "the web driver's effect execution: which effects reach the host's HTTP client and openExternal (R60)"
@@ -822,6 +825,12 @@ paths:
   - path: /kn-sdk-rust/crates/kn-nats/src/envelope.rs
     spec: p9/06
     reason: "the envelope's orgNodeId (R36)"
+  - path: /kn-sdk-rust/crates/kn-nats/src/broadcast.rs
+    spec: p8/37
+    reason: "the follower's tenant check and the discarded-event hook: kn-mcp drops callers' kept catalogs on what these followers deliver or throw away (kn-dev spec p8/37 R11, R11a)."
+  - path: /kn-sdk-rust/crates/kn-nats/src/config.rs
+    spec: p8/37
+    reason: "the ConfigChanged follower's checks, reload and discarded-event hook: kn-mcp drops callers' kept catalogs on them (kn-dev spec p8/37 R11, R11a, R12)."
   - path: /kn-sdk-rust/crates/kn-nats/src/consumer.rs
     spec: p9/06
     reason: "the consumer verdict that refuses a node header differing from the envelope (R37)"

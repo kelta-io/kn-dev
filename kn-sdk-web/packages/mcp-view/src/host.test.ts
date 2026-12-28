@@ -11,6 +11,7 @@ import { type Bridge, BridgeError } from './bridge.ts';
 import {
   createViewHost,
   guardBridge,
+  openReads,
   RelayGate,
   relayFetch,
   VIEW_NOTIFICATIONS,
@@ -361,7 +362,9 @@ describe('the View host', () => {
     for (const message of host.sent) {
       const allowed = message.kind === 'request' ? VIEW_REQUESTS : VIEW_NOTIFICATIONS;
       expect(allowed).toContain(message.method);
-      if (message.method === 'tools/call') expect((message.params as { name: string }).name).toBe('view_request');
+      if (message.method === 'tools/call') {
+        expect(['view_request', 'view_open']).toContain((message.params as { name: string }).name);
+      }
     }
   });
 
@@ -701,6 +704,21 @@ describe('the View host', () => {
   });
 });
 
+const OPENING = {
+  definition: {},
+  params: {},
+  routes: [],
+  origin: 'agent',
+  context: { now: '2026-12-27T10:00:00Z', timeZone: 'UTC', locale: 'en-US', sizeClass: 'regular', weekStart: 1 },
+};
+const answerOf = (path: string, query: [string, string][] = []) => ({
+  path,
+  query,
+  status: 200,
+  headers: { ETag: '"1"' },
+  body: { data: [path] },
+});
+
 /** Kn-dev spec p8/21 R3–R5, R9: the View's one relay gate. */
 describe('RelayGate', () => {
   /** A bridge whose `view_request`s wait until the test answers them, in order. */
@@ -854,6 +872,126 @@ describe('RelayGate', () => {
     time.advance(1_000);
     await tick();
     expect(sent()).toBe(before + 1);
+  });
+
+  /** Kn-dev spec p8/37 R19a. */
+  it('a primed answer is used once', async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    let arrive: () => void = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    gate.prime(
+      arrived.then(() =>
+        openReads(
+          recording(() => Promise.resolve({ structuredContent: { contractVersion: 1, answers, complete: true } }))
+            .bridge,
+          OPENING,
+          1_500,
+        ),
+      ),
+    );
+    const answers = [answerOf('/api/a', [['x', '1']]), answerOf('/api/left')];
+    const first = gate.relay(http('GET', '/api/a', [['x', '1']]), signal());
+    await tick();
+    expect(calls, 'the first reads wait').toHaveLength(0);
+    expect(gate.opening).toBe(true);
+    arrive();
+    await expect(first).resolves.toEqual({ status: 200, headers: { ETag: '"1"' }, body: { data: ['/api/a'] } });
+    // The same read again, and one the open did not use, go through view_request.
+    await tick();
+    await tick();
+    expect(gate.opening).toBe(false);
+    void gate.relay(http('GET', '/api/a', [['x', '1']]), signal());
+    void gate.relay(http('GET', '/api/left'), signal());
+    expect(calls.map((c) => c.path)).toEqual(['/api/a', '/api/left']);
+  });
+
+  it('an unmatched read is relayed', async () => {
+    const { bridge, calls } = held();
+    const gate = new RelayGate(bridge);
+    gate.prime(
+      Promise.resolve(
+        new Map([
+          [
+            JSON.stringify([
+              '/api/a',
+              [
+                ['x', '1'],
+                ['y', '2'],
+              ],
+            ]),
+            { status: 200 },
+          ],
+        ]),
+      ) as never,
+    );
+    void gate.relay(
+      http('GET', '/api/a', [
+        ['y', '2'],
+        ['x', '1'],
+      ]),
+      signal(),
+    );
+    void gate.relay(http('GET', '/api/b'), signal());
+    await tick();
+    expect(calls.map((c) => c.path)).toEqual(['/api/a', '/api/b']);
+    // It is still the first open: an equal read takes the answer.
+    await expect(
+      gate.relay(
+        http('GET', '/api/a', [
+          ['x', '1'],
+          ['y', '2'],
+        ]),
+        signal(),
+      ),
+    ).resolves.toEqual({
+      status: 200,
+    });
+  });
+
+  /** Kn-dev spec p8/37 R19b. */
+  it('an unknown, failed or late view_open falls back to relays', async () => {
+    const never = new Promise<unknown>(() => {});
+    const given: [string, () => Promise<unknown>][] = [
+      ['unknown', () => Promise.reject(new BridgeError(-32602, 'Unknown tool'))],
+      [
+        'refused',
+        () =>
+          Promise.resolve({ isError: true, structuredContent: { contractVersion: 1, answers: [answerOf('/api/a')] } }),
+      ],
+      ['not a result', () => Promise.resolve(null)],
+      [
+        'another version',
+        () => Promise.resolve({ structuredContent: { contractVersion: 2, answers: [answerOf('/api/a')] } }),
+      ],
+      ['late', () => never],
+    ];
+    for (const [name, answer] of given) {
+      const time = clock();
+      const frame = ui();
+      const { bridge, calls } = held();
+      const gate = new RelayGate(bridge);
+      gate.prime(openReads(recording(answer).bridge, OPENING, 1_500, time));
+      const read = createViewHost(bridge, frame, undefined, gate).http(http('GET', '/api/a'), signal());
+      await tick();
+      if (name === 'late') {
+        time.advance(2_499);
+        await tick();
+        expect(calls, 'waits view-open-wait-ms and 1 s').toHaveLength(0);
+        time.advance(1);
+        await tick();
+      }
+      expect(
+        calls.map((c) => c.path),
+        name,
+      ).toEqual(['/api/a']);
+      calls[0]?.answer(ok());
+      await expect(read).resolves.toMatchObject({ status: 200 });
+      expect(frame.toast, name).not.toHaveBeenCalled();
+      expect(frame.signedOut, name).not.toHaveBeenCalled();
+    }
   });
 
   it('no limits means 4', async () => {

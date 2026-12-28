@@ -102,6 +102,10 @@ export interface HostedView {
   readonly seen: Seen[];
   /** The tool names the host proxied to kn-mcp, in order. */
   readonly proxied: string[];
+  /** The arguments of each proxied call, beside `proxied`. */
+  readonly calls: { readonly name: string; readonly args: unknown }[];
+  /** The path of every platform read the View got: each `view_request`'s, and each answer's in a `view_open`. */
+  readonly reads: string[];
   /** The tool names the host refused, in order. */
   readonly refused: string[];
   /** Errors the proxy hit (a kn-mcp answer it could not read); a case expects none. */
@@ -225,6 +229,8 @@ export async function openView(page: Page, request: APIRequestContext, client: C
   };
   const seen: Seen[] = [];
   const proxied: string[] = [];
+  const calls: { name: string; args: unknown }[] = [];
+  const reads: string[] = [];
   const refused: string[] = [];
   const failures: string[] = [];
 
@@ -276,6 +282,8 @@ export async function openView(page: Page, request: APIRequestContext, client: C
           return reply({ error: { code: -32601, message: `tool ${name} is not visible to apps` } });
         }
         proxied.push(name);
+        calls.push({ name, args: params.arguments });
+        if (name === 'view_request' && isRecord(params.arguments)) reads.push(String(params.arguments.path));
         try {
           const sent = await send(request, client, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }));
           if (sent.status !== 200 || sent.message === null) {
@@ -283,6 +291,7 @@ export async function openView(page: Page, request: APIRequestContext, client: C
             return reply({ error: { code: -32603, message: `kn-mcp answered ${sent.status}` } });
           }
           const { result, error } = sent.message;
+          if (name === 'view_open') reads.push(...answeredPaths(result));
           return reply(error === undefined ? { result } : { error });
         } catch (error) {
           failures.push(`tools/call ${name}: ${String(error)}`);
@@ -319,6 +328,8 @@ export async function openView(page: Page, request: APIRequestContext, client: C
     view: page.frameLocator('#view'),
     seen,
     proxied,
+    calls,
+    reads,
     refused,
     failures,
     viewRequest: (method, params) =>
@@ -349,4 +360,10 @@ async function viewFrame(page: Page): Promise<Frame> {
     if (Date.now() > deadline) throw new Error(`the View's frame (${VIEW_URL}) did not load`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+/** The paths a `view_open` result answers. */
+function answeredPaths(result: unknown): string[] {
+  const content = isRecord(result) && isRecord(result.structuredContent) ? result.structuredContent : {};
+  return Array.isArray(content.answers) ? content.answers.filter(isRecord).map((answer) => String(answer.path)) : [];
 }

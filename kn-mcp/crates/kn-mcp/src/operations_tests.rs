@@ -957,11 +957,18 @@ async fn binary_is_a_blob_with_the_answers_content_type() {
 #[tokio::test]
 async fn blob_uri_reads_32002() {
     let fake = Fake::new(Vec::new());
+    let metrics = Metrics::global();
+    let source = crate::parts::Source::new(
+        &fake,
+        crate::catalog::tests::bounds(),
+        crate::tree::Reach::ROOT,
+        &metrics,
+    );
     let read = crate::resources::read(
         &format!("kn://operations/getAttachmentContent/{UUID}"),
         &fake,
-        crate::catalog::Limits::default(),
-        &Metrics::global(),
+        &source,
+        &metrics,
     )
     .await;
     assert_eq!(read, Err(crate::resources::ReadError::NotFound));
