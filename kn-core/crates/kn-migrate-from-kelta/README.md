@@ -14,6 +14,35 @@ An inspection reports aggregate table census counts and classifications after va
 
 The machine-readable report contract is `contracts/report.schema.json`. Exit zero with `status: ready` means the source inspection passed. It always has `migrationReady: false`, since this increment cannot produce a migration acceptance pass. `plan` identifies required mappings, validates aggregate identity input compatibility and checks the approved KN target catalog, all pinned core/identity/files/notify SQLx migration histories and selected slug collision. Every plan remains blocked until mappers are implemented. `import` and `activate` return `STAGE_NOT_IMPLEMENTED` without connecting to a database. `export` and `verify` also refuse normal migration operation. The explicitly synthetic diagnostic artifact mode below only tests private export and integrity verification foundations.
 
+## Data-only import into a configured tenant (P7.03)
+
+Built with `--features configured-target`, and only with `--synthetic`: importing a real source stays refused. The target is a tenant whose configuration and modules were applied through the API and which an operator then suspended ([P7.03](../../../specs/p7/03-data-only-import.md)).
+
+```sh
+kn-migrate-from-kelta export --synthetic --source-tag <tag> --tenant <old slug> --mapping mapping.json --artifact run.knm --artifact-key-file key
+kn-migrate-from-kelta plan   ... --target-tenant <new slug>
+kn-migrate-from-kelta import ... --target-tenant <new slug> --approval <dataImport.approval of the plan report>
+kn-migrate-from-kelta verify ... --target-tenant <new slug>
+```
+
+- `export` reads the mapping, because only the tables it imports leave the source. Every other command takes the same mapping file.
+- `plan` writes nothing. Its report lists each table's disposition and counts, the target fields left empty, and the profile each user gets: read it before you approve it.
+- `import` writes in batches of 250 rows. Run the same command again after a crash; it goes on from its checkpoint.
+- `verify` reads the target back and waits for the search index. Only then does the API allow `SUSPENDED` to `ACTIVE` (`409 IMPORT_IN_PROGRESS` before).
+- `abandon` ends a run for good: the tenant can then only be decommissioned.
+
+The mapping file's contract is `contracts/data-mapping.schema.json`. The file names a tenant's collections, so it never belongs in this repository. `KN_MIGRATION_TARGET_DSN` is the application role's connection, as for the rehearsals.
+
+| Code | What to do |
+|---|---|
+| `UNMAPPED_SOURCE`, `UNMAPPED_COLUMN`, `REQUIRED_FIELD_UNMAPPED`, `PROFILE_UNBOUND` | Complete the mapping, then export again. |
+| `REFERENCE_NOT_IMPORTED`, `ENUM_VALUE_UNLISTED`, `VALUE_NOT_EXACT` | Correct the mapping or the source; `rows` and `firstRow` say how many and where. |
+| `BIND_NO_MATCH`, `BIND_NOT_UNIQUE`, `EXISTING_USER` | The target lacks the row to bind to, or already has the user. |
+| `ACCESS_TOKEN_EXISTS` | Another tenant of this platform holds one of the source's access tokens, from an earlier import: abandon that run. |
+| `TARGET_NOT_SUSPENDED`, `TARGET_NOT_QUIET`, `TARGET_NOT_EMPTY` | Suspend the tenant, let its work finish, or start on a new tenant. |
+| `TARGET_CHANGED`, `PLAN_CHANGED`, `MAPPING_CHANGED` | Restore the planned configuration or file, or start on a new tenant. |
+| `TARGET_DIFFERS`, `SOURCE_COUNT_DIFFERS` | `verify` failed. Do not reactivate; abandon the run. |
+
 ## Remaining converter work
 
 - Operator deployment and actual source descriptor verification against a fresh approved restore.
@@ -41,8 +70,8 @@ The emitted partial artifact is still a blocked migration report: export emits `
 
 The synthetic verifier also returns `identityProjection` with aggregate counts of projected profiles, users, password credentials, password histories, password policy, PATs and explicitly skipped malformed revoked/expired PATs. Its typed projection uses the same artifact identities and preserved authentication timestamps, while unsupported identity data returns a sanitized blocker. The report is source mapping evidence. The separate synthetic target rehearsal tests supported insertion and readback; general package authorization, login and bearer acceptance are still required. See [mapping coverage](mapping-coverage.md).
 
-The synthetic-only v4 artifact extends the private dataset census with source authorization rows. The test target identity stage admits custom profiles and explicit held API_ACCESS only; unsupported grants/rules/groups and seeded profile adoption block. A separate target identity-module migration history commitment, transaction and receipt are required. See [mapping coverage](mapping-coverage.md) and the acceptance harness documentation. Actual target activation and real import remain closed.
+The synthetic-only v5 artifact extends the private dataset census with source authorization rows. The test target identity stage admits custom profiles and explicit held API_ACCESS only; unsupported grants/rules/groups and seeded profile adoption block. A separate target identity-module migration history commitment, transaction and receipt are required. See [mapping coverage](mapping-coverage.md) and the acceptance harness documentation. Actual target activation and real import remain closed.
 
-The synthetic v4 artifact authenticates the physical dataset-to-source-collection correspondence, including empty collections. Previously generated v3 and earlier synthetic artifacts require a new fixture export before target rehearsal.
+The synthetic v5 artifact authenticates the physical dataset-to-source-collection correspondence, including empty collections. Previously generated v4 and earlier synthetic artifacts require a new fixture export before target rehearsal.
 
-The v4 artifact authenticates an explicit or implicit-default V227 password policy. The test-only target identity stage maps nine tenant guard settings through the normal metadata validator, commits the projection with its private provenance and stable identities, and verifies the actual effective values and inherited history-refusal limit. Unsupported source MFA or policy values remain blockers. No actual activation or real import follows the synthetic verification.
+The v5 artifact authenticates an explicit or implicit-default V227 password policy. The test-only target identity stage maps nine tenant guard settings through the normal metadata validator, commits the projection with its private provenance and stable identities, and verifies the actual effective values and inherited history-refusal limit. Unsupported source MFA or policy values remain blockers. No actual activation or real import follows the synthetic verification.

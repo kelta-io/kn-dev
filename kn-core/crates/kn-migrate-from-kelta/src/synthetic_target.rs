@@ -89,7 +89,7 @@ fn unsupported() -> Blocker {
     Blocker::new(PROJECTION)
 }
 
-fn identity_digest(dataset: &str, legacy_id: &str) -> [u8; 32] {
+pub(crate) fn identity_digest(dataset: &str, legacy_id: &str) -> [u8; 32] {
     let mut digest = Sha256::new();
     for part in [dataset.as_bytes(), legacy_id.as_bytes()] {
         digest.update((part.len() as u64).to_be_bytes());

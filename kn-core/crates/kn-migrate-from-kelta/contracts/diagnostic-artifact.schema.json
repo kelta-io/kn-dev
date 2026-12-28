@@ -11,7 +11,7 @@
           "type": "object", "additionalProperties": false,
           "required": ["kind", "runId", "sourceTag", "sourceCommit", "sourceHistoryDigest", "sourceSchemaDigest", "snapshot", "snapshotTime", "targetPlatformCommit", "targetDistributionSha256", "tenantSlug", "tenantId", "expectedCounts", "physicalCollections"],
           "properties": {
-            "kind": {"const": "synthetic-partial-v4"},
+            "kind": {"const": "synthetic-partial-v5"},
             "runId": {"type": "string", "format": "uuid"},
             "sourceTag": {"const": "migration-source/v227-8c7ea76"},
             "sourceCommit": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
@@ -23,8 +23,33 @@
             "targetDistributionSha256": {"$ref": "#/$defs/sha256"},
             "tenantSlug": {"type": "string", "minLength": 1},
             "tenantId": {"type": "string", "minLength": 1},
-            "expectedCounts": {"$ref": "#/$defs/counts"},
-            "physicalCollections": {"type": "object", "propertyNames": {"pattern": "^physical\\.collection-[1-9][0-9]*$"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 36}}
+            "expectedCounts": {"$ref": "#/$defs/anyCounts"},
+            "physicalCollections": {"type": "object", "propertyNames": {"pattern": "^physical\\.collection-[1-9][0-9]*$"}, "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 36}},
+            "configured": {
+              "description": "Only in the artifact of a data-only import: the mapping it was made for and the census of every source table.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mappingDigest", "tables"],
+              "properties": {
+                "mappingDigest": {"$ref": "#/$defs/sha256"},
+                "tables": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["key", "label", "rows", "protectedRows", "exported", "columns"],
+                    "properties": {
+                      "key": {"type": "string", "pattern": "^(collection:|public\\.).+$"},
+                      "label": {"type": "string"},
+                      "rows": {"type": "integer", "minimum": 0},
+                      "protectedRows": {"type": "integer", "minimum": 0},
+                      "exported": {"type": "boolean"},
+                      "columns": {"type": "object", "additionalProperties": {"type": "string"}}
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -53,8 +78,8 @@
           "type": "object", "additionalProperties": false,
           "required": ["rowCount", "datasetCounts", "payloadSha256", "datasetSha256"],
           "properties": {
-            "rowCount": {"type": "integer", "minimum": 0, "maximum": 10000},
-            "datasetCounts": {"$ref": "#/$defs/counts"},
+            "rowCount": {"type": "integer", "minimum": 0},
+            "datasetCounts": {"$ref": "#/$defs/anyCounts"},
             "payloadSha256": {"$ref": "#/$defs/sha256"},
             "datasetSha256": {"type": "object", "additionalProperties": {"$ref": "#/$defs/sha256"}}
           }
@@ -65,6 +90,14 @@
   "$defs": {
     "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "count": {"type": "integer", "minimum": 0, "maximum": 10000},
+    "anyCounts": {"anyOf": [{"$ref": "#/$defs/counts"}, {"$ref": "#/$defs/importCounts"}]},
+    "importCounts": {
+      "description": "A data-only import (spec p7/03): the identity tables and the tables it imports, with no row limit.",
+      "type": "object",
+      "required": ["public.tenant", "public.profile", "public.platform_user", "public.user_credential", "public.password_history", "public.user_api_token"],
+      "propertyNames": {"pattern": "^(public\\.[a-z0-9_]+|physical\\.collection-[1-9][0-9]*)$"},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
     "counts": {
       "type": "object",
       "additionalProperties": false,

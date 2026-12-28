@@ -56,29 +56,42 @@ pub(crate) struct DatabaseIdentity {
     database_oid: String,
 }
 
-#[cfg(unix)]
+/// A descriptor or key file: 64 KiB at most.
 pub(crate) fn protected_file(path: &Path, code: &'static str) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
+    protected_file_within(path, 65536, code)
+}
+
+#[cfg(unix)]
+pub(crate) fn protected_file_within(
+    path: &Path,
+    limit: u64,
+    code: &'static str,
+) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
     use std::os::unix::fs::MetadataExt;
     let file = File::open(path).map_err(|_| Blocker::new(code))?;
     let metadata = file.metadata().map_err(|_| Blocker::new(code))?;
     // Kubernetes Secret volumes may grant read access to the designated runtime group. Refuse
     // group writes, other-user access, non-files and unbounded input. Check the opened file,
     // so an atomic secret-volume symlink update cannot substitute a different checked file.
-    if !metadata.is_file() || metadata.mode() & 0o027 != 0 || metadata.len() > 65536 {
+    if !metadata.is_file() || metadata.mode() & 0o027 != 0 || metadata.len() > limit {
         return Err(Blocker::new(code));
     }
     let mut bytes = Zeroizing::new(Vec::new());
-    file.take(65537)
+    file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Blocker::new(code))?;
-    if bytes.len() > 65536 {
+    if bytes.len() as u64 > limit {
         return Err(Blocker::new(code));
     }
     Ok(Secret::new(bytes))
 }
 
 #[cfg(not(unix))]
-pub(crate) fn protected_file(_path: &Path, code: &'static str) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
+pub(crate) fn protected_file_within(
+    _path: &Path,
+    _limit: u64,
+    code: &'static str,
+) -> Result<Secret<Zeroizing<Vec<u8>>>, Blocker> {
     // Protected descriptors need a verified permission model. The synthetic fixture remains
     // usable on non-Unix systems.
     Err(Blocker::new(code))
@@ -315,6 +328,26 @@ pub(crate) async fn target_preflight(
         return Err(Blocker::new("TARGET_TENANT_EXISTS"));
     }
     Ok(())
+}
+
+/// The synthetic configured target (kn-dev spec p7/03): a loopback database whose name marks it
+/// as a migration fixture. No descriptor of a real target is accepted.
+#[cfg(feature = "configured-target")]
+pub(crate) fn configured_target() -> Result<kn_config::Database, Blocker> {
+    let refused = || Blocker::new("TARGET_INVALID");
+    let dsn = Secret::new(std::env::var("KN_MIGRATION_TARGET_DSN").map_err(|_| refused())?);
+    let options = PgConnectOptions::from_str(dsn.expose()).map_err(|_| refused())?;
+    if !matches!(options.get_host(), "127.0.0.1" | "::1" | "localhost")
+        || options.get_socket().is_some()
+        || !options
+            .get_database()
+            .is_some_and(|name| name.starts_with("kn_migration_target"))
+    {
+        return Err(refused());
+    }
+    kn_config::DatabaseBootstrap::from_vars([("DATABASE_URL", dsn.expose().as_str())])
+        .map(|bootstrap| bootstrap.database)
+        .map_err(|_| refused())
 }
 
 impl SourceConnection {

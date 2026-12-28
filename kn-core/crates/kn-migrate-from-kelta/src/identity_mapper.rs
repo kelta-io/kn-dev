@@ -27,6 +27,9 @@ type ProtectedDigest = Secret<Zeroizing<[u8; 32]>>;
 pub(crate) struct Projection {
     tenant: Option<Uuid>,
     policy: crate::password_policy_mapper::Projection,
+    /// For a configured target (kn-dev spec p7/03 R15): the target profile of each source
+    /// profile the mapping binds, by name. The target keeps its own profiles and password policy.
+    bindings: Option<BTreeMap<String, Uuid>>,
     profiles: BTreeMap<String, RawRow>,
     grants: Vec<RawRow>,
     unsupported_authorization: bool,
@@ -130,7 +133,9 @@ struct Pat {
 #[allow(dead_code)]
 pub(crate) struct IdentityPlan {
     tenant: Uuid,
-    policy: crate::password_policy_mapper::Policy,
+    policy: Option<crate::password_policy_mapper::Policy>,
+    bound: BTreeSet<Uuid>,
+    pub(crate) profile_use: Vec<ProfileUse>,
     profiles: Vec<Profile>,
     grants: Vec<Grant>,
     receipts: BTreeMap<Uuid, [u8; 32]>,
@@ -140,6 +145,16 @@ pub(crate) struct IdentityPlan {
     pats: Vec<Pat>,
     // Receipt identities for malformed, already revoked/expired PATs explicitly skipped by R12.
     skipped_invalid_pats: Vec<Uuid>,
+}
+
+/// How many users a source profile gives to a target profile, for approval (kn-dev spec p7/03
+/// R16). The source profile is named by a digest.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProfileUse {
+    source_profile: String,
+    target_profile: Option<Uuid>,
+    users: u64,
 }
 
 /// A sanitized count of rows successfully projected, not evidence of target authentication or
@@ -169,9 +184,15 @@ impl IdentityPlan {
             users: self.users.len(),
             password_credentials: self.credentials.len(),
             password_histories: self.histories.len(),
-            password_policy_rows: self.policy.rows(),
+            password_policy_rows: self
+                .policy
+                .as_ref()
+                .map_or(0, crate::password_policy_mapper::Policy::rows),
             password_policy_settings: 9,
-            password_policy_min_length_strengthened: self.policy.strengthened(),
+            password_policy_min_length_strengthened: self
+                .policy
+                .as_ref()
+                .is_some_and(crate::password_policy_mapper::Policy::strengthened),
             personal_access_tokens: self.pats.len(),
             skipped_invalid_personal_access_tokens: self.skipped_invalid_pats.len(),
         }
@@ -325,9 +346,53 @@ const SEED_PROFILES: &[&str] = &[
     "Portal User",
 ];
 
+/// Target profiles by the artifact id of their source profile, and the report's lines.
+type BoundProfiles = (BTreeMap<Uuid, Uuid>, Vec<ProfileUse>);
+
 impl Projection {
+    /// The projection for a configured target, whose profiles `bindings` name.
+    #[cfg(feature = "configured-target")]
+    pub(crate) fn configured(bindings: BTreeMap<String, Uuid>) -> Self {
+        Self {
+            bindings: Some(bindings),
+            ..Self::default()
+        }
+    }
+
+    /// The target profile of every source profile, and who holds which. A source profile with
+    /// users and no binding is refused.
+    fn bind_profiles(&self, bindings: &BTreeMap<String, Uuid>) -> Result<BoundProfiles, Blocker> {
+        let mut held = BTreeMap::<Uuid, u64>::new();
+        for user in self.users.values() {
+            if let Some(profile) = optional_reference(&self.profiles, &user.data.expose().0, "profile_id", false)? {
+                *held.entry(profile).or_default() += 1;
+            }
+        }
+        let mut bound = BTreeMap::new();
+        let mut uses = Vec::new();
+        for (legacy, row) in &self.profiles {
+            let target = bindings.get(string(&row.data.expose().0, "name")?).copied();
+            let users = held.get(&row.id).copied().unwrap_or_default();
+            if users > 0 && target.is_none() {
+                return Err(Blocker::new("PROFILE_UNBOUND"));
+            }
+            uses.push(ProfileUse {
+                source_profile: Sha256::digest(legacy)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect(),
+                target_profile: target,
+                users,
+            });
+            bound.extend(target.map(|target| (row.id, target)));
+        }
+        Ok((bound, uses))
+    }
+
     pub(crate) fn accept(&mut self, record: &Record) -> Result<(), Blocker> {
-        self.policy.accept(record)?;
+        if self.bindings.is_none() {
+            self.policy.accept(record)?;
+        }
         if record.dataset == "public.tenant" {
             if self.tenant.replace(record.target_id).is_some() {
                 return Err(Blocker::new(SHAPE));
@@ -402,9 +467,21 @@ impl Projection {
         }
         let tenant = self.tenant.ok_or_else(|| Blocker::new(SHAPE))?;
         let snapshot = timestamp(snapshot_time)?;
+        let configured = self.bindings.is_some();
+        let (bound, profile_use) = match &self.bindings {
+            Some(bindings) => self.bind_profiles(bindings)?,
+            None => Default::default(),
+        };
+        // An author who is not an imported user becomes null (kn-dev spec p7/03 R11).
+        let author = |data: &Value, field: &str| {
+            optional_reference(&self.users, data, field, true).or_else(|blocker| match configured {
+                true => optional_string(data, field).map(|_| None),
+                false => Err(blocker),
+            })
+        };
         let mut profiles = Vec::new();
         let mut names = BTreeSet::new();
-        for row in self.profiles.values() {
+        for row in self.profiles.values().filter(|_| !configured) {
             let data = &row.data.expose().0;
             let name = string(data, "name")?.to_owned();
             let system = boolean(data, "is_system", false)?;
@@ -479,7 +556,8 @@ impl Projection {
                 username,
                 user_type: user_type.to_owned(),
                 status: status.to_owned(),
-                profile: optional_reference(&self.profiles, data, "profile_id", false)?,
+                profile: optional_reference(&self.profiles, data, "profile_id", false)?
+                    .map(|id| bound.get(&id).copied().unwrap_or(id)),
                 manager: optional_reference(&self.users, data, "manager_id", false)?,
                 first_name: text(data, "first_name")?,
                 last_name: text(data, "last_name")?,
@@ -489,8 +567,8 @@ impl Projection {
                 login_count: integer(data, "login_count", true)?,
                 created_at: required_time(data, "created_at")?,
                 updated_at: required_time(data, "updated_at")?,
-                created_by: optional_reference(&self.users, data, "created_by", true)?,
-                updated_by: optional_reference(&self.users, data, "updated_by", true)?,
+                created_by: author(data, "created_by")?,
+                updated_by: author(data, "updated_by")?,
             });
         }
 
@@ -531,6 +609,7 @@ impl Projection {
 
         let mut pats = Vec::<Pat>::new();
         let mut live_names = BTreeSet::new();
+        let mut digests = BTreeSet::new();
         let mut skipped_invalid_pats = Vec::new();
         for row in self.pats {
             let data = &row.data.expose().0;
@@ -559,11 +638,8 @@ impl Projection {
                 return Err(Blocker::new("PAT_METADATA_UNSUPPORTED"));
             }
             // The hash is already SHA-256 of the bearer, never hash the hex text again.
-            // Compare protected bytes without logging or retaining a second plain copy.
-            if pats
-                .iter()
-                .any(|pat| pat.digest.expose().as_slice() == digest.expose().as_slice())
-            {
+            // Compare a digest of the protected bytes, so no second plain copy is retained.
+            if !digests.insert(<[u8; 32]>::from(Sha256::digest(digest.expose().as_slice()))) {
                 return Err(Blocker::new("PAT_DIGEST_COLLISION"));
             }
             let revoked_at = if revoked {
@@ -592,7 +668,9 @@ impl Projection {
         }
         Ok(IdentityPlan {
             tenant,
-            policy: self.policy.finish()?,
+            policy: if configured { None } else { Some(self.policy.finish()?) },
+            bound: bound.into_values().collect(),
+            profile_use,
             profiles,
             grants,
             receipts: self.receipts,
@@ -734,7 +812,11 @@ impl IdentityPlan {
             tenant: self.tenant,
             manifest_digest,
             identity_schema_digest,
-            password_policy: self.policy.target_plan(run, self.tenant)?,
+            password_policy: self
+                .policy
+                .map(|policy| policy.target_plan(run, self.tenant))
+                .transpose()?,
+            bound_profiles: self.bound,
             profiles,
             grants,
             users,

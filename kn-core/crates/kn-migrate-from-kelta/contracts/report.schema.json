@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "required": ["operation", "status", "migrationReady", "blockers"],
   "properties": {
-    "operation": {"enum": ["inspect", "plan", "export", "import", "verify", "activate"]},
+    "operation": {"enum": ["inspect", "plan", "export", "import", "verify", "activate", "abandon"]},
     "status": {"enum": ["ready", "blocked"]},
     "migrationReady": {"const": false},
     "blockers": {
@@ -16,7 +16,20 @@
         "required": ["code"],
         "properties": {
           "code": {"type": "string"},
-          "table": {"type": "string"}
+          "table": {"type": "string"},
+          "field": {"type": "string", "description": "The target field's id, or a system collection's field name."},
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The source column's place in the table's alphabetical column list."
+          },
+          "constraint": {"type": "string"},
+          "rows": {"type": "integer", "minimum": 1},
+          "firstRow": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The first refused row's place in the table's export order."
+          }
         }
       }
     },
@@ -102,9 +115,7 @@
             1
           ]
         },
-        "passwordPolicySettings": {
-          "const": 9
-        },
+        "passwordPolicySettings": {"enum": [0, 9]},
         "passwordPolicyMinLengthStrengthened": {
           "type": "boolean"
         },
@@ -127,6 +138,98 @@
         "rowCount": {"type": "integer", "minimum": 0},
         "datasetCount": {"type": "integer", "minimum": 0},
         "integrityVerified": {"type": "boolean"}
+      }
+    },
+    "dataImport": {
+      "description": "A data-only import (spec p7/03): counts, digests and ids, with no name and no value of the tenant's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetKind", "profiles", "tables"],
+      "properties": {
+        "targetKind": {"const": "configured"},
+        "approval": {"type": "string", "pattern": "^[a-f0-9]{64}\\.[a-f0-9]{64}$"},
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sourceProfile", "targetProfile", "users"],
+            "properties": {
+              "sourceProfile": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "targetProfile": {"type": ["string", "null"], "format": "uuid"},
+              "users": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "table",
+              "disposition",
+              "sourceRows",
+              "imported",
+              "bound",
+              "skipped",
+              "skippedWithParent",
+              "protectedRows",
+              "withoutAuthor",
+              "withoutDates",
+              "fieldsLeftEmpty",
+              "fieldsDefaulted",
+              "referencesMissing",
+              "itemsOmitted",
+              "valuesChanged"
+            ],
+            "properties": {
+              "table": {"type": "string"},
+              "disposition": {"enum": ["import", "reconfigured", "reloaded", "retired"]},
+              "sourceRows": {"type": "integer", "minimum": 0},
+              "imported": {"type": "integer", "minimum": 0},
+              "bound": {"type": "integer", "minimum": 0},
+              "skipped": {"type": "integer", "minimum": 0},
+              "skippedWithParent": {"type": "integer", "minimum": 0},
+              "protectedRows": {"type": "integer", "minimum": 0},
+              "withoutAuthor": {"type": "integer", "minimum": 0},
+              "withoutDates": {"type": "integer", "minimum": 0},
+              "fieldsLeftEmpty": {"type": "array", "items": {"type": "string"}},
+              "fieldsDefaulted": {"type": "array", "items": {"type": "string"}},
+              "referencesMissing": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["field", "count"],
+                  "properties": {"field": {"type": "string"}, "count": {"type": "integer", "minimum": 0}}
+                }
+              },
+              "itemsOmitted": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["field", "count"],
+                  "properties": {"field": {"type": "string"}, "count": {"type": "integer", "minimum": 0}}
+                }
+              },
+              "valuesChanged": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["field", "entry", "count"],
+                  "properties": {
+                    "field": {"type": "string"},
+                    "entry": {"type": "integer", "minimum": 1},
+                    "count": {"type": "integer", "minimum": 0}
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

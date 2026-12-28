@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kelta.io/schemas/migration/data-mapping.v1.schema.json",
+  "title": "Data mapping",
+  "description": "What a data-only import does with every source table (spec p7/03). Data only: no expression, script or SQL. The file is the tenant's own and never enters a public repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "tables"],
+  "properties": {
+    "version": {"const": 1},
+    "profiles": {
+      "description": "Source profile name to target profile name.",
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "tables": {
+      "description": "One entry per source table: collection:<name> or public.<table>.",
+      "type": "object",
+      "propertyNames": {"pattern": "^(collection:.+|public\\.[a-z][a-z0-9_]*)$"},
+      "additionalProperties": {"$ref": "#/$defs/table"}
+    }
+  },
+  "$defs": {
+    "reason": {"type": "string", "pattern": "\\S", "maxLength": 1000},
+    "column": {"type": "string", "minLength": 1, "maxLength": 100},
+    "scalar": {"type": ["string", "number", "boolean"]},
+    "table": {"oneOf": [{"$ref": "#/$defs/import"}, {"$ref": "#/$defs/left"}, {"$ref": "#/$defs/retired"}]},
+    "import": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "target", "fields"],
+      "properties": {
+        "disposition": {"const": "import"},
+        "target": {"description": "The target collection.", "type": "string", "minLength": 1},
+        "fields": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"$ref": "#/$defs/source"}
+        },
+        "bind": {
+          "description": "Every row binds to the one target row equal in these fields; none is created.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["column", "equals", "reason"],
+            "properties": {
+              "column": {"$ref": "#/$defs/column"},
+              "equals": {"$ref": "#/$defs/scalar"},
+              "reason": {"$ref": "#/$defs/reason"}
+            }
+          }
+        },
+        "onSkipped": {"description": "Also skip a row whose required reference names a skipped row.", "const": "skip"},
+        "dropped": {"type": "object", "additionalProperties": {"$ref": "#/$defs/reason"}}
+      }
+    },
+    "left": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "reason"],
+      "properties": {
+        "disposition": {"enum": ["reconfigured", "reloaded"]},
+        "reason": {"$ref": "#/$defs/reason"}
+      }
+    },
+    "retired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "reason", "approvedBy"],
+      "properties": {
+        "disposition": {"const": "retired"},
+        "reason": {"$ref": "#/$defs/reason"},
+        "approvedBy": {"$ref": "#/$defs/reason"}
+      }
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["column"],
+          "properties": {
+            "column": {"$ref": "#/$defs/column"},
+            "zone": {"description": "The zone whose midnight turns a date-time into a date.", "type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["json"],
+          "properties": {
+            "json": {"$ref": "#/$defs/column"},
+            "path": {"type": "array", "items": {"type": "string"}},
+            "encoded": {"type": "boolean"},
+            "zone": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["ref", "table"],
+          "properties": {
+            "ref": {"$ref": "#/$defs/column"},
+            "table": {"type": "string", "minLength": 1},
+            "onMissing": {"const": null}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["parent", "table", "value"],
+          "properties": {
+            "parent": {"$ref": "#/$defs/column"},
+            "table": {"type": "string", "minLength": 1},
+            "value": {"description": "Any source but another parent.", "$ref": "#/$defs/source"},
+            "onMissing": {"const": null}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["bind", "on"],
+          "properties": {
+            "bind": {"description": "A target collection.", "type": "string", "minLength": 1},
+            "on": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/source"}}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["enum", "values"],
+          "properties": {
+            "enum": {"$ref": "#/$defs/column"},
+            "path": {"type": "array", "items": {"type": "string"}},
+            "encoded": {"type": "boolean"},
+            "values": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/scalar"}},
+            "omit": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["constant"],
+          "properties": {"constant": {"type": ["string", "number", "boolean", "object", "array"]}}
+        }
+      ]
+    }
+  }
+}
