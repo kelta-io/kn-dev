@@ -159,6 +159,17 @@ impl ConfigTypes {
         self.types.get(name).and_then(|_| self.registry.get(name))
     }
 
+    /// The types each type's items are written after (`CollectionSpec::apply_after`), for
+    /// [`Graph::with_type_order`].
+    pub fn apply_after(&self) -> BTreeMap<String, Vec<String>> {
+        self.registry
+            .collections()
+            .iter()
+            .filter(|c| !c.spec.apply_after.is_empty())
+            .map(|c| (c.name().to_owned(), c.spec.apply_after.clone()))
+            .collect()
+    }
+
     /// The natural-key separator of `name` (`:` for a type this registry does not know).
     pub fn separator(&self, name: &str) -> String {
         self.registry
@@ -363,6 +374,52 @@ pub fn item_edges(
     edges
 }
 
+/// The edges of field item `node` to the fields its derivation looks up in other collections (kn-dev
+/// spec p8/16 R2), which the item alone does not name: `form` answers another item's form. A field
+/// that is no item (a system collection's) has no edge; the derivation's own check judges it.
+pub fn lookup_edges<'a>(
+    types: &ConfigTypes,
+    node: &NodeId,
+    content: &Map<String, Value>,
+    form: &dyn Fn(&NodeId) -> Option<&'a Map<String, Value>>,
+) -> Vec<crate::graph::Edge> {
+    const FIELDS: &str = "fields";
+    let text = |item: &Map<String, Value>, name: &str| item.get(name).and_then(Value::as_str).map(str::to_owned);
+    let lookups = content
+        .get(crate::derive::ATTRIBUTE)
+        .and_then(|derive| derive.get("lookups"))
+        .and_then(Value::as_object)
+        .filter(|_| node.kind == FIELDS);
+    let (Some(lookups), Some(owner)) = (lookups, text(content, "collectionId")) else {
+        return Vec::new();
+    };
+    let separator = types.separator(FIELDS);
+    let field = |collection: &str, name: &str| NodeId::new(FIELDS, &format!("{collection}{separator}{name}"));
+    lookups
+        .iter()
+        .filter_map(|(name, lookup)| {
+            let lookup = lookup.as_object()?;
+            let target = text(
+                form(&field(&owner, &text(lookup, "reference")?))?,
+                "referenceCollectionId",
+            )?;
+            let to = field(&target, &text(lookup, "field")?);
+            form(&to)?;
+            Some(crate::graph::Edge {
+                from: node.clone(),
+                to,
+                platform: false,
+                path: format!("/derive/lookups/{name}/field"),
+                on_delete: core_model::OnDelete::Restrict,
+                required: false,
+                missing: false,
+                by_key: true,
+                replace_on_change: false,
+            })
+        })
+        .collect()
+}
+
 /// Whether item form `content` of `kind` is valid against the type's schema.
 pub fn valid_item(types: &ConfigTypes, kind: &str, content: &Map<String, Value>) -> bool {
     types
@@ -532,6 +589,7 @@ pub fn build(
     for (node, (id, record, content)) in &forms {
         let found = walk(types, &node.kind, content, &source);
         edges.extend(item_edges(types, node, &found, content));
+        edges.extend(lookup_edges(types, node, content, &|n| forms.get(n).map(|(_, _, c)| c)));
         let collection = types.collection(&node.kind);
         let mut package_update = false;
         let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {
@@ -594,7 +652,8 @@ pub fn build(
     }
     let graph = Graph::new(items.keys().cloned(), edges, &|to| {
         platform.row(&to.kind, &to.key).is_some()
-    });
+    })
+    .with_type_order(types.apply_after());
     drop(source);
     Snapshot { items, graph, keys }
 }

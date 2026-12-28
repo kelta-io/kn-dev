@@ -700,11 +700,8 @@ impl ValidatorHook for ScheduledFlow {
                 return Ok(Vec::new());
             };
             let Some(flow) = store::flow_by_name(tx, name).await.map_err(internal("flow"))? else {
-                return Ok(vec![FieldError::new(
-                    "parameters/flow",
-                    "reference",
-                    format!("no flow is named {name}"),
-                )]);
+                // The name is an `x-kn-ref` of the type's parametersSchema: guard G1 reports it.
+                return Ok(Vec::new());
             };
             let input = parameters.get("input").cloned().unwrap_or_else(|| json!({}));
             let schema = store::input_schema_of(tx, flow.input_schema.as_ref(), &flow.trigger)

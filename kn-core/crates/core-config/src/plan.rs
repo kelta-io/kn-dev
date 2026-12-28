@@ -568,10 +568,14 @@ fn desired_graph(
         ));
         edges.extend(core_metadata::graph::view_edges(node, content));
         edges.extend(core_metadata::graph::api_edges(node, content));
+        edges.extend(core_metadata::config::lookup_edges(types, node, content, &|n| {
+            contents.get(n)
+        }));
     }
     Graph::new(contents.keys().cloned(), edges, &|to| {
         inputs.platform.row(&to.kind, &to.key).is_some()
     })
+    .with_type_order(types.apply_after())
 }
 
 fn rank(order: &[NodeId]) -> HashMap<&NodeId, usize> {

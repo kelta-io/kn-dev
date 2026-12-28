@@ -174,7 +174,24 @@ pub fn administrator_footprint(collection: &str) -> bool {
     matches!(
         collection,
         "users" | "tenants" | "profiles" | "profile-system-permissions" | "permissions"
-    )
+    ) || companion_writes(collection)
+        .iter()
+        .any(|written| administrator_footprint(written))
+}
+
+/// The collections the hooks of a write of `collection` write too, beyond what a plan's steps name:
+/// a connected app's service principal (kn-dev spec p5/08). An apply declares them with its own.
+pub fn companion_writes(collection: &str) -> &'static [&'static str] {
+    match collection {
+        "connected-apps" => &[
+            "users",
+            "profiles",
+            "profile-system-permissions",
+            "profile-object-permissions",
+            "profile-field-permissions",
+        ],
+        _ => &[],
+    }
 }
 
 /// `"name"`: identifiers are checked definitions, quoted anyway.

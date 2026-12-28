@@ -153,6 +153,11 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   `config.plan.max-problems` (past it the last error says `meta.truncated: true`). The checks add
   nothing to the digest, and the apply runs every check again. A plan with no such item reads
   nothing more.
+- **Order.** Steps follow `Graph::order`: references first, and each type after the types its
+  collection's `applyAfter` names (`metadata/system/collections/*.json`, spec p2/08). A save that
+  looks up another config type needs one of the two. Declare an `x-kn-ref` where a delete of the
+  target should be refused and a missing target reported by the plan; use `applyAfter` where the
+  save only needs the order (`connected-apps` after `profiles`). DB tests: `authz_it::config_order`.
 - An apply is one connection, one physical transaction, one deadline. It takes the universal lock
   order of p2/20 (catalog guard `SHARE`, tenant guard, the UI fence, the metadata fence, then
   `core_authz::grant::LOCK_KEY` when the plan's `touchesAdministrators` says so), admits the caller

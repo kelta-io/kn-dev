@@ -9,6 +9,12 @@
     "name"
   ],
   "displayField": "displayName",
+  "applyAfter": [
+    "collections",
+    "fields",
+    "permissions",
+    "profiles"
+  ],
   "immutableFields": [
     "clientType"
   ],

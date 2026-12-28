@@ -8,6 +8,10 @@
     "name"
   ],
   "displayField": "displayName",
+  "applyAfter": [
+    "fields",
+    "lifecycles"
+  ],
   "immutableFields": [
     "name",
     "collection"

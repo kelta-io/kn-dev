@@ -377,6 +377,7 @@ impl UserCollection {
             writable_by: None,
             native_write: None,
             analytics_exposable: false,
+            apply_after: Vec::new(),
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,
