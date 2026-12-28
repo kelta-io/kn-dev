@@ -18,6 +18,7 @@ REQUIRED_TESTS = {
     "tenancy::it::phase7_migration_artifact_to_target",
     "tenancy::it::phase7_migration_rejects_physical_artifact",
     "tenancy::it::identity_migration::phase7_identity_artifact_to_target",
+    "authz_it::data_import::phase7_data_import_target",
 }
 
 
