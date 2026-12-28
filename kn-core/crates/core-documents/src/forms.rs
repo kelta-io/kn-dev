@@ -536,7 +536,7 @@ pub fn reduce(model: &Model, item: &Map<String, Value>, hidden: &BTreeSet<(Strin
         let mut inlines = list(&mut reduced.item, "fileName");
         inlines.retain(|inline| text(inline, "path").is_none_or(|path| !lost(&path)));
         reduced.item.insert("fileName".into(), Value::Array(inlines));
-    } else if root.spec.display_field.as_deref().is_some_and(&lost) {
+    } else if root.spec.display_field.as_deref().is_some_and(lost) {
         let label = item.get("label").cloned().unwrap_or_else(|| json!("Form"));
         reduced
             .item

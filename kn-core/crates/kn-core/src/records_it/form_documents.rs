@@ -50,11 +50,14 @@ async fn tables_and_outbox_hold_no_plaintext(pool: PgPoolOptions, connect: PgCon
     for table in &tables {
         for secret in secrets {
             let hex: String = secret.bytes().map(|b| format!("{b:02x}")).collect();
-            let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT count(*) FROM {table} t WHERE strpos(t::text, $1) > 0 OR strpos(t::text, $2) > 0"
-            )))
-            .bind(secret)
-            .bind(hex)
+            let rows: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                "SELECT count(*) FROM {table} t WHERE strpos(t::text, "
+            ))
+            .push_bind(secret)
+            .push(") > 0 OR strpos(t::text, ")
+            .push_bind(hex)
+            .push(") > 0")
+            .build_query_scalar()
             .fetch_one(&mut admin)
             .await
             .unwrap();

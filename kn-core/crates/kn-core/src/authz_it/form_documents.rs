@@ -645,6 +645,76 @@ async fn write_runs_at_the_records_node(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(crate::testing::parse_any(writer).ok(), Some(f.h.b.admin), "{body}");
 }
 
+/// R9, R28, p9/06 R32: a form, its review and its signed document sit at their record's node. An
+/// administrator of a sibling node finds none of them on any route, and one of the node itself
+/// reads the form.
+#[sqlx::test(migrations = false)]
+async fn a_sibling_node_finds_no_form(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    f.template(template(json!({}))).await;
+    let h = &f.h;
+    let (member, at_north, north, south) = super::documents::north_member(h).await;
+    let mut forms = Vec::new();
+    for (title, node) in [("North", north), ("South", south)] {
+        let record = f.person(title, f.signer, Some(node)).await;
+        let (status, body) = f.start_of("election", &record).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let form = body["data"]["id"].as_str().unwrap().to_owned();
+        let (review, signature) = f.reviewed(&form).await;
+        forms.push((record, form, review, signature));
+    }
+    let as_member = async |method: Method, rest: &str, body: Option<Value>| {
+        h.call_bound(at_north, method, &f.path(rest), &h.b, member, body).await
+    };
+    let listed = |body: &Value| -> Vec<Uuid> {
+        let ids = body["data"].as_array().unwrap().iter();
+        ids.map(|form| crate::testing::parse_any(form["id"].as_str().unwrap()).unwrap())
+            .collect()
+    };
+    let id = |form: &str| crate::testing::parse_any(form).unwrap();
+
+    let (record, form, _, _) = &forms[0];
+    let list = |record: &str| format!("{FORMS}?filter[collection]=people&filter[record]={record}");
+    let (status, body) = as_member(Method::GET, &format!("{FORMS}/{form}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = as_member(Method::GET, &list(record), None).await;
+    assert_eq!((status, listed(&body)), (StatusCode::OK, vec![id(form)]), "{body}");
+
+    let (record, form, review, signature) = &forms[1];
+    let start = resource(
+        FORMS,
+        json!({"template": "election", "collection": "people", "record": record}),
+    );
+    for (method, rest, body) in [
+        (Method::POST, FORMS.to_owned(), Some(start)),
+        (Method::GET, format!("{FORMS}/{form}"), None),
+        (Method::GET, format!("{FORMS}/{form}/blank"), None),
+        (Method::DELETE, format!("{FORMS}/{form}"), None),
+        (Method::POST, REVIEWS.to_owned(), Some(review_body(form))),
+        (Method::GET, format!("{REVIEWS}/{review}"), None),
+        (Method::GET, format!("{REVIEWS}/{review}/file"), None),
+    ] {
+        let (status, body) = as_member(method.clone(), &rest, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {rest}: {body}");
+    }
+    let path = format!("{REVIEWS}/{review}/signature");
+    let (status, body) = as_member(Method::POST, &path, Some(signature.clone())).await;
+    assert!(status.is_client_error(), "{status} {body}");
+    let (status, body) = as_member(Method::GET, &list(record), None).await;
+    assert!(
+        status == StatusCode::NOT_FOUND || listed(&body).is_empty(),
+        "{status} {body}"
+    );
+
+    let (status, body) = f.sign_as(f.signer, review, signature).await;
+    assert_eq!(status, StatusCode::CREATED, "nothing above touched it: {body}");
+    let document = f.document_of(form).await;
+    for rest in [format!("documents/{document}"), format!("documents/{document}/file")] {
+        let (status, body) = as_member(Method::GET, &rest, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{rest}: {body}");
+    }
+}
+
 /// R28: the signer reads the form and its signed PDF; staff who read the record see the status and
 /// no value; a reader of the record without the permission, and a stranger, find nothing.
 #[sqlx::test(migrations = false)]

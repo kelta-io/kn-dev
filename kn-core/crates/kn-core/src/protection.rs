@@ -644,15 +644,14 @@ pub async fn status(
     }
     // Kn-dev spec p6/17 R31: the form documents, for the tenants that sealed one.
     let document_lines = documents::status_lines(db, keys, slug).await?;
+    let sealed: std::collections::BTreeSet<Uuid> = document_lines.iter().filter_map(|line| line.tenant_id).collect();
     let mut documents_current: BTreeMap<Uuid, String> = BTreeMap::new();
-    for tenant in document_lines.iter().filter_map(|line| line.tenant_id) {
-        if !documents_current.contains_key(&tenant) {
-            let dek = keys
-                .current_dek(Owner::Tenant(tenant), core_protection::PURPOSE_DOCUMENTS)
-                .await
-                .map_err(|e| format!("{e:?}"))?;
-            documents_current.insert(tenant, dek.0.simple().to_string());
-        }
+    for tenant in sealed {
+        let dek = keys
+            .current_dek(Owner::Tenant(tenant), core_protection::PURPOSE_DOCUMENTS)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        documents_current.insert(tenant, dek.0.simple().to_string());
     }
     for line in &lines {
         if json {

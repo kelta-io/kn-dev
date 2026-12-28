@@ -1149,6 +1149,9 @@ impl ValidatorHook for Rules {
 /// The field delete guard's binding name.
 pub const FIELD_GUARD: &str = "document-template-field";
 
+/// The `(collection, field)` pairs a template item names.
+pub type FieldsNamed = fn(&Model, &Map<String, Value>) -> BTreeSet<(String, String)>;
+
 /// A field a template reads, by any path, cannot be deleted while the template names it:
 /// `409 IN_USE` naming the template (C6). The template's fields are references the reference
 /// guard cannot see (a path's hops resolve through the metadata), so this guard reads them.
@@ -1160,7 +1163,7 @@ pub struct FieldGuard {
     /// What an item is called in the answer.
     pub noun: &'static str,
     /// The `(collection, field)` pairs an item names.
-    pub used: fn(&Model, &Map<String, Value>) -> BTreeSet<(String, String)>,
+    pub used: FieldsNamed,
 }
 
 impl DeleteGuard for FieldGuard {

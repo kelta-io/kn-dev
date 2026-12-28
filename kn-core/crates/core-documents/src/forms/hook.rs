@@ -60,14 +60,14 @@ pub trait Sources: Send + Sync {
 ///
 /// # Errors
 /// `formSourceUnreadable` or `formSourceTooLarge`, at `source`.
-pub fn decode(source: &str, limits: &Limits) -> Result<Vec<u8>, FieldError> {
+pub fn decode(source: &str, limits: &Limits) -> Result<Vec<u8>, Box<FieldError>> {
     // Base64 holds 3 bytes in 4 characters: too long is refused before it is decoded.
     if source.len() as u64 / 4 * 3 > limits.max_source_bytes + 3 {
-        return Err(too_large("bytes", limits.max_source_bytes));
+        return Err(Box::new(too_large("bytes", limits.max_source_bytes)));
     }
-    let bytes = STANDARD.decode(source).map_err(|_| unreadable())?;
+    let bytes = STANDARD.decode(source).map_err(|_| Box::new(unreadable()))?;
     if bytes.len() as u64 > limits.max_source_bytes {
-        return Err(too_large("bytes", limits.max_source_bytes));
+        return Err(Box::new(too_large("bytes", limits.max_source_bytes)));
     }
     Ok(bytes)
 }
@@ -156,7 +156,7 @@ impl Rules {
         }
         let source = match decode(after.get("source").and_then(Value::as_str).unwrap_or_default(), &limits) {
             Ok(source) => source,
-            Err(problem) => return Ok(with(problem, check(&model, after, &limits, None))),
+            Err(problem) => return Ok(with(*problem, check(&model, after, &limits, None))),
         };
         let pages = match self.sources.pages(tenant, &view, &source).await {
             Ok(pages) => pages,

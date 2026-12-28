@@ -336,7 +336,7 @@ small PDFs made for the tests; no official form is committed.
 | R23 | `kn_core::authz_it::form_documents::run_as_is_covered`; `F › writes › the writing user is required and must exist`; `› a protected answer needs an encrypted field`; `› an encrypted record path, or a formula over one, is refused` |
 | R25, R26 | `F › read › the blank form has every page`; `› the signed form is in the record's documents` |
 | R27 | `core_wasm::render::check` (no import); `documents_render::tests::inspect_damaged_and_hostile_files`; `kn_core::scans::no_crate_links_a_pdf_reader` |
-| R28 | `F › read › a person who cannot read the number cannot download the form`; `› staff see the status, not the answers`; `› removing the read permission does not open signed forms`; `kn_core::authz_it::form_documents::read_matrix` |
+| R28 | `F › read › a person who cannot read the number cannot download the form`; `› staff see the status, not the answers`; `› removing the read permission does not open signed forms`; `kn_core::authz_it::form_documents::{read_matrix, a_sibling_node_finds_no_form}` |
 | R29 | `F › start › a flow starts a form once` |
 | R30 | `F › audit › events carry no value`; `› an open is recorded once per window` |
 | R31, R32 | `kn_core::records_it::form_documents::tables_and_outbox_hold_no_plaintext`; `core_protection` seal tests for the purpose `documents`; `kn_core::protection` tests: `documents_key_covers_every_form_column` (status, re-wrap and in-use count the form tables; a revoked key is `503`) |

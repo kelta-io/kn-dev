@@ -117,7 +117,7 @@ async fn inspected(request: &Request<'_>, bytes: &[u8]) -> Result<Value, ApiErro
     let attributes = super::attributes(&mut data, &["source", "pages", "dpi"])?;
     let (pages, dpi) = asked(&attributes)?;
     let limits = forms::Limits::of(&request.view);
-    let source = hook::decode(&super::text(&attributes, "source")?, &limits).map_err(|e| refused(vec![e]))?;
+    let source = hook::decode(&super::text(&attributes, "source")?, &limits).map_err(|e| refused(vec![*e]))?;
     let tenant = request.scope.id();
     let found = render::inspect(request.state, tenant, &request.view, &request.limits, source.clone())
         .await?
@@ -260,7 +260,7 @@ async fn sample(
             drop(tx);
             let limits = forms::Limits::of(&request.view);
             let source = item.get("source").and_then(Value::as_str).unwrap_or_default();
-            let source = hook::decode(source, &limits).map_err(|e| refused(vec![under(e)]))?;
+            let source = hook::decode(source, &limits).map_err(|e| refused(vec![under(*e)]))?;
             let sandbox = render::Sandboxed(state.documents.renderers.clone());
             let pages = match sandbox.pages(request.scope.id(), &request.view, &source).await {
                 Ok(pages) => pages,
@@ -305,7 +305,7 @@ async fn previewed(request: &Request<'_>, who: &Who, bytes: &[u8]) -> Result<Val
     let record = generate::record_text(&super::text(&attributes, "record")?)?;
     let (item, model) = sample(request, who, &attributes).await?;
     let source = item.get("source").and_then(Value::as_str).unwrap_or_default();
-    let source = hook::decode(source, &forms::Limits::of(&request.view)).map_err(|e| refused(vec![e]))?;
+    let source = hook::decode(source, &forms::Limits::of(&request.view)).map_err(|e| refused(vec![*e]))?;
     let definition = forms::pin(&model, &item);
     let form = Form::of(&definition).map_err(|_| super::template_unavailable())?;
     let mut tx = request.tx(false).await?;

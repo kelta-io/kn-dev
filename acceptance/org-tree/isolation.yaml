@@ -592,6 +592,10 @@ notClaimed:
     statement: Dynamic-field resolution, publishing, and revalidation are not proven by a sibling-blind case in the org-tree gate.
     reason: A set is configuration read as the platform inside the writer's transaction, and a worker at one node pins a set authored at an ancestor (spec p10/11 R30). The set's own writes follow reach, as the records claim states; a dedicated org-tree case is open work of that slice.
     operations: [resolveDefinedFields, publishFieldDefinitionSet, createDefinedValueRevalidation, getDefinedValueRevalidation]
+  - id: form-documents
+    statement: Starting, filling, reviewing and signing a form document is not proven by a sibling-blind case in the org-tree gate.
+    reason: A form and its reviews sit at their record's node under the same tree policies as a generated document (spec p6/17 R9, R28), and kn-core's `authz_it::form_documents::a_sibling_node_finds_no_form` calls every route from a sibling node; the signed PDF is a document, which the documents claim states. An org-tree case is open work of that slice.
+    operations: [openapi/core/form-documents.yaml]
   - id: provider-configuration
     statement: The gate proves the mechanism on fixture data, not a provider's own configuration.
     reason: A collection the provider marks as tenant-wide or readable up the tree is shared by design, and a root assignment given too widely reads everything. Auditing that configuration is the provider's task.

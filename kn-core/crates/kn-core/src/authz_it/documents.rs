@@ -916,7 +916,7 @@ async fn document_generate_checks_flow_access_at_run(pool: PgPoolOptions, connec
 
 /// A member of `b` on System Administrator assigned at a new region `North`, and the regions:
 /// (the member, North's binding, North, South).
-async fn north_member(h: &Harness) -> (Uuid, kn_service::assertion::Binding, Uuid, Uuid) {
+pub(super) async fn north_member(h: &Harness) -> (Uuid, kn_service::assertion::Binding, Uuid, Uuid) {
     let north = h.region_node(&h.b, "North").await;
     let south = h.region_node(&h.b, "South").await;
     let member = h

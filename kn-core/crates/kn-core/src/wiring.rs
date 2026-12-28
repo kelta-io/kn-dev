@@ -196,6 +196,7 @@ pub fn bind(
     bind_authorization(builder, registry, settings, grants, None, None, None, None)
 }
 
+#[allow(clippy::too_many_arguments)] // the process's parts, each used by one binding
 fn bind_authorization(
     builder: HooksBuilder,
     registry: &SystemCollectionRegistry,
