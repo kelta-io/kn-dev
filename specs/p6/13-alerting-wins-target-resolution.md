@@ -82,4 +82,4 @@ The reviewed 0.3.0 release and the 0.2.3 previous-module fixture are selected to
 | A4 | kn-alerting `wins_routes::foreign_rows_answer_as_unknown_ids_and_write_nothing`, `::cross_owner_publication_denied_and_stale_write_is_conflict` |
 | A1–A5 | `acceptance/tenant-modules/kn-alerting/member-routes.spec.ts`: a portal member with an app-issued token records, publishes and withdraws a win and resolves a target; another member's watch, alert and win are `404`; a machine token is `403 MEMBER_REQUIRED` |
 
-The cases need kn-alerting 0.4.0. They run with `KN_ALERTING_MEMBER_ROUTES=1`, which the PR that pins that release sets in the gate, with the gate's case count.
+The cases need kn-alerting 0.4.0. They run with `KN_ALERTING_MEMBER_ROUTES=1`. The gate sets `0`; the PR that pins that release sets `1`, with the gate's case count.
