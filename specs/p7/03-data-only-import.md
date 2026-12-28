@@ -1,6 +1,6 @@
 # P7.03 — Import data into a tenant that is already configured
 
-> **Status:** ⚪ Draft for Craig's review. Nothing here is built.
+> **Status:** 🔵 Building. Design and Q1–Q3 approved by Craig on 2026-12-27.
 > **Repos:** kn-dev (`kn-migrate-from-kelta`, `core-tenancy`, `core-metadata`, `kn-core`, `acceptance/migration`).
 > **Reference:** `kelta-io/kelta` at `migration-source/v227-8c7ea76` / `8c7ea76e978892002741c76c426acbaf84186321`, as in [P7.01](01-tenant-converter.md). Kelta Next examined at `c0f30de4e`.
 
@@ -49,6 +49,8 @@ There is no reference behavior to keep: the old platform has no importer. "Basis
 | R21 | `abandon` ends a run without success. It leaves the tenant suspended for good: it can then only be decommissioned, and the rehearsal starts again on a new tenant. | P7.01 R16, §3 stage 6 |
 | R22 | **The import holds back pending work.** A target row is written in the state the mapping gives it, and the converter fills no field the mapping leaves out. A module that queues work by a field of its row (a cursor, a due time) therefore finds none. The plan report lists every optional target field left empty, and every source value an `enum` changes. | P7.01 R7, R15 |
 | R23 | The mapping file and every report stay out of kn-dev. The file names a tenant's collections and is that tenant's own private file. The report has counts, codes and digests only. | P7.01 R22; rule 0 |
+
+A mapping may also target the platform's own `email-suppressions` collection, so a suppressed address stays suppressed. That is the only system collection it may name; the converter holds the list, and any other is refused with `TARGET_NOT_ALLOWED`.
 
 ### The mapping file
 
@@ -110,6 +112,8 @@ The approved decisions of P7.01 §5 stand, and so do its synthetic-only gates: t
 
 ## 5. Decisions for Craig
 
+Craig approved all three as recommended on 2026-12-27.
+
 - **Q1. May a tenant that already has its new configuration take a data-only import?** *Recommendation:* yes. It leaves the full converter's design intact and removes its largest unbuilt part from the first move.
 - **Q2. Is `SUSPENDED` the holding state?** *Recommendation:* yes, with R3 and R20 as its guards. A new status would touch every service that reads one.
 - **Q3. Are old record history and audit logs left behind by default?** *Recommendation:* yes. The old database is kept after a move (P7.01 R21), so they stay readable there.
@@ -140,6 +144,7 @@ All cases use the synthetic V227 fixture. `data:` is the new suite `acceptance/m
 | R20, R21 | `data: an unverified tenant cannot be reactivated`, `data: an abandoned tenant can only be decommissioned` | acceptance |
 | R22 | `data: the plan report lists unmapped target fields` | acceptance |
 | R23 | `data: reports hold no names or values` | acceptance |
+| `email-suppressions` | `data: a suppressed address stays suppressed`, `only_listed_system_collections_are_targets` | acceptance; converter unit |
 | Mapping file | `every_source_kind_maps_exactly`, `a_lossy_type_change_blocks`, `a_parent_value_is_read_one_step_away` | converter unit |
 
 ## 7. Contracts touched
