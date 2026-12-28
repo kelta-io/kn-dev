@@ -287,6 +287,9 @@ workflow_check() {
   "$REAL_PY" - "$ROOT/.github/workflows/gate.yml" <<'PY'
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+strategy = jobs["topology"]["strategy"]
+assert strategy["max-parallel"] == 1, strategy
+assert strategy["matrix"]["topology"] == ["all-in-one", "split"], strategy
 upload = [s for s in jobs["topology"]["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
 phase = "${{ needs.plan.outputs.phase }}"
 assert upload["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
@@ -301,7 +304,7 @@ final = [s for s in report["steps"] if "upload-artifact" in str(s.get("uses", ""
 assert final["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}", final
 PY
 }
-check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
+check "gate.yml: topologies run serially and report reads every attempt's runs (D7)" workflow_check
 
 # The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_ALERTING_DEPLOY_KEY,
 # KN_SUPPORT_DEPLOY_KEY, KN_CAMPAIGNS_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY; spec p4/12 C29, p6/11 C7,

@@ -9,7 +9,7 @@ name: gate
 #            refused unless acceptance/gate/p<n>.yaml is committed; the run budget from the list's
 #            timeouts.run and the job budget 2 × run + 45 (preflight and prepare); the output path
 #            (out/, out/p<n>/ from phase 2) (spec p3/16 C3, C6).
-#   topology (all-in-one, split, in parallel): preflight, prepare, run 1 and, when the plan's
+#   topology (all-in-one and split, serially): preflight, prepare, run 1 and, when the plan's
 #            `runs` is 2, run 2; a failed run ends the job (R6). Each uploads its run directories.
 #            A push runs one run per topology, a diagnostic (spec p5/23 Q1); a dispatch takes
 #            `runs` (default 2, the pair a passing gate needs).
@@ -174,6 +174,7 @@ jobs:
       KN_GATE_GROUPS: ${{ needs.plan.outputs.groups }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         topology: [all-in-one, split]
     steps:
