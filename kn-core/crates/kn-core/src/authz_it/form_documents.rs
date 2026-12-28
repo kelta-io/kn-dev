@@ -513,6 +513,12 @@ async fn who_may_sign(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(last.0, StatusCode::CREATED, "{}", last.1);
     let events = audited(h, "form-document.signed", 1).await;
     assert_eq!(events[0]["app"], json!(clients[0]));
+
+    // A person's own session is audited too, with a null `app`: the event's schema requires it.
+    f.signed().await;
+    let events = audited(h, "form-document.signed", 2).await;
+    assert_eq!(events[1]["app"], Value::Null);
+    assert_eq!(events[1]["method"], "typed");
 }
 
 /// R21, R22: a refused record leaves no document, no evidence and the form to sign again; the
@@ -1018,4 +1024,30 @@ async fn run_as_is_covered(pool: PgPoolOptions, connect: PgConnectOptions) {
     let own = template(json!({"runAs": "author@tenant-b.example.com"}));
     let (status, body) = h.post(&h.b, author, TEMPLATES, own).await;
     assert_eq!(status, StatusCode::CREATED, "acting as oneself: {body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+
+    // `runAs` is an active user of the tenant.
+    let nobody = template(json!({"key": "nobody", "runAs": "nobody@tenant-b.example.com"}));
+    let (status, body) = h.post(&h.b, admin, TEMPLATES, nobody).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "reference", "{body}");
+    f.execute(
+        "UPDATE platform_user SET status = 'INACTIVE' WHERE tenant_id = $1 AND email = 'author@tenant-b.example.com'",
+    )
+    .await;
+    let left = template(json!({"key": "left", "runAs": "author@tenant-b.example.com"}));
+    let (status, body) = h.post(&h.b, admin, TEMPLATES, left).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "runAsInactive", "{body}");
+    // A template whose user has left is refused while active, and can be switched off.
+    let path = format!("{TEMPLATES}/{id}");
+    for (change, expected) in [
+        (json!({"label": "Renamed"}), StatusCode::BAD_REQUEST),
+        (json!({"active": false}), StatusCode::OK),
+        (json!({"active": true}), StatusCode::BAD_REQUEST),
+    ] {
+        let sent = json!({"data": {"type": TEMPLATES, "id": id, "attributes": change}});
+        let (status, body) = f.call(admin, Method::PATCH, &path, Some(sent)).await;
+        assert_eq!(status, expected, "{change}: {body}");
+    }
 }

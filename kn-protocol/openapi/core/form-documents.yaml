@@ -754,7 +754,6 @@ components:
                   additionalProperties:
                     type:
                       - string
-                      - number
                       - boolean
                       - "null"
                       - object
@@ -955,7 +954,6 @@ components:
             value:
               type:
                 - string
-                - number
                 - boolean
                 - "null"
                 - object

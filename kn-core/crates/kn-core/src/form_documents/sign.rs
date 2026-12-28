@@ -561,15 +561,15 @@ async fn commit(
     )
     .await
     .map_err(db)?;
-    let mut more = json!({
+    // `app` is always there, null for a person's own session: the event's schema requires it, and
+    // the audit writer stores no event that breaks its schema.
+    let more = json!({
         "templateVersion": row.template_version,
         "method": body.method(),
+        "app": new.app,
         "contentDigest": review.content_digest,
         "document": new.document.id.to_string(),
     });
-    if let Some(app) = new.app {
-        more["app"] = json!(app);
-    }
     let details = super::details(&row.template, &row.collection, row.record, more);
     let at = signer.map(|signer| (signer.at, signer.assignment));
     pending.push(

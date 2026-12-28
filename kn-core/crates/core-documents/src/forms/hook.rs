@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, ValidatorHook};
-use core_metadata::store::{Record, Tx};
+use core_metadata::flows::RUN_AS_INACTIVE;
+use core_metadata::guards::references::REFERENCE;
+use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
 use futures::FutureExt as _;
@@ -26,6 +28,8 @@ use crate::templates::{FieldGuard, Model, error};
 pub const NAME: &str = "form-template";
 /// The field delete guard's binding name.
 pub const FIELD_GUARD: &str = "form-template-field";
+
+const RUN_AS: &str = "runAs";
 
 /// Why the renderer gave no answer about a source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +188,40 @@ impl Rules {
     }
 }
 
+/// R23: `runAs` names an active user of the tenant. A template that is switched off with its
+/// `runAs` unchanged is not checked, so one whose user has left can still be deactivated.
+async fn run_as_problem(
+    context: HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    before: Option<&Record>,
+    after: &Record,
+) -> Result<Option<FieldError>, WriteError> {
+    let Some(email) = after.get(RUN_AS).and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let changed = before.is_none_or(|before| before.get(RUN_AS) != after.get(RUN_AS));
+    if !changed && after.get("active").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    let users = context
+        .registry
+        .get("users")
+        .ok_or_else(|| WriteError::Internal("the registry has no users".into()))?;
+    let user = store::find_by(tx, users, "email", &json!(email))
+        .await?
+        .into_iter()
+        .next();
+    Ok(match user {
+        None => Some(error(RUN_AS, REFERENCE, "The run-as user is not a user of the tenant")),
+        Some(user) if user.get("status").and_then(Value::as_str) != Some("ACTIVE") => Some(error(
+            RUN_AS,
+            RUN_AS_INACTIVE,
+            "The run-as user is not an active user of the tenant",
+        )),
+        Some(_) => None,
+    })
+}
+
 fn with(first: FieldError, mut rest: Vec<FieldError>) -> Vec<FieldError> {
     rest.insert(0, first);
     rest
@@ -208,11 +246,20 @@ impl ValidatorHook for Rules {
         before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
-        async move { self.validate_item(context, tx, before, after).await }.boxed()
+        async move {
+            let mut errors = self.validate_item(context, tx, before, after).await?;
+            errors.extend(run_as_problem(context, tx, before, after).await?);
+            Ok(errors)
+        }
+        .boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // The save is checked on its own values against the tenant's definitions.
-        Vec::new()
+        // The save is checked on its own values against the tenant's definitions, and on the
+        // `users` row its `runAs` names.
+        [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| StoredRead::each(trigger, "users", &["email", "status"]))
+            .collect()
     }
 }

@@ -81,8 +81,6 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
   let signerId = '';
   let base: Resource;
   const templates: string[] = [];
-  /** Set once a kept form exists: its record and collection cannot go until its last day passed. */
-  let leftBehind = false;
 
   const collectionOf = (scratch: Scratch | null): Scratch => {
     if (scratch === null) throw new Error('the collection was not created');
@@ -260,7 +258,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
   test.afterAll(async ({ request }) => {
     test.setTimeout(180_000);
     for (const id of templates.splice(0)) await deleted(request, admin, `${FORM_TEMPLATES}/${id}`);
-    for (const scratch of leftBehind ? [elections] : [elections, people]) {
+    for (const scratch of [elections, people]) {
       if (scratch !== null) await deleted(request, admin, `/api/collections/${scratch.id}?confirmDestructive=true`);
     }
   });
@@ -274,8 +272,9 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
       const history = await call(request, admin, 'GET', `${FORM_TEMPLATES}/${made.id}/_history`);
       expect(history.status, show(history)).toBe(200);
       expect(resourcesOf(history)).toHaveLength(2);
-      const exported = await call(request, admin, 'GET', `/api/admin/config/types/form-templates/items/${keyOf(made)}`);
+      const exported = await call(request, admin, 'GET', `/api/admin/config/types/form-templates/items?filter[key]=${keyOf(made)}`);
       expect(exported.status, show(exported)).toBe(200);
+      expect(resourcesOf(exported), 'a config item').toHaveLength(1);
       const listed = await call(request, admin, 'GET', `${FORM_TEMPLATES}?filter[key][eq]=${keyOf(made)}`);
       expect(resourcesOf(listed)[0].attributes, 'a list leaves the file out').not.toHaveProperty('source');
     });
@@ -302,11 +301,11 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
 
     test('a secret field is refused and an encrypted one allowed', async ({ request }) => {
       signer();
-      await addField(request, admin, collectionOf(people), { name: 'pin', type: 'STRING', secret: true });
+      await addField(request, admin, collectionOf(people), { name: 'pin', type: 'STRING', classification: 'secret' });
       const fields = (prefill: string): Item => ({
         fields: [{ name: 'one', label: 'One', type: 'text', prefill, place: at(100) }], rules: [], writes: null, runAs: null,
       });
-      const refused = expectError(await post(request, item(fields('pin'))), 400, 'fieldNotMergeable');
+      const refused = expectError(await post(request, item(fields('pin'))), 400, 'documentFieldNotMergeable');
       expect(refused.source?.pointer).toBe('/data/attributes/fields/0/prefill');
       await template(request, fields('taxNumber'));
     });
@@ -343,7 +342,9 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
         answers.push(JSON.stringify([error.detail, error.meta?.reason]));
       }
       expect(new Set(answers).size, 'the causes are not told apart').toBe(1);
-      expect((await start(request, keyOf(base), record.id, signer())).status, 'a start needs the permission').toBe(403);
+      const guarded = await template(request, { permission: 'DELETE_DOCUMENTS' });
+      const refused = await start(request, keyOf(guarded), record.id, signer());
+      expectError(refused, 422, 'FORM_TEMPLATE_UNAVAILABLE');
     });
 
     test('the signer comes from the record', async ({ request }) => {
@@ -409,8 +410,10 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
         type: 'task', tool: 'form.start', parameters: { template: keyOf(base), 'record.$': '$.input.record' }, ...next,
       });
       const flow = await createFlow(request, admin, {
-        startAt: 'First',
-        states: { First: step({ resultPath: '$.first', next: 'Second' }), Second: step({ resultPath: '$.second', end: true }) },
+        definition: {
+          startAt: 'First',
+          states: { First: step({ resultPath: '$.first', next: 'Second' }), Second: step({ resultPath: '$.second', end: true }) },
+        },
       });
       try {
         const run = await finishedRun(request, admin, await launched(request, admin, flow.id, { record: record.id }));
@@ -507,7 +510,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
   test.describe('review', () => {
     test('every problem is answered together', async ({ request }) => {
       const [form] = await started(request);
-      const saved = await answer(request, form, { fullName: '', exempt: true, extra: 3 });
+      const saved = await answer(request, form, { fullName: '', exempt: true, extra: '3' });
       expect(saved.status, `a half-filled form saves: ${show(saved)}`).toBe(200);
       const refused = await review(request, form);
       expect(refused.status, show(refused)).toBe(422);
@@ -789,9 +792,9 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
 
     test('events carry no value', async ({ request }) => {
       const { form } = await signed(request);
-      const found = await events(request, form, 4);
+      const found = await events(request, form, 5);
       const types = found.map((event) => String(event.attributes.eventType));
-      for (const type of ['started', 'answered', 'reviewed', 'signed']) expect(types).toContain(`form-document.${type}`);
+      for (const type of ['started', 'opened', 'answered', 'reviewed', 'signed']) expect(types).toContain(`form-document.${type}`);
       const text = JSON.stringify(found);
       for (const value of [NUMBER, 'Ada Example', 'single']) expect(text.includes(value), value).toBe(false);
       const answered = found.find((event) => event.attributes.eventType === 'form-document.answered');
@@ -809,26 +812,10 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
   });
 
   test.describe('keep', () => {
-    test("a kept form blocks its delete, its record's, its collection's and an erasure", async ({ request }) => {
-      signer();
-      const kept = await template(request, { keepDays: 1 });
-      const { record, document } = await signed(request, kept);
-      try {
-        for (const path of [`/api/documents/${document}`, `/api/${collectionOf(people).name}/${record.id}`,
-          `/api/collections/${collectionOf(people).id}?confirmDestructive=true`]) {
-          const refused = await call(request, admin, 'DELETE', path);
-          expect(expectError(refused, 409, 'DOCUMENT_KEPT').meta?.keepUntil, path).toBeTruthy();
-        }
-      } finally {
-        // Nothing shortens a kept document, so this case leaves its record and collection behind.
-        leftBehind = true;
-      }
-    });
-
-    test('an anonymized record loses its unsigned forms', async ({ request }) => {
-      const [form, record] = await started(request);
+    /** Asks for, confirms and awaits an erasure of `record`, which `ends` in this status: `PARTIAL` when a record is held. */
+    async function erased(request: APIRequestContext, record: Resource, mode: 'anonymize' | 'delete', ends: string): Promise<Resource> {
       const asked = await create(request, admin, '/api/erasure-requests', 'erasure-requests', {
-        subjectCollection: collectionOf(people).name, subjectId: storedId(record.id.slice(0, 3), record.id), mode: 'anonymize', reasonKey: 'subject-request',
+        subjectCollection: collectionOf(people).name, subjectId: storedId(record.id.slice(0, 3), record.id), mode, reasonKey: 'subject-request',
       });
       expect(asked.status, show(asked)).toBe(201);
       const path = `/api/erasure-requests/${resourceOf(asked).id}`;
@@ -838,7 +825,51 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
       const total = isRecord(planned.attributes.counts) ? planned.attributes.counts.total : undefined;
       const confirmed = await update(request, admin, path, 'erasure-requests', planned.id, { status: 'CONFIRMED', confirmCounts: total });
       expect(confirmed.status, show(confirmed)).toBe(200);
-      expect((await at_('COMPLETED')).attributes.status).toBe('COMPLETED');
+      const done = await at_(ends);
+      expect(done.attributes.status, JSON.stringify(done.attributes)).toBe(ends);
+      return done;
+    }
+
+    test("a kept form blocks its delete, its record's, its collection's and an erasure", async ({ request }) => {
+      test.setTimeout(400_000);
+      const shared = people;
+      // A collection of its own that nothing else names: a kept document cannot be shortened, so
+      // this case leaves the collection and its record behind.
+      people = await scratchCollection(request, admin, [
+        { name: 'title', type: 'STRING' },
+        { name: 'user', type: 'LOOKUP', referenceTarget: 'users' },
+      ]);
+      try {
+        await grantMember(request, people, {});
+        const kept = await post(request, item({
+          keepDays: 1, rules: [], runAs: null, writes: null,
+          fields: [{ name: 'fullName', label: 'Name', type: 'text', prefill: 'title', required: true, place: at(100) }],
+        }));
+        expect(kept.status, show(kept)).toBe(201);
+        const record = await postRecord(request, admin, people, { title: 'Ada Example' }, { user: { data: { type: 'users', id: signerId } } });
+        const begun = await start(request, keyOf(resourceOf(kept)), record.id);
+        expect(begun.status, show(begun)).toBe(201);
+        const done = await sign(request, await reviewed(request, resourceOf(begun).id, { fullName: 'Ada Example' }));
+        expect(done.status, show(done)).toBe(201);
+        const [document] = await documentIds(request, admin, people, record.id);
+        // A signed form outlives its template (R7).
+        await deleted(request, admin, `${FORM_TEMPLATES}/${resourceOf(kept).id}`);
+        for (const path of [`/api/documents/${document}`, `/api/${people.name}/${record.id}`,
+          `/api/collections/${people.id}?confirmDestructive=true`]) {
+          const refused = await call(request, admin, 'DELETE', path);
+          expect(expectError(refused, 409, 'DOCUMENT_KEPT').meta?.keepUntil, path).toBeTruthy();
+        }
+        const erasure = await erased(request, record, 'delete', 'PARTIAL');
+        expect(erasure.attributes.counts, JSON.stringify(erasure.attributes)).toMatchObject({ held: 1 });
+        expect((await call(request, admin, 'GET', `/api/${people.name}/${record.id}`)).status, 'the record stays').toBe(200);
+      } finally {
+        people = shared;
+      }
+    });
+
+    test('an anonymized record loses its unsigned forms', async ({ request }) => {
+      const [form, record] = await started(request);
+      await erased(request, record, 'anonymize', 'COMPLETED');
       expect((await read(request, form)).status).toBe(404);
     });
 
@@ -858,7 +889,8 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
 
   test.describe('delete', () => {
     test('an unsigned form can be deleted by staff, not by the signer; a signed one cannot', async ({ request }) => {
-      const [form] = await started(request);
+      // The member signs it and does not hold the template's permission.
+      const [form] = await started(request, await template(request, { permission: 'DELETE_DOCUMENTS' }));
       expect((await call(request, signer(), 'DELETE', `${FORM_DOCUMENTS}/${form}`)).status).toBe(403);
       await deleted(request, admin, `${FORM_DOCUMENTS}/${form}`);
       expect((await read(request, form)).status).toBe(404);

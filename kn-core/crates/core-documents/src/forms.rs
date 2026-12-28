@@ -894,6 +894,19 @@ fn never_served(pointer: &str, field: &Field) -> FieldError {
     .with_meta(meta)
 }
 
+/// The server-only field `path` ends in, which [`resolve`] takes for no field at all: a tenant's
+/// `secret` field is one, and its admin is told why the form refuses it (R4).
+fn server_only_end<'m>(model: &'m Model, root: &'m Collection, path: &str) -> Option<&'m Field> {
+    let (collection, name) = match path.rsplit_once('.') {
+        None => (root, path),
+        Some((hops, name)) => match resolve(model, root, hops).ok()?.end {
+            End::ToOne(_, field) => (model.get(field.spec.reference.as_ref()?.collection.as_deref()?)?, name),
+            _ => return None,
+        },
+    };
+    collection.own_field(name).filter(|field| field.spec.server_only)
+}
+
 /// R4, R5 and p6/12 C5's limits: every path read from the record.
 fn prefills(
     model: &Model,
@@ -908,7 +921,10 @@ fn prefills(
         let resolved = match resolve(model, root, &used.path) {
             Ok(resolved) => resolved,
             Err((code, message)) => {
-                errors.push(error(&used.pointer, code, message));
+                errors.push(match server_only_end(model, root, &used.path) {
+                    Some(field) => never_served(&used.pointer, field),
+                    None => error(&used.pointer, code, message),
+                });
                 continue;
             }
         };

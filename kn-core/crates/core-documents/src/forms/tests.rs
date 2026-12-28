@@ -22,6 +22,7 @@ fn model() -> Model {
             {"name": "taxNumber", "type": "STRING", "encrypted": true},
             {"name": "taxLabel", "type": "FORMULA", "formula": {"expression": "UPPER(taxNumber)", "returnType": "TEXT"}},
             {"name": "note", "type": "STRING", "classification": "secret"},
+            {"name": "pin", "type": "STRING", "classification": "secret", "serverOnly": true},
             {"name": "user", "type": "LOOKUP", "reference": {"collection": "users"}}
         ]
     }));
@@ -274,6 +275,10 @@ fn prefill_types() {
         [at("fields/0/prefill", templates::PATH_NOT_ALLOWED)]
     );
     // A secret field is refused whoever asks; an encrypted one is not.
+    // A tenant's own secret field is server-only.
+    let pin = template(json!([with(text("a"), json!({"prefill": "person.pin"}))]));
+    let found = check(&model(), &pin, &Limits::default(), None);
+    assert_eq!(found[0].meta["reason"], "secret");
     let secret = template(json!([with(text("a"), json!({"prefill": "person.note"}))]));
     let found = check(&model(), &secret, &Limits::default(), None);
     assert_eq!(found[0].code(), templates::FIELD_NOT_MERGEABLE);

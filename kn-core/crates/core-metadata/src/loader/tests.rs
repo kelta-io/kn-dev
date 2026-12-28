@@ -598,8 +598,8 @@ async fn apply_never_deletes(pool: PgPoolOptions, connect: PgConnectOptions) {
     // The dropped profile's grants are orphaned with it (spec p1/06 X1).
     assert_eq!(
         grants.len(),
-        4,
-        "its held rows (spec p2/04 R3; kn-dev spec p6/12 C34: GENERATE_DOCUMENTS)"
+        5,
+        "its held rows (spec p2/04 R3; kn-dev specs p6/12 C34: GENERATE_DOCUMENTS, p6/17: START_FORM_DOCUMENTS)"
     );
     assert!(
         grants
