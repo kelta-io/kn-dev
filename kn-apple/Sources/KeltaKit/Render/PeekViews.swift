@@ -174,7 +174,8 @@ struct PeekCard: View {
             case .ready:
                 Text(peek.title).font(.caption).foregroundStyle(.secondary)
                 DisplayValue(value: peek.value, session: session, linked: false).font(.headline)
-                ForEach(peek.rows) { row in
+                // A card may show one field twice, each with its own label (kn-dev spec p8/40 R16).
+                ForEach(Array(peek.rows.enumerated()), id: \.offset) { _, row in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.label).font(.caption).foregroundStyle(.secondary)
                         if let value = row.value, value.object != nil {

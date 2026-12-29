@@ -22,12 +22,13 @@ use crate::display::{References, field_display, linkage_of, message, record_rout
 use crate::egress::Request;
 use crate::fields::{
     FieldTypes, display_value, field_label, field_named, field_visibility, formatter_of,
-    is_record_id, name_of, object_permission, readable_field,
+    is_record_id, object_permission, readable_field,
 };
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
 use crate::models::record_detail::{KEY as DETAIL_KEY, record_ref, references_of, schema_ref};
 use crate::models::record_form;
+use crate::models::record_values::{self, Shown, Values};
 use crate::record_view::{highlight_fields_of, usable_fields};
 
 pub(crate) const KEY: &str = "kn.related-record";
@@ -504,16 +505,8 @@ fn label_of(row: &Value, schema: Option<&Value>, env: &Env<'_>) -> String {
     }
 }
 
-/// The names a card shows: the block's `fields`, else the target's `keyFields` (R4).
-pub(crate) fn names_of(schema: &Value, fields: Option<&[&str]>) -> Vec<String> {
-    match fields {
-        Some(names) => usable_fields(schema, names)
-            .into_iter()
-            .map(|field| name_of(field).to_owned())
-            .collect(),
-        None => highlight_fields_of(schema),
-    }
-}
+/// At most this many rows on a card.
+const MAX_ROWS: usize = 6;
 
 struct Card<'a> {
     controller: &'a Controller,
@@ -524,9 +517,9 @@ struct Card<'a> {
 }
 
 impl Card<'_> {
-    /// The peek of the reference `field` of `record`, `title` over it, showing `names` of the
-    /// target (R5–R7).
-    fn peek(&self, title: &str, field: &Value, record: &Value, names: Option<&[&str]>) -> Value {
+    /// The peek of the reference `field` of `record`, `title` over it, showing the target's key
+    /// fields, or the `fields` of the block's props (R5–R7).
+    fn peek(&self, title: &str, field: &Value, record: &Value, fields: Option<&Value>) -> Value {
         let (controller, env) = (self.controller, self.env);
         let mut peek = object([("title", Value::from(title))]);
         let Some((target, id)) = linkage_of(field, record) else {
@@ -595,34 +588,66 @@ impl Card<'_> {
             peek["loadingLabel"] = Value::from(message(env, "blocks.relatedRecord.loading", &[]));
             return peek;
         };
-        let rows: Vec<Value> = names_of(schema, names)
-            .iter()
-            .filter_map(|name| readable_field(schema, env, name))
-            .map(|shown| {
-                object([
-                    ("field", Value::from(name_of(shown))),
-                    ("label", Value::from(field_label(shown))),
-                    (
-                        "value",
-                        field_display(
-                            env,
-                            controller.area,
-                            shown,
-                            row,
-                            self.types,
-                            self.references,
-                            true,
-                            true,
-                            Some(schema),
-                        ),
-                    ),
-                ])
-            })
-            .collect();
+        let rows = match fields {
+            Some(props) => self.entries(schema, row, props),
+            None => highlight_fields_of(schema)
+                .iter()
+                .filter_map(|name| self.own(schema, row, name))
+                .collect(),
+        };
         peek["status"] = Value::from("ready");
         peek["rows"] = Value::Array(rows);
         self.ready(&mut peek, route);
         peek
+    }
+
+    /// The own field `name` of the target: one with no value shows its dash (R6).
+    fn own(&self, schema: &Value, row: &Value, name: &str) -> Option<Value> {
+        let shown = readable_field(schema, self.env, name)?;
+        Some(object([
+            ("field", Value::from(name)),
+            ("label", Value::from(field_label(shown))),
+            (
+                "value",
+                field_display(
+                    self.env,
+                    self.controller.area,
+                    shown,
+                    row,
+                    self.types,
+                    self.references,
+                    true,
+                    true,
+                    Some(schema),
+                ),
+            ),
+        ]))
+    }
+
+    /// Kn-dev spec p8/40 R24: the block's `fields`. A plain name is as `own`; a label, a format, a
+    /// path or a formula makes a row only when there is a value.
+    fn entries(&self, schema: &Value, row: &Value, props: &Value) -> Vec<Value> {
+        let values = Values {
+            controller: self.controller,
+            env: self.env,
+            detail: self.detail,
+            types: self.types,
+            references: self.references,
+        };
+        record_values::entries(props, "fields")
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, entry)| match entry.plain() {
+                Some(name) => {
+                    usable_fields(schema, &[name]).first()?;
+                    self.own(schema, row, name)
+                }
+                None => values
+                    .shown(schema, row, entry, index, true)
+                    .map(Shown::row),
+            })
+            .take(MAX_ROWS)
+            .collect()
     }
 
     fn ready(&self, peek: &mut Value, route: Option<Value>) {
@@ -708,10 +733,10 @@ pub(crate) fn model(
         .and_then(Value::as_str)
         .filter(|title| !title.is_empty())
         .map_or_else(|| field_label(&reference.field), str::to_owned);
-    let names: Option<Vec<&str>> = props
+    let fields = props
         .get("fields")
-        .and_then(Value::as_array)
-        .map(|list| list.iter().filter_map(Value::as_str).collect());
+        .is_some_and(Value::is_array)
+        .then(|| Value::Object(props.clone()));
     let references = references_of(controller, &detail);
     let card = Card {
         controller,
@@ -720,7 +745,7 @@ pub(crate) fn model(
         types: &types,
         references: &references,
     };
-    let peek = card.peek(&title, &reference.field, record, names.as_deref());
+    let peek = card.peek(&title, &reference.field, record, fields.as_ref());
     object([
         ("status", Value::from("ready")),
         (
@@ -733,4 +758,4 @@ pub(crate) fn model(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

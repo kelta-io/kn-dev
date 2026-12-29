@@ -7,7 +7,7 @@
 //! blocks in its slots read this block's record (`record_page`).
 //!
 //! Kept per node: `phase`, `record` (the document), `etag`, `recordStatus`, `recordError`,
-//! `plain`, `refs`, `editing`, `conflict`, `deleting`, `tab`.
+//! `plain`, `waiting` (its read waits for a definition), `refs`, `editing`, `conflict`, `deleting`, `tab`.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -29,7 +29,8 @@ use crate::models::record_list::{
 };
 use crate::models::record_write::{self, SaveError};
 use crate::models::{
-    approval_strip, defined_values, record_actions, record_form, record_page, related_record,
+    approval_strip, defined_values, record_actions, record_form, record_page, record_values,
+    related_record,
 };
 
 pub(crate) const KEY: &str = "kn.record-detail";
@@ -37,7 +38,6 @@ const RECORD_STEP: &str = "record";
 const DEFINED_SET_STEP: &str = "defined-set:";
 const SAVE_STEP: &str = "save";
 const DELETE_STEP: &str = "delete";
-const MAX_INCLUDE: usize = 10;
 const DETAILS_TAB: &str = "details";
 const HISTORY_TAB: &str = "history";
 
@@ -158,6 +158,7 @@ pub(crate) fn start(
         "deleting",
         "definedSets",
         "approvalRequest",
+        "waiting",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -180,6 +181,9 @@ pub(crate) fn resume(
     props: &Map<String, Value>,
 ) {
     if phase(controller, node) == "ready" {
+        if controller.local(node, "waiting") == Some(&Value::Bool(true)) {
+            read(controller, io, env, node, props);
+        }
         // An inline edit's search that waited for its target's definition goes now.
         let fields = schema_types(controller, props)
             .map(|(schema, _)| fields_of(&schema).to_vec())
@@ -224,19 +228,6 @@ pub(crate) fn resume(
     }
 }
 
-/// The readable references whose target the caller may read, at most ten (`useDetailRecord`).
-fn include_of(schema: &Value, env: &Env<'_>) -> Vec<String> {
-    readable_fields(schema, env)
-        .into_iter()
-        .filter(|field| {
-            str_of(&field["reference"], "target")
-                .is_some_and(|target| object_permission(env, target).read)
-        })
-        .map(|field| name_of(field).to_owned())
-        .take(MAX_INCLUDE)
-        .collect()
-}
-
 pub(crate) fn read(
     controller: &mut Controller,
     io: &mut Io,
@@ -251,7 +242,13 @@ pub(crate) fn read(
     let Some(schema) = controller.schema_of(collection).cloned() else {
         return;
     };
-    let include = include_of(&schema, env);
+    // Kn-dev spec p8/40 R26: the paths its blocks name first. A definition on the way that is
+    // still out brings the block back here (`resume`).
+    let Some((include, ends)) = record_values::include(controller, io, env, node, &schema) else {
+        controller.set_local(io, node, "waiting", Value::Bool(true));
+        return;
+    };
+    controller.set_local(io, node, "waiting", Value::Null);
     let plain = controller.local(node, "plain") == Some(&Value::Bool(true));
     let query = if include.is_empty() || plain {
         Vec::new()
@@ -273,6 +270,10 @@ pub(crate) fn read(
         Request::get(path, query, REQUEST_TIMEOUT_MS),
     ) {
         controller.set_local(io, node, "recordStatus", Value::from("error"));
+    }
+    controller.collection_schemas(io, ends.iter().map(String::as_str));
+    for target in &ends {
+        let _ = controller.collection_schema(io, node, target);
     }
 }
 

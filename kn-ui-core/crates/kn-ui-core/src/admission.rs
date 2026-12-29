@@ -198,6 +198,7 @@ pub(crate) fn refusals(
             max_actions_per_event: limits.max_actions_per_event,
         },
         required_renderers: &required,
+        existing: true,
     });
     out.extend(
         report

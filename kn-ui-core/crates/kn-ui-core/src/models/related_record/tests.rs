@@ -602,7 +602,7 @@ fn a_card_never_records_a_visit() {
 // renderer sends one); `KN_WRITE_CORE_FIXTURES=1 KN_FIXTURE=peek` and `…=kn.related-record` then
 // record their `expect`, which a reviewer reads like code.
 
-struct Recorder {
+pub(crate) struct Recorder {
     core: UiCore,
     steps: Vec<Value>,
     server: Server,
@@ -610,7 +610,7 @@ struct Recorder {
 }
 
 impl Recorder {
-    fn new(manifest: Value, server: Server, definition: Value) -> Self {
+    pub(crate) fn new(catalog: &Value, manifest: Value, server: Server, definition: Value) -> Self {
         let context = json!({"capabilities": [], "locale": "x-fixture", "now": NOW,
             "renderer": "web", "slug": "acme", "timeZone": "Europe/Berlin", "weekStart": 1});
         let render = json!({"data": {"attributes": {"area": "app",
@@ -627,7 +627,7 @@ impl Recorder {
                     "tenantId": "0190a0c0-0000-7000-8000-000000000002"}},
             "type": "view-renders"}, "jsonapi": {"version": "1.1"}});
         let mut recorder = Self {
-            core: UiCore::new(&catalog(), manifest, context),
+            core: UiCore::new(catalog, manifest, context),
             steps: Vec::new(),
             server,
             render,
@@ -693,7 +693,7 @@ impl Recorder {
         );
     }
 
-    fn write(self, name: &str, description: &str, catalog: Value, manifest: Value) {
+    pub(crate) fn write(self, name: &str, description: &str, catalog: Value, manifest: Value) {
         let file = json!({"catalog": catalog, "context": {"capabilities": [], "locale": "x-fixture",
             "now": NOW, "renderer": "web", "slug": "acme", "timeZone": "Europe/Berlin", "weekStart": 1},
             "description": description, "manifest": manifest, "runners": ["core"], "steps": self.steps});
@@ -867,7 +867,7 @@ fn write_fixtures() {
     ]);
     let definition =
         json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": nodes});
-    let mut recorder = Recorder::new(manifest.clone(), fixture_server(), definition);
+    let mut recorder = Recorder::new(&catalog(), manifest.clone(), fixture_server(), definition);
     recorder.event(
         "the chip's peek opens: its one read",
         "chip",
@@ -900,7 +900,7 @@ fn write_fixtures() {
         "slots": {}, "events": {}}]);
     let definition =
         json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": nodes});
-    let mut recorder = Recorder::new(manifest.clone(), fixture_server(), definition);
+    let mut recorder = Recorder::new(&catalog(), manifest.clone(), fixture_server(), definition);
     recorder.event(
         "owner's peek opens: the included resource is held, no read",
         "detail",
@@ -935,7 +935,7 @@ fn write_fixtures() {
     ]);
     let definition =
         json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": nodes});
-    let mut recorder = Recorder::new(manifest.clone(), fixture_server(), definition);
+    let mut recorder = Recorder::new(&catalog(), manifest.clone(), fixture_server(), definition);
     recorder.event(
         "the owner's peek opens on its record field",
         "owner",

@@ -27,6 +27,7 @@ use crate::models::record_detail::{
     shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
+use crate::models::record_values::{self, Shown, Values};
 use crate::models::{record_form, record_when, record_write, related_record};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
@@ -331,16 +332,6 @@ pub(crate) fn header_model(
     };
     let fields = readable_fields(schema, env);
     let record = &record;
-    let names = |name: &str| -> Vec<String> {
-        props
-            .get(name)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
     let pick = |names: &[String]| -> Vec<&Value> {
         names
             .iter()
@@ -351,9 +342,30 @@ pub(crate) fn header_model(
             })
             .collect()
     };
-    let joined = pick(&names("titleFields"))
-        .iter()
-        .map(|field| crate::fields::as_text(field_value(record, name_of(field))))
+    let references = references_of(controller, &detail);
+    let values = Values {
+        controller,
+        env,
+        detail: &detail,
+        types: &types,
+        references: &references,
+    };
+    let node_props = Value::Object(props.clone());
+    // Kn-dev spec p8/40 R23: an own field, a related record's or a formula, each with a value.
+    let shown = |list: &str, most: usize| -> Vec<Shown> {
+        record_values::entries(&node_props, list)
+            .into_iter()
+            .take(most)
+            .enumerate()
+            .filter_map(|(index, entry)| values.shown(schema, record, entry, index, false))
+            .collect()
+    };
+    let rows = |list: &str, most: usize| -> Value {
+        Value::Array(shown(list, most).into_iter().map(Shown::row).collect())
+    };
+    let joined = shown("titleFields", usize::MAX)
+        .into_iter()
+        .map(|shown| shown.text)
         .collect::<Vec<_>>()
         .join(" ");
     let title = if joined.is_empty() {
@@ -366,7 +378,6 @@ pub(crate) fn header_model(
         .and_then(Value::as_str)
         .map(|name| pick(&[name.to_owned()]))
         .unwrap_or_default();
-    let references = references_of(controller, &detail);
     let entries = |fields: &[&Value]| -> Vec<Value> {
         fields
             .iter()
@@ -404,7 +415,7 @@ pub(crate) fn header_model(
                 Value::from(crate::fields::as_text(field_value(record, name_of(field))))
             }),
         ),
-        ("meta", Value::Array(entries(&pick(&names("metaFields"))))),
+        ("meta", rows("metaFields", usize::MAX)),
     ]);
     // Kn-dev spec p8/14 R10: the collection's icon, beside the object-type overline.
     if let Some(icon) = crate::display::collection_icon(Some(schema)) {
@@ -419,9 +430,7 @@ pub(crate) fn header_model(
             .unwrap_or(Value::Null);
     }
     if props.contains_key("highlightFields") {
-        let mut wanted = names("highlightFields");
-        wanted.truncate(MAX_HIGHLIGHTS);
-        model["highlights"] = Value::Array(entries(&pick(&wanted)));
+        model["highlights"] = rows("highlightFields", MAX_HIGHLIGHTS);
     }
     // Kn-dev spec p8/23 R20, R21: `actions` names code-registered keys and data-defined action
     // names alike; with no `actions` prop, the header draws the data-defined `primary` actions.

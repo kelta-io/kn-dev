@@ -1082,7 +1082,7 @@ fn checked_fields(controller: &Controller, node: &str, fields: &[Value]) -> Vec<
 }
 
 /// The formula type of a field (`formulaType`).
-fn formula_type(field: &Value, types: &FieldTypes) -> ValueType {
+pub(crate) fn formula_type(field: &Value, types: &FieldTypes) -> ValueType {
     if let Some(declared) = field
         .get("returnType")
         .filter(|value| !value.is_null())

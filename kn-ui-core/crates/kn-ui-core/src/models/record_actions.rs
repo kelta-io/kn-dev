@@ -177,7 +177,7 @@ fn visible(
         return true;
     };
     let values = rule_values(env, schema, types, Some(record), &[], &Map::new());
-    record_when::holds(controller, env, schema, types, &values, when) == Ok(true)
+    record_when::holds(controller, env, schema, types, &values, None, when) == Ok(true)
 }
 
 /// A `log-activity` config as the members of the entry to write (kn-dev spec p8/25 R27): `title`,

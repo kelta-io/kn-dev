@@ -1644,7 +1644,7 @@
                     "field": "owner.email",
                     "label": "Owner email",
                     "sort": null,
-                    "sortable": true
+                    "sortable": false
                   }
                 ]
               },
@@ -1818,7 +1818,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -2195,7 +2195,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -2544,7 +2544,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -2927,7 +2927,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -3250,7 +3250,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -3689,7 +3689,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -4013,7 +4013,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -4416,7 +4416,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -4752,7 +4752,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -5116,7 +5116,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -5436,7 +5436,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -5841,7 +5841,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -6188,7 +6188,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -6535,7 +6535,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -6898,7 +6898,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -7277,7 +7277,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -7662,7 +7662,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -7988,7 +7988,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {
@@ -8309,7 +8309,7 @@
                         "field": "owner.email",
                         "label": "Owner email",
                         "sort": null,
-                        "sortable": true
+                        "sortable": false
                       }
                     ],
                     "create": {

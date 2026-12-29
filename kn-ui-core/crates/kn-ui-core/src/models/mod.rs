@@ -45,6 +45,7 @@ pub(crate) mod record_list_views;
 pub(crate) mod record_move;
 pub(crate) mod record_page;
 pub(crate) mod record_pager;
+pub(crate) mod record_values;
 pub(crate) mod record_when;
 pub(crate) mod record_write;
 pub(crate) mod related_record;
