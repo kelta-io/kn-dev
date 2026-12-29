@@ -287,13 +287,16 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             "MONEY_CURRENCY" => crate::ErrorKind::MoneyCurrency,
             "FX_RATE_NOT_FOUND" => crate::ErrorKind::FxRateNotFound,
             "FX_SOURCE_REQUIRED" => crate::ErrorKind::FxSourceRequired,
-            "LOOKUP_UNAVAILABLE" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" => crate::ErrorKind::Host,
+            "LOOKUP_UNAVAILABLE" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" | "RELATED_UNAVAILABLE" => {
+                crate::ErrorKind::Host
+            }
             other => panic!("unexpected public diagnostic code {other}"),
         };
         let code = match diagnostic.code.as_str() {
             "LOOKUP_UNAVAILABLE" => Some("LOOKUP_UNAVAILABLE"),
             "DECIDE_UNAVAILABLE" => Some("DECIDE_UNAVAILABLE"),
             "CALENDAR_UNAVAILABLE" => Some("CALENDAR_UNAVAILABLE"),
+            "RELATED_UNAVAILABLE" => Some("RELATED_UNAVAILABLE"),
             _ => None,
         };
         FormulaError {
@@ -301,6 +304,7 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             message: diagnostic.message,
             position: diagnostic.position,
             code,
+            name: None,
         }
     })
 }

@@ -408,7 +408,6 @@
       "messageKey": "blocks.fieldBinder.functions.CONVERT",
       "availableOn": [
         "formula-field",
-        "validation-rule",
         "derive"
       ]
     },
@@ -438,8 +437,267 @@
       "messageKey": "blocks.fieldBinder.functions.FXRATE",
       "availableOn": [
         "formula-field",
-        "validation-rule",
         "derive"
+      ]
+    },
+    {
+      "name": "LOOKUP",
+      "category": "reference",
+      "arguments": [
+        {
+          "name": "table",
+          "type": "text"
+        },
+        {
+          "name": "field",
+          "type": "text"
+        },
+        {
+          "name": "asOf",
+          "type": "date"
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "repeats": true
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "repeats": true
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.LOOKUP",
+      "availableOn": [
+        "formula-field",
+        "validation-rule",
+        "derive",
+        "seal-rule",
+        "approval-condition"
+      ]
+    },
+    {
+      "name": "LOOKUPREQUIRED",
+      "category": "reference",
+      "arguments": [
+        {
+          "name": "table",
+          "type": "text"
+        },
+        {
+          "name": "field",
+          "type": "text"
+        },
+        {
+          "name": "asOf",
+          "type": "date"
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "repeats": true
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "repeats": true
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.LOOKUPREQUIRED",
+      "availableOn": [
+        "formula-field",
+        "validation-rule",
+        "derive",
+        "seal-rule",
+        "approval-condition"
+      ]
+    },
+    {
+      "name": "DECIDE",
+      "category": "reference",
+      "arguments": [
+        {
+          "name": "table",
+          "type": "text"
+        },
+        {
+          "name": "output",
+          "type": "text"
+        },
+        {
+          "name": "input",
+          "type": "text",
+          "repeats": true,
+          "optional": true
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "repeats": true,
+          "optional": true
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.DECIDE",
+      "availableOn": [
+        "formula-field",
+        "validation-rule",
+        "derive",
+        "seal-rule",
+        "approval-condition"
+      ]
+    },
+    {
+      "name": "ISWORKINGDAY",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "date",
+          "type": "date"
+        },
+        {
+          "name": "calendar",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.ISWORKINGDAY",
+      "availableOn": [
+        "validation-rule",
+        "seal-rule"
+      ]
+    },
+    {
+      "name": "ADDWORKINGDAYS",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "date",
+          "type": "date"
+        },
+        {
+          "name": "days",
+          "type": "number"
+        },
+        {
+          "name": "calendar",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "date",
+      "messageKey": "blocks.fieldBinder.functions.ADDWORKINGDAYS",
+      "availableOn": [
+        "validation-rule",
+        "seal-rule"
+      ]
+    },
+    {
+      "name": "ROLLDATE",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "date",
+          "type": "date"
+        },
+        {
+          "name": "convention",
+          "type": "text"
+        },
+        {
+          "name": "calendar",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "date",
+      "messageKey": "blocks.fieldBinder.functions.ROLLDATE",
+      "availableOn": [
+        "validation-rule",
+        "seal-rule"
+      ]
+    },
+    {
+      "name": "WORKINGDAYSBETWEEN",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "from",
+          "type": "date"
+        },
+        {
+          "name": "to",
+          "type": "date"
+        },
+        {
+          "name": "calendar",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.WORKINGDAYSBETWEEN",
+      "availableOn": [
+        "validation-rule",
+        "seal-rule"
+      ]
+    },
+    {
+      "name": "CUTOFFREACHED",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "rule",
+          "type": "text"
+        },
+        {
+          "name": "date",
+          "type": "date"
+        },
+        {
+          "name": "calendar",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.CUTOFFREACHED",
+      "availableOn": [
+        "validation-rule",
+        "seal-rule"
+      ]
+    },
+    {
+      "name": "PRIORVALUE",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "field",
+          "type": "any"
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.PRIORVALUE",
+      "availableOn": [
+        "validation-rule"
+      ]
+    },
+    {
+      "name": "ISCHANGED",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "field",
+          "type": "any"
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.ISCHANGED",
+      "availableOn": [
+        "validation-rule"
       ]
     }
   ]

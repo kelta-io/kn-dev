@@ -100,6 +100,8 @@ pub(crate) struct FormulaError {
     pub(crate) position: Option<u32>,
     /// A stable wire code that replaces the kind's (host functions, kn-dev spec p10/05 C2).
     pub(crate) code: Option<&'static str>,
+    /// The field or path the error is about, so the engine can place it.
+    pub(crate) name: Option<std::sync::Arc<str>>,
 }
 
 impl FormulaError {
@@ -110,6 +112,7 @@ impl FormulaError {
             message: message.into(),
             position: None,
             code: Some(code),
+            name: None,
         }
     }
 
@@ -119,6 +122,7 @@ impl FormulaError {
             message: message.into(),
             position: None,
             code: None,
+            name: None,
         }
     }
 
@@ -128,7 +132,14 @@ impl FormulaError {
             message: message.into(),
             position: Some(position),
             code: None,
+            name: None,
         }
+    }
+
+    /// Names the field or path the error is about.
+    pub(crate) fn about(mut self, name: &str) -> Self {
+        self.name = Some(std::sync::Arc::from(name));
+        self
     }
 
     pub(crate) fn type_err(message: impl Into<String>) -> Self {
