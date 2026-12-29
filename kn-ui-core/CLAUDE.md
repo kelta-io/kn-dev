@@ -340,6 +340,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `fit_bounds`, `tiles_for`, grid clusters above 50 points, the view as node state fed by the
   `viewport`, `pan` and `zoom` events; vectors `ui/conformance/map/`, `KN_WRITE_MAP_VECTORS=1`
   records their `expected`).
+- **A refused field's focus** (kn-dev spec p2/34 R5a). Every `focus` effect on a form's field goes
+  through `record_form::focus`, the wizard's and the summary link's (`focusField {field}`) too: it
+  first opens the collapsed sections around the control (`record_page::open_sections`, the node
+  local `collapsed` only, never `ui.layout.collapsed`). Tests `record_form::tests::a_refused_*`.
 - **Conditional fields** (kn-dev spec p8/13 R17–R21, `models/record_form.rs`). A field's
   `applicableWhen` is compiled with `core_formula` against the form's schema. Only a condition
   typed `BOOLEAN` counts. `not_applying` evaluates the conditions on the live values in the

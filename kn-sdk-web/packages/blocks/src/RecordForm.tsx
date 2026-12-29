@@ -894,8 +894,8 @@ function FormColumns({ side, children }: { readonly side: boolean; readonly chil
  * The core holds the values, runs the checks and the client rules, saves, maps the server's
  * errors, opens the conflict and names the first invalid field (the `focus` effect, which the
  * host moves to the control with id `record-field-<field>` under this node). The block reports
- * `change {field, value}`, `search {field, text}`, `submit`, `keepEditing`, `reloadRecord` and
- * `retry`. Same DOM as `RecordForm`: `record-form`, `form-fields`, `field-<name>`,
+ * `change {field, value}`, `search {field, text}`, `submit`, `focusField {field}` (a summary link),
+ * `keepEditing`, `reloadRecord` and `retry`. Same DOM as `RecordForm`: `record-form`, `form-fields`, `field-<name>`,
  * `save-button`, `cancel-button`, the summary (`role="alert"`) and `record-conflict-dialog`.
  */
 export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<RenderModelRecordForm>): ReactNode {
@@ -928,7 +928,8 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
   }
   function focusField(event: MouseEvent<HTMLAnchorElement>, field: string): void {
     event.preventDefault();
-    focusControl(root.current, coreControlId(field));
+    // The core opens a collapsed section around the field, then asks the host for the focus.
+    dispatch('focusField', { field });
   }
   const sections = slots.sections;
   // Kn-dev spec p8/36 R42: beside the fields when the form's own width is `expanded`, else under them.

@@ -2764,7 +2764,7 @@ export type RenderModelRecordField = ({
 /**
  * kn.record-form render model v1
  *
- * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
+ * The `model` of a `kn.record-form` node (kn-dev spec p1/11 → Record form, p2/46 R46): `title` is New … or Edit …; without a `sections` slot `fields` are every editable field's control that applies (kn-dev spec p8/13), and each non-editable derived field's, `readOnly` (p8/16 R20). The renderer sends `submit` (a view's `submitForm` does the same and waits); a failed check or save shows each error at its control, the `summary` once a submit ran (`field` names the control to link), and the core's `focus` effect names the first invalid field, whose collapsed `kn.record-section`s the core opens first (p2/34 R5a). A summary link sends `focusField {field}`: the same opening and effect. `failure` is an answer no field explains; `conflict` after a stale save (`keepEditing`, `reloadRecord`); `cancel` the list route on a create, the detail route on an edit; `saveLabel` unless the collection is read-only; `saving` while the save runs (controls are disabled).
  *
  * Source: `schemas/ui/render-models/kn.record-form.v1.schema.json`.
  */
@@ -3335,7 +3335,7 @@ export type RenderModelRecordPager = {
 /**
  * kn.record-section render model v1
  *
- * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`. A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.
+ * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`; the core opens it, without storing that, when a form focuses a refused field in it (R5a). A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.
  *
  * Source: `schemas/ui/render-models/kn.record-section.v1.schema.json`.
  */
@@ -5515,7 +5515,11 @@ export type CoreEffectConfirm = {
   };
 };
 
-/** Source: `schemas/ui/core-effect.v1.schema.json#/$defs/focus`. */
+/**
+ * Moves focus, and the scroll with it, to `node`'s control of `field`, else its first control. The host does it once the patches of the same output are drawn: they enable a refused form's controls again and open a collapsed section around the field (kn-dev spec p2/46 R51).
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/focus`.
+ */
 export type CoreEffectFocus = {
   kind: "focus";
   node: RenderTreeNodeId;

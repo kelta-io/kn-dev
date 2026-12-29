@@ -185,6 +185,42 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await expect(page.getByText('Edited in a view').first()).toBeVisible();
   });
 
+  // R5a: only the server knows a value is taken, so the refusal comes after the save.
+  test('a refused save focuses its field and opens the section around it', async ({ page, request }) => {
+    const { collection, collectionId } = await makeRecord(request, owned);
+    for (const [name, unique] of [['notes', false], ['code', true]] as const) {
+      const field = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
+        attributes: { name, displayName: name, fieldType: 'STRING', unique },
+        relationships: { collectionId: { data: { type: 'collections', id: collectionId } } } } }, { timeout: 30_000 });
+      expect(field.status, JSON.stringify(field.body)).toBe(201);
+    }
+    expect((await write(request, collection, { subject: 'First', code: 'taken' })).status).toBe(201);
+    const control = (field: string) => node(`f-${field}`, 'kn.record-control', { field });
+    const view = await makeView(request, owned, definition([node('form', 'kn.record-form', { collection }, { sections: [
+      node('main', 'kn.record-section', { title: 'Main' }, { children: [control('subject')] }),
+      node('more', 'kn.record-section', { title: 'More', collapsed: true }, { children: [control('notes'), control('code')] }),
+    ] })]));
+    await makeSlot(request, owned, { slot: 'form.page', collection, target: viewOf(view.name) });
+    await signIn(page);
+    // A short window: the form is longer than its scroll box.
+    await page.setViewportSize({ width: 1000, height: 420 });
+    await page.goto(shellPath(`/app/o/${collection}/new`));
+    await page.getByTestId('field-subject').fill('Second');
+    await page.getByRole('button', { name: 'Expand More' }).click();
+    const code = page.getByTestId('field-code');
+    await code.fill('taken');
+    await page.getByRole('button', { name: 'Collapse More' }).click();
+    await expect(code).toBeHidden();
+    await page.getByTestId('save-button').click();
+    await expect(code).toBeFocused();
+    await expect(code).toBeInViewport();
+    await expect(code).toHaveAttribute('aria-invalid', 'true');
+    // The summary's link comes back to it.
+    await page.getByRole('button', { name: 'Collapse More' }).click();
+    await page.getByRole('alert').getByRole('link').first().click();
+    await expect(code).toBeFocused();
+  });
+
   test('a lost view falls back to the default page', async ({ page, request }) => {
     const fixture = await makeRecord(request, owned);
     const { collection, record } = fixture;

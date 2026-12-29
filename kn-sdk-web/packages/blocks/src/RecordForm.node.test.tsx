@@ -29,7 +29,7 @@ import {
 import { FALLBACKS, ROUTES } from './testing/harness.tsx';
 import { MESSAGES } from './testing/render.tsx';
 import { createViewRegistry, type ViewComponentProps } from './view-runtime/registry.tsx';
-import { focusControl } from './web/focus.ts';
+import { focusNode } from './web/focus.ts';
 
 const BASE = createViewRegistry();
 const REGISTRY = new Map([
@@ -80,15 +80,12 @@ const NAVIGATION: BlocksNavigation = {
 async function renderForm(
   props: Record<string, unknown>,
   server: FakeServerOptions = SERVER,
+  slots: Record<string, unknown> = {},
 ): Promise<Awaited<ReturnType<typeof renderCoreView>>> {
-  // The host's focus move: the node's root, the control the core names (R19).
-  const focus = vi.fn((node: string, field: string | undefined) => {
-    queueMicrotask(() =>
-      focusControl(screen.queryByTestId(`view-node-${node}`), field === undefined ? '' : `record-field-${field}`),
-    );
-  });
+  // The web host's own focus move, as kn-shell runs it (kn-dev spec p2/46 R51).
+  const focus = vi.fn(focusNode);
   return renderCoreView({
-    definition: { nodes: [component('form', 'kn.record-form', { routes: ROUTES, ...props })] },
+    definition: { nodes: [component('form', 'kn.record-form', { routes: ROUTES, ...props }, { slots })] },
     server,
     manifest: MANIFEST,
     registry: REGISTRY,
@@ -184,6 +181,93 @@ describe('RecordFormNode', () => {
     await user.click(screen.getByTestId('save-button'));
     await waitFor(() => expect(screen.getByTestId('field-estimate')).toHaveFocus());
     expect(requests(harness, 'POST')).toHaveLength(0);
+  });
+
+  /** The server refuses the save at `field`, after an answer that takes its time. */
+  function refusing(field: string): FakeServerOptions {
+    return {
+      ...SERVER,
+      intercept: async (request) => {
+        if (request.method !== 'POST') return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return jsonResponse(422, {
+          errors: [
+            {
+              status: '422',
+              code: 'VALIDATION_RULE',
+              title: 'Validation Error',
+              detail: 'was refused',
+              source: { pointer: `/data/attributes/${field}` },
+              meta: { requestId: 'r1' },
+            },
+          ],
+        });
+      },
+    };
+  }
+
+  it('a server refusal focuses its field once the controls are enabled again', async () => {
+    const user = userEvent.setup();
+    await renderForm({ collection: 'tasks' }, refusing('estimate'));
+    await user.type(await screen.findByTestId('field-title'), 'Something');
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(screen.getByTestId('field-title')).toBeDisabled());
+    expect(await screen.findByText('was refused', { selector: 'p' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('field-estimate')).toHaveFocus());
+  });
+
+  it("a server refusal of a money field focuses its amount's input", async () => {
+    const user = userEvent.setup();
+    await renderForm({ collection: 'venues' }, refusing('fee'));
+    await user.type(await screen.findByTestId('field-name'), 'Annex');
+    await user.type(screen.getByTestId('field-fee'), '20');
+    await user.selectOptions(await screen.findByTestId('field-fee-currency'), 'EUR');
+    await user.click(screen.getByTestId('save-button'));
+    expect(await screen.findByText('was refused', { selector: 'p' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('field-fee')).toHaveFocus());
+  });
+
+  const control = (field: string) => component(`c-${field}`, 'kn.record-control', { field });
+  const SECTIONS = {
+    sections: [
+      component('main', 'kn.record-section', { title: 'Main' }, { slots: { children: [control('title')] } }),
+      component(
+        'more',
+        'kn.record-section',
+        { title: 'More', collapsed: true },
+        {
+          slots: {
+            children: [
+              component(
+                'inner',
+                'kn.record-section',
+                { title: 'Inner', collapsed: true },
+                { slots: { children: [control('estimate')] } },
+              ),
+            ],
+          },
+        },
+      ),
+    ],
+  };
+
+  it('a refused field in a collapsed section opens the section and takes focus', async () => {
+    const user = userEvent.setup();
+    const harness = await renderForm({ collection: 'tasks' }, refusing('estimate'), SECTIONS);
+    await user.type(await screen.findByTestId('field-title'), 'Something');
+    expect(screen.getByTestId('field-estimate')).not.toBeVisible();
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(screen.getByTestId('field-estimate')).toHaveFocus());
+    expect(screen.getByTestId('field-estimate')).toBeVisible();
+    // It opens for this page only: the user's stored choice is not written.
+    expect(harness.server.requests.some(({ path }) => path.startsWith('/api/me/setting-values'))).toBe(false);
+
+    // The summary's link opens a section the user collapsed again.
+    await user.click(screen.getByRole('button', { name: 'Collapse More' }));
+    expect(screen.getByTestId('field-estimate')).not.toBeVisible();
+    await user.click(screen.getByRole('link', { name: /was refused/ }));
+    await waitFor(() => expect(screen.getByTestId('field-estimate')).toHaveFocus());
+    expect(screen.getByTestId('field-estimate')).toBeVisible();
   });
 
   it('creates the record without empty fields, then opens its detail', async () => {

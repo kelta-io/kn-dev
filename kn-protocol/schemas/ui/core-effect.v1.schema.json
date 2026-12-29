@@ -154,6 +154,7 @@
       "type": "object",
       "required": ["kind", "node"],
       "additionalProperties": false,
+      "description": "Moves focus, and the scroll with it, to `node`'s control of `field`, else its first control. The host does it once the patches of the same output are drawn: they enable a refused form's controls again and open a collapsed section around the field (kn-dev spec p2/46 R51).",
       "properties": {
         "kind": { "const": "focus" },
         "node": { "$ref": "render-tree.v1.schema.json#/$defs/nodeId" },

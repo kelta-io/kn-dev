@@ -154,7 +154,7 @@ unchanged across the web switch (§7 PR 3), plus the shared fixtures in four run
 | R48 | **Pure control models** move, each keeping its shared vectors in `kn-protocol/ui/conformance/<control>/`: tree rows, check state, keyboard and type-ahead, row window and search (p2/42); chart series, empty and summary, and chart layout's ticks and bucket inference (p2/43: the SVG geometry stays the web renderer's); stat delta on exact decimals; date-range resolution, zones and `initDateRange`; `viewTimeZone`; formats (R33); size class, tabs, accordion, stage path, timeline, progress (p2/44); slider, stroke model, map model, wizard, dashboard layout (p2/45). A control spec still in draft lands its model in the core directly once this slice is built. | p2/42 C10; p2/43 R15–R33; p2/44 R1; p2/45 R46 |
 | R49 | **Rich text** runs through `kn-rich-text` in the core: canonical form, HTML import of pasted content, `to_text` for list cells, `href` checks. The editor's runs come in as an event `{runs}` and the core returns the canonical document. The TS mirror (`richText.ts`, `html.ts`) is deleted. | ops/ui-portability R29, R32 |
 | R50 | **Theme resolution** (mode, density, tokens, scale in p2/23's order) runs in the core and is applied through `theme.apply`. | ops/ui-portability R21, R36 |
-| R51 | **What stays in each renderer:** drawing and layout geometry (the web's chart SVG paths, map tiles' positions, native layout), gestures and keyboard handling that map onto core events (a key press in a tree is the `key` event; the core's `keyEffect` decides), focus movement on `focus`, animations, virtualization of long lists (the renderer asks for rows by window: `rowWindow` stays the core's), platform widgets and their states, text input's in-progress text (sent as `change` on commit: return, focus loss or a 300 ms pause), the locale glyphs of `format`, and the host ports' implementations. A renderer never reads a view definition, a binding, a schema or a permission (p8/02 R8, R63). | p8/02 R8, R10, R63 |
+| R51 | **What stays in each renderer:** drawing and layout geometry (the web's chart SVG paths, map tiles' positions, native layout), gestures and keyboard handling that map onto core events (a key press in a tree is the `key` event; the core's `keyEffect` decides), focus movement on `focus` (after the patches of the same output are drawn, since they enable a refused form's controls and open the field's section, p2/34 R5a; the browser scrolls with it), animations, virtualization of long lists (the renderer asks for rows by window: `rowWindow` stays the core's), platform widgets and their states, text input's in-progress text (sent as `change` on commit: return, focus loss or a 300 ms pause), the locale glyphs of `format`, and the host ports' implementations. A renderer never reads a view definition, a binding, a schema or a permission (p8/02 R8, R63). | p8/02 R8, R10, R63 |
 
 ### G. Conformance fixtures and their runners
 
@@ -286,6 +286,7 @@ Design calls taken here, not questions:
 | R48 | `kn-ui-core models::tests` on every `kn-protocol/ui/conformance/<control>/` file; the same files in the WASM, Swift and Kotlin runners | unit; conformance |
 | R49 | `kn-ui-core rich_text::tests` on `rich-text-vectors.json`; fixture `render/rich-text/paste.json`; `RichTextEditor.test.tsx › paste imports HTML through the core` | unit; conformance |
 | R50 | `kn-ui-core theme::tests` (p2/23 order, scale defaults from `theme-scale-defaults.json`); `acceptance/ui-runtime/tests/themes.spec.ts` stays green | unit; black-box |
+| R51 (`focus`) | `@kn/blocks` `RecordForm.node.test.tsx › a server refusal focuses its field once the controls are enabled again`, `› a server refusal of a money field focuses its amount's input`; kn-shell `ViewPage.test.tsx › a refused save moves focus to its field` | unit |
 | R51 | `scripts/test_ui_portability.py › no blocks logic module remains after the switch` (the R16 guard's targets hold only `web/` and renderers); p8/02 R63's lint | unit; lint |
 | R52, R53 | `kn-protocol/scripts/ui-core-contract.test.mjs › every compiled key has ready, pending, error and unsupported fixtures`, `› fixtures use the fixture locale` | protocol unit |
 | R54 | The four runners named in R54 | conformance |
@@ -616,8 +617,9 @@ after each):
        host block cannot draw an editor in place of a control.
      - p2/41 drafts of a core-held form's values: the web no longer holds the values, so it cannot
        keep or restore them.
-     - The host must move focus after the re-enabling patch is drawn: a `focus` effect can arrive
-       in the same output as the patch that clears `saving`.
+     - Closed (2026-12-29): the host moves focus after the re-enabling patch is drawn (R51,
+       `@kn/blocks`' `focusNode`). A `focus` effect arrives in the same output as the patch that
+       clears `saving`, and a disabled control takes no focus.
      - `kn.favorite-toggle` with no `route` draws nothing (the model has no current-page link).
      - `kn.tree`: a root-list failure draws `tree-error` outside the section, and
        `aria-activedescendant` is set only while the focused row is in the window.

@@ -3,7 +3,7 @@
 // slot view of the workspace opens its session here. The host is the shell's: the workspace's
 // client for `http`, the router for `navigate`, the toaster, one confirm dialog at a time, and the
 // tab's realtime socket through `realtime/coreBridge.ts`.
-import { clientHttp, UploadPickContext, useBlocks } from '@kn/blocks';
+import { clientHttp, focusNode, UploadPickContext, useBlocks } from '@kn/blocks';
 import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
 import { type ApiClient, ApiError, type ApiPath } from '@kn/sdk';
@@ -314,22 +314,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
         }
         return { status: response.status, headers: {}, ...(body === undefined ? {} : { body }) } as AnswerResult;
       },
-      focus: (node, field) => {
-        const root = document.querySelector<HTMLElement>(`[data-testid="view-node-${CSS.escape(node)}"]`);
-        // A record form's control is `record-field-<field>` (@kn/blocks `CoreFieldControl`'s
-        // `controlId`); a plain input may carry the field as its `name`.
-        const byField =
-          field === undefined
-            ? null
-            : (root?.querySelector<HTMLElement>(`#${CSS.escape(`record-field-${field}`)}`) ??
-              root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`) ??
-              // A draft line's control (kn-dev spec p8/32): `record-field-<field>:<row key>`.
-              root?.querySelector<HTMLElement>(`[id^="${CSS.escape(`record-field-${field}:`)}"]`));
-        const target =
-          byField ??
-          root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]:not([tabindex="-1"])');
-        target?.focus();
-      },
+      focus: focusNode,
       // The shell's `ThemeProvider` draws the workspace's look; the core's copy is for native hosts.
       applyTheme: () => {},
       inert: (session, action) => made?.inert(session, action),

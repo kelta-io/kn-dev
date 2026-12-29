@@ -287,11 +287,10 @@ fn focus(controller: &mut Controller, io: &mut Io, env: &Env<'_>, invalid: &Inva
             draft_grid::focus(controller, io, env, form, at);
             return;
         }
-        Invalid::Field { form, field } => object([
-            ("kind", Value::from("focus")),
-            ("node", Value::from(form.as_str())),
-            ("field", Value::from(field.as_str())),
-        ]),
+        Invalid::Field { form, field } => {
+            record_form::focus(controller, io, env, form, field);
+            return;
+        }
         Invalid::Node(node) => object([
             ("kind", Value::from("focus")),
             ("node", Value::from(node.as_str())),
