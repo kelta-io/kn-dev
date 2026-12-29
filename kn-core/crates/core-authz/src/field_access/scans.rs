@@ -461,6 +461,9 @@ fn direct_store_reads_are_the_checked_list() {
             // fields reads the field rows (names, types, targets) to check what the author named;
             // no record field is served.
             "core-metadata/src/related_lists.rs",
+            // Kn-dev spec ops/tenant-provisioning A5: a shared package row is copied into its tenant
+            // inside the write that edits it; the file serves no field.
+            "core-metadata/src/shared_rows.rs",
             // Kn-dev spec p5/08 C4, C13: an app's merged item for its lifecycle and grant rules,
             // and the internal read's rows, which never hold `permissions` or a secret.
             "core-modules/src/connected_apps.rs",
@@ -809,6 +812,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/reset.rs",
             "core-metadata/src/rollups.rs",
             "core-metadata/src/search_index.rs",
+            // Kn-dev spec ops/tenant-provisioning A5: a shared package row is copied into its tenant
+            // inside the write that edits it; the file serves no field.
+            "core-metadata/src/shared_rows.rs",
             "core-metadata/src/store.rs",
             "core-metadata/src/tombstone.rs",
             "core-metadata/src/touch.rs",

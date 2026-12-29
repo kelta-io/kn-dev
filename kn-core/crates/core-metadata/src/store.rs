@@ -15,7 +15,7 @@
 //! A user collection's table ([`Origin::User`]) is named through its tenant's
 //! `TenantTx::user_table`, so it always carries the tenant's data schema (spec p1/07 C7).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use core_catalogs::StorageType;
 use core_model::{Collection, Field, Origin, Tenancy};
@@ -216,6 +216,15 @@ pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<Strin
         ))),
         _ => Ok(quote(collection.table())),
     }
+}
+
+/// [`table_of`] for a read that locks nothing: with the package rows the tenant never touched
+/// (kn-dev spec ops/tenant-provisioning A2).
+pub(crate) fn read_from(tx: &Tx<'_, '_>, collection: &Collection) -> Result<String, WriteError> {
+    if collection.shares_package_rows() {
+        return Ok(quote(&collection.read_table()));
+    }
+    table_of(tx, collection)
 }
 
 /// The JSON text of a row of `collection` with `id` and every field's column, built from the
@@ -531,6 +540,12 @@ fn stored_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
         .filter(move |f| !f.entry.computed && !f.spec.encrypted && Some(f.column.as_str()) != tenant)
 }
 
+/// The columns of a shared package row's content (kn-dev spec ops/tenant-provisioning A1): every
+/// stored field but the audit values.
+pub(crate) fn content_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
+    stored_fields(collection).filter(|f| !f.audit)
+}
+
 /// A protected field's column and its envelope; `None` is SQL `NULL`, the value `null`.
 #[derive(Clone)]
 pub struct SealedColumn {
@@ -558,7 +573,11 @@ pub async fn find(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        if lock {
+            table_of(tx, collection)?
+        } else {
+            read_from(tx, collection)?
+        }
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
@@ -608,7 +627,7 @@ pub async fn filled(
     let mut qb = QueryBuilder::new(format!(
         "SELECT jsonb_build_object({})::text FROM {} AS t",
         pairs.join(", "),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
@@ -642,7 +661,7 @@ pub async fn page_with_filled(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {}, {filled} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     if let Some(after) = after {
@@ -665,7 +684,7 @@ pub async fn find_ids(tx: &mut Tx<'_, '_>, collection: &Collection, ids: &[Uuid]
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ANY(");
@@ -729,7 +748,7 @@ pub async fn find_by_limit(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_shared(&mut qb, collection);
@@ -760,7 +779,7 @@ pub async fn find_in(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_shared(&mut qb, collection);
@@ -794,7 +813,7 @@ pub async fn find_folded(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_shared(&mut qb, collection);
@@ -820,6 +839,20 @@ pub async fn find_folded(
 
 /// Every record of `collection` in the transaction's tenant, by id.
 pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        read_from(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// The rows of `collection` the tenant itself holds, by id: [`list`] without the shared package
+/// rows it never touched (kn-dev spec ops/tenant-provisioning A8).
+pub(crate) async fn list_held(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
@@ -850,7 +883,7 @@ pub async fn list_fields(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json_of(collection, fields.iter().copied()),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" ORDER BY t.\"id\"");
@@ -888,7 +921,7 @@ pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_config(&mut qb, collection);
@@ -904,7 +937,7 @@ pub async fn list_owned(tx: &mut Tx<'_, '_>, collection: &Collection, owner: Uui
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(format!(" AND t.{} = ", quote(column)));
@@ -936,7 +969,7 @@ pub async fn list_at_most(
     let mut qb = QueryBuilder::new(format!(
         "SELECT {} FROM {} AS t",
         row_json(collection),
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_config(&mut qb, collection);
@@ -1012,6 +1045,91 @@ pub async fn insert_sealed(
     qb.push(row_json(collection));
     let row: String = on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?;
     to_record(collection, &row)
+}
+
+/// The most rows and bound values of one statement of [`insert_many`]; Postgres takes 65,535 values.
+const MAX_ROWS: usize = 1000;
+const MAX_VALUES: usize = 30_000;
+
+/// [`insert`] of many records of a tenant collection, a statement per [`MAX_ROWS`] rows or
+/// [`MAX_VALUES`] values, read back in the order given. The tenant is the transaction's, as in
+/// [`insert`]. Neighbours that hold the same fields share a statement, so a column a record leaves
+/// out keeps its database default.
+pub(crate) async fn insert_many(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    records: &[Record],
+) -> Result<Vec<Record>, WriteError> {
+    if collection.origin == Origin::Platform || collection.tenancy() != Tenancy::Tenant {
+        return Err(WriteError::Internal(format!(
+            "{} is not a tenant's collection",
+            collection.name()
+        )));
+    }
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("a tenant row needs a tenant".into()))?
+        .as_uuid();
+    let id_of = |record: &Record| {
+        record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .ok_or_else(|| WriteError::Internal("insert without an id".into()))
+    };
+    let mut stored = Vec::with_capacity(records.len());
+    let mut rest = records;
+    while let Some(first) = rest.first() {
+        let fields: Vec<&Field> = stored_fields(collection)
+            .filter(|f| first.contains_key(f.name()))
+            .collect();
+        let mut columns = vec![quote("id"), quote("tenant_id")];
+        for f in &fields {
+            columns.push(quote(&f.column));
+            if f.storage() == StorageType::Money {
+                columns.push(quote(&currency_column(f)));
+            }
+        }
+        let most = MAX_ROWS.min(MAX_VALUES / columns.len()).max(1);
+        let same = |record: &&Record| {
+            stored_fields(collection).all(|f| record.contains_key(f.name()) == first.contains_key(f.name()))
+        };
+        let (chunk, after) = rest.split_at(rest.iter().take(most).take_while(same).count());
+        rest = after;
+        let mut qb = QueryBuilder::new(format!(
+            "INSERT INTO {} AS t ({}) VALUES ",
+            table_of(tx, collection)?,
+            columns.join(", ")
+        ));
+        for (place, record) in chunk.iter().enumerate() {
+            qb.push(if place == 0 { "(" } else { ", (" });
+            qb.push_bind(id_of(record)?);
+            qb.push(", ");
+            qb.push_bind(tenant);
+            for field in &fields {
+                qb.push(", ");
+                push_value(&mut qb, field, &record[field.name()])?;
+                if field.storage() == StorageType::Money {
+                    qb.push(", ");
+                    push_currency(&mut qb, field, &record[field.name()])?;
+                }
+            }
+            qb.push(")");
+        }
+        qb.push(" RETURNING t.\"id\", ");
+        qb.push(row_json(collection));
+        // Its text depends on the row count: not worth a place in the statement cache.
+        let query = qb.build_query_as::<(Uuid, String)>().persistent(false);
+        let rows: Vec<(Uuid, String)> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+        let mut rows: HashMap<Uuid, String> = rows.into_iter().collect();
+        for record in chunk {
+            let row = rows.remove(&id_of(record)?).ok_or_else(|| {
+                WriteError::Internal(format!("{}: an inserted row did not return", collection.name()))
+            })?;
+            stored.push(to_record(collection, &row)?);
+        }
+    }
+    Ok(stored)
 }
 
 /// Sets `changes` on the record `id` and reads it back; `None` when there is no such record.
@@ -1099,7 +1217,7 @@ pub async fn unique_taken(
 ) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     // Kn-dev spec p9/03 R31: a field's unique key holds per node; `node` is the record's.
@@ -1127,7 +1245,7 @@ pub async fn key_taken(
 ) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     for (field, value) in key {
@@ -1150,7 +1268,7 @@ pub async fn key_taken(
 pub async fn exists(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<bool, WriteError> {
     let mut qb = QueryBuilder::new(format!(
         "SELECT EXISTS (SELECT 1 FROM {} AS t",
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" AND t.\"id\" = ");
@@ -1209,7 +1327,7 @@ pub async fn count_unexpired(
     expires: Option<&Field>,
     except: Option<Uuid>,
 ) -> Result<i64, WriteError> {
-    let mut qb = QueryBuilder::new(format!("SELECT count(*) FROM {} AS t", table_of(tx, collection)?));
+    let mut qb = QueryBuilder::new(format!("SELECT count(*) FROM {} AS t", read_from(tx, collection)?));
     push_where(&mut qb, tx, collection)?;
     push_matching(&mut qb, matching)?;
     push_unexpired(&mut qb, expires);
@@ -1234,7 +1352,7 @@ pub async fn held_values(
     let column = quote(&field.column);
     let mut qb = QueryBuilder::new(format!(
         "SELECT t.{column}::text FROM {} AS t",
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     if within {
@@ -1272,7 +1390,7 @@ pub async fn top_group(
     let column = quote(&per.column);
     let mut qb = QueryBuilder::new(format!(
         "SELECT t.{column}::text, count(*) FROM {} AS t",
-        table_of(tx, collection)?
+        read_from(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
     push_matching(&mut qb, matching)?;

@@ -12,6 +12,14 @@ use crate::testing::{
     tenant_with_status, test_registry, test_tiers, tiers_file,
 };
 
+/// One new row of `collection`, stored.
+async fn create(tx: &mut Tx<'_, '_>, collection: &Collection, values: &Record) -> Result<Record, WriteError> {
+    Ok(create_all(tx, collection, &[new_row(collection, values.clone())])
+        .await?
+        .remove(0)
+        .after)
+}
+
 /// Runs the step's [`Loader::run`] and keeps its report lines.
 async fn run(tdb: &TestDatabase, registry: Arc<SystemCollectionRegistry>) -> (Result<Report, Failures>, Vec<Value>) {
     let db = tdb.db();
@@ -253,7 +261,7 @@ async fn historical_field_install(
             .await
             .unwrap();
     }
-    let pending = loader.publish(&mut tx, tenant, changed).await.unwrap();
+    let pending = loader.publish(&mut tx, tenant, &ids, changed).await.unwrap();
     Emitter::outbox(&emitter(&db).await)
         .commit_platform(tx, pending)
         .await

@@ -280,7 +280,7 @@ async fn recorded(tx: &mut Tx<'_, '_>, kinds: &[String]) -> Result<Vec<Recorded>
         .tenant()
         .ok_or_else(|| WriteError::Internal("a reset runs for one tenant".into()))?;
     let query = sqlx::query_as::<_, (String, String, String, Uuid, String)>(
-        "SELECT package_key, resource_type, natural_key, resource_id, ownership FROM package_resource \
+        "SELECT package_key, resource_type, natural_key, resource_id, ownership FROM package_resource_live \
          WHERE tenant_id = $1 AND resource_type = ANY($2) ORDER BY resource_type, natural_key, package_key",
     )
     .bind(tenant.as_uuid())

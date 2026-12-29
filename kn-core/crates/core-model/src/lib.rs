@@ -57,9 +57,9 @@ pub const SEAL_RULES: &str = "seal-rules";
 pub use spec::{
     Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberScope, AutoNumberSpec, Classification,
     CollectionSpec, DeriveLookup, DeriveSpec, ErasureAction, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec,
-    Kind, ModuleWrite, MoneyCurrency, MoneySpec, NativeWrite, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec,
-    RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec, SidecarSpec, SystemTreeScope, Tenancy, Within,
-    WritableBy,
+    Kind, ModuleWrite, MoneyCurrency, MoneySpec, NativeWrite, OnDelete, OwnerScope, OwnerSpec, PackageRows,
+    ReferenceSpec, RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec, SidecarSpec, SystemTreeScope, Tenancy,
+    Within, WritableBy,
 };
 
 /// Picklist configuration and validation (p2/15).

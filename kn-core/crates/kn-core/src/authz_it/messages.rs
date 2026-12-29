@@ -23,7 +23,7 @@ impl Harness {
     async fn message_id(&self, tenant: &T, key: &str, locale: &str) -> String {
         let mut admin = self.tdb.admin().await;
         let id: Uuid =
-            sqlx::query_scalar("SELECT id FROM ui_message WHERE tenant_id = $1 AND key = $2 AND locale = $3")
+            sqlx::query_scalar("SELECT id FROM ui_message_live WHERE tenant_id = $1 AND key = $2 AND locale = $3")
                 .bind(tenant.uuid())
                 .bind(key)
                 .bind(locale)
@@ -265,7 +265,8 @@ async fn the_manifest_follows_the_catalog(pool: PgPoolOptions, connect: PgConnec
 
     let mut admin = h.tdb.admin().await;
     sqlx::query(
-        "UPDATE ui_message SET text = to_jsonb('By SQL'::text), updated_at = now() \
+        "INSERT INTO ui_message (id, tenant_id, key, locale, area, text, updated_at) \
+         SELECT id, tenant_id, key, locale, area, to_jsonb('By SQL'::text), now() FROM ui_message_live \
          WHERE tenant_id = $1 AND key = $2 AND locale = 'en'",
     )
     .bind(h.a.uuid())

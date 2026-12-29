@@ -249,6 +249,50 @@ async fn rollback_leaves_no_row(pool: PgPoolOptions, connect: PgConnectOptions) 
     relay.stop().await;
 }
 
+/// Kn-dev spec ops/tenant-provisioning B4: a batch over several statements leaves the rows that
+/// enqueueing one by one would: `seq` in the order given, each with its own message.
+#[sqlx::test(migrations = false)]
+async fn a_batch_keeps_its_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let messages: Vec<OutboxMessage> = (0..2500)
+        .map(|n| message("kn.test.batch", &format!("k-{}", n % 7), format!("{n}")))
+        .collect();
+    let ids: Vec<Uuid> = messages.iter().map(|m| m.id).collect();
+    let mut tx = t.db.begin_platform("test: a batch").await.unwrap();
+    let pending = t
+        .outbox
+        .enqueue_platform_all(&mut tx, scope.id(), messages)
+        .await
+        .unwrap();
+    assert_eq!(pending.len(), ids.len());
+    let rows: Vec<(Uuid, Uuid, Uuid, Vec<u8>)> =
+        sqlx::query_as("SELECT id, tenant_id, org_node_id, payload FROM outbox ORDER BY seq")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    let tenant = scope.id().as_uuid();
+    let expected: Vec<(Uuid, Uuid, Uuid, Vec<u8>)> = ids
+        .iter()
+        .enumerate()
+        .map(|(n, id)| (*id, tenant, tenant, n.to_string().into_bytes()))
+        .collect();
+    assert!(rows == expected, "the rows are the messages, in order");
+    let receipts = t.outbox.commit_platform(tx, pending).await.unwrap();
+    assert_eq!(receipts.iter().map(|r| r.id()).collect::<Vec<_>>(), ids);
+    assert!(
+        t.outbox
+            .enqueue_platform_all(
+                &mut t.db.begin_platform("test: empty batch").await.unwrap(),
+                scope.id(),
+                Vec::new()
+            )
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn commit_refuses_foreign_pending(pool: PgPoolOptions, connect: PgConnectOptions) {
     let t = TestOutbox::provision(pool, connect).await;

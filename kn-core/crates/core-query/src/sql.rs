@@ -38,7 +38,8 @@ impl Source {
     pub fn of(tx: &TenantTx<'_>, collection: &Collection) -> Result<Self, DbError> {
         let table = match collection.origin {
             Origin::User => tx.user_table(collection.table())?.table_ref(),
-            _ => TableRef::Table(TableName(None, Alias::new(collection.table()).into_iden()), None),
+            // Kn-dev spec ops/tenant-provisioning A2: with the package rows the tenant never touched.
+            _ => TableRef::Table(TableName(None, Alias::new(collection.read_table()).into_iden()), None),
         };
         let tenant = match (collection.origin, collection.tenancy()) {
             (Origin::Platform, _) => None,

@@ -19,7 +19,7 @@ pub mod authz;
 pub mod invitations;
 
 use core_outbox::{EmitError, Emitter, Event, record_key};
-use kn_db::{PlatformTx, TenantTx};
+use kn_db::{PlatformTx, TenantId, TenantTx};
 use kn_nats::config::subject;
 use kn_nats::{EventContext, event_types};
 use kn_outbox::{EventScope, PartitionKey, PendingReceipt, Subject};
@@ -77,4 +77,28 @@ pub async fn emit_platform_config_changed(
         payload: changed,
     };
     emitter.emit_platform(tx, scope, context, event).await
+}
+
+/// [`emit_platform_config_changed`] of many events of `tenant`, in order: the same events, written
+/// in a few statements.
+pub async fn emit_platform_config_changes(
+    emitter: &Emitter,
+    tx: &mut PlatformTx<'_>,
+    tenant: TenantId,
+    context: &EventContext,
+    changes: Vec<ConfigChanged>,
+) -> Result<Vec<PendingReceipt>, EmitError> {
+    let events = changes
+        .into_iter()
+        .map(|changed| {
+            Ok(Event {
+                subject: Subject::new(subject(&changed.collection, Some(tenant)))?,
+                key: record_key(tenant, &changed.collection, changed.record_id),
+                event_type: event_types::CONFIG_CHANGED,
+                org_node: None,
+                payload: changed,
+            })
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?;
+    emitter.emit_platform_all(tx, tenant, context, events).await
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -9,6 +10,12 @@ use uuid::Uuid;
 use crate::error::{OutboxError, Result};
 use crate::message::{EventScope, Headers, OutboxMessage, Subject};
 use crate::schema::QueueSchema;
+
+/// The most messages one statement of [`Outbox::enqueue_platform_all`] writes.
+const MAX_ROWS: usize = 1000;
+
+/// The payload bytes after which [`Outbox::enqueue_platform_all`] starts another statement.
+const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Which queue a message is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -191,6 +198,63 @@ impl Outbox {
             partition,
             seq,
         ))
+    }
+
+    /// [`Outbox::enqueue_platform`] of many events of `tenant`, a statement per 1000 messages (or
+    /// 8 MiB of payload). Each message has its own row, and `seq` follows the order of `msgs`, as
+    /// if they were enqueued one by one.
+    pub async fn enqueue_platform_all(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+        msgs: Vec<OutboxMessage>,
+    ) -> Result<Vec<PendingReceipt>> {
+        let mut pending = Vec::with_capacity(msgs.len());
+        let mut rest = msgs.into_iter().peekable();
+        while rest.peek().is_some() {
+            let mut chunk = Vec::new();
+            let mut bytes = 0;
+            while chunk.len() < MAX_ROWS && bytes < MAX_BYTES {
+                let Some(msg) = rest.next() else { break };
+                bytes += msg.payload.len();
+                chunk.push((self.partition_of(&msg)?, msg));
+            }
+            let rows: Vec<(Uuid, i64)> = sqlx::query_as(self.inner.schema.sql().insert_tenant_all)
+                .bind(tenant.as_uuid())
+                .bind(chunk.iter().map(|(partition, _)| *partition).collect::<Vec<i16>>())
+                .bind(chunk.iter().map(|(_, m)| m.id).collect::<Vec<Uuid>>())
+                .bind(
+                    chunk
+                        .iter()
+                        .map(|(_, m)| m.org_node.unwrap_or_else(|| tenant.as_uuid()))
+                        .collect::<Vec<Uuid>>(),
+                )
+                .bind(
+                    chunk
+                        .iter()
+                        .map(|(_, m)| m.subject.as_str().to_owned())
+                        .collect::<Vec<String>>(),
+                )
+                .bind(chunk.iter().map(|(_, m)| m.headers.to_json()).collect::<Vec<String>>())
+                .bind(chunk.iter().map(|(_, m)| m.payload.to_vec()).collect::<Vec<Vec<u8>>>())
+                .fetch_all(tx.conn())
+                .await?;
+            let seqs: HashMap<Uuid, i64> = rows.into_iter().collect();
+            for (partition, msg) in chunk {
+                let seq = *seqs.get(&msg.id).ok_or(sqlx::Error::RowNotFound)?;
+                pending.push(PendingReceipt::new(
+                    tx.id(),
+                    self.clone(),
+                    msg,
+                    Some(tenant),
+                    Queue::Tenant,
+                    partition,
+                    seq,
+                ));
+            }
+        }
+        tracing::debug!(label = tx.label(), messages = pending.len(), "platform enqueue");
+        Ok(pending)
     }
 
     /// Commits `tx`, then turns `pending` into receipts and wakes the relay of each receipt's own

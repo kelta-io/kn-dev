@@ -170,8 +170,12 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
       const label = name(), text = name();
       await sql(`UPDATE ui_menu SET items = jsonb_set(items, '{0,label}', to_jsonb(:'label'::text)), updated_at = now()
         WHERE region = 'setup' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`, { label });
-      await sql(`UPDATE ui_message SET text = to_jsonb(:'text'::text), updated_at = now()
-        WHERE key = 'shell.setup.title' AND locale = 'en' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`, { text });
+      // A message no one edited has no row in the tenant (kn-dev spec ops/tenant-provisioning A2).
+      await sql(`INSERT INTO ui_message (id, tenant_id, key, locale, area, text, updated_at)
+        SELECT id, tenant_id, key, locale, area, to_jsonb(:'text'::text), now() FROM ui_message_live
+        WHERE key = 'shell.setup.title' AND locale = 'en' AND message_set IS NULL
+          AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')
+        ON CONFLICT (tenant_id, id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`, { text });
       expect(JSON.stringify(await manifest(request))).toContain(label);
       expect((await catalog(request))['shell.setup.title']).toBe(text);
     });

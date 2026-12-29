@@ -118,7 +118,7 @@ pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> 
 
 /// [`migrated`], with `build` run once more on the template: every test that passes `name` gets a
 /// copy of what `build` left, so a fixture's tenants are provisioned once per Postgres server and
-/// not once per test (two tenants are over 20,000 statements).
+/// not once per test.
 ///
 /// `name` is part of the template's fingerprint, and `build`'s code is not: on a server that
 /// outlives a change to `build` or to provisioning (never CI's), start a new one

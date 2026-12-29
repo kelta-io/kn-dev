@@ -418,6 +418,17 @@
           ],
           "description": "Owner scoping."
         },
+        "packageRows": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PackageRows"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where an unedited package row lives (kn-dev spec ops/tenant-provisioning A1). Absent: each\ntenant has its own copy. `shared`: once, in the platform table `<table>_packaged`; a tenant\ngets a copy at its first edit, and reads go through the view `<table>_live`."
+        },
         "personalField": {
           "description": "A `LOOKUP` to `users`: an item with a value there is one user's, never in a config tree\n(spec p2/08).",
           "type": [
@@ -1123,6 +1134,16 @@
         "scope"
       ],
       "type": "object"
+    },
+    "PackageRows": {
+      "description": "Where the unedited rows of the platform's packages live (kn-dev spec ops/tenant-provisioning A1).",
+      "oneOf": [
+        {
+          "const": "shared",
+          "description": "Once for the platform, until a tenant edits one.",
+          "type": "string"
+        }
+      ]
     },
     "PlatformFile": {
       "additionalProperties": false,
@@ -51969,6 +51990,7 @@
         "locale",
         "messageSet"
       ],
+      "packageRows": "shared",
       "readPermission": [
         "VIEW_SETUP"
       ],

@@ -191,16 +191,26 @@ pub async fn write_version(
     collection: &Collection,
     version: NewVersion<'_>,
 ) -> Result<i64, WriteError> {
-    let tenant = tx
-        .tenant()
-        .ok_or_else(|| WriteError::Internal("history needs a tenant".into()))?
-        .as_uuid();
     let collection_id = collection_row_id(tx, collection.name()).await?.ok_or_else(|| {
         WriteError::Internal(format!(
             "history: collection {} has no definition row in this tenant",
             collection.name()
         ))
     })?;
+    write_version_of(tx, collection, collection_id, version).await
+}
+
+/// [`write_version`] of a collection whose definition row id the caller holds.
+pub(crate) async fn write_version_of(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    collection_id: Uuid,
+    version: NewVersion<'_>,
+) -> Result<i64, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("history needs a tenant".into()))?
+        .as_uuid();
     let snapshot = Value::Object(snapshot(collection, version.record)).to_string();
     let changed = json!(version.changed_fields).to_string();
     let query = sqlx::query_scalar(
@@ -225,6 +235,68 @@ pub async fn write_version(
     .bind(version.flow_run);
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
+}
+
+/// The most versions one statement of [`write_created_versions`] writes.
+const MAX_ROWS: usize = 1000;
+
+/// A record its transaction created: its first version.
+#[derive(Clone, Debug)]
+pub(crate) struct CreatedVersion<'a> {
+    /// The record's id, made in this transaction.
+    pub record_id: Uuid,
+    /// The record as stored.
+    pub record: &'a Record,
+    /// See [`created_fields`].
+    pub changed_fields: Vec<String>,
+}
+
+/// The first versions of records created in this transaction, in a statement per 1000 records: the
+/// rows [`write_version`] would write one by one. Their ids are new, so each is version 1; the
+/// unique key refuses a record that has a version already.
+pub(crate) async fn write_created_versions(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    collection_id: Uuid,
+    versions: &[CreatedVersion<'_>],
+    changed_by: Option<Uuid>,
+    source: ChangeSource,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("history needs a tenant".into()))?
+        .as_uuid();
+    for chunk in versions.chunks(MAX_ROWS) {
+        let query = sqlx::query(
+            "INSERT INTO record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
+                                         change_source, changed_by, changed_fields, snapshot, field_ids) \
+             SELECT v.id, $1, $2, v.record_id, 1, $3, $4, $5, v.changed_fields::jsonb, v.snapshot::jsonb, names.ids \
+             FROM unnest($6::uuid[], $7::uuid[], $8::text[], $9::text[]) AS v(id, record_id, changed_fields, snapshot) \
+             CROSS JOIN (SELECT jsonb_object_agg(f.name, f.id) AS ids FROM field f \
+                         WHERE f.tenant_id = $1 AND f.collection_id = $2) names",
+        )
+        .bind(tenant)
+        .bind(collection_id)
+        .bind(ChangeType::Created.as_str())
+        .bind(source.as_str())
+        .bind(changed_by)
+        .bind(chunk.iter().map(|_| Uuid::now_v7()).collect::<Vec<Uuid>>())
+        .bind(chunk.iter().map(|v| v.record_id).collect::<Vec<Uuid>>())
+        .bind(
+            chunk
+                .iter()
+                .map(|v| json!(v.changed_fields).to_string())
+                .collect::<Vec<String>>(),
+        )
+        .bind(
+            chunk
+                .iter()
+                .map(|v| Value::Object(snapshot(collection, v.record)).to_string())
+                .collect::<Vec<String>>(),
+        );
+        on_conn!(tx, |conn| query.execute(conn).await)?;
+    }
+    Ok(())
 }
 
 /// One stored version: a `record-versions` resource (`kn-protocol` record-version.v1).
@@ -454,6 +526,10 @@ pub async fn list(
     authorize(access, collection, record_id)?;
     let total = count(tx, collection, record_id).await?;
     if total == 0 {
+        // Kn-dev spec ops/tenant-provisioning A6: a package row the tenant never touched.
+        if collection.shares_package_rows() && store::find(tx, collection, record_id, false).await?.is_some() {
+            return Ok((Vec::new(), 0));
+        }
         return Err(WriteError::NotFound);
     }
     let mut found = versions(tx, collection, record_id, None, Some(window)).await?;

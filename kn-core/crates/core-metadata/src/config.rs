@@ -534,7 +534,7 @@ async fn provenance_read(tx: &mut Tx<'_, '_>, limit: i64) -> Result<Vec<Provenan
         .tenant()
         .ok_or_else(|| WriteError::Internal("config items are read in a tenant transaction".into()))?;
     let query = sqlx::query_as::<_, ProvenanceRead>(
-        "SELECT package_key, resource_type, resource_id, content_hash, ownership FROM package_resource \
+        "SELECT package_key, resource_type, resource_id, content_hash, ownership FROM package_resource_live \
          WHERE tenant_id = $1 \
          ORDER BY package_key, resource_type, natural_key LIMIT $2",
     )

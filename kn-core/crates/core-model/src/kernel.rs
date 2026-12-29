@@ -170,6 +170,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         table: table.to_owned(),
         read_only: false,
         module_write: None,
+        package_rows: None,
         writable_by: None,
         native_write: None,
         analytics_exposable: false,
@@ -475,6 +476,7 @@ fn collections_collection() -> CollectionSpec {
         agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
         // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
         module_write: Some(ModuleWrite::User),
+        package_rows: None,
         immutable_fields: vec!["idPrefix".into()],
         display_field: Some("name".into()),
         write_permission: names(&CUSTOMIZE),
@@ -668,6 +670,7 @@ fn fields() -> CollectionSpec {
         ),
         // Kn-dev spec p4/03 C7: and their fields.
         module_write: Some(ModuleWrite::User),
+        package_rows: None,
         display_field: Some("name".into()),
         natural_key: Some(vec!["collectionId".into(), "name".into()]),
         natural_key_separator: Some(".".into()),

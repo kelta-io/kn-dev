@@ -3527,6 +3527,7 @@ mod run_identity;
 mod run_record_scope;
 pub(crate) mod sandboxes;
 mod setup_audit;
+mod shared_package_rows;
 mod sign_in;
 mod slots;
 mod system_calls;

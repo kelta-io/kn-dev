@@ -6,6 +6,7 @@
   "idPrefix": "uim",
   "fieldGrants": false,
   "moduleWrite": "user",
+  "packageRows": "shared",
   "naturalKey": [
     "key",
     "locale",

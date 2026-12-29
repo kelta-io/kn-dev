@@ -459,6 +459,33 @@ pub async fn schema_problems(
                 collection.table()
             ));
         }
+        // Kn-dev spec ops/tenant-provisioning A1, A2.
+        if collection.shares_package_rows() {
+            // A shared row has no tenant, so it cannot hold a tenant row's id.
+            for field in collection
+                .fields
+                .iter()
+                .filter(|f| !f.audit && f.spec.reference.is_some())
+            {
+                problems.push(format!(
+                    "collection {}: field {}: a collection with shared package rows holds no reference",
+                    collection.name(),
+                    field.name()
+                ));
+            }
+            for relation in [
+                collection.read_table().into_owned(),
+                collection.untouched_view(),
+                collection.packaged_table(),
+            ] {
+                if !tables.contains_key(&relation) {
+                    problems.push(format!(
+                        "collection {}: {relation}, for its shared package rows, does not exist in public",
+                        collection.name()
+                    ));
+                }
+            }
+        }
         for field in &collection.fields {
             let Some(expected) = field.column_type() else {
                 continue;

@@ -301,6 +301,11 @@ revalidated against the freshly authorized representation before reuse.
 - **App views.** A member's shell stays on p2/33's triggers, because a poll per member tab costs more than
   it buys. An open custom page sees a SQL edit at its next load, and a SQL edit that tightens an app
   view's access binds at the next admission but does not close an open view: run `kn config refresh`.
+- **A message no one edited has no row.** (revised 2026-12-29, spec
+  [ops/tenant-provisioning](../ops/tenant-provisioning.md) Part A) `ui_message` holds only the messages
+  a tenant edited or added; reads use the view `ui_message_live`. To change an unedited message by SQL,
+  insert it into `ui_message` with the `id` the view shows. Its `_history` starts at the first edit
+  through the API.
 - **SQL takes no fence.** It is the operator's act, outside annex §6's proofs, and atomic only with itself.
 - **A bad row.** SQL skips every validator, so every reader tolerates what it finds. The manifest
   answers `200` and drops a row that fails its schema, a wrong-typed `permissions` included, since

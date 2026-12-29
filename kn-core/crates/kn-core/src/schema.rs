@@ -76,6 +76,12 @@ mod tests {
             Convention::Ids,
             "keyed by the series scope, a text key",
         ));
+        // Kn-dev spec ops/tenant-provisioning A1: what the packages ship, readable by every tenant.
+        exceptions.push(Exception::new(
+            "ui_message_packaged",
+            Convention::OnePolicyForm,
+            "one SELECT policy: every tenant reads the packages' copy, and none writes it",
+        ));
         exceptions.extend(crate::testing::org_tree_exceptions());
         exceptions.extend(crate::testing::tree_scope_exceptions());
         exceptions.extend(crate::testing::certificate_exceptions());
@@ -917,6 +923,8 @@ mod tests {
         )
         .collect();
         let mut expected: Vec<(String, String)> = expected;
+        // Kn-dev spec ops/tenant-provisioning A1: `FOR SELECT` only, on what the packages ship.
+        expected.push(("ui_message_packaged".to_owned(), "packaged_read".to_owned()));
         expected.sort();
         assert_eq!(
             policies, expected,
@@ -1248,6 +1256,17 @@ mod tests {
             .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
             // Kn-dev spec p10/17 R43: the applied analytics column catalog is read-only.
             .chain([("analytics_column_catalog".to_owned(), "SELECT".to_owned())])
+            // Kn-dev spec ops/tenant-provisioning A1, A2: only `migrate` writes the shared messages.
+            .chain(
+                [
+                    "package_resource_live",
+                    "ui_message_live",
+                    "ui_message_packaged",
+                    "ui_message_untouched",
+                ]
+                .into_iter()
+                .map(|t| (t.to_owned(), "SELECT".to_owned())),
+            )
             // Kn-dev spec p10/19 R28: the audit tables are append-only by privilege; the two sealing
             // columns' `UPDATE` is a column privilege, which this table-level list does not show.
             .chain(
@@ -1374,6 +1393,13 @@ mod tests {
             .flat_map(|m| m.files.iter().map(|f| f.sha256.clone()))
             .collect::<std::collections::BTreeSet<_>>()
             .len() as i64;
+        let packaged_messages: i64 = crate::wiring::registry()
+            .unwrap()
+            .content_packages()
+            .iter()
+            .filter_map(|p| p.records_of("ui-messages"))
+            .map(|file| file.records.len() as i64)
+            .sum();
         let platform_content = [
             ("edge_route".to_owned(), routes),
             ("edge_route_policy".to_owned(), 1),
@@ -1396,6 +1422,8 @@ mod tests {
             ("setting_platform_value".to_owned(), tier_values),
             ("tier".to_owned(), tiers),
             ("ui_input_head".to_owned(), 1),
+            // Kn-dev spec ops/tenant-provisioning A1.
+            ("ui_message_packaged".to_owned(), packaged_messages),
         ];
         let seeded: Vec<(String, i64)> = rows
             .iter()
