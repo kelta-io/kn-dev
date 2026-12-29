@@ -363,6 +363,18 @@ paths:
   - path: /kn-core/crates/core-metadata/src/lookup_refs.rs
     spec: p10/05
     reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/core-metadata/src/related.rs
+    spec: p8/40
+    reason: "a formula reads another record: which paths an author may name, and the rows and fields its reader gets"
+  - path: /kn-core/crates/core-metadata/src/related/
+    spec: p8/40
+    reason: "a formula reads another record: which paths an author may name, and the rows and fields its reader gets"
+  - path: /kn-core/crates/core-metadata/src/admission.rs
+    spec: p8/40
+    reason: "a formula reads another record: which paths an author may name, and the rows and fields its reader gets"
+  - path: /kn-core/crates/core-api/src/related.rs
+    spec: p8/40
+    reason: "a formula reads another record: which paths an author may name, and the rows and fields its reader gets"
   - path: /kn-core/crates/kn-core/src/host_data.rs
     spec: p10/05
     reason: "the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)"

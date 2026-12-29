@@ -5,6 +5,8 @@
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; spike d vectors record their original `ef881096` sources.
 > **Note (kn-dev spec p10/05):** the engine stays synchronous and pure by default. A host may pass `Capabilities`, so `LOOKUP`, `LOOKUPREQUIRED` and `DECIDE` compile on server surfaces and evaluate by a pending-pass loop; without them they are `LOOKUP_UNAVAILABLE` / `DECIDE_UNAVAILABLE`, as in wasm and TS.
 
+> **Amended by p8/40 (§2 H):** a formula field, a validation rule and a derivation may read a field through to-one references (`account.region`). The engine still reads nothing: its host reads the related records first, with the caller's own access, and passes them in. "No dotted navigation" and "record-local" below hold for every other surface (`RELATED_UNAVAILABLE`).
+
 ## 1. Scope
 
 Inventory rows: `core.formula.formula-fields` and the FORMULA portion of

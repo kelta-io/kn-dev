@@ -802,3 +802,20 @@ service-grantable). `MANAGE_ORG_TREE` alone is refused.
   `reach.resolve.max-rows` rows (`REACH_TOO_WIDE`), `activeWhen` evaluated in the application.
 - **Limit.** `org-assignment-nodes` is written by root-bound callers only (system collections below
   the root are refused); `org_assignment` is read in the bound subtree only.
+
+## Formulas over related records (kn-dev spec p8/40)
+
+A formula reveals only what its reader could read directly. Two decisions, both made for the caller:
+
+- **From definitions** (`field_access`, the closure of p2/24's contract §5.1): a caller who may not
+  read the target collection, or any field on a path, gets no formula field, no expression and no
+  error. The same closure closes a write whose validation rule reads such a field. A delegated
+  caller's two sides must both hold it; a guest needs the target opened to guests.
+- **From rows** (`core_api::related`): the target rows are read with the caller's `ReadScope` on the
+  target, the decision `GET /api/{target}/{id}` makes. A row outside it is `RELATED_NOT_READABLE`,
+  also when the branch that names it would not run, so which branch ran is not told. A rule over such
+  a row is `403` `ruleSourceHidden`. A platform writer reads as the platform.
+
+An author can only name what they may read (`UNKNOWN_FIELD` otherwise). A collection that the same
+write creates is not in the pinned bundle yet, and is the author's to read
+(`Admissions::can_author_over`, `AdmissionSource::knows`): the write holds the revision fence.

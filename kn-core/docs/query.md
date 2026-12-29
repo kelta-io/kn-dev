@@ -522,6 +522,17 @@ stored, a derived field filters, sorts, aggregates and rolls up like any field; 
 still does not roll up. Imports and migrations (`Actor::Platform` but the approvals writer) and the
 cascade's lookup clear derive nothing.
 
+## Formulas over related records (kn-dev spec p8/40)
+
+A formula field's paths are read before the engine runs (`core_api::related`): one statement per
+relationship path for a whole page, in the request's transaction, with the caller's own read scope on
+the target, and only for the formula fields the response serves. Rows the response includes are
+reused. Nothing is stored: a change to the target shows on the next read, and moves neither the
+record's `updatedAt` nor its `ETag`. Settings: `formulas.related.max-depth` (2, at most 3),
+`formulas.related.max-paths` (10 per collection's formula fields, and per its rules) and
+`formulas.related.timeout-ms` (2000). A filter, sort or group does not take a formula field, with or
+without a path. A list's `sort` takes a stored field one to-one relationship away.
+
 ## Relationship pointers (spec p1/07 C22)
 
 An error about an attribute the body sent under `data.relationships` points at

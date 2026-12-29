@@ -287,7 +287,9 @@ readable only if it is `Visible` or `ReadOnly` itself and every field in its clo
 readable. Static closure rather than evaluated branches is deliberate, so the result's presence
 never depends on a stored value. A root that fails closure is absent, its `meta.formulaErrors`
 entry absent, and a filter, sort, group or measure on it is the same `403` as a hidden field.
-Formula dependencies are record-local (p2/16), so closure never crosses a collection. Companions
+A formula's path through a reference (`account.region`, p8/40 R46) puts the reference, the target
+collection and every field on the path in the closure, so closure crosses collections: a caller who
+cannot read one of them does not get the formula field. It is still decided from definitions only. Companions
 count as their parent. A definition edit that adds a dependency recompiles, so closure is always
 evaluated against the bundle's definitions. A dependency the bundle cannot resolve is `Hidden`.
 Validation rules, flows and any later expression reader must take the same closure in their

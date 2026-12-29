@@ -52,6 +52,20 @@ Generic catalog components cover what module screens did before. Each is describ
 A need none of them meets is a proposal for a new generic component, never module code
 (spec p4/16 §G).
 
+## A prop that names a field
+
+A prop that holds a field name says so with `x-kn-field`, and every editor then offers the field
+picker instead of a text box (spec p8/40):
+
+```json
+"title": { "type": "string", "x-kn-field": { "of": "record", "hops": 0 } }
+```
+
+`of` says whose fields: `"record"` (the enclosing record block's collection), `{"prop": "collection"}`
+(the collection, or the source, that prop names) or `{"target": "field"}` (what that reference points
+at). `hops` is how many to-one relationships a path may follow; give it only where the component reads
+paths, since the server checks each path at save.
+
 ## Packing
 
 `kn-module-pack <source> <out>` (`@kn/mfe-vite`'s `packModule`) writes `kn-package.json` and

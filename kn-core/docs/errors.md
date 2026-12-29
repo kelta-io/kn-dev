@@ -254,6 +254,26 @@ setup row, spec p2/41) are field codes of a
 `ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
 [`ui-routes.md`](ui-routes.md).
 
+## Formulas over related records (kn-dev spec p8/40)
+
+A path in a formula (`account.region`) follows to-one references. A save that refuses it is
+`400 FORMULA_INVALID` with `meta.diagnostics`, each with a position:
+
+| Diagnostic | Meaning |
+|---|---|
+| `UNKNOWN_FIELD` | No such field, or one (or a target collection) the author may not read: the two are not told apart |
+| `RELATED_REFERENCE` | A segment before the last is not a reference to one record of one collection |
+| `RELATED_FIELD` | The path ends on a formula field |
+| `PROTECTED_FIELD` | The path ends on an encrypted or secret field, or a field of `DEFINED_VALUES` |
+| `RELATED_LIMIT` | More relationships than `formulas.related.max-depth`, or more distinct paths than `formulas.related.max-paths` |
+| `RELATED_UNAVAILABLE` | The surface reads no related record: `applicableWhen`, display rules, seal rules, lifecycle guards, approval and flow conditions, decision tables, a form's `visibleWhen`. Also a path added to a formula field such a surface reads: the message names that reader |
+
+On a read a formula field that needs a record the caller cannot open is `null` with
+`meta.formulaErrors.<field>.code` `RELATED_NOT_READABLE`; past `formulas.related.timeout-ms` it is
+`RELATED_TIMEOUT`. A validation rule over a record the writer cannot open refuses the write with
+`403 FORBIDDEN`, `meta.reason` `ruleSourceHidden`, and says nothing of the rule; past the timeout it
+is `422 VALIDATION_RULE_ERROR`. A field a path reads cannot be deleted: `409 IN_USE`.
+
 ## Icon names (kn-dev spec p8/14)
 
 `iconUnknown` is a field code of a write of any config type whose schema marks a member

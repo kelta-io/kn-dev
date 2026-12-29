@@ -555,6 +555,16 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `render/models/kn.record-detail.display-rules.json` and `kn.data-table.value-format.json`, the
   bench `list_50_rows_with_rules`.
 
+- **Related and calculated values** (kn-dev spec p8/40, `models/record_values.rs`). A `kn.record-header`,
+  `kn.related-record` and `kn.record-list` prop holds a field name, a dotted path through to-one
+  references, or `{formula, label, format}`. The record page asks for the paths its blocks name in the
+  one record read's `include` (block paths before labels, up to the server's include limits) and reads
+  formulas with core-formula over the record and its included rows. An entry whose source is empty,
+  hidden or not readable is not drawn. A calculated value's `field` in the render model is
+  `formula:<n>`. Tests: `models/record_values/tests.rs`; its fixtures `kn.record-header.paths.json` and
+  `kn.related-record.paths.json` are written with `KN_WRITE_RECORD_VALUES_FIXTURES=1`, then recorded
+  with `KN_WRITE_CORE_FIXTURES=1`.
+
 ## Fixtures and tests
 
 - `tests/render_fixtures.rs`: every `kn-protocol/ui/conformance/render/**` file replayed, each
