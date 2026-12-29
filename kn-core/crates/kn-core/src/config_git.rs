@@ -241,7 +241,7 @@ pub(crate) async fn message(
 ) -> Result<String, sqlx::Error> {
     let chain = core_metadata::ui_messages::locale_chain(locale);
     let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
-        "SELECT replace(lower(locale), '_', '-'), text FROM ui_message \
+        "SELECT replace(lower(locale), '_', '-'), text FROM ui_message_live \
          WHERE tenant_id = $1 AND key = $2 AND replace(lower(locale), '_', '-') = ANY($3) \
          AND message_set IS NULL",
     )

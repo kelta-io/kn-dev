@@ -903,6 +903,12 @@ paths:
   - path: /kn-core/crates/kn-core/src/analytics/
     spec: p10/17
     reason: "the grants route and the maintenance job: which login reads which tenant's published schemas, and their revoke on expiry (R22, R24, R25, R30)"
+  - path: /kn-core/crates/core-metadata/src/shared_rows.rs
+    spec: ops/tenant-provisioning
+    reason: "the package rows every tenant reads from one platform table, and the copy a tenant's first edit takes (A1-A5)"
+  - path: /kn-core/crates/kn-core/migrations/0444_shared_ui_messages.sql
+    spec: ops/tenant-provisioning
+    reason: "the shared table's read-only policy and the security_invoker views that merge it into a tenant's rows (A1-A3)"
   - path: /kn-core/crates/core-metadata/src/tombstone.rs
     spec: p10/17
     reason: "the tombstone every hard delete writes in its own transaction (R16)"

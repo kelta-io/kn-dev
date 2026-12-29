@@ -2264,6 +2264,8 @@ impl Pipeline {
         let sealed = protected
             .seal_ready(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)
             .await?;
+        // Kn-dev spec ops/tenant-provisioning A2: a packaged key is taken, by the table's own index.
+        crate::shared_rows::take_copy_of_key(tx, collection, &body).await?;
         let mut stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10a.
         if !withheld.is_empty() {
@@ -2385,6 +2387,8 @@ impl Pipeline {
         self.fence(tx, collection).await?;
         // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
         crate::placement::writable(tx, collection, id).await?;
+        // Kn-dev spec ops/tenant-provisioning A5: before the lock, which finds only the tenant's rows.
+        crate::shared_rows::take_copy(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?
@@ -2676,6 +2680,8 @@ impl Pipeline {
         self.fence(tx, collection).await?;
         // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
         crate::placement::writable(tx, collection, id).await?;
+        // Kn-dev spec ops/tenant-provisioning A5: before the lock, which finds only the tenant's rows.
+        crate::shared_rows::take_copy(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?

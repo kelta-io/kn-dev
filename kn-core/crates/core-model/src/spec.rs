@@ -75,6 +75,14 @@ impl Kind {
     }
 }
 
+/// Where the unedited rows of the platform's packages live (kn-dev spec ops/tenant-provisioning A1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PackageRows {
+    /// Once for the platform, until a tenant edits one.
+    Shared,
+}
+
 /// Who writes a module package's rows of a config type (kn-dev spec p4/03 C7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -1007,6 +1015,11 @@ pub struct CollectionSpec {
     /// `PACKAGE_TYPE_NOT_ALLOWED`, so a type added later is closed until its slice marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module_write: Option<ModuleWrite>,
+    /// Where an unedited package row lives (kn-dev spec ops/tenant-provisioning A1). Absent: each
+    /// tenant has its own copy. `shared`: once, in the platform table `<table>_packaged`; a tenant
+    /// gets a copy at its first edit, and reads go through the view `<table>_live`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_rows: Option<PackageRows>,
     /// Who may write the records beyond the grants (kn-dev spec p4/13 C2). Absent: the grants
     /// decide. Core-authz clamps every other caller's grant to read; core's own writes and its
     /// cascades are not callers' writes.

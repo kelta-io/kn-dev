@@ -68,6 +68,7 @@ pub(crate) struct Statements {
     pub(crate) name: &'static str,
     pub(crate) partitions: &'static str,
     pub(crate) insert_tenant: &'static str,
+    pub(crate) insert_tenant_all: &'static str,
     pub(crate) insert_platform: &'static str,
     pub(crate) claim_partition: &'static str,
     pub(crate) startup_heads: &'static str,
@@ -120,6 +121,14 @@ fn render(name: &'static str, p: &str) -> Statements {
         insert_tenant: s(format!(
             "INSERT INTO {p}outbox (partition, id, tenant_id, org_node_id, kind, headers, payload) \
              VALUES ($1, $2, $3, $7, $4, $5::jsonb, $6) RETURNING seq"
+        )),
+        // `ORDER BY` before the insert: `seq` numbers the messages in the order given.
+        insert_tenant_all: s(format!(
+            "INSERT INTO {p}outbox (partition, id, tenant_id, org_node_id, kind, headers, payload) \
+             SELECT m.partition, m.id, $1, m.org_node_id, m.kind, m.headers::jsonb, m.payload \
+             FROM unnest($2::smallint[], $3::uuid[], $4::uuid[], $5::text[], $6::text[], $7::bytea[]) \
+                  WITH ORDINALITY AS m(partition, id, org_node_id, kind, headers, payload, place) \
+             ORDER BY m.place RETURNING id, seq"
         )),
         insert_platform: s(format!(
             "INSERT INTO {p}platform_outbox (partition, id, kind, headers, payload) \
@@ -275,6 +284,7 @@ mod tests {
         for text in [
             sql.partitions,
             sql.insert_tenant,
+            sql.insert_tenant_all,
             sql.insert_platform,
             sql.claim_partition,
             sql.startup_heads,

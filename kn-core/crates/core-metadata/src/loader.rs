@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
+use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed, emit_platform_config_changes};
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_model::registry::record_key;
 use core_model::ui_routes::{UI_ROUTES, pattern_of};
@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::actor::Actor;
 use crate::checks;
 use crate::error::WriteError;
-use crate::history::{self, ChangeType, NewVersion};
+use crate::history::{self, ChangeType, CreatedVersion, NewVersion};
 use crate::natural_key::natural_key;
 use crate::pipeline::parents;
 use crate::provenance::{Action, Ownership, content_hash, decide};
@@ -425,10 +425,10 @@ fn collides_with_tenant_route<'a>(wanted: &Record, rows: impl IntoIterator<Item 
     on(wanted) && pattern(wanted).is_some() && rows.into_iter().any(|row| on(row) && pattern(row) == pattern(wanted))
 }
 
-/// Creates a row of a tenant collection as a platform write: `values`, then the field defaults,
-/// a UUIDv7 id and the audit values (actor `NULL`, C27).
-async fn create(tx: &mut Tx<'_, '_>, collection: &Collection, values: &Record) -> Result<Record, WriteError> {
-    let mut record = values.clone();
+/// A new row of a tenant collection as a platform writes it: `values`, then the field defaults, a
+/// UUIDv7 id and the audit values (actor `NULL`, C27).
+fn new_row(collection: &Collection, values: Record) -> Record {
+    let mut record = values;
     for field in collection.fields.iter().filter(|f| !f.audit && !is_tenant_column(f)) {
         if !record.contains_key(field.name())
             && let Some(default) = &field.spec.default
@@ -444,7 +444,23 @@ async fn create(tx: &mut Tx<'_, '_>, collection: &Collection, values: &Record) -
         record.insert("createdBy".into(), Value::Null);
         record.insert("updatedBy".into(), Value::Null);
     }
-    store::insert(tx, collection, &record).await
+    record
+}
+
+/// Creates `rows` ([`new_row`]) and gives each as a change, in order.
+async fn create_all(tx: &mut Tx<'_, '_>, collection: &Collection, rows: &[Record]) -> Result<Vec<Changed>, WriteError> {
+    store::insert_many(tx, collection, rows)
+        .await?
+        .into_iter()
+        .map(|after| {
+            Ok(Changed {
+                collection: collection.name().to_owned(),
+                id: id_of(&after)?,
+                before: None,
+                after,
+            })
+        })
+        .collect()
 }
 
 /// Sets `changes` on row `id` as a platform write.
@@ -530,6 +546,15 @@ pub struct Loader {
     emitter: Emitter,
 }
 
+/// Whether an install emits a `ConfigChanged` for each row it writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowEvents {
+    /// An existing tenant's: processes hold its rows.
+    Each,
+    /// A tenant created in the same transaction.
+    None,
+}
+
 impl Loader {
     /// A loader of `registry`'s package, enqueueing through `emitter`.
     pub fn new(registry: Arc<SystemCollectionRegistry>, emitter: Emitter) -> Self {
@@ -549,6 +574,40 @@ impl Loader {
         tx: &mut PlatformTx<'_>,
         tenant: TenantId,
         items: &mut Vec<Item>,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        self.install_with(tx, tenant, items, RowEvents::Each).await
+    }
+
+    /// [`Loader::install`] into the tenant that `tx` itself creates (kn-dev spec
+    /// ops/tenant-provisioning C1-C3): no `ConfigChanged` per row. Nothing can hold a copy of a row
+    /// of a tenant no one has seen, and the create's `tenants` event and the one authorization
+    /// revision event tell every process to load it.
+    ///
+    /// # Errors
+    /// As [`Loader::install`], and for a tenant that already has a package.
+    pub async fn install_into_new(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let installed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM package_install WHERE tenant_id = $1)")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await?;
+        if installed {
+            return Err(WriteError::Internal(
+                "the tenant already has a package installed".into(),
+            ));
+        }
+        self.install_with(tx, tenant, &mut Vec::new(), RowEvents::None).await
+    }
+
+    async fn install_with(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+        items: &mut Vec<Item>,
+        row_events: RowEvents,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         // A package writes UI inputs: this fence comes before the metadata guard (spec p2/29 §8).
         if !tx.has_ui_input_guard() {
@@ -578,10 +637,11 @@ impl Loader {
             .await?;
         let had_admin:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))))").fetch_one(tx.conn()).await?;
         let mut changed = Vec::new();
+        let definitions;
         let first = items.len();
         {
             let mut t = Tx::PlatformFor(tx, tenant);
-            self.definitions(&mut t, tenant, items, &mut changed).await?;
+            definitions = self.definitions(&mut t, tenant, items, &mut changed).await?;
             self.records(&mut t, tenant, items, &mut changed).await?;
             // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, when the install wrote a type
             // it reads (provisioning's seed, or a package update of one).
@@ -602,7 +662,7 @@ impl Loader {
                 });
             }
         }
-        let pending = self.publish(tx, tenant, changed).await?;
+        let pending = self.publish(tx, tenant, &definitions, changed, row_events).await?;
         for original in self.registry.content_packages() {
             // Core's install row tracks the whole graph, while module rows retain their own hash.
             let package = if original.key() == self.registry.package().key() {
@@ -628,14 +688,16 @@ impl Loader {
         Ok(pending)
     }
 
-    /// Step 1 and 2: the tenant's definition rows of every system collection, and orphans.
+    /// Step 1 and 2: the tenant's definition rows of every system collection, and orphans. Returns
+    /// each system collection's definition row id. New rows are written last, together (kn-dev spec
+    /// ops/tenant-provisioning B2).
     async fn definitions(
         &self,
         tx: &mut Tx<'_, '_>,
         tenant: TenantId,
         items: &mut Vec<Item>,
         changed: &mut Vec<Changed>,
-    ) -> Result<(), WriteError> {
+    ) -> Result<BTreeMap<String, Uuid>, WriteError> {
         let collections = self.kernel(COLLECTIONS)?;
         let fields = self.kernel(FIELDS)?;
         let rows: BTreeMap<String, Record> = store::list(tx, collections)
@@ -644,20 +706,16 @@ impl Loader {
             .filter_map(|row| Some((text(&row, "name")?.to_owned(), row)))
             .collect();
         let mut ids = BTreeMap::new();
+        let mut created = Vec::new();
         for collection in self.registry.collections() {
             let wanted = collection_row(collection);
             let name = collection.name();
             match rows.get(name) {
                 None => {
-                    let row = create(tx, collections, &wanted).await?;
+                    let row = new_row(collections, wanted);
                     ids.insert(name.to_owned(), id_of(&row)?);
                     items.push(Item::tenant(tenant, COLLECTIONS, name, Action::Create));
-                    changed.push(Changed {
-                        collection: COLLECTIONS.into(),
-                        id: id_of(&row)?,
-                        before: None,
-                        after: row,
-                    });
+                    created.push(row);
                 }
                 Some(row) => {
                     let id = id_of(row)?;
@@ -700,7 +758,9 @@ impl Loader {
                 });
             }
         }
+        changed.append(&mut create_all(tx, collections, &created).await?);
         // Field rows, once every collection row exists (reference_collection_id).
+        let mut created = Vec::new();
         let mut by_collection: BTreeMap<String, BTreeMap<String, Record>> = BTreeMap::new();
         for row in store::list(tx, fields).await? {
             if let (Some(collection), Some(name)) = (text(&row, "collectionId"), text(&row, "name")) {
@@ -719,14 +779,8 @@ impl Loader {
                 let wanted = field_row(collection_id, order, field, &ids);
                 match definition_field(collection, field, &rows)? {
                     None => {
-                        let row = create(tx, fields, &wanted).await?;
+                        created.push(new_row(fields, wanted));
                         items.push(Item::tenant(tenant, FIELDS, key, Action::Create));
-                        changed.push(Changed {
-                            collection: FIELDS.into(),
-                            id: id_of(&row)?,
-                            before: None,
-                            after: row,
-                        });
                     }
                     Some(row) => {
                         let id = id_of(row)?;
@@ -770,10 +824,12 @@ impl Loader {
                 });
             }
         }
-        Ok(())
+        changed.append(&mut create_all(tx, fields, &created).await?);
+        Ok(ids)
     }
 
-    /// Step 3: each record file, by the provenance rule.
+    /// Step 3: each record file, by the provenance rule. A file's new rows and its new provenance
+    /// are written after its updates, together (kn-dev spec ops/tenant-provisioning B2).
     async fn records(
         &self,
         tx: &mut Tx<'_, '_>,
@@ -801,11 +857,25 @@ impl Loader {
                     }
                 }
                 let mut provenance = load_provenance(tx, tenant, package.key(), name).await?;
-                let rows: BTreeMap<String, Record> = store::list(tx, collection)
+                let rows: BTreeMap<String, Record> = store::list_held(tx, collection)
                     .await?
                     .into_iter()
                     .filter_map(|row| Some((keys.key_of(collection, &row)?, row)))
                     .collect();
+                // The rows to create, each with its natural key and, when it is not the created
+                // row's own, the hash to record.
+                let mut created: Vec<Record> = Vec::new();
+                let mut created_keys: Vec<(String, Option<String>)> = Vec::new();
+                let mut recorded_now: Vec<NewProvenance> = Vec::new();
+                // Kn-dev spec ops/tenant-provisioning A8: the copies of shared package rows someone
+                // edited, and those to remove.
+                let shared = collection.shares_package_rows();
+                let edited = if shared {
+                    crate::shared_rows::edited(tx, tenant, package.key(), collection).await?
+                } else {
+                    BTreeSet::new()
+                };
+                let mut unedited: Vec<(String, Uuid)> = Vec::new();
                 for record in &file.records {
                     let key = record_key(collection, record).ok_or_else(|| {
                         WriteError::Internal(format!("records/{name}.json: a record without a natural key"))
@@ -847,7 +917,18 @@ impl Loader {
                         current_hash.as_deref(),
                         &wanted_hash,
                     );
+                    if shared
+                        && matches!(action, Action::Keep | Action::Update)
+                        && let Some(p) = &own
+                        && p.ownership == Ownership::Created
+                        && !edited.contains(&p.resource_id)
+                    {
+                        unedited.push((key, p.resource_id));
+                        continue;
+                    }
                     match (action, row) {
+                        // Kn-dev spec ops/tenant-provisioning A3: the row stays in the package.
+                        (Action::Create, _) if shared => continue,
                         (Action::Create, _) => {
                             let collides = name == UI_ROUTES && collides_with_tenant_route(&wanted, rows.values());
                             let mut values = wanted.clone();
@@ -859,36 +940,18 @@ impl Loader {
                                     "a package route matches an enabled tenant route's URLs: installed disabled"
                                 );
                             }
-                            let created = create(tx, collection, &values).await?;
+                            created.push(new_row(collection, values));
                             // A disabled row keeps the package's hash, so it reads as modified and
                             // an upgrade keeps it rather than enabling it over the tenant's URL.
-                            let hash = if collides {
-                                wanted_hash.clone()
-                            } else {
-                                content_hash(collection, &created)
-                            };
-                            let id = id_of(&created)?;
-                            record_provenance(tx, tenant, package, name, &key, id, Ownership::Created, Some(&hash))
-                                .await?;
-                            changed.push(Changed {
-                                collection: name.to_owned(),
-                                id,
-                                before: None,
-                                after: created,
-                            });
+                            created_keys.push((key.clone(), collides.then(|| wanted_hash.clone())));
                         }
                         (Action::Adopt, Some(row)) => {
-                            record_provenance(
-                                tx,
-                                tenant,
-                                package,
-                                name,
-                                &key,
-                                id_of(&row)?,
-                                Ownership::Adopted,
-                                current_hash.as_deref(),
-                            )
-                            .await?;
+                            recorded_now.push(NewProvenance {
+                                natural_key: key.clone(),
+                                resource_id: id_of(&row)?,
+                                ownership: Ownership::Adopted,
+                                content_hash: current_hash,
+                            });
                         }
                         (Action::Update, Some(row)) => {
                             // Spec p3/05 C1: an installed credential type's binding set never
@@ -930,6 +993,18 @@ impl Loader {
                     }
                     items.push(Item::tenant(tenant, name, key, action));
                 }
+                let created = create_all(tx, collection, &created).await?;
+                for (row, (natural_key, hash)) in created.iter().zip(created_keys) {
+                    recorded_now.push(NewProvenance {
+                        natural_key,
+                        resource_id: row.id,
+                        ownership: Ownership::Created,
+                        content_hash: Some(hash.unwrap_or_else(|| content_hash(collection, &row.after))),
+                    });
+                }
+                changed.extend(created);
+                record_provenance(tx, tenant, package, name, &recorded_now).await?;
+                crate::shared_rows::drop_copies(tx, tenant, package.key(), collection, &unedited).await?;
                 for key in provenance.into_keys() {
                     items.push(Item::tenant(tenant, name, key, Action::Orphaned));
                 }
@@ -946,11 +1021,15 @@ impl Loader {
 
     /// Step 4: one version and one `ConfigChanged` per changed row of a config collection, as a
     /// platform write (`changed_by` `NULL`, `change_source` `SYSTEM`, `userId` `null`; C27).
+    /// `definitions`: each collection's definition row id. Created rows' versions and every event
+    /// are written together (kn-dev spec ops/tenant-provisioning B1–B4).
     async fn publish(
         &self,
         tx: &mut PlatformTx<'_>,
         tenant: TenantId,
+        definitions: &BTreeMap<String, Uuid>,
         changed: Vec<Changed>,
+        row_events: RowEvents,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         let actor = Actor::PACKAGE_INSTALL;
         let context = EventContext {
@@ -958,53 +1037,81 @@ impl Loader {
             user_id: actor.stamp(tenant),
             org_node: None,
         };
-        let mut pending = Vec::new();
-        for change in changed {
+        let definition = |name: &str| {
+            definitions
+                .get(name)
+                .copied()
+                .ok_or_else(|| WriteError::Internal(format!("history: collection {name} has no definition row")))
+        };
+        let mut created: BTreeMap<&str, Vec<CreatedVersion<'_>>> = BTreeMap::new();
+        let mut events = Vec::new();
+        for change in &changed {
             let collection = self.kernel_or_package(&change.collection)?;
             if !history::tracked(collection) {
                 continue;
             }
-            let (change_type, config_change, fields) = match &change.before {
-                None => (
-                    ChangeType::Created,
-                    ConfigChange::Created,
-                    history::created_fields(collection, &change.after),
-                ),
-                Some(before) => (
-                    ChangeType::Updated,
-                    ConfigChange::Updated,
-                    history::changed_fields(collection, before, &change.after),
-                ),
+            let (config_change, version, changed_fields) = match &change.before {
+                None => {
+                    created.entry(collection.name()).or_default().push(CreatedVersion {
+                        record_id: change.id,
+                        record: &change.after,
+                        changed_fields: history::created_fields(collection, &change.after),
+                    });
+                    (ConfigChange::Created, 1, Vec::new())
+                }
+                Some(before) => {
+                    let fields = history::changed_fields(collection, before, &change.after);
+                    let version = history::write_version_of(
+                        &mut Tx::PlatformFor(tx, tenant),
+                        collection,
+                        definition(collection.name())?,
+                        NewVersion {
+                            record_id: change.id,
+                            change_type: ChangeType::Updated,
+                            record: &change.after,
+                            changed_fields: fields.clone(),
+                            changed_by: actor.stamp(tenant),
+                            source: actor.change_source(),
+                            apply_id: None,
+                            flow_run: None,
+                        },
+                    )
+                    .await?;
+                    (ConfigChange::Updated, version, fields)
+                }
             };
-            let mut t = Tx::PlatformFor(tx, tenant);
-            let version = history::write_version(
-                &mut t,
-                collection,
-                NewVersion {
-                    record_id: change.id,
-                    change_type,
-                    record: &change.after,
-                    changed_fields: fields.clone(),
-                    changed_by: actor.stamp(tenant),
-                    source: actor.change_source(),
-                    apply_id: None,
-                    flow_run: None,
-                },
-            )
-            .await?;
-            let event = ConfigChanged {
+            events.push(ConfigChanged {
                 collection: collection.name().to_owned(),
                 record_id: change.id,
                 change: config_change,
                 version: Some(version),
-                changed_fields: if change.before.is_some() { fields } else { Vec::new() },
+                changed_fields,
                 parents: parents(collection, &change.after),
-            };
-            pending.push(
-                emit_platform_config_changed(&self.emitter, tx, EventScope::Tenant(tenant), &context, event).await?,
-            );
+            });
+        }
+        for (name, versions) in &created {
+            history::write_created_versions(
+                &mut Tx::PlatformFor(tx, tenant),
+                self.kernel_or_package(name)?,
+                definition(name)?,
+                versions,
+                actor.stamp(tenant),
+                actor.change_source(),
+            )
+            .await?;
+        }
+        // The revision advances once per transaction, for its first compiler input.
+        let input = events
+            .iter()
+            .map(|event| event.collection.clone())
+            .find(|name| core_events::authz::compiler_input(name));
+        if row_events == RowEvents::None {
+            events.clear();
+        }
+        let mut pending = emit_platform_config_changes(&self.emitter, tx, tenant, &context, events).await?;
+        if let Some(input) = input {
             pending.extend(
-                core_events::authz::changed_platform(&self.emitter, tx, tenant, &context, collection.name())
+                core_events::authz::changed_platform(&self.emitter, tx, tenant, &context, &input)
                     .await
                     .map_err(|e| WriteError::Internal(e.to_string()))?,
             );
@@ -1332,6 +1439,9 @@ impl Loader {
             return Err(failures);
         }
 
+        crate::shared_rows::publish(db, &self.registry)
+            .await
+            .map_err(|e| one(format!("shared package rows: {e}")))?;
         let mut report = Report::default();
         self.apply_platform_content(db, &mut report.items)
             .await
@@ -1495,33 +1605,54 @@ async fn load_provenance(
         .collect()
 }
 
-/// Records a new provenance row.
-#[allow(clippy::too_many_arguments)]
+/// A provenance row to record.
+struct NewProvenance {
+    natural_key: String,
+    resource_id: Uuid,
+    ownership: Ownership,
+    content_hash: Option<String>,
+}
+
+/// The most provenance rows one statement writes.
+const MAX_ROWS: usize = 1000;
+
+/// Records `rows`, new provenance of `package`'s records of `collection`.
 async fn record_provenance(
     tx: &mut Tx<'_, '_>,
     tenant: TenantId,
     package: &core_model::Package,
     collection: &str,
-    natural_key: &str,
-    resource_id: Uuid,
-    ownership: Ownership,
-    content_hash: Option<&str>,
+    rows: &[NewProvenance],
 ) -> Result<(), WriteError> {
-    let query = sqlx::query(
-        "INSERT INTO package_resource (id, tenant_id, package_key, resource_type, natural_key, resource_id, ownership, \
-                                       content_hash, package_version, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(tenant.as_uuid())
-    .bind(package.key())
-    .bind(collection)
-    .bind(natural_key)
-    .bind(resource_id)
-    .bind(ownership.as_str())
-    .bind(content_hash)
-    .bind(&package.version);
-    on_conn!(tx, |conn| query.execute(conn).await)?;
+    for chunk in rows.chunks(MAX_ROWS) {
+        let query = sqlx::query(
+            "INSERT INTO package_resource (id, tenant_id, package_key, resource_type, natural_key, resource_id, \
+                                           ownership, content_hash, package_version, updated_at) \
+             SELECT p.id, $1, $2, $3, p.natural_key, p.resource_id, p.ownership, p.content_hash, $4, now() \
+             FROM unnest($5::uuid[], $6::text[], $7::uuid[], $8::text[], $9::text[]) \
+                  AS p(id, natural_key, resource_id, ownership, content_hash)",
+        )
+        .bind(tenant.as_uuid())
+        .bind(package.key())
+        .bind(collection)
+        .bind(&package.version)
+        .bind(chunk.iter().map(|_| Uuid::now_v7()).collect::<Vec<Uuid>>())
+        .bind(chunk.iter().map(|p| p.natural_key.clone()).collect::<Vec<String>>())
+        .bind(chunk.iter().map(|p| p.resource_id).collect::<Vec<Uuid>>())
+        .bind(
+            chunk
+                .iter()
+                .map(|p| p.ownership.as_str().to_owned())
+                .collect::<Vec<String>>(),
+        )
+        .bind(
+            chunk
+                .iter()
+                .map(|p| p.content_hash.clone())
+                .collect::<Vec<Option<String>>>(),
+        );
+        on_conn!(tx, |conn| query.execute(conn).await)?;
+    }
     Ok(())
 }
 

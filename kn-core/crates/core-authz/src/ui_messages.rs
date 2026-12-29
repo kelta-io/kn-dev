@@ -34,7 +34,7 @@ pub const NONE: Policy = Policy::NONE;
 
 /// The rows of the caller's locale chain, in the tenant's transaction: the base catalog's and
 /// those of the caller's message set `$3` (kn-dev spec p9/08 R11; `NULL`: the base alone).
-const ROWS: &str = "SELECT key, locale, area, text, message_set IS NOT NULL FROM ui_message \
+const ROWS: &str = "SELECT key, locale, area, text, message_set IS NOT NULL FROM ui_message_live \
      WHERE tenant_id = $1 AND replace(lower(locale), '_', '-') = ANY($2) \
      AND (message_set IS NULL OR message_set = $3)";
 

@@ -176,6 +176,21 @@ packaged content this binary owns (`409 RESET_NOT_AVAILABLE`). The packaged cont
 tenant at write time); safe mode reads every packaged row of a collection with
 `packaged::rows`. Operating it: [`runbooks/admin-recovery.md`](runbooks/admin-recovery.md).
 
+## Shared package rows
+
+A collection with `"packageRows": "shared"` (today `ui-messages`) keeps the packages' records once,
+in the platform table `<table>_packaged` (kn-dev spec ops/tenant-provisioning Part A).
+
+- `migrate` fills it before it installs tenants (`core_metadata::shared_rows::publish`). An install
+  writes none of these records to the tenant, and removes the copies an earlier release made that only
+  the platform ever wrote.
+- Reads select from the view `<table>_live`: the tenant's rows, and each packaged row the tenant never
+  touched. Untouched means no `package_resource` row and no tenant row of that key.
+- The first update or delete copies the row in (`shared_rows::take_copy`): the row, its provenance and
+  version 1. From then on the apply rules above hold.
+- To move another collection: declare the attribute, add its table and views as migration `0444` does,
+  and point its raw SQL readers at the view. It may hold no reference.
+
 ## Writes through the pipeline
 
 `core_metadata::Pipeline` (create, update, delete, revert) is the only writer of system

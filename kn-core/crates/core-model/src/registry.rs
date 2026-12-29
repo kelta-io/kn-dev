@@ -762,6 +762,32 @@ impl Collection {
         &self.spec.table
     }
 
+    /// Whether the platform's packages keep their unedited rows of it once, for every tenant
+    /// (kn-dev spec ops/tenant-provisioning A1).
+    pub fn shares_package_rows(&self) -> bool {
+        self.spec.package_rows == Some(crate::spec::PackageRows::Shared)
+    }
+
+    /// What an unlocked read selects from: the table, or, where package rows are shared, the view
+    /// of the tenant's rows and the package rows it never touched (A2).
+    pub fn read_table(&self) -> std::borrow::Cow<'_, str> {
+        if self.shares_package_rows() {
+            format!("{}_live", self.spec.table).into()
+        } else {
+            self.table().into()
+        }
+    }
+
+    /// The view of the shared package rows each tenant never touched (A2).
+    pub fn untouched_view(&self) -> String {
+        format!("{}_untouched", self.spec.table)
+    }
+
+    /// The platform table of its shared package rows (A1).
+    pub fn packaged_table(&self) -> String {
+        format!("{}_packaged", self.spec.table)
+    }
+
     /// The kind.
     pub fn kind(&self) -> Kind {
         self.spec.kind
@@ -1026,6 +1052,7 @@ impl SystemCollectionRegistry {
                 table: resource.table.clone(),
                 read_only: true,
                 module_write: None,
+                package_rows: None,
                 writable_by: None,
                 native_write: None,
                 analytics_exposable: false,

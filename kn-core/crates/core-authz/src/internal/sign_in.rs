@@ -444,11 +444,11 @@ async fn message_rows(
     let mut wanted: Vec<String> = candidates(locales).into_iter().map(|(_, c)| c).collect();
     wanted.push(ui_messages::FALLBACK_LOCALE.to_owned());
     sqlx::query_as(
-        "SELECT key, locale, text FROM ui_message m WHERE tenant_id = $1 AND key = ANY($2) \
+        "SELECT key, locale, text FROM ui_message_live m WHERE tenant_id = $1 AND key = ANY($2) \
          AND replace(lower(locale), '_', '-') = ANY($3) \
          AND (message_set IS NULL OR message_set = $4) \
          AND (message_set IS NOT NULL OR $4::text IS NULL OR NOT EXISTS ( \
-             SELECT 1 FROM ui_message s WHERE s.tenant_id = m.tenant_id AND s.key = m.key \
+             SELECT 1 FROM ui_message_live s WHERE s.tenant_id = m.tenant_id AND s.key = m.key \
              AND s.message_set = $4 AND replace(lower(s.locale), '_', '-') = ANY($3)))",
     )
     .bind(tx.tenant().as_uuid())

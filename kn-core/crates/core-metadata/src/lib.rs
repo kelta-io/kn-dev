@@ -83,6 +83,7 @@ pub mod rules;
 pub mod schema;
 pub mod seal;
 pub(crate) mod search_index;
+pub mod shared_rows;
 pub mod snapshots;
 pub mod store;
 pub mod theme;

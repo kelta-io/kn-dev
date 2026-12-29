@@ -152,6 +152,8 @@ SQL skips every validator and takes no fence. If you must:
 - Run as `kn_platform` on the primary, one statement per change, inside a transaction.
 - Set `updated_at = now()` on every row you change, so the next builder save sees a conflict
   instead of silently winning against the old ETag.
+- `ui_message` holds only the messages the tenant edited or added. For any other message, insert a row
+  with the `id`, `key`, `locale` and `area` that `ui_message_live` shows for the tenant.
 - A SQL edit writes no version: `_history` does not show it; the next API write's version does.
   Provenance compares content, so `modified` and reset still see it.
 - Readers tolerate a bad row (the manifest drops a row that fails its schema and logs its name

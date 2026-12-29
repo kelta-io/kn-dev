@@ -440,10 +440,10 @@ async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
     assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
 }
 
-/// Replay the real committed provisioning receipts through the ordinary authorization
-/// lifecycle. The live process test above separately covers subscription and public feed.
+/// Kn-dev spec ops/tenant-provisioning C1, C2: a replica that sees only the events of a tenant's
+/// creation serves the authorization a full reload gives.
 #[sqlx::test(migrations = false)]
-async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn a_new_tenant_is_served_from_its_two_events(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let replica = Arc::new(TenantAuthorization::new(
         h.db.clone(),
@@ -466,10 +466,10 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
             &PLATFORM,
             None,
             NewTenant {
-                slug: "seed-storm".into(),
-                name: "Seed storm".into(),
+                slug: "quiet-seed".into(),
+                name: "Quiet seed".into(),
                 edition: None,
-                admin_email: "admin@seed-storm.example.com".into(),
+                admin_email: "admin@quiet-seed.example.com".into(),
                 admin_first_name: None,
                 admin_last_name: None,
             },
@@ -478,6 +478,57 @@ async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoo
         .unwrap();
     let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
     let receipts = h.emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    assert!(receipts.len() < 20, "{} events for a new tenant", receipts.len());
+    for receipt in &receipts {
+        if let Some(delivery) = core_events::local_echo(receipt)
+            && delivery
+                .changed()
+                .is_some_and(|changed| TenantAuthorization::INPUT_NAMES.contains(&changed.collection.as_str()))
+        {
+            replica.observe(&delivery).unwrap();
+            replica.apply(&delivery).await.unwrap();
+        }
+    }
+    let followed = replica.snapshot(tenant).unwrap().version;
+    replica.load_all().await.unwrap();
+    let reloaded = replica.snapshot(tenant).unwrap().version;
+    assert_eq!(
+        (followed.generation, followed.input_hash),
+        (reloaded.generation, reloaded.input_hash)
+    );
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
+}
+
+/// Replay the real committed receipts of a package install through the ordinary authorization
+/// lifecycle. The live process test above separately covers subscription and public feed.
+#[sqlx::test(migrations = false)]
+async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    // An install into a tenant that exists emits every row's event (kn-dev spec
+    // ops/tenant-provisioning C3).
+    let tenant = TenantId::generate();
+    let mut tx = crate::testing::security_fixture_tx(&h.db, &[tenant]).await;
+    sqlx::query(
+        "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
+         VALUES ($1, 'seed-storm', 't_seed_storm', 'Seed storm', 'PROFESSIONAL', 'ACTIVE', now())",
+    )
+    .bind(tenant.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = h.db.begin_platform("package-install").await.unwrap();
+    let pending = Loader::new(h.registry.clone(), h.emitter.clone())
+        .install(&mut tx, tenant, &mut Vec::new())
+        .await
+        .unwrap();
+    let receipts = h.emitter.outbox().commit_platform(tx, pending).await.unwrap();
     let superseded = Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
         let (weak, superseded) = (Arc::downgrade(&replica), Arc::clone(&superseded));

@@ -1562,6 +1562,10 @@ impl Engine {
         core_metadata::placement::writable(&mut Tx::Tenant(tx), collection, id)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
+        // Kn-dev spec ops/tenant-provisioning A5: the lock finds only the tenant's own rows.
+        core_metadata::shared_rows::take_copy(&mut Tx::Tenant(tx), collection, id)
+            .await
+            .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
         let stored = store::find(&mut Tx::Tenant(tx), collection, id, true)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?

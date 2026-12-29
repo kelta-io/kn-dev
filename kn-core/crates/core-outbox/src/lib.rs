@@ -542,6 +542,22 @@ impl Emitter {
         Ok(self.outbox.enqueue_platform(tx, scope, msg).await?)
     }
 
+    /// [`Emitter::emit_platform`] of many events of `tenant`, in order, in a few statements. One
+    /// event over the limit fails them all (C10).
+    pub async fn emit_platform_all<T: Serialize>(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+        context: &EventContext,
+        events: Vec<Event<T>>,
+    ) -> Result<Vec<PendingReceipt>, EmitError> {
+        let msgs = events
+            .into_iter()
+            .map(|event| self.message(Some(tenant), context, event))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.outbox.enqueue_platform_all(tx, tenant, msgs).await?)
+    }
+
     fn message<T: Serialize>(
         &self,
         tenant: Option<TenantId>,

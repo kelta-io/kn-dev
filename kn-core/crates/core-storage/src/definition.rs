@@ -374,6 +374,7 @@ impl UserCollection {
             table: self.name.clone(),
             read_only: false,
             module_write: None,
+            package_rows: None,
             writable_by: None,
             native_write: None,
             analytics_exposable: false,

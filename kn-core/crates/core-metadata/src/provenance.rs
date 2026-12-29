@@ -293,7 +293,7 @@ pub async fn is_recorded(tx: &mut Tx<'_, '_>, resource_type: &str, natural_key: 
         .tenant()
         .ok_or_else(|| WriteError::Internal("provenance is per tenant".into()))?;
     let query = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM package_resource \
+        "SELECT EXISTS (SELECT 1 FROM package_resource_live \
          WHERE tenant_id = $1 AND resource_type = $2 AND natural_key = $3)",
     )
     .bind(tenant.as_uuid())
