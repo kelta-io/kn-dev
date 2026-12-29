@@ -1259,6 +1259,12 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
         Convention::Ids,
         "keyed by the series scope, a text key",
     ));
+    // Kn-dev spec ops/tenant-provisioning A1: what the packages ship, readable by every tenant.
+    exceptions.push(Exception::new(
+        "ui_message_packaged",
+        Convention::OnePolicyForm,
+        "one SELECT policy: every tenant reads the packages' copy, and none writes it",
+    ));
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,

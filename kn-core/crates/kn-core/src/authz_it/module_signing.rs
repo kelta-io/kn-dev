@@ -919,6 +919,17 @@ async fn serve_is_not_ready_without_both_rings(pool: PgPoolOptions, connect: PgC
 async fn the_startup_task_fills_rings_idempotently_under_the_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let mut admin = h.tdb.admin().await;
+    // The harness's rotation task rotates a ring with no `current` at its first tick, which may come
+    // after the delete. A ring that rotated just now is one it skips.
+    sqlx::query(
+        "INSERT INTO module_signing_key_rotation \
+         (id, purpose, emergency, trigger, activated_kid, retired_kid, discarded_kids, next_kid) \
+         SELECT gen_random_uuid(), purpose, false, 'schedule', 'a', 'b', '{}', 'c' \
+         FROM unnest(ARRAY['module-call', 'principal-grant']) AS purpose",
+    )
+    .execute(&mut admin)
+    .await
+    .unwrap();
     sqlx::query("DELETE FROM module_signing_key")
         .execute(&mut admin)
         .await
