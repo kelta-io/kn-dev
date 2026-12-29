@@ -33,9 +33,11 @@ test('unsaved collection formula editor edits without dispatch or WASM', async (
   await page.goto('/?story=blocks-formula-editor--collection-draft');
   await page.getByRole('textbox', { name: /expression/i }).fill('Amount + 2');
   await expect(page.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount + 2');
-  await expect(page.getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Check formula' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeDisabled();
   await expect(page.getByText('Save the collection before checking or previewing this expression.')).toBeVisible();
+  // A saved collection's formula would check itself 500 ms after the edit.
+  await page.waitForTimeout(800);
   expect(requests).toEqual([]);
 });
 

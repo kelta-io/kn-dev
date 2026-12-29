@@ -1,7 +1,7 @@
 /** Approved P2/16 actual Next UI jobs. Real API, shared editor and production WASM;
  * no mocks, SQL, test-only endpoints or feature/fixture skips. Not a deployed result.
  */
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Request as PageRequest } from '@playwright/test';
 import { api, expect, isRecord, test, uniqueName, waitForContentReady, type Collection } from '../../support/ui';
 import { CollectionDetailPage, CollectionWizardPage, RecordDetailPage, RecordFormPage, RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
@@ -32,9 +32,18 @@ async function startFormula(page: Page, name: string, expression: string): Promi
   await dialog.getByTestId('formula-return-type').selectOption('NUMBER');
   return dialog;
 }
-async function check(page: Page, dialog: Locator): Promise<Record<string, unknown>> {
-  const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/api/formula-checks'));
-  await dialog.getByRole('button', { name: /^check formula$/i }).click();
+/**
+ * The answer to the check the editor sends by itself, half a second after `edit` (spec p8/40 R19).
+ * `asked` is what that check must carry: an edit on the way may start one the next edit cancels.
+ */
+async function check(page: Page, asked: Record<string, unknown>, edit: () => Promise<void>): Promise<Record<string, unknown>> {
+  const response = page.waitForResponse(r => {
+    if (r.request().method() !== 'POST' || !new URL(r.url()).pathname.endsWith('/api/formula-checks')) return false;
+    const sent: unknown = r.request().postDataJSON();
+    const carried = isRecord(sent) ? attributes(sent) : {};
+    return Object.entries(asked).every(([name, value]) => JSON.stringify(carried[name]) === JSON.stringify(value));
+  });
+  await edit();
   const result = await response;
   expect(result.status(), 'generated formula-checks command returns201').toBe(201);
   expect(result.headers()['content-type']?.startsWith('application/vnd.api+json')).toBe(true);
@@ -63,9 +72,13 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     await wizard.addFieldButton.click();
     // The forward source does not exist, even in the local draft, until after this formula.
     const dialog = await startFormula(page, 'total', 'quantity * 2');
-    await expect(dialog.getByRole('button', { name: /^check formula$/i })).toBeDisabled();
+    await expect(dialog.getByText('Save the collection before checking or previewing this expression.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^check formula$/i })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /^preview$/i })).toBeDisabled();
     await expect(dialog.getByTestId('formula-samples')).toHaveCount(0);
+    // Longer than the pause after which a saved collection's formula checks itself.
+    await page.waitForTimeout(800);
+    expect(checks, 'an unsaved collection sends no check').toEqual([]);
     await dialog.getByRole('button', { name: /^add field$/i }).click();
     await expect(dialog).toHaveCount(0);
     await wizard.addField({ name: 'quantity', displayName: 'Quantity', type: 'DOUBLE' });
@@ -101,8 +114,10 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     const detail = new CollectionDetailPage(page);
     await detail.goto(collection.id);
     await detail.addFieldButton.click();
-    const dialog = await startFormula(page, 'total', 'quantity +');
-    const bad = await check(page, dialog);
+    const bad = await check(page, { expression: 'quantity +', returnType: 'NUMBER' }, async () => {
+      await startFormula(page, 'total', 'quantity +');
+    });
+    const dialog = await editor(page);
     expect(bad.valid).toBe(false);
     expect(Array.isArray(bad.diagnostics) && bad.diagnostics.length > 0).toBe(true);
     await expect(dialog.getByTestId('formula-expression')).toHaveValue('quantity +');
@@ -115,15 +130,27 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     expect((await invalidSave).status(), 'invalid expression is rejected by actual metadata pipeline').toBe(400);
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('formula-expression')).toHaveValue('quantity +');
-    await dialog.getByTestId('formula-expression').fill('quantity + 0.2');
+    // The same draft corrected: only the samples stand in the way of what follows.
+    const corrected = await check(page, { expression: 'quantity + 0.2', returnType: 'NUMBER' }, () =>
+      dialog.getByTestId('formula-expression').fill('quantity + 0.2'));
+    expect(corrected.valid).toBe(true);
+    await expect(dialog.getByRole('button', { name: /^preview$/i })).toBeEnabled();
     const samples = dialog.getByTestId('formula-samples');
     await samples.fill('{"quantity":9007199254740993.125}');
     await expect(samples).toHaveAttribute('aria-invalid', 'true');
-    await expect(dialog.getByRole('button', { name: /^check formula$/i })).toBeDisabled();
-    await samples.fill('{"quantity":"9007199254740993.125"}');
+    // Inexact samples stop both the check and the preview, and the last answer is gone.
+    const inexact: string[] = [];
+    const sent = (r: PageRequest) => { if (new URL(r.url()).pathname.endsWith('/api/formula-checks')) inexact.push(r.postData() ?? ''); };
+    page.on('request', sent);
+    await expect(dialog.getByTestId('formula-check-result')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /^preview$/i })).toBeDisabled();
+    await page.waitForTimeout(800);
+    expect(inexact, 'no check goes out with inexact samples').toEqual([]);
+    page.off('request', sent);
     const wasm: string[] = [];
     page.on('response', r => { if (new URL(r.url()).pathname.endsWith('.wasm') && r.status() === 200) wasm.push(r.url()); });
-    const good = await check(page, dialog);
+    const good = await check(page, { expression: 'quantity + 0.2', returnType: 'NUMBER', values: { quantity: '9007199254740993.125' } }, () =>
+      samples.fill('{"quantity":"9007199254740993.125"}'));
     expect(good.valid).toBe(true);
     expect(isRecord(good.preview) ? good.preview.value : null).toBe('9007199254740993.325');
     expect(wasm.length, 'Check does not import/fetch preview WASM').toBe(0);

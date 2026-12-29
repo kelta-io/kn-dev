@@ -24,7 +24,8 @@ test.describe('Ledger list page (ops/ui-ledger R25)', () => {
     // A filter shows as a chip; its remove button takes it away.
     await page.getByTestId('filter-add').click();
     const row = page.getByTestId('filter-row-0');
-    await row.getByLabel('Field').selectOption('title');
+    await row.getByTestId('filter-field-0').click();
+    await page.getByTestId('field-binder-row-title').click();
     await row.getByLabel('Operator').selectOption('eq');
     await row.getByLabel('Value').fill('Alpha');
     await expect(page.getByTestId('filter-chip-0')).toContainText('Alpha');
