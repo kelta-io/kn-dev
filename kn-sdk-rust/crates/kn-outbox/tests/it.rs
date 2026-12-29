@@ -687,9 +687,10 @@ async fn rows_from_another_process_reach_every_task(pool: PgPoolOptions, connect
     })
     .await;
     // One poll led there: the sends are closer together than the polls.
-    let state = fake.state.lock().unwrap();
-    let spread = state.sent[3].0 - state.sent[0].0;
-    drop(state);
+    let spread = {
+        let state = fake.state.lock().unwrap();
+        state.sent[3].0 - state.sent[0].0
+    };
     assert!(spread < Duration::from_millis(400), "{spread:?}");
     relay.stop().await;
 }
