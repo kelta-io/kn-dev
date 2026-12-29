@@ -96307,7 +96307,7 @@
           ],
           "category": "events",
           "default": 100,
-          "description": "How long an idle drain task waits before it looks again.",
+          "description": "How often an idle relay looks for rows another process wrote: the idle poll of one task per relay.",
           "exposure": "platform",
           "key": "events.outbox.relay.poll-ms",
           "label": "Relay poll interval",

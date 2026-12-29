@@ -262,7 +262,7 @@ backoff 50 ms → 2 s. Metrics: `kn.outbox.depth`, `kn.outbox.oldest_age_seconds
 |---|---|---|
 | `tasks` | `events.outbox.relay.tasks` | 4 |
 | `batch_size` | `events.outbox.relay.batch-size` | 500 |
-| `poll` | `events.outbox.relay.poll-ms` | 100 ms |
+| `poll` (one idle task per relay looks, not each) | `events.outbox.relay.poll-ms` | 100 ms |
 | `ack_timeout` | `events.outbox.relay.ack-timeout-ms` | 5 s |
 | `idle_in_transaction_timeout` | `events.outbox.relay.idle-in-transaction-timeout-ms` | 15 s |
 | `stats_interval` | `events.outbox.stats-interval-ms` | 15 s |

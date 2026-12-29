@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use kn_config::Live;
 use kn_db::{Db, TenantScope, Timeouts, TxTimeouts};
 use sqlx::Row as _;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -37,8 +37,9 @@ pub struct RelaySettings {
     pub tasks: usize,
     /// Rows per drain iteration, both queues together (`events.outbox.relay.batch-size`, 500).
     pub batch_size: u32,
-    /// How long an idle drain task waits for a wake-up before it looks again
-    /// (`events.outbox.relay.poll-ms`, 100 ms). Rows other processes write are found this way.
+    /// How often an idle relay looks for rows without a wake-up (`events.outbox.relay.poll-ms`,
+    /// 100 ms): one of its idle drain tasks looks, not each of them. Rows other processes write
+    /// are found this way.
     pub poll: Duration,
     /// The limit on each publish and each ack (`events.outbox.relay.ack-timeout-ms`, 5 s).
     pub ack_timeout: Duration,
@@ -430,6 +431,9 @@ impl Relay {
         let mut drainers: Vec<CancellationToken> = Vec::new();
         let mut retiring = std::collections::HashSet::new();
         let mut ids = Vec::new();
+        // The idle poll of the whole relay: the one idle task that holds it polls (kn-dev spec
+        // ops/db-query-load-2 A1).
+        let poll_turn = Arc::new(Semaphore::new(1));
         let relay = self.clone();
         let stats_stop = stop.clone();
         tasks.spawn(async move { relay.stats_loop(count, stats_stop).await });
@@ -440,12 +444,13 @@ impl Relay {
                 let i = drainers.len();
                 let relay = self.clone();
                 let own = stop.child_token();
+                let poll_turn = poll_turn.clone();
                 drainers.push(own.clone());
                 // Spread the starting partitions so the tasks do not all scan from 0.
                 let start = i16::try_from(i * usize::from(count) / wanted).unwrap_or(0);
                 ids.push(
                     tasks
-                        .spawn(async move { relay.drain_loop(start, count, own).await })
+                        .spawn(async move { relay.drain_loop(start, count, &poll_turn, own).await })
                         .id(),
                 );
             }
@@ -475,17 +480,18 @@ impl Relay {
         Ok(())
     }
 
-    async fn drain_loop(&self, mut start: i16, count: u16, cancel: CancellationToken) {
+    async fn drain_loop(&self, mut start: i16, count: u16, poll_turn: &Semaphore, cancel: CancellationToken) {
         let mut wake = self.outbox.wake_ups();
         let first_backoff = Duration::from_millis(50);
         let mut backoff = first_backoff;
         let modulo = i16::try_from(count).unwrap_or(i16::MAX);
+        let mut polled = false;
         while !cancel.is_cancelled() {
             // Mark the current wake-up as seen before looking, so one that lands between an
             // empty claim and the wait is not lost.
             wake.borrow_and_update();
             let outcome = tokio::select! {
-                outcome = self.drain_once(start, count) => outcome,
+                outcome = self.drain_once(start, count, std::mem::take(&mut polled)) => outcome,
                 () = cancel.cancelled() => break,
             };
             let retry = match outcome {
@@ -495,7 +501,7 @@ impl Relay {
                 }
                 Ok(Drained::Idle) => {
                     backoff = first_backoff;
-                    wait_for_work(&mut wake, self.settings.get().poll, &cancel).await;
+                    polled = wait_for_work(&mut wake, poll_turn, self.settings.get().poll, &cancel).await;
                     continue;
                 }
                 Err(error) => {
@@ -518,8 +524,9 @@ impl Relay {
 
     /// One iteration: claim a partition, publish up to a batch of its rows in `seq` order
     /// (tenant queue first, then platform queue), await the acks, delete the acked prefix and
-    /// commit, in one `PlatformTx`.
-    async fn drain_once(&self, start: i16, count: u16) -> Result<Drained> {
+    /// commit, in one `PlatformTx`. `polled` = the poll led here, not a wake-up: rows of another
+    /// process are waiting, so a claim wakes the other drain tasks before it drains.
+    async fn drain_once(&self, start: i16, count: u16, polled: bool) -> Result<Drained> {
         let mut tx = self.db.begin_platform(RELAY_LABEL).await?;
         let sql = self.outbox.schema().sql();
         let partition: Option<i16> = sqlx::query_scalar(sql.claim_partition)
@@ -531,6 +538,9 @@ impl Relay {
             tx.rollback().await?;
             return Ok(Drained::Idle);
         };
+        if polled {
+            self.outbox.wake();
+        }
         let batch = i64::from(self.settings.get().batch_size.max(1));
         let mut rows = claim(&mut tx, sql.claim_tenant_rows, Queue::Tenant, partition, batch).await?;
         let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
@@ -751,11 +761,23 @@ fn claimed_rows(rows: &[sqlx::postgres::PgRow], queue: Queue) -> Result<Vec<Clai
         .collect()
 }
 
-async fn wait_for_work(wake: &mut watch::Receiver<u64>, poll: Duration, cancel: &CancellationToken) {
+/// Waits until an idle drain task should look again; `true` when the poll said so. One idle task
+/// at a time holds `poll_turn` and sleeps out the interval; the rest wait for a wake-up or for the
+/// turn. A busy, failing or stopped task never holds it, so any idle task keeps the relay polling.
+async fn wait_for_work(
+    wake: &mut watch::Receiver<u64>,
+    poll_turn: &Semaphore,
+    poll: Duration,
+    cancel: &CancellationToken,
+) -> bool {
+    let turn = async {
+        let _turn = poll_turn.acquire().await;
+        tokio::time::sleep(poll).await;
+    };
     tokio::select! {
-        _ = wake.changed() => {}
-        () = tokio::time::sleep(poll) => {}
-        () = cancel.cancelled() => {}
+        _ = wake.changed() => false,
+        () = turn => true,
+        () = cancel.cancelled() => false,
     }
 }
 

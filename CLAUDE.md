@@ -242,10 +242,15 @@ One workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml), on every P
 - Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
   never reaches `main`.
 - The repo is large: `git clone --filter=blob:none` keeps a fresh clone fast.
+- **Run the platform natively on a laptop**: `scripts/dev-native.sh` runs `kn` on the host with
+  only Postgres and NATS in Docker, one stack per worktree ([`stacks.md`](.claude/docs/stacks.md) →
+  Native dev loop). Do not build a `kn` image for day-to-day work: it is a full release build in
+  Docker's VM.
 - **Clean up once your PR merges or closes.** A worktree's Cargo `target/` grows to 10–150 GB,
   and a dozen stale ones fill the disk. As soon as the PR is merged or closed, and `git status`
   shows nothing uncommitted:
   - delete the `target/` of every worktree the PR used;
+  - run `scripts/dev-native.sh down` in a worktree that ran the native stack;
   - remove every extra worktree you added for the PR, including scratch checkouts outside the
     repo, with `git worktree remove`.
 
