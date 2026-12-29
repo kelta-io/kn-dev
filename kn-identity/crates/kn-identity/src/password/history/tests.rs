@@ -191,7 +191,10 @@ async fn a_lower_depth_applies_before_the_prune(
 ) {
     use super::it::{FOURTH, SECOND, THIRD};
     use crate::it::{NEW_PASSWORD, PASSWORD};
-    let s = crate::it::stack(pool, connect).await;
+    // Seven attempts from one address, each holding its admission permit until the failure floor: the
+    // seeded limit of 4 refuses the fifth when the first four end within it.
+    let values = vec![(crate::settings::ADMISSION_ADDRESS, serde_json::json!(8))];
+    let s = crate::it::stack_with(pool, connect, values, false).await;
     s.h.core
         .password_policy_value(crate::settings::HISTORY_DEPTH, serde_json::json!(5));
     let ada = s.user_with_password("ada@example.test", PASSWORD).await;
