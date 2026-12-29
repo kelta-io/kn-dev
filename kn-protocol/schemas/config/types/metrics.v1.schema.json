@@ -524,7 +524,8 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 0
+      "x-kn-order": 0,
+      "x-kn-unique": true
     },
     "synonyms": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/metric-definition.v1.schema.json#/properties/synonyms",

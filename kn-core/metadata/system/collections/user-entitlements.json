@@ -21,6 +21,7 @@
       "name": "user",
       "type": "LOOKUP",
       "column": "user_id",
+      "unique": true,
       "reference": {
         "collection": "users",
         "onDelete": "cascade"

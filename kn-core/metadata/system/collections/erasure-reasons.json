@@ -25,6 +25,7 @@
       "name": "key",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "pattern": "^[a-z][a-z0-9-]{0,99}$",
         "maxLength": 100

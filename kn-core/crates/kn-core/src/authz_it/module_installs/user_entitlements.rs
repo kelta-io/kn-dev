@@ -120,6 +120,22 @@ async fn provider_is_stamped_and_owned(pool: PgPoolOptions, connect: PgConnectOp
     let own = resource_id(&created.body);
     assert_eq!(f.providers().await, vec![(Some(member), Some("acc-writer".to_owned()))]);
 
+    // One row per member: a second is refused at the member.
+    let again = f
+        .write_as(
+            principal,
+            Method::POST,
+            &path(&f, None),
+            Some(&row(Some(member), json!({"projects": 7}), None)),
+        )
+        .await;
+    assert_eq!(again.refused(), (StatusCode::BAD_REQUEST, "unique"), "{}", again.body);
+    assert_eq!(
+        again.body["errors"][0]["source"]["pointer"], "/data/relationships/user",
+        "{}",
+        again.body
+    );
+
     // A row another module wrote: neither edited nor deleted (core's own SQL stands for it).
     f.h.tdb
         .run_as_platform(&format!(
@@ -136,6 +152,21 @@ async fn provider_is_stamped_and_owned(pool: PgPoolOptions, connect: PgConnectOp
             .await
             .unwrap()
     };
+    // One default row per tenant: no member to look up, so the constraint answers.
+    let second = f
+        .write_as(
+            principal,
+            Method::POST,
+            &path(&f, None),
+            Some(&row(None, json!({"projects": 1}), None)),
+        )
+        .await;
+    assert_eq!(
+        second.refused(),
+        (StatusCode::CONFLICT, "UNIQUE_VIOLATION"),
+        "{}",
+        second.body
+    );
     let edit = |id: &str, values: Value| json!({ "data": { "type": COLLECTION, "id": id, "attributes": { "values": values } } });
     let patched = f
         .write_as(
