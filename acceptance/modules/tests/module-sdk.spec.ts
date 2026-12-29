@@ -17,7 +17,7 @@
  */
 import { createHmac } from 'node:crypto';
 
-import { storedId } from '../../support/wire';
+import { storedId, wire } from '../../support/wire';
 
 import type { APIRequestContext } from '@playwright/test';
 
@@ -182,9 +182,10 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
       // publish's `run` relationship (spec C24, p4/05 C23): the event's correlation is the launched
       // action run (depth 0), so the run it starts is one deeper (spec p3/09 C10). Without `run` the
       // correlation is the request's id and the depth would be 0.
-      expect(started.map(triggerEventOf)).toContain(mine[0].detail.eventId);
+      const eventId = wire('evt', String(mine[0].detail.eventId));
+      expect(started.map(triggerEventOf)).toContain(eventId);
       expect(run.attributes.chainDepth).toBe(0);
-      const triggered = started.find((r) => triggerEventOf(r) === mine[0].detail.eventId);
+      const triggered = started.find((r) => triggerEventOf(r) === eventId);
       expect(triggered?.attributes.chainDepth).toBe(1);
     } finally {
       await call(request, admin, 'DELETE', `/api/flows/${flow.id}`);

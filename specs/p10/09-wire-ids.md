@@ -1,6 +1,6 @@
 # P10.09 — Wire ids: typed ids on every API, event and tool surface
 
-> **Status:** 🟡 Partly built (2026-12-17; draft spec, recommendations taken). Built: R1-R12; R13 (no code: the prefix is the type); R14-R18 for records, relationships, history and diff values (by the collection's current definition, not the version's own, see below) and record versions (`rvn_`); R19 for `_search` hits, `_aggregate` groups and the admin search resources; R20; R21-R23; R25-R26; R27 for bulk jobs (ids in a CSV go through the record API, results serve wire ids, a bad id fails its row as `INVALID_ID`); R29-R30; R31 for audit verifications and exports; R32-R33 (tenants, platform-admin grants, `/api/me` through the generic path); R35 for the module delivery and the realtime frame, R36 (frames), R37 for the run state, `eventId`, record tools and record-access (not formulas), R38 (module record access), R39, R40 for kn-files, kn-identity's claim links, unlocks, sessions, password changes and the delivery commands' `userId`/`tenantId`, kn-notify's `record.id` input; R41 partly (89 properties classified, internal contracts out of the lint, baseline 1 338 to 1 075); R42 (SDK `ids.ts`, the CLI and the blocks, a biome plugin banning the UUID regex); R43; R44 (`acceptance/support/wire.ts`, `wire-ids.spec.ts`, `lint-ids.py --tests` in CI, the 42 literals fixed, collections made with an `idPrefix`). Not built: the formula and validation-rule environments' wire ids (R37; a formula that writes a reference would hand the write path a wire id), the version's own definition for old snapshots (R18; needs the collection version store), the public webhook sender and the `events` query surface (R35), kn-notify's served ids and its `record` linkage prefix (needs a stored prefix), kn-identity's connected apps and delivery-command resource ids, settings and view-saved record ids (R28), the remaining `format: uuid` of `package.v1`, `event-types` and the event schemas (R41), the per-suite `idPrefix` on collection-making acceptance helpers other than `api/support/records.ts`, kn-ui-core and the shell's `encodeWireId('org', claim)` (no site builds `filter[orgNode]` from a claim today). Draft written 2026-12-15. Security slice by path: it changes `core-query`'s `grammar.rs`,
+> **Status:** 🟡 Partly built (2026-12-17; draft spec, recommendations taken). Built: R1-R12; R13 (no code: the prefix is the type); R14-R18 for records, relationships, history and diff values (by the collection's current definition, not the version's own, see below) and record versions (`rvn_`); R19 for `_search` hits, `_aggregate` groups and the admin search resources; R20; R21-R23; R25-R26; R27 for bulk jobs (ids in a CSV go through the record API, results serve wire ids, a bad id fails its row as `INVALID_ID`); R29-R30; R31 for audit verifications and exports; R32-R33 (tenants, platform-admin grants, `/api/me` through the generic path); R35 for the module delivery and the realtime frame, R36 (frames), R37 for the run state (an event run's `$.input` too), `eventId`, record tools and record-access (not formulas), R38 (module record access), R39, R40 for kn-files, kn-identity's claim links, unlocks, sessions, password changes and the delivery commands' `userId`/`tenantId`, kn-notify's `record.id` input; R41 partly (89 properties classified, internal contracts out of the lint, baseline 1 338 to 1 075); R42 (SDK `ids.ts`, the CLI and the blocks, a biome plugin banning the UUID regex); R43; R44 (`acceptance/support/wire.ts`, `wire-ids.spec.ts`, `lint-ids.py --tests` in CI, the 42 literals fixed, collections made with an `idPrefix`). Not built: the formula and validation-rule environments' wire ids (R37; a formula that writes a reference would hand the write path a wire id), the version's own definition for old snapshots (R18; needs the collection version store), the public webhook sender and the `events` query surface (R35), kn-notify's served ids and its `record` linkage prefix (needs a stored prefix), kn-identity's connected apps and delivery-command resource ids, settings and view-saved record ids (R28), the remaining `format: uuid` of `package.v1`, `event-types` and the event schemas (R41), the per-suite `idPrefix` on collection-making acceptance helpers other than `api/support/records.ts`, kn-ui-core and the shell's `encodeWireId('org', claim)` (no site builds `filter[orgNode]` from a claim today). Draft written 2026-12-15. Security slice by path: it changes `core-query`'s `grammar.rs`,
 > `get.rs`, `include.rs`, `engine.rs` and `core-authz/` (`.github/security-paths.yaml`), and the
 > record-access internal route. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-protocol, kn-sdk-rust (new crate `kn-wire-id`; `kn-jsonapi`, `kn-audit`), kn-core
@@ -309,8 +309,33 @@ setup editor suggests a collection's first three letters (R7), so a tenant's own
   `filter[record]` is `400 INVALID_QUERY`. A form document's own ids no longer take a UUID either. A
   flow step's bad `record` is `Document.NotFound` (`Form.NotFound` for `form.start`).
 - **Unchanged.** The audit rows of `document.*` and `form-document.*` keep the stored ids (R31).
-- **Known limit.** A flow an event starts gets the audit payload as `$.input` (spec p3/09), whose ids are
-  the stored UUIDs (R35 is not built for it). `document.generate` and `form.start` refuse them, as the
-  record tools already do (R37). A record trigger gives a wire id.
 - **Tests.** `authz_it::documents::documents_speak_wire_ids` reads the raw bytes;
   `acceptance/automation/tests/documents.spec.ts` compares `record` with the record's own id.
+
+### Wire ids in the input of an event run (2026-12-29)
+
+An event flow (spec p3/09) got the audit payload as `$.input` with stored UUIDs, which the record tools,
+`document.generate` and `form.start` refuse (R37), so it could not act on the record that started it.
+
+- **Where** (R35, R37). `core_flow_runs::events` converts the payload once, when it starts the runs: the
+  run's stored `input` and the run state's `$.input` are the same wire form. The audit store, `KN_AUDIT`
+  and `KELTA_EVENTS` keep the UUIDs, so digests, dedupe and replays do not change.
+- **Which members: data, not a list in code** (rule 1). A UUID member of an event's payload schema or
+  `detailsSchema` names its prefix: `x-kn-id-prefix` where it is fixed (`usr`), or the new
+  `x-kn-id-prefix-from` where a sibling decides:
+  - `{"member": "collection"}`: the sibling holds a collection's name (`details.record`);
+  - `{"member": "type", "prefixes": {"user": "usr", ...}}`: the sibling picks one (`target.id`).
+- **The input schema.** `scripts/event-input-schema.mjs` carries the annotations into the entry's
+  `inputSchema` and turns each annotated `format: uuid` into R1's pattern. `validate.mjs` refuses a
+  triggerable entry whose input still has a `format: uuid`, so a new entry cannot forget one. A launch
+  is checked against this schema (spec p3/09 C9), so a run's input is still a valid launch input.
+- **A collection's prefix** is read from its row in the run's own transaction, not from the registry: a
+  process whose registry lags would otherwise hand the flow a UUID, silently.
+- **What stays as it is.** Text that is no UUID (a client id, a wire id a module published); an id whose
+  collection is gone; a `target` of type `grant`, whose id may be a device session's or a connected
+  app's grant, and of type `record`, which no triggerable entry has.
+- **`$.trigger.eventId`** of an event run is an `evt_` id, as a record run's already was. The run's
+  `triggerEvent` attribute stays the stored UUID: it is the redelivery key (spec p3/09 D12).
+- **Tests.** `core_flow_runs::wire_input::tests`;
+  `kn_core::authz_it::event_triggers::an_event_run_acts_on_the_record_that_started_it` reads the stored
+  values; `event-triggers.spec.ts › an event starts an active flow once with its payload as input`.

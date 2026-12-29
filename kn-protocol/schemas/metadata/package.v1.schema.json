@@ -26372,30 +26372,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -26408,12 +26408,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -26440,9 +26440,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -26518,7 +26518,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -26592,12 +26636,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -26730,30 +26774,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -26766,12 +26810,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -26798,9 +26842,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -26885,7 +26929,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -26959,12 +27047,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -27039,30 +27127,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -27075,12 +27163,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -27107,9 +27195,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -27180,7 +27268,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -27254,12 +27386,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -27340,30 +27472,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -27376,12 +27508,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -27408,9 +27540,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -27487,7 +27619,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -27561,12 +27737,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -27712,30 +27888,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -27748,12 +27924,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -27780,9 +27956,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -27859,7 +28035,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -27933,12 +28153,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -28060,30 +28280,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -28096,12 +28316,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -28128,9 +28348,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -28207,7 +28427,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -28281,12 +28545,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -28370,30 +28634,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -28406,12 +28670,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -28438,9 +28702,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -28520,7 +28784,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -28594,12 +28902,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -28683,30 +28991,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -28719,12 +29027,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -28751,9 +29059,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -28833,7 +29141,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -28907,12 +29259,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -28988,30 +29340,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -29024,12 +29376,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -29056,9 +29408,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -29130,7 +29482,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -29204,12 +29600,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -29285,30 +29681,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -29321,12 +29717,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -29353,9 +29749,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -29427,7 +29823,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -29501,12 +29941,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -30271,30 +30711,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -30307,12 +30747,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -30339,9 +30779,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -30412,7 +30852,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -30486,12 +30970,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -30573,30 +31057,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -30609,12 +31093,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -30641,9 +31125,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -30721,7 +31205,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -30795,12 +31323,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -30886,30 +31414,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -30922,12 +31450,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -30954,9 +31482,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -31038,7 +31566,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -31112,12 +31684,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -31197,30 +31769,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -31233,12 +31805,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -31265,9 +31837,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -31343,7 +31915,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -31417,12 +32033,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -31624,30 +32240,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -31660,12 +32276,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -31692,9 +32308,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -31775,7 +32391,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -31849,12 +32509,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -32026,30 +32686,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -32062,12 +32722,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -32094,9 +32754,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -32168,7 +32828,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -32242,12 +32946,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -34477,7 +35181,11 @@
               },
               "record": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-id-prefix-from": {
+                  "member": "collection"
+                },
+                "x-kn-internal-id": true
               },
               "template": {
                 "maxLength": 127,
@@ -34539,30 +35247,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -34575,12 +35283,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -34607,9 +35315,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -34678,8 +35386,11 @@
                     "type": "integer"
                   },
                   "record": {
-                    "format": "uuid",
-                    "type": "string"
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "collection"
+                    }
                   },
                   "template": {
                     "maxLength": 127,
@@ -34715,7 +35426,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -34789,12 +35544,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -35193,6 +35948,7 @@
               "document": {
                 "format": "uuid",
                 "type": "string",
+                "x-kn-id-prefix": "gdo",
                 "x-kn-internal-id": true
               },
               "method": {
@@ -35205,6 +35961,9 @@
               "record": {
                 "format": "uuid",
                 "type": "string",
+                "x-kn-id-prefix-from": {
+                  "member": "collection"
+                },
                 "x-kn-internal-id": true
               },
               "template": {
@@ -35261,30 +36020,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -35297,12 +36056,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -35329,9 +36088,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -35404,9 +36163,9 @@
                     "type": "string"
                   },
                   "document": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": "string",
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "gdo"
                   },
                   "method": {
                     "enum": [
@@ -35416,9 +36175,11 @@
                     "type": "string"
                   },
                   "record": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": "string",
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix-from": {
+                      "member": "collection"
+                    }
                   },
                   "template": {
                     "maxLength": 127,
@@ -35448,7 +36209,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -35522,12 +36327,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -38098,30 +38903,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -38134,12 +38939,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -38166,9 +38971,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -38257,7 +39062,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -38331,12 +39180,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -38418,30 +39267,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -38454,12 +39303,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -38486,9 +39335,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -38566,7 +39415,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -38640,12 +39533,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -40203,30 +41096,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -40239,12 +41132,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -40271,9 +41164,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -40375,7 +41268,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -40449,12 +41386,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -41302,7 +42239,9 @@
               },
               "offboarding": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-id-prefix": "ono",
+                "x-kn-internal-id": true
               }
             },
             "required": [
@@ -41343,30 +42282,30 @@
                   },
                   "orgAssignment": {
                     "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "oas"
                   },
                   "orgNode": {
                     "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "org"
                   },
                   "tenantId": {
                     "description": "Set only for a platform admin on a platform event.",
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "tnt"
                   },
                   "type": {
                     "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
@@ -41379,12 +42318,12 @@
                     ]
                   },
                   "userId": {
-                    "format": "uuid",
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                     "type": [
                       "string",
                       "null"
                     ],
-                    "x-kn-internal-id": true
+                    "x-kn-id-prefix": "usr"
                   },
                   "via": {
                     "additionalProperties": false,
@@ -41411,9 +42350,9 @@
                       },
                       "userId": {
                         "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
-                        "format": "uuid",
+                        "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                         "type": "string",
-                        "x-kn-internal-id": true
+                        "x-kn-id-prefix": "usr"
                       }
                     },
                     "required": [
@@ -41473,8 +42412,9 @@
                     "type": "integer"
                   },
                   "offboarding": {
-                    "format": "uuid",
-                    "type": "string"
+                    "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                    "type": "string",
+                    "x-kn-id-prefix": "ono"
                   }
                 },
                 "required": [
@@ -41489,7 +42429,51 @@
                   "id": {
                     "maxLength": 200,
                     "minLength": 1,
-                    "type": "string"
+                    "type": "string",
+                    "x-kn-id-prefix-from": {
+                      "member": "type",
+                      "prefixes": {
+                        "analytics-schema": "asc",
+                        "attachment": "att",
+                        "audit-export": "aex",
+                        "audit-signing-key": "ask",
+                        "audit-verification": "avf",
+                        "bulk-job": "bjo",
+                        "calculation-run": "cru",
+                        "claim-link": "cln",
+                        "config-git-push": "cgp",
+                        "connector": "con",
+                        "credential": "ced",
+                        "data-snapshot": "dsn",
+                        "document": "gdo",
+                        "egress-host": "eho",
+                        "erasure-request": "err",
+                        "erasure-rule": "eru",
+                        "field-definition": "fde",
+                        "field-definition-set": "fds",
+                        "flow-run": "frn",
+                        "form-document": "fdo",
+                        "legal-hold": "lho",
+                        "lifecycle": "lif",
+                        "llm-call": "lca",
+                        "llm-model": "lmo",
+                        "module-version": "mvr",
+                        "oauth-client": "coa",
+                        "org-assignment": "oas",
+                        "org-assignment-node": "oan",
+                        "org-node": "org",
+                        "org-node-domain": "ogn",
+                        "org-node-email-domain": "ons",
+                        "org-node-offboarding": "ono",
+                        "pat": "pat",
+                        "retention-policy": "rpo",
+                        "seal-rule": "sru",
+                        "snapshot-spec": "ssp",
+                        "tenant": "tnt",
+                        "tenant-module": "tmo",
+                        "user": "usr"
+                      }
+                    }
                   },
                   "name": {
                     "maxLength": 320,
@@ -41563,12 +42547,12 @@
               },
               "user": {
                 "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
-                "format": "uuid",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-kn-internal-id": true
+                "x-kn-id-prefix": "usr"
               }
             },
             "required": [
@@ -42243,8 +43227,9 @@
                 "type": "string"
               },
               "requestId": {
-                "format": "uuid",
-                "type": "string"
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                "type": "string",
+                "x-kn-id-prefix": "cre"
               },
               "status": {
                 "enum": [
@@ -42303,8 +43288,9 @@
                 "type": "string"
               },
               "requestId": {
-                "format": "uuid",
-                "type": "string"
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                "type": "string",
+                "x-kn-id-prefix": "cre"
               },
               "status": {
                 "enum": [
@@ -42363,8 +43349,9 @@
                 "type": "string"
               },
               "requestId": {
-                "format": "uuid",
-                "type": "string"
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                "type": "string",
+                "x-kn-id-prefix": "cre"
               },
               "status": {
                 "enum": [

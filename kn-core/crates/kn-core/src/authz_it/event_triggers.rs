@@ -62,13 +62,18 @@ async fn consumer(h: &Harness) -> FlowEvents {
 
 /// The message the relay publishes for `event_type` in `tenant`.
 fn message(tenant: Uuid, event_type: &str, id: Uuid, correlation: Option<Uuid>) -> WorkMessage {
+    let payload = json!({"target": {"type": "pat", "id": id.to_string()}, "details": {}});
+    message_of(tenant, event_type, id, correlation, &payload)
+}
+
+fn message_of(tenant: Uuid, event_type: &str, id: Uuid, correlation: Option<Uuid>, payload: &Value) -> WorkMessage {
     let body = json!({
         "eventId": id,
         "eventType": event_type,
         "tenantId": tenant,
         "timestamp": "2026-11-09T10:00:00Z",
         "correlationId": correlation,
-        "payload": {"target": {"type": "pat", "id": id.to_string()}, "details": {}},
+        "payload": payload,
     });
     WorkMessage {
         subject: format!("kelta.event.{tenant}.{event_type}"),
@@ -78,6 +83,10 @@ fn message(tenant: Uuid, event_type: &str, id: Uuid, correlation: Option<Uuid>) 
         stream_seq: 1,
         deliveries: 1,
     }
+}
+
+fn wire(prefix: &str, id: Uuid) -> String {
+    kn_wire_id::encode(kn_wire_id::Prefix::parse(prefix).unwrap(), id)
 }
 
 /// `(status, error name, input, chain depth)` of the run `event` started for `flow`.
@@ -185,7 +194,7 @@ async fn a_redelivered_event_starts_no_second_run(pool: PgPoolOptions, connect: 
     assert_eq!(events.start(&message).await.unwrap(), Started::Runs(0));
     let (_, error, input, depth) = run_of(&h, &flow, id).await;
     assert_eq!(error, None);
-    assert_eq!(input["target"]["id"], json!(id.to_string()));
+    assert_eq!(input["target"]["id"], json!(wire("pat", id)));
     assert_eq!(depth, 0);
     let mut admin = h.tdb.admin().await;
     let (count, trigger, source): (i64, Value, String) =
@@ -198,7 +207,7 @@ async fn a_redelivered_event_starts_no_second_run(pool: PgPoolOptions, connect: 
     assert_eq!(source, "RUN_AS");
     assert_eq!(
         trigger,
-        json!({"type": "event", "event": EVENT, "eventId": id, "occurredAt": "2026-11-09T10:00:00Z"})
+        json!({"type": "event", "event": EVENT, "eventId": wire("evt", id), "occurredAt": "2026-11-09T10:00:00Z"})
     );
 }
 
@@ -409,4 +418,79 @@ async fn a_document_generated_trigger_needs_manage_users(pool: PgPoolOptions, co
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// Kn-dev spec p10/09 R35, R37: the event keeps its stored UUIDs, and the run it starts gets wire ids,
+/// the record's by the collection the event names, so the flow reads that record and generates a
+/// document of it. The test service never renders: `Document.Busy` is past the record's lookup. The
+/// values are read from the rows, since the harness turns the ids of an answer into UUIDs.
+#[sqlx::test(migrations = false)]
+async fn an_event_run_acts_on_the_record_that_started_it(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let record: Uuid = super::documents::invoice(&h).await.parse().unwrap();
+    super::documents::template(&h, "invoice", true).await;
+    let mut admin = h.tdb.admin().await;
+    let prefix: String =
+        sqlx::query_scalar("SELECT id_prefix FROM collection WHERE tenant_id = $1 AND name = 'invoices'")
+            .bind(h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let events = consumer(&h).await;
+    let (document, form, actor) = (Uuid::now_v7(), Uuid::now_v7(), h.b.admin);
+    let actor = json!({"type": "user", "kind": "person", "userId": actor, "tenantId": h.b.uuid(), "login": null});
+    let generated = json!({"actor": actor, "user": null, "client": null,
+        "target": {"type": "document", "id": document, "name": null},
+        "details": {"template": "invoice", "templateVersion": 1, "collection": "invoices", "record": record,
+            "pageCount": 1, "byteSize": 1, "via": "api"}});
+    let signed = json!({"actor": actor, "user": null, "client": null,
+        "target": {"type": "form-document", "id": form, "name": null},
+        "details": {"template": "election", "collection": "invoices", "record": record, "templateVersion": 1,
+            "method": "typed", "app": null, "contentDigest": "0".repeat(64), "document": document}});
+    let cases = [
+        ("document.generated", generated, wire("gdo", document)),
+        ("form-document.signed", signed, wire("fdo", form)),
+    ];
+    for (event, payload, target) in cases {
+        let mut attributes = event_flow("acts", event, Some(&admin_email(&h.b)), true);
+        attributes["name"] = json!(event.replace('.', "-"));
+        attributes["definition"] = json!({"startAt": "Read", "states": {
+            "Read": {"type": "task", "tool": "record.query", "resultPath": "$.read", "next": "Generate",
+                "parameters": {"collection": "invoices", "filter": {"id": {"eq.$": "$.input.details.record"}}}},
+            "Generate": {"type": "task", "tool": "document.generate", "retry": [], "end": true,
+                "parameters": {"template": "invoice", "record.$": "$.input.details.record"}}}});
+        let (status, body) = h.post(&h.b, h.b.admin, "flows", attributes).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let flow = body["data"]["id"].as_str().unwrap().to_owned();
+        let id = Uuid::now_v7();
+        let started = events.start(&message_of(h.b.uuid(), event, id, None, &payload)).await;
+        assert_eq!(started.unwrap(), Started::Runs(1));
+
+        let (_, _, input, _) = run_of(&h, &flow, id).await;
+        let mut expected = payload.clone();
+        expected["actor"]["userId"] = json!(wire("usr", h.b.admin));
+        expected["actor"]["tenantId"] = json!(wire("tnt", h.b.uuid()));
+        expected["target"]["id"] = json!(target);
+        expected["details"]["record"] = json!(wire(&prefix, record));
+        if event == "form-document.signed" {
+            expected["details"]["document"] = json!(wire("gdo", document));
+        }
+        assert_eq!(input, expected, "{event}");
+
+        let run: Uuid = sqlx::query_scalar("SELECT id FROM flow_run WHERE trigger_event = $1")
+            .bind(id.to_string())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        ended(&h, run).await;
+        let read: Value =
+            sqlx::query_scalar("SELECT output FROM flow_run_step WHERE run_id = $1 AND state_name = 'Read'")
+                .bind(run)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert!(read.to_string().contains(&wire(&prefix, record)), "{event}: {read}");
+        let (_, error, _, _) = run_of(&h, &flow, id).await;
+        assert_eq!(error.as_deref(), Some(crate::record_tools::documents::BUSY), "{event}");
+    }
 }

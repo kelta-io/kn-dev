@@ -746,6 +746,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-flow-runs/src/records.rs",
             "core-flow-runs/src/signals.rs",
             "core-flow-runs/src/store.rs",
+            // Kn-dev spec p10/09 R37: the id prefixes of the collections an event names, for its run's
+            // input; no record field.
+            "core-flow-runs/src/wire_input.rs",
             // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
             // caller's own, ids and names only) and the binding's liveness checks.
             "core-identity-data/src/assignments.rs",

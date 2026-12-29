@@ -346,3 +346,6 @@ and are withdrawn.
 is its `idPrefix`); `ids.vectors.json` the codec's test vectors; `scripts/lint-ids.py` refuses a
 public `format: uuid` with neither a wire-id pattern plus `x-kn-id-prefix` nor `x-kn-internal-id`
 (its baseline in `ids.lint-baseline.json` only shrinks; `internal/` contracts keep UUIDs).
+A stored id in an event's payload keeps `format: uuid` and also names its prefix (`x-kn-id-prefix`,
+or `x-kn-id-prefix-from` a sibling): an event run's `$.input` holds the wire form, and `validate.mjs`
+refuses a triggerable entry with an id that names none.

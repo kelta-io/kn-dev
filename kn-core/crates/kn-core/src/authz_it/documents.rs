@@ -9,7 +9,7 @@ use super::*;
 const TEMPLATES: &str = "document-templates";
 
 /// `invoices` of `b` with one record; its id.
-async fn invoice(h: &Harness) -> String {
+pub(super) async fn invoice(h: &Harness) -> String {
     let fields = json!([{"name": "title", "type": "STRING"}, {"name": "number", "type": "STRING"}]);
     let path = definitions_path(&h.b, None);
     let (status, body) = h

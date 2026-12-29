@@ -248,7 +248,8 @@ flight, with the same step id (a tool's idempotency key).
   `flow event triggers` (`kn_core::flow_events`, consumer `kn-core-flow-events`) opens the event
   tenant's `TenantTx`, reads its active flows on that type through the index
   `flow_event_trigger` (no cache) and inserts one `QUEUED` run each, as the flow's `runAs`
-  (`RUN_AS`), with the payload as `input` and `trigger` `{type: "event", event, eventId,
+  (`RUN_AS`), with the payload as `input`, its stored ids converted to wire ids by the annotations of
+  the entry's `inputSchema` (`core_flow_runs::wire_input`, spec p10/09 R37), and `trigger` `{type: "event", event, eventId,
   occurredAt}` (`core_flow_runs::events`). `triggerEvent` (the event id) is unique per flow, so a
   redelivery starts nothing. An inactive `runAs` creates the run `FAILED` with
   `Flow.RunAsInactive` and `input` `{}`. `chainDepth` is `0` unless the event's `correlationId`

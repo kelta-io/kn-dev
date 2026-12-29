@@ -188,6 +188,6 @@ Emitted today: all but the provider-denied, unavailable and recovered entries (c
 NATS payloads between kn services stay UUIDs. The publishers that send a tenant's client or module
 something convert at the boundary: a module delivery's `event.id` (`evt_…`), `userId` (`usr_…`),
 `orgNodeId` (`org_…`) and a record's id; a realtime `record.changed` frame's `recordId`
-(`Engine::wire_id`, the registries as they are now); a flow run's `$.trigger.eventId` and
-`$.record.id`. `core_model::prefixes::REGISTER` is `kn-protocol/ids.yaml` (a unit test keeps them
+(`Engine::wire_id`, the registries as they are now); a flow run's `$.trigger.eventId`,
+`$.record.id` and an event run's `$.input` (`core_flow_runs::wire_input`). `core_model::prefixes::REGISTER` is `kn-protocol/ids.yaml` (a unit test keeps them
 equal). Not converted yet: the public webhook sender and `events`-type queries.

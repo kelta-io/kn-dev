@@ -33,7 +33,6 @@ import {
 import { createFlow, finishedRun, launch, postFlow, relatedId } from '../support/flows';
 import { forSlice } from '../support/slices';
 import { createCredential, deleteCredential } from '../support/vault';
-import { storedId } from '../../support/wire';
 
 /** The event every case causes (spec C2's triggerable set). */
 const CREATED = 'vault-credential.created';
@@ -50,7 +49,7 @@ const TRIGGERABLE = [
   'vault-credential.deleted',
 ] as const;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EVENT_ID = /^evt_[0-9A-Za-z]{22}$/;
 
 /** How long a case waits after its last expected run before it says no other run started. */
 const SETTLE_MS = 5000;
@@ -80,9 +79,8 @@ function targetIdOf(run: Resource): unknown {
 async function runsFor(request: APIRequestContext, client: Client, flowId: string, credentialId: string): Promise<Resource[]> {
   const listed = await call(request, client, 'GET', `/api/flow-runs?filter[flow]=${flowId}&page[size]=100`);
   expect(listed.status, show(listed)).toBe(200);
-  // C7 preserves the event payload and p10/09 R35 retains stored UUIDs in the internal envelope.
-  const targetId = storedId('ced', credentialId);
-  return resourcesOf(listed).filter((run) => targetIdOf(run) === targetId);
+  // A run's input holds the ids every API serves (kn-dev spec p10/09 R37).
+  return resourcesOf(listed).filter((run) => targetIdOf(run) === credentialId);
 }
 
 /** Waits for the one run of `flowId` started by the event of `credentialId`, and returns it final. */
@@ -180,10 +178,10 @@ test.describe('P3.09 event triggers', forSlice('p3/09'), () => {
     const trigger = run.attributes.trigger as Record<string, unknown>;
     expect(trigger.type).toBe('event');
     expect(trigger.event).toBe(CREATED);
-    expect(String(trigger.eventId)).toMatch(UUID);
+    expect(String(trigger.eventId)).toMatch(EVENT_ID);
     expect(Number.isNaN(Date.parse(String(trigger.occurredAt))), 'occurredAt is a time').toBe(false);
     const input = run.attributes.input as Record<string, unknown>;
-    expect(isRecord(input.target) && input.target.id).toBe(storedId('ced', credential.id));
+    expect(isRecord(input.target) && input.target.id).toBe(credential.id);
     expect(isRecord(input.details), 'the payload keeps its details').toBe(true);
     expect(run.attributes.actorSource).toBe('RUN_AS');
     expect(relatedId(run, 'actor')).toBe(await ownId(request, admin));

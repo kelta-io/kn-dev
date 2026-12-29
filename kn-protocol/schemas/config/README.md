@@ -83,6 +83,8 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-template-from` | property with `x-kn-widget` `template-variables` | sibling member name | the sibling whose value is the template key whose variables the widget generates (kn-dev spec p3/10 C15) |
 | `x-kn-contrast-pairs` | root of `ui-theme-tokens.v1` | `[{fg, bg, min}]` | the token pairs a theme must keep at a WCAG 2.x contrast of at least `min` in each mode (kn-dev spec p2/23); kn-core reads it from the schema, @kn/ui's `CONTRAST_PAIRS` equal it |
 | `x-kn-chart-contrast` | root of `ui-theme-tokens.v1` | `{bg, min}` | the contrast every colour of a theme's optional `chart` palette must reach against that mode's `bg` token (kn-dev spec p2/43 R34, WCAG 1.4.11); kn-core reads it from the schema, @kn/ui's `CHART_MIN_CONTRAST` equals it |
+| `x-kn-id-prefix` | string property | a prefix, or `from-type` | the property holds a wire id of that prefix (kn-dev spec p10/09). Beside `format: uuid` in an event's payload or `detailsSchema`: a stored id, which an event run's `$.input` holds in that wire form |
+| `x-kn-id-prefix-from` | string property of an event's payload or `detailsSchema` | `{member, prefixes?}` | as `x-kn-id-prefix`, the prefix taken from a sibling: with `prefixes`, the one its value picks; without, the `idPrefix` of the collection it names |
 | `x-kn-check`, `x-kn-placeholder` | setting definition schemas | — | spec p1/04 (unchanged) |
 
 Not keywords, on purpose:
