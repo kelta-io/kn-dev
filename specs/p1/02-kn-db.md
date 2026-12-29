@@ -163,7 +163,9 @@ compile-fail fixtures. The shape below is binding; names may change in review.
   `TestDatabase::drop_templates` clears stale ones. Copies of one template share its app role.
   A test's database is dropped, with its sessions, with the last `TestDatabase` handle
   (2026-12-29): `sqlx::test`'s own drop is not forced, so a session the test left open made it
-  wait 5 s and then keep the database. A panicking test keeps its database.
+  wait 5 s and then keep the database. A panicking test keeps its database. The drop blocks the
+  test's thread for 10 s at most: PostgreSQL waits for a session that is signing in, whose client
+  may be a task of that thread (`a_drop_does_not_wait_for_a_session_that_is_signing_in`).
 
 Message sent by `begin_tenant` (one simple-query message, so one round trip; the UUID and
 numbers are validated, so nothing is escaped):
