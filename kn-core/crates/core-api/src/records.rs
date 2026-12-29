@@ -3718,6 +3718,7 @@ impl Includes {
     /// Steps 5–9: the included resources of `data`, and the to-many linkage they bring, into
     /// `document` (its `data` already rendered): `included` is present, `[]` when nothing is
     /// related (C5).
+    #[allow(clippy::too_many_arguments)]
     async fn compound<G: Gate>(
         self,
         call: &Call<'_, G>,

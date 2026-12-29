@@ -93,6 +93,7 @@ impl Reads {
     }
 
     /// The values of `names`, paths of `plan`, for each of `records`, in order.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn paths(
         &mut self,
         engine: &Engine,
@@ -266,7 +267,7 @@ impl Reads {
                 for id in missing {
                     self.rows.insert((target.to_owned(), id), None);
                 }
-                self.seed(&target.to_owned(), &records);
+                self.seed(target, &records);
                 Ok(())
             }
             Err(error) => {

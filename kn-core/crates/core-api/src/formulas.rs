@@ -143,6 +143,7 @@ impl<'a> Projection<'a> {
     /// Reads the related records `records`' served formulas reach (kn-dev spec p8/40 R45, R47),
     /// before [`Self::warm`]: one statement per relationship path for all of them, `reads` holding
     /// what the response read already.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn relate(
         mut self,
         tx: &mut kn_db::TenantTx<'_>,
