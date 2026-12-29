@@ -328,6 +328,11 @@ kelta-io/kn-core#10).
 | `tests/collection-wizard.spec.ts` | Playwright `request` spec | C20 (Wizard API contract) |
 | `tests/collection-schema.spec.ts` | Playwright `request` spec | R22, R23, C16 (Schema endpoint contract) |
 
+`createUserCollection` uses the documented `DATABASE_BUSY` rollback response and `Retry-After`
+(p1/08 C23) to repeat a positive fixture metadata write at most twice, starting each retry within 15 seconds
+of the first refusal. The direct `postCollection` and `postField` helpers preserve initial
+responses for tests of the API contract.
+
 ### Cases
 
 | File › case | Rows |
