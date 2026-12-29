@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "dddd91ceb77b199302a6f7c9c9a4b1e4f6b0f183",
+  "sourceCommit": "f2f4515912205fa0e7ac991255938d117acb3908",
   "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
   "wasmBindgen": "wasm-bindgen 0.2.130",
   "files": {
