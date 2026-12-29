@@ -1,6 +1,6 @@
 import type { Story, StoryDefault } from '@ladle/react';
 import { useState } from 'react';
-import { FieldDisplayEditor } from './FieldDisplayEditor.tsx';
+import { FieldDisplayEditor } from './field-display/LazyFieldDisplayEditor.tsx';
 import type { FieldDisplay } from './field-display/model.ts';
 import { createFakeServer } from './testing/fakeServer.ts';
 import { FakeBlocks } from './testing/harness.tsx';

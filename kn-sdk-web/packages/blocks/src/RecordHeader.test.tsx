@@ -119,9 +119,19 @@ describe('RecordHeader 1.2.0', () => {
 
 /** `kn.record-header` 1.3.0 (kn-dev spec p8/23 R16, R18, R19, R21): the core's data-defined items. */
 describe('RecordHeader data-defined actions', () => {
-  function drawn(actions: NonNullable<Extract<RenderModelRecordHeader, { status: 'ready' }>['actions']>) {
+  function drawn(
+    actions: NonNullable<Extract<RenderModelRecordHeader, { status: 'ready' }>['actions']>,
+    more: object = {},
+  ) {
     const dispatch = vi.fn();
-    const model = { status: 'ready', title: 'Alpha', avatar: null, meta: [], actions } as RenderModelRecordHeader;
+    const model = {
+      status: 'ready',
+      title: 'Alpha',
+      avatar: null,
+      meta: [],
+      actions,
+      ...more,
+    } as RenderModelRecordHeader;
     const props = {
       testId: 'view-node-h',
       nodeId: 'h',
@@ -136,6 +146,20 @@ describe('RecordHeader data-defined actions', () => {
     const view = renderBlock(<RecordHeaderNode {...props} />);
     return { dispatch, ...view };
   }
+
+  it('meta and key fields draw one field twice (p8/40 R23)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const twice = [
+      { field: 'region', label: 'Region', value: { text: 'North' } },
+      { field: 'region', label: 'Where', value: { text: 'North' } },
+    ];
+    drawn([], { meta: twice, highlights: twice });
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText('Region')).toBeInTheDocument();
+    expect(screen.getByText('Where')).toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
 
   it('a press sends action {key}; the first is primary; a link is followed with its query', async () => {
     const { dispatch, navigate } = drawn([
