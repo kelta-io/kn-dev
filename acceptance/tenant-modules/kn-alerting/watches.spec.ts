@@ -92,7 +92,7 @@ test.describe('kn-alerting: watches (spec p6/01)', forSlice('p6/01'), () => {
     const registered = await call(context, platformAdmin as Client, 'GET', `/api/admin/module-versions/${versionId}`);
     expect(registered.status, show(registered)).toBe(200);
     moduleVersion = String(resourceOf(registered).attributes.version);
-    expect(moduleVersion, 'review the exact consent of a new pin').toBe('0.4.0');
+    expect(moduleVersion, 'review the exact consent of a new pin').toBe('0.5.0');
     installId = await install(context, admin, versionId);
     memberProfile = await profileWith(context, MEMBER_GRANTS);
     memberA = await userOn(context, memberProfile, 'PORTAL', 'member A');

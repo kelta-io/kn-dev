@@ -139,7 +139,7 @@ test.describe('kn-alerting: dispatch (spec p6/02)', forSlice('p6/02'), () => {
     const registered = await call(context, platformAdmin as Client, 'GET', `${REGISTRY}/${versionId}`);
     expect(registered.status, show(registered)).toBe(200);
     moduleVersion = String(resourceOf(registered).attributes.version);
-    expect(moduleVersion, 'review a new alerting pin').toBe('0.4.0');
+    expect(moduleVersion, 'review a new alerting pin').toBe('0.5.0');
     installId = await install(context, admin, versionId);
     await putSettings(context, installId, BASE_SETTINGS);
     await setFanOutActive(context, false);

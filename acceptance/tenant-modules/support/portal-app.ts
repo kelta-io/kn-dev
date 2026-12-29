@@ -21,6 +21,7 @@ const REDIRECT = 'http://127.0.0.1:53684/p613/callback';
 export interface PortalApp {
   readonly app: Resource;
   readonly clientId: string;
+  readonly redirectUri: string;
   /** Deletes the app and puts the tenant's magic-link method back. */
   readonly remove: (request: APIRequestContext) => Promise<void>;
 }
@@ -63,12 +64,12 @@ async function solved(request: APIRequestContext): Promise<string> {
   throw new Error('the challenge has no solution');
 }
 
-async function askFor(request: APIRequestContext, clientId: string, email: string, verifier: string): Promise<Answer> {
+async function askFor(request: APIRequestContext, portal: Pick<PortalApp, 'clientId' | 'redirectUri'>, email: string, verifier: string): Promise<Answer> {
   return post(request, '/sign-in-links', {
     data: {
       type: 'sign-in-links',
       attributes: {
-        email, clientId, redirectUri: REDIRECT, scope: 'openid email api',
+        email, clientId: portal.clientId, redirectUri: portal.redirectUri, scope: 'openid email api',
         state: randomBytes(12).toString('base64url'), nonce: randomBytes(12).toString('base64url'),
         codeChallenge: createHash('sha256').update(verifier).digest('base64url'), codeChallengeMethod: 'S256',
         botChallenge: await solved(request),
@@ -77,22 +78,22 @@ async function askFor(request: APIRequestContext, clientId: string, email: strin
   });
 }
 
-/** A portal app of tenant A that kn-identity knows. */
-export async function portalApp(request: APIRequestContext): Promise<PortalApp> {
+/** A portal app of tenant A that kn-identity knows; mailed links lead to `redirectUri`. */
+export async function portalApp(request: APIRequestContext, redirectUri = REDIRECT): Promise<PortalApp> {
   const restore = await offerMagicLink(request);
   const made = await create(request, admin, '/api/connected-apps', 'connected-apps', {
     name: uniqueName('acc-p613').replace(/_/g, '-').toLowerCase(),
     clientType: 'public', grantTypes: ['authorization_code'], scopes: ['openid', 'email', 'api'],
-    redirectUris: [REDIRECT], signInLinks: true,
+    redirectUris: [redirectUri], signInLinks: true,
   });
   expect(made.status, show(made)).toBe(201);
   const app = resourceOf(made);
   const clientId = String(app.attributes.clientId);
   const nobody = `nobody-${randomBytes(6).toString('hex')}@example.invalid`;
-  const known = await until(() => askFor(request, clientId, nobody, randomBytes(32).toString('base64url')), (a) => a.status !== 400, 20_000);
+  const known = await until(() => askFor(request, { clientId, redirectUri }, nobody, randomBytes(32).toString('base64url')), (a) => a.status !== 400, 20_000);
   expect(known.status, 'kn-identity knows the app').toBe(202);
   return {
-    app, clientId,
+    app, clientId, redirectUri,
     remove: async (context) => {
       await call(context, admin, 'DELETE', `/api/connected-apps/${app.id}`);
       await restore();
@@ -119,13 +120,13 @@ async function mailedCode(email: string, before: readonly string[]): Promise<str
 export async function signInThroughApp(request: APIRequestContext, portal: PortalApp, member: Caller): Promise<Client> {
   const before = await mailIds(member.email);
   const verifier = registerSecret(randomBytes(32).toString('base64url'));
-  const asked = await askFor(request, portal.clientId, member.email, verifier);
+  const asked = await askFor(request, portal, member.email, verifier);
   expect(asked.status, 'the sign-in link is accepted').toBe(202);
   const code = await mailedCode(member.email, before);
   const url = issuerUrl('/oauth2/token');
   const response = await credentialRequest(url, () =>
     request.post(url, {
-      form: { grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: portal.clientId, code_verifier: verifier },
+      form: { grant_type: 'authorization_code', code, redirect_uri: portal.redirectUri, client_id: portal.clientId, code_verifier: verifier },
       headers: { Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0,
     }), 'POST');
   const body: unknown = JSON.parse(await credentialText(response));

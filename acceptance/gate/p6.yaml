@@ -33,7 +33,7 @@ groups:
   api-calls: { slices: [p6/10], needs: [], why: "API calls (core)" }
   campaigns: { slices: [p6/08], needs: [], why: "kn-campaigns: campaigns, sends and recipients (spec p6/11 C9)" }
   bulk-jobs: { slices: [p6/09], needs: [], why: "bulk record jobs (core; spec p6/11 C9)" }
-  browser-push: { slices: [p6/14], needs: [], why: "kn-notify and core: browser enrollment and delivery against the push service stand-in" }
+  browser-push: { slices: [p6/14], needs: [], why: "kn-notify and core: browser enrollment and delivery against the push service stand-in; kn-alerting's push channel" }
   billing-external-return: { slices: [p6/16], needs: [], why: "kn-billing: approved customer app return (requires reviewed v0.6.0+ pin)" }
 notGated:
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
@@ -63,6 +63,8 @@ suites:                                # in run order
   # Browser push (spec p6/14): acceptance/api's web-push.spec.ts against compose/push-stand-in.yaml,
   # the stack's whole provider list (R16). gate.sh gives the runner PUSH_STAND_IN_URL.
   - { id: kn-browser-push, group: browser-push, dir: acceptance/api, fixture: kn-api, grep: "@p6-14", cases: 14, timeout: 1800 }
+  # The same slice's kn-alerting cases (R17-R19, kn-alerting 0.5.0): push.spec.ts, with kn-billing for the plan's channel.
+  - { id: kn-alerting-push, group: browser-push, dir: acceptance/tenant-modules, testDir: ".", fixture: kn-tenant-modules, grep: "@p6-14", cases: 5, timeout: 1800 }
   # P6.16: the runner's Stripe capture proxy verifies exact fixed return fields and the
   # Stripe mock's idempotency behavior; uses the Phase 4 billing/module fixture and admin token.
   - { id: kn-billing-external-return, group: billing-external-return, dir: acceptance/modules, fixture: kn-modules, grep: "@p6-16", cases: 7, timeout: 1800, env: { STRIPE_CAPTURE_URL: "http://127.0.0.1:12112" } }

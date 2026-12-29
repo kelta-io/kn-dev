@@ -1,4 +1,4 @@
-/** Spec p6/13 against the pinned kn-alerting 0.4.0: wins, the public projections and target resolution. */
+/** Spec p6/13 against the pinned kn-alerting 0.5.0: wins, the public projections and target resolution. */
 import type { APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { wire } from '../../support/wire';
@@ -44,7 +44,7 @@ function publicItems(result: ApiResult): Record<string, unknown>[] {
 
 test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('p6/13'), () => {
   test.describe.configure({ mode: 'serial' });
-  test.skip(process.env.KN_ALERTING_P6_13 !== '1', 'needs KN_ALERTING_P6_13=1 and kn-alerting 0.4.0');
+  test.skip(process.env.KN_ALERTING_P6_13 !== '1', 'needs KN_ALERTING_P6_13=1 and kn-alerting 0.5.0');
   let context: APIRequestContext | null = null;
   let versionId: string | null = null;
   let installId: string | null = null;
@@ -62,7 +62,7 @@ test.describe('kn-alerting: wins and target resolution (spec p6/13)', forSlice('
     versionId = await registerVersion(context, platformAdmin as Client, proxyAlerting(moduleFixture));
     const registered = await call(context, platformAdmin as Client, 'GET', `/api/admin/module-versions/${versionId}`);
     expect(registered.status, show(registered)).toBe(200);
-    expect(resourceOf(registered).attributes.version).toBe('0.4.0');
+    expect(resourceOf(registered).attributes.version).toBe('0.5.0');
     installId = await install(context, admin, versionId);
     const profile = await profileWith(context, { ...MEMBER_GRANTS, [WINS]: READ }, [WIN, RESOLVE]);
     const staffProfile = await profileWith(context, { [WINS]: READ }, ['VIEW_ALL_DATA']);

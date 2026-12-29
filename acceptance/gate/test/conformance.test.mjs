@@ -335,7 +335,7 @@ esac`);
     // adds the three route.principal-token checks (kn-dev spec p5/01 C27), so the files list them too; it also adds the seven connector checks (kn-dev spec p10/16 R36), which a module that provides no connector skips.
     test("the target files record the pinned versions' reports: kn-alerting 45 passes and 22 skips, kn-billing 53 and 14, kn-support 42 and 22, kn-campaigns 41 and 26", () => {
       for (const [target, version, passed, skipped] of [
-        ["kn-alerting", "0.4.0", 45, 22],
+        ["kn-alerting", "0.5.0", 45, 22],
         ["kn-billing", "0.6.2", 53, 14],
         ["kn-support", "0.4.1", 42, 22],
         ["kn-campaigns", "0.1.1", 41, 26],

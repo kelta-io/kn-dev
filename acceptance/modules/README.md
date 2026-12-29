@@ -226,7 +226,7 @@ network as `kn-conformance`, with the module's input fixtures on stdin.
 | `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 56 pass; `version.wasm-components` skips |
 | `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 5 pass; every call check and the version checks of what it lacks skip |
 | `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 50 pass; the wasm, action, SSE and WebSocket checks skip |
-| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.4.0`) | 45 pass, 22 skip: the wasm, action, event, port, connector, raw-body, principal-token (a route that declares `principal`), SSE and WebSocket checks |
+| `kn-alerting` (`TARGETS=kn-alerting`) | `kn-alerting-conformance` | `conformance/inputs/kn-alerting.json` (kn-alerting's own `kn-conformance.json` at `v0.5.0`) | 45 pass, 22 skip: the wasm, action, event, port, connector, raw-body, principal-token (a route that declares `principal`), SSE and WebSocket checks |
 | `kn-support` (`TARGETS=kn-support`) | `kn-support-conformance` | `conformance/inputs/kn-support.json` (kn-support's own `kn-conformance.json` at `v0.4.1`) | 42 pass, 22 skip; `kitArgs` deselects three more (below) |
 | `kn-campaigns` (`TARGETS=kn-campaigns`) | `kn-campaigns-conformance` | `conformance/inputs/kn-campaigns.json` (kn-campaigns' own `kn-conformance.json` at `v0.1.1`) | 41 pass, 16 skip: the module-routes, wasm, async, event, port and http route checks |
 

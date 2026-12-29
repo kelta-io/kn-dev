@@ -619,7 +619,7 @@ describe("env.sh", () => {
 
   test("no kn-tenant-modules case reads an optional variable the gate leaves unset (R3)", async () => {
     const tuning = new Set(["MAIL_TIMEOUT_MS", "SNS_FIXTURE_PORT", "SNS_FIXTURE_CERTS", "AUTH_BASE_URL"]);
-    const fromGate = new Set(["MAILPIT_URL", "KN_PHASE"]);
+    const fromGate = new Set(["MAILPIT_URL", "KN_PHASE", "PUSH_STAND_IN_URL"]);
     const { code, vars, stderr } = await envOf(split, ["kn-tenant-modules"], { KN_GATE_TEST_CA_BUNDLE: "x" });
     assert.equal(code, 0, stderr);
     const names = new Set();

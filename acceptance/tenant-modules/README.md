@@ -6,13 +6,13 @@ reference stack (Guiding rule 1).
 
 | Folder | Module | Spec |
 |---|---|---|
-| `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
+| `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event; the push channel | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md`, `specs/p6/14-browser-push-alerting.md` R17–R19 |
 | `kn-campaigns/` | kn-campaigns: campaigns, sends and recipients; send now, schedule, test send and cancel; the daily quota, suppression, one-click unsubscribe, delivery states and counts; the pages | `specs/p6/08-campaigns.md` |
 | `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body; SLA due times and escalation, reply templates and auto-reply | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md`, `specs/p6/07-support-sla-auto-reply.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
-built. The Phase 6 gate list `acceptance/gate/p6.yaml` runs it as three entries, `kn-alerting`
-(`@p6-01|@p6-02`, group `alerting`), `kn-support` (`@p6-05|@p6-06|@p6-07`, group `support`) and
+built. The Phase 6 gate list `acceptance/gate/p6.yaml` runs it as four entries, `kn-alerting`
+(`@p6-01|@p6-02|@p6-13`, group `alerting`), `kn-alerting-push` (`@p6-14`, group `browser-push`), `kn-support` (`@p6-05|@p6-06|@p6-07`, group `support`) and
 `kn-campaigns` (`@p6-08`, group `campaigns`, spec p6/11 C9),
 with `testDir: "."` and the fixture mapping `kn-tenant-modules` (`acceptance/gate/env.sh`, spec
 p6/11 C4). In the gate the modules' addresses are their service names (`http://kn-alerting:8080`,
@@ -48,6 +48,7 @@ services). The suite runs one worker: the module fixture
 | `TENANT_B_ISSUER` | no | Tenant B's issuer: the cross-tenant poller cases skip without it and tenant B |
 | `AUTH_BASE_URL` | no | Reaches the issuer's origin through another origin, as in acceptance/auth |
 | `MAILPIT_URL`, `MAIL_TIMEOUT_MS` | no | The stack's Mailpit API and how long a case waits for a mail (default 60000): the mail cases skip without `MAILPIT_URL` |
+| `PUSH_STAND_IN_URL` | p6/14 | The push service stand-in's admin API (`compose/push-stand-in.yaml`, `http://localhost:${KN_DEV_PUSH_STAND_IN_PORT:-8034}`). The 5 cases of `kn-alerting/push.spec.ts` also need `OIDC_ISSUER`, `MAILPIT_URL` and `KN_BILLING_URL`. They fail without any of them and never skip for it |
 | `KN_BILLING_URL` | no | kn-billing's own address (the stack's `modules` profile): the entitlement cases with kn-billing installed skip without it |
 | `KN_ALERTING_P6_13` | no | `1` runs the 11 cases of `kn-alerting/wins-target-resolution.spec.ts`; they skip without it. The gate sets `1` |
 | `KN_ALERTING_MEMBER_ROUTES` | no | `1` declares the 7 cases of `kn-alerting/member-routes.spec.ts` (specs p6/13 §7, p6/02 C4a), which need kn-alerting 0.4.0 or later, `OIDC_ISSUER` and `MAILPIT_URL`. The gate sets `1` |
@@ -66,8 +67,13 @@ and uninstalls kn-alerting with `removeData` in `afterAll`.
 
 The P6/13 cases (`kn-alerting/wins-target-resolution.spec.ts`, 11 cases) require `KN_ALERTING_P6_13=1`, `KN_PHASE=6`, `KN_SLICES=p6/13`
 (for a focused run), `KN_ALERTING_URL`, platform and both tenant fixtures. The suite verifies the
-registered version is exactly 0.4.0, creates tenant-owned member profiles with an explicit wins
-read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects 88 cases (27 watches, 17 ingest, 26 dispatch, these 11 and 7 member routes), plus 45 expected conformance passes, on the pinned 0.4.0 image. P6/13 production gate evidence requires the actual paired runs.
+registered version is exactly 0.5.0, creates tenant-owned member profiles with an explicit wins
+read grant and both route permissions, and removes synthetic module data on uninstall. The Phase 6 alerting group selects 88 cases (27 watches, 17 ingest, 26 dispatch, these 11 and 7 member routes), plus 45 expected conformance passes, on the pinned 0.5.0 image. P6/13 production gate evidence requires the actual paired runs.
+
+The push cases (spec p6/14 R17–R19, `kn-alerting/push.spec.ts`, 5 cases) make a portal app with a
+VAPID key, sign each case's member in through it by a mailed link and enroll a browser that the
+push stand-in plays. The stand-in is the stack's whole provider list, so no case reaches a real push
+service.
 
 The kn-support cases (spec p6/05 §6) install kn-support in tenants A and B, create its three
 credentials (`inbound-hmac`, `reply-token`, `ses-s3`: MinIO's read-only key of `ses-inbound`)
@@ -116,6 +122,7 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-alerting/watches.spec.ts` | `alerting.watch-model`, `alerting.member-watches` |
 | `kn-alerting/ingest.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/dispatch.spec.ts` | `alerting.availability-matcher` |
+| `kn-alerting/push.spec.ts` | `alerting.availability-matcher` |
 | `kn-alerting/wins-target-resolution.spec.ts` | `alerting.wins` |
 | `kn-campaigns/campaigns.spec.ts` | `campaigns.campaigns`, `campaigns.suppressions` |
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |

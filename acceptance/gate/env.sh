@@ -443,7 +443,7 @@ case "$suite" in
     admin_a; platform; tenant_b
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
     export KN_ALERTING_URL=http://kn-alerting:8080 KN_ALERTING_PREVIOUS_URL=http://kn-alerting-previous:8080
-    # The Phase 6 alerting group runs kn-alerting 0.4.0 (spec p6/13, its §7 included).
+    # The Phase 6 alerting group runs kn-alerting 0.5.0 (spec p6/13, its §7 included; spec p6/14).
     export KN_ALERTING_P6_13=1 KN_ALERTING_MEMBER_ROUTES=1
     # The upgrade case, from the pinned previous version. That must be 0.3.1 or later: no release
     # before it has the idPrefix core requires, so none installs. p6.yaml's entry sets it too.

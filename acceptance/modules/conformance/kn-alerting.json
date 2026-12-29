@@ -1,7 +1,7 @@
 {
   "target": "kn-alerting",
-  "moduleVersion": "0.4.0",
-  "description": "kn-alerting (spec p6/01, p6/02, p6/13) against kn-alerting-conformance (spec p6/11 C6). Outcomes from the successful 0.4.0 main module conformance report (run 52350296135, kit 0.48.1). No route declares principal or actsFor since 0.4.0 (spec p6/13 A1), so the two route.principal-token checks of such a route skip; the seven connector checks skip because the module declares no connector.",
+  "moduleVersion": "0.5.0",
+  "description": "kn-alerting (spec p6/01, p6/02, p6/13) against kn-alerting-conformance (spec p6/11 C6). Outcomes of 0.5.0 are those of the 0.4.0 main module conformance report (run 52350296135, kit 0.48.1): 0.5.0 adds no route, job or port. No route declares principal or actsFor since 0.4.0 (spec p6/13 A1), so the two route.principal-token checks of such a route skip; the seven connector checks skip because the module declares no connector.",
   "checks": {
     "version.manifest-schema": "passed",
     "version.digests": "passed",
