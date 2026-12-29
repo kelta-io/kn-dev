@@ -1150,12 +1150,17 @@ async fn forced_ticket_rejects_email_aba_after_lookup_before_hash(pool: PgPoolOp
     stale_forced_ticket_after_committed_metadata_aba(pool, connect, "email").await;
 }
 
+/// The last sign-in is the fifth password attempt from one address, and every attempt holds its
+/// admission permit until the failure floor, a successful one too (spec p2/11 C14). The seeded
+/// address limit of 4 refuses the fifth with a `503` when the first four end within the floor, so
+/// this test raises it.
 #[sqlx::test(migrations = false)]
 async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
-    let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
+    let values = vec![(crate::settings::ADMISSION_ADDRESS, json!(8))];
+    let s = stack_with_pool_max(pool, connect, values, false, Some(1)).await;
     let user = s.user_with_kind("portal-own-password@example.test", "PORTAL").await;
     let values = s.h.state.settings.platform();
     let hash =
@@ -1188,7 +1193,8 @@ async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
         .change_form(&mut jar, &ticket, NEW_PASSWORD, THIRD_PASSWORD, THIRD_PASSWORD)
         .await;
     assert_eq!(changed.status, 303, "existing PORTAL forced password mutation");
-    assert!(s.signs_in(user.login(), THIRD_PASSWORD).await);
+    let signed_in = s.sign_in(&mut Jar::default(), user.login(), THIRD_PASSWORD).await;
+    assert_eq!(signed_in.status, 303, "the new password signs in: {}", signed_in.body);
     assert!(!s.credential(user.user_id).await.unwrap().force_change);
 }
 
