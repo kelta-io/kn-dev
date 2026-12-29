@@ -88,9 +88,13 @@ export function records<C extends string>(client: ApiClient, name: C) {
         }),
       );
     },
-    async create(input: CollectionCreate<C>, options: Pick<CollectionQuery<C>, 'include'> = {}) {
+    async create(
+      input: CollectionCreate<C>,
+      options: Pick<CollectionQuery<C>, 'include'> & { readonly signal?: AbortSignal } = {},
+    ) {
       return result(
         await client.post<ResourceDocument<RecordFor<C>>>(path, body(name, input), {
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
           query: query<C>(options.include === undefined ? {} : { include: options.include }),
         }),
       );

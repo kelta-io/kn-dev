@@ -50,6 +50,7 @@ kn-sdk-rust/crates/kn-routes/tree-operations.json
 kn-sdk-web/packages/blocks/src/date-range/conformance
 kn-sdk-web/packages/blocks/src/date-range/presets.json
 kn-sdk-web/packages/blocks/src/format/conformance
+kn-sdk-web/packages/blocks/src/formula/functions.json
 kn-sdk-web/packages/blocks/src/icon-names.json
 kn-sdk-web/packages/blocks/src/icon-picker/icon-set.json
 kn-sdk-web/packages/blocks/src/interval-tree/move-fixture.json

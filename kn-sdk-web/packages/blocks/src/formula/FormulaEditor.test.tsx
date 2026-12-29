@@ -1,12 +1,15 @@
 import { FormulaError } from '@kn/formula';
 import type { FormulaDefinition, FormulaEnvironmentFieldSchema } from '@kn/sdk';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFakeServer, errorResponse, jsonResponse } from '../testing/fakeServer.ts';
+import { createFakeServer, errorResponse, type FakeRequest, jsonResponse } from '../testing/fakeServer.ts';
+import { ALL_ALLOWED } from '../testing/fixtures.ts';
+import { sampleServer } from '../testing/harness.tsx';
 import { renderBlock } from '../testing/render.tsx';
-import { FormulaEditor } from './FormulaEditor.tsx';
+import { FormulaEditor, type FormulaEditorProps } from './FormulaEditor.tsx';
+import { FORMULA_FUNCTIONS } from './functions.ts';
 
 const runtime = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -51,6 +54,9 @@ function answer(attributes: object = ATTRS) {
     { 'Cache-Control': 'no-store' },
   );
 }
+/** The checks a server got: the editor also reads names once it is used. */
+const checks = (server: { readonly requests: readonly FakeRequest[] }) =>
+  server.requests.filter((request) => request.path === '/api/formula-checks');
 function Host({ fieldId, computedFields }: { fieldId?: string; computedFields?: readonly string[] }) {
   const [value, setValue] = useState<FormulaDefinition>({ expression: 'Amount + 1', returnType: 'NUMBER' });
   return (
@@ -107,9 +113,11 @@ describe('FormulaEditor', () => {
     renderBlock(<Host />, { server });
     expect(server.requests).toHaveLength(0);
     expect(runtime.initialize).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.type(screen.getByRole('textbox', { name: /expression/i }), ' ');
+    await user.keyboard('{Backspace}');
     await screen.findByText('Formula is valid');
-    expect(server.requests[0]?.body).toEqual({
+    expect(checks(server)).toHaveLength(1);
+    expect(checks(server)[0]?.body).toEqual({
       data: {
         type: 'formula-checks',
         attributes: {
@@ -140,14 +148,14 @@ describe('FormulaEditor', () => {
     const user = userEvent.setup();
     renderBlock(<Host fieldId="field-1" />, { server });
     expect(screen.getByLabelText(/result type/i)).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
     await user.click(await screen.findByRole('button', { name: /Expected operand/ }));
     const input = screen.getByRole('textbox', { name: /expression/i }) as HTMLTextAreaElement;
     expect(input).toHaveFocus();
     expect(input.selectionStart).toBe(3);
     expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
     expect(runtime.initialize).not.toHaveBeenCalled();
-    expect(server.requests[0]?.body).toMatchObject({
+    expect(checks(server)[0]?.body).toMatchObject({
       data: { relationships: { fieldId: { data: { type: 'fields', id: 'field-1' } } } },
     });
   });
@@ -162,7 +170,7 @@ describe('FormulaEditor', () => {
     const server = createFakeServer({ collections: [], fieldTypes: [], intercept: () => pending });
     const user = userEvent.setup();
     renderBlock(<Host />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
     const input = screen.getByRole('textbox', { name: /expression/i });
     await user.clear(input);
     await user.type(input, 'Amount + 2');
@@ -172,7 +180,7 @@ describe('FormulaEditor', () => {
     });
     await waitFor(() => expect(screen.queryByText('Formula is valid')).not.toBeInTheDocument());
     expect(input).toHaveValue('Amount + 2');
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(runtime.initialize).not.toHaveBeenCalled();
   });
 
   it('uses authoritative computed-dependency preview instead of trusting caller-supplied output', async () => {
@@ -184,9 +192,8 @@ describe('FormulaEditor', () => {
     });
     const user = userEvent.setup();
     renderBlock(<Host computedFields={computed} />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
-    await screen.findByText('Formula is valid');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText('Formula is valid');
     await screen.findByText('42');
     expect(runtime.initialize).not.toHaveBeenCalled();
     expect(runtime.evaluate).not.toHaveBeenCalled();
@@ -203,9 +210,8 @@ describe('FormulaEditor', () => {
     const server = createFakeServer({ collections: [], fieldTypes: [], intercept: () => answer() });
     const user = userEvent.setup();
     const view = renderBlock(<Host />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
-    await screen.findByText('Formula is valid');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText('Formula is valid');
     await waitFor(() => expect(runtime.initialize).toHaveBeenCalledOnce());
     view.unmount();
     await act(async () => {
@@ -229,13 +235,12 @@ describe('FormulaEditor', () => {
     });
     const user = userEvent.setup();
     renderBlock(<Host />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('alert');
     expect(screen.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount + 1');
     unavailable = false;
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
-    await screen.findByText('Formula is valid');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText('Formula is valid');
     await screen.findByText('Preview is unavailable');
     expect(runtime.evaluate).not.toHaveBeenCalled();
     expect(runtime.dispose).toHaveBeenCalledOnce();
@@ -248,8 +253,6 @@ describe('FormulaEditor', () => {
       const server = createFakeServer({ collections: [], fieldTypes: [], intercept: () => answer(attrs) });
       const user = userEvent.setup();
       renderBlock(<Host />, { server });
-      await user.click(screen.getByRole('button', { name: 'Check formula' }));
-      await screen.findByText('Formula is valid');
       await user.click(screen.getByRole('button', { name: 'Preview' }));
       await screen.findByText('Preview is unavailable');
       expect(screen.queryByTestId('formula-preview')).not.toBeInTheDocument();
@@ -270,9 +273,8 @@ describe('FormulaEditor', () => {
     });
     const user = userEvent.setup();
     renderBlock(<Host />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
-    await screen.findByText('Formula is valid');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText('Formula is valid');
     const preview = await screen.findByTestId('formula-preview');
     expect(preview.querySelector('output')).toHaveTextContent('null');
     expect(preview).toHaveTextContent('Division by zero');
@@ -289,7 +291,7 @@ describe('FormulaEditor', () => {
     });
     const user = userEvent.setup();
     renderBlock(<Toggle />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
     const retry = await screen.findByRole('button', { name: /retry|try again/i });
     await user.click(screen.getByRole('button', { name: 'Disable editor' }));
     expect(retry).toBeDisabled();
@@ -305,10 +307,9 @@ describe('FormulaEditor', () => {
     const server = createFakeServer({ collections: [], fieldTypes: [], intercept: () => answer(attrs) });
     const user = userEvent.setup();
     renderBlock(<Host />, { server });
-    await user.click(screen.getByRole('button', { name: 'Check formula' }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('alert');
     expect(screen.queryByTestId('formula-check-result')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
     expect(screen.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount + 1');
     expect(runtime.initialize).not.toHaveBeenCalled();
   });
@@ -326,9 +327,162 @@ it('edits a collection draft without dispatching checks or loading preview befor
   await user.type(screen.getByRole('textbox', { name: /expression/i }), 'Amount + 2');
   expect(screen.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount + 2');
   expect(screen.getByRole('combobox', { name: /result type/i })).not.toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Check formula' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
   expect(screen.getByText('Save the collection before checking or previewing this expression.')).toBeInTheDocument();
-  expect(source.requests).toHaveLength(0);
+  expect(checks(source)).toHaveLength(0);
   expect(runtime.initialize).not.toHaveBeenCalled();
+});
+
+const COLLECTION = { type: 'collections', id: 'collection-1', attributes: { name: 'tasks' } };
+/** The sample workspace whose one collection record is `tasks`, with checks answered by `respond`. */
+const workspace = (respond: (request: FakeRequest) => Response | Promise<Response> = () => answer()) =>
+  sampleServer({
+    intercept: (request) => {
+      if (request.path === '/api/formula-checks') return respond(request);
+      if (request.path === '/api/collections/collection-1') return jsonResponse(200, { data: COLLECTION });
+      if (request.path === '/api/collections') return jsonResponse(200, { data: [COLLECTION] });
+      return undefined;
+    },
+  });
+function Typed({ initial = '', ...props }: { readonly initial?: string } & Partial<FormulaEditorProps>) {
+  const [value, setValue] = useState<FormulaDefinition>({ expression: initial, returnType: 'NUMBER' });
+  return (
+    <FormulaEditor collectionId="collection-1" value={value} onChange={setValue} fieldSchema={SCHEMA} {...props} />
+  );
+}
+const expression = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /expression/i });
+
+describe('writing a formula (kn-dev spec p8/40 R18–R20)', () => {
+  it('inserts, completes, checks after a pause, cancels, unsaved collection', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(<Typed />, { server: workspace() });
+
+    // The function list puts the cursor in the first argument, where a field then goes.
+    await user.click(screen.getByTestId('formula-insert-function'));
+    await user.click(await screen.findByTestId('formula-function-ROUND'));
+    await waitFor(() => expect(expression()).toHaveValue('ROUND()'));
+    expect(expression().selectionStart).toBe(6);
+    await user.click(screen.getByTestId('formula-insert-field'));
+    await user.click(await screen.findByTestId('field-binder-row-budget'));
+    await waitFor(() => expect(expression()).toHaveValue('ROUND(budget)'));
+    expect(expression()).toHaveFocus();
+    expect(expression().selectionStart).toBe(12);
+
+    // Typing completes fields, functions and paths.
+    await user.clear(expression());
+    await user.type(expression(), 'est');
+    await screen.findByRole('option', { name: /Estimate/ });
+    await user.keyboard('{Enter}');
+    expect(expression()).toHaveValue('estimate');
+    await user.keyboard(' + own');
+    await screen.findByRole('option', { name: /Owner/ });
+    await user.keyboard('er.em');
+    await user.click(await screen.findByRole('option', { name: /Owner › Email/ }));
+    expect(expression()).toHaveValue('estimate + owner.email');
+    await user.keyboard(' + isbl');
+    await screen.findByRole('option', { name: /ISBLANK/ });
+    await user.keyboard('{Tab}');
+    expect(expression()).toHaveValue('estimate + owner.email + ISBLANK()');
+    expect(expression().selectionStart).toBe(33);
+
+    await waitFor(() =>
+      expect(checks(server).at(-1)?.body).toMatchObject({
+        data: { attributes: { expression: 'estimate + owner.email + ISBLANK()' } },
+      }),
+    );
+  });
+
+  it('checks once, half a second after the last keystroke, and cancels an older check', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const signals: (AbortSignal | undefined)[] = [];
+      const server = workspace((request) => {
+        signals.push(request.signal);
+        return signals.length === 1 ? new Promise<Response>(() => {}) : answer();
+      });
+      renderBlock(<Typed initial="1" />, { server });
+      const type = (text: string) => fireEvent.change(expression(), { target: { value: text } });
+      type('1 +');
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      type('1 + 1');
+      await act(() => vi.advanceTimersByTimeAsync(499));
+      expect(checks(server)).toHaveLength(0);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(checks(server)).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+      type('1 + 12');
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(signals[0]?.aborted).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(600));
+      expect(checks(server)).toHaveLength(2);
+      expect(screen.getByText('Formula is valid')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('underlines a problem where the server places it', async () => {
+    const user = userEvent.setup();
+    const server = workspace(() =>
+      answer({
+        ...ATTRS,
+        valid: false,
+        diagnostics: [{ code: 'UNKNOWN_FIELD', message: 'Unknown field', position: 4 }],
+        preview: undefined,
+      }),
+    );
+    renderBlock(<Typed initial="1 + tota" />, { server });
+    await user.type(expression(), 'l');
+    await screen.findByRole('button', { name: /Unknown field/ });
+    expect(screen.getByTestId('formula-problems').querySelector('.underline')).toHaveTextContent('total');
+    expect(expression()).toHaveAttribute('aria-invalid', 'true');
+    expect(expression()).toHaveAccessibleDescription(/Unknown field/);
+  });
+
+  it('an unsaved collection offers its draft’s fields and checks nothing', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(<Draft />, { server: workspace() });
+    await user.click(screen.getByTestId('formula-insert-field'));
+    await user.click(await screen.findByTestId('field-binder-row-Amount'));
+    await waitFor(() => expect(expression()).toHaveValue('Amount'));
+    expect(screen.getByText('Save the collection before checking or previewing this expression.')).toBeInTheDocument();
+    expect(checks(server)).toHaveLength(0);
+  });
+
+  it('paths expand only where the surface reads them', async () => {
+    const user = userEvent.setup();
+    const refused = renderBlock(<Typed usedBy="applicable-when" />, { server: workspace() });
+    await user.click(screen.getByTestId('formula-insert-field'));
+    await screen.findByTestId('field-binder-row-owner');
+    expect(screen.queryByTestId('field-binder-toggle-owner')).not.toBeInTheDocument();
+    expect(screen.getByText('Fields of linked records cannot be used here.')).toBeInTheDocument();
+    refused.unmount();
+
+    const { server } = renderBlock(<Typed usedBy="validation-rule" initial="owner.nam" />, { server: workspace() });
+    await user.click(screen.getByTestId('formula-insert-field'));
+    await screen.findByTestId('field-binder-toggle-owner');
+    await user.keyboard('{Escape}');
+    await user.type(expression(), 'e');
+    // R50: the stored value does not follow the linked record.
+    expect(screen.getByTestId('formula-related-note')).toBeInTheDocument();
+    await waitFor(() => expect(checks(server)).toHaveLength(1));
+    expect(checks(server)[0]?.body).toMatchObject({ data: { attributes: { usedBy: 'validation-rule' } } });
+  });
+
+  it('offers only the functions the surface runs', async () => {
+    const limited = FORMULA_FUNCTIONS.find((entry) => entry.availableOn?.includes('display-rule') === false);
+    if (limited === undefined) throw new Error('the catalog limits no function');
+    const user = userEvent.setup();
+    renderBlock(<Typed usedBy="display-rule" />, { server: workspace() });
+    await user.click(screen.getByTestId('formula-insert-function'));
+    await screen.findByTestId('formula-function-IF');
+    expect(screen.queryByTestId(`formula-function-${limited.name}`)).not.toBeInTheDocument();
+  });
+
+  it('no entry without CUSTOMIZE_APPLICATION', () => {
+    renderBlock(<Typed initial="1" />, { permissions: { ...ALL_ALLOWED, systemPermissions: {} } });
+    expect(screen.queryByTestId('formula-editor')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
 });

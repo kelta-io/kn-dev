@@ -25,6 +25,7 @@ export interface FakeRequest {
   readonly path: string;
   readonly headers: Headers;
   readonly body: unknown;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Answers a request, or `undefined` (now or once its promise settles) to let the routes answer. */
@@ -682,6 +683,7 @@ export function createFakeServer(options: FakeServerOptions): FakeServer {
       path: url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : url.pathname,
       headers: new Headers(init?.headers),
       body: text === null ? undefined : (JSON.parse(text) as unknown),
+      signal: init?.signal ?? undefined,
     };
     requests.push(request);
     if (options.hang === true) {

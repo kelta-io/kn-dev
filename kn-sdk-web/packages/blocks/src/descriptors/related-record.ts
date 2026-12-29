@@ -1,6 +1,6 @@
 import type { ComponentDescriptor } from '@kn/sdk';
-import { valueObject } from './value-object.ts';
 import { TEXT } from './layout-shared.ts';
+import { valueObject } from './value-object.ts';
 
 /** `kn.related-record`: the referenced record's card, or a chip that opens it on hover or focus (kn-dev spec p8/29 R1). 1.1.0: `fields` take a path of one relationship, or a calculated value (kn-dev spec p8/40 R24). */
 export const relatedRecordDescriptor: ComponentDescriptor = {

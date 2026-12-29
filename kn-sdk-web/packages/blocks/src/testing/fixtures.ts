@@ -277,7 +277,7 @@ export const VENUE_RECORDS: readonly RecordResource[] = [
 
 /** Phase 1's permissions shape with every collection allowed (`objectPermissions` is `{}`). */
 export const ALL_ALLOWED: PrincipalPermissions = {
-  systemPermissions: {},
+  systemPermissions: { CUSTOMIZE_APPLICATION: true },
   objectPermissions: {},
   fieldPermissions: {},
 };

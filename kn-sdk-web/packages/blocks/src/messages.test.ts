@@ -1,5 +1,6 @@
 import { uiMessages } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
+import { FORMULA_FUNCTIONS } from './formula/functions.ts';
 import { blocksMessages } from './messages.ts';
 
 const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./**/*.stories.tsx'], {
@@ -16,6 +17,11 @@ describe('blocksMessages', () => {
     );
     expect(used.length).toBeGreaterThan(20);
     expect(used.filter((key) => !(key in messages))).toEqual([]);
+  });
+
+  it('has one line of help for every function of the catalog', () => {
+    expect(FORMULA_FUNCTIONS.length).toBeGreaterThan(20);
+    expect(FORMULA_FUNCTIONS.map((entry) => entry.messageKey).filter((key) => !(key in blocksMessages))).toEqual([]);
   });
 
   it('uses only its own prefix', () => {

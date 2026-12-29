@@ -30,6 +30,16 @@ describeDescriptors({
     },
   },
   codeOnly: {
+    'kn.field-binder': {
+      value: "What the surface stores, of several shapes: the caller's state.",
+      fields: 'The fields of a collection not saved yet, from its draft.',
+      refuse: "A function: a surface's own limit, such as what a list can sort by.",
+      sample: 'A record the surface already holds, for the sample values.',
+    },
+    'kn.formula-editor': {
+      sample: 'A record the surface already holds, for the sample values.',
+      onCheck: "A function: the value editor formats the check's result.",
+    },
     'kn.json-schema-form': {
       schema: 'Setup code passes the schema it generates a form from; a view has no use for one.',
       value: "The caller's state, never metadata.",
