@@ -50,8 +50,9 @@
     },
     "eventId": {
       "type": "string",
-      "format": "uuid",
-      "description": "The envelope's `eventId`: only on `event` and `record`."
+      "pattern": "^evt_[0-9A-Za-z]{22}$",
+      "x-kn-id-prefix": "evt",
+      "description": "The envelope's `eventId`, as its wire id (kn-dev spec p10/09 R37): only on `event` and `record`."
     },
     "occurredAt": {
       "type": "string",
@@ -165,14 +166,14 @@
     {
       "type": "event",
       "event": "vault-credential.created",
-      "eventId": "0193a1b2-0000-7000-8000-000000000009",
+      "eventId": "evt_02ySWsfVu3fFWKtpYTMZgn",
       "occurredAt": "2026-11-09T08:00:00.000Z"
     },
     {
       "type": "record",
       "change": "UPDATED",
       "changedFields": ["status"],
-      "eventId": "0193a1b2-0000-7000-8000-00000000000a",
+      "eventId": "evt_02ySWsfVu3fFWKtpYTMZgo",
       "occurredAt": "2026-11-09T08:00:00.000Z"
     }
   ]

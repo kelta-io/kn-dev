@@ -54,7 +54,7 @@ import { FILE as MODULE_ROUTES_FILE, compile as compileModuleRoutes, moduleRoute
 import { DOCUMENT, MANIFEST, MODULES, expected as expectedModules, moduleIds, sha256 as sha256Hex } from './module-packages.mjs'
 import { execFileSync } from 'node:child_process'
 import { compileStandalone } from './standalone-schema.mjs'
-import { inputSchemaOf, subsetProblems } from './event-input-schema.mjs'
+import { inputSchemaOf, storedIds, subsetProblems, wireInput } from './event-input-schema.mjs'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,6 +102,7 @@ const KN_VOCABULARY = [
   'x-kn-schema-from',
   'x-kn-immutable',
   'x-kn-id-prefix',
+  'x-kn-id-prefix-from',
   'x-kn-internal-id',
   'x-kn-unique',
   'x-kn-derived',
@@ -240,6 +241,9 @@ for (const entry of catalog.eventTypes ?? []) {
       fail(where, 'inputSchema differs from the payload with its details: run node scripts/event-input-schema.mjs --write')
     }
     for (const problem of subsetProblems(entry.inputSchema)) fail(where, `inputSchema outside kn-core's subset at ${problem}`)
+    for (const path of storedIds(entry.inputSchema)) {
+      fail(where, `inputSchema holds a stored UUID at ${path}: name its prefix with x-kn-id-prefix or x-kn-id-prefix-from (kn-dev spec p10/09)`)
+    }
     try {
       validateInput = ajv.compile(entry.inputSchema)
     } catch (e) {
@@ -260,7 +264,9 @@ for (const entry of catalog.eventTypes ?? []) {
     if (validateDetails && !validateDetails(event.payload?.details)) {
       fail(rel(file), `details: ${formatErrors(validateDetails.errors)}`)
     }
-    if (validateInput && !validateInput(event.payload)) fail(rel(file), `input: ${formatErrors(validateInput.errors)}`)
+    // A run's input is the payload with wire ids; any prefix stands for the example's collection.
+    const collections = { [event.payload?.details?.collection]: 'rec' }
+    if (validateInput && !validateInput(wireInput(entry.inputSchema, event.payload, collections))) fail(rel(file), `input: ${formatErrors(validateInput.errors)}`)
     if (entry.audit && entry.scope === 'platform' && event.tenantId !== null) fail(rel(file), 'a platform audit event has tenantId null')
     if (entry.audit && entry.scope === 'tenant' && event.tenantId === null) fail(rel(file), 'a tenant audit event has a tenantId')
     if (entry.audit) for (const problem of auditEventProblems(event, entry)) fail(rel(file), problem)

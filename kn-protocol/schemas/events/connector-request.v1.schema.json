@@ -7,7 +7,7 @@
   "required": ["requestId", "connector", "operation", "status"],
   "additionalProperties": false,
   "properties": {
-    "requestId": { "type": "string", "format": "uuid" },
+    "requestId": { "type": "string", "format": "uuid", "x-kn-internal-id": true, "x-kn-id-prefix": "cre" },
     "connector": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
     "operation": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$" },
     "status": { "enum": ["QUEUED", "SENDING", "PENDING", "SUCCEEDED", "FAILED", "UNKNOWN", "EXPIRED", "CANCELLED"] },

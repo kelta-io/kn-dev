@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::RunLimits;
 use crate::engine::{begin, definition_of};
 use crate::store::{self, NewRun, RefusedRun};
+use crate::wire_input::wire_input;
 
 /// The trigger type of an event flow.
 pub const TRIGGER_TYPE: &str = "event";
@@ -47,7 +48,7 @@ pub struct Event {
     pub occurred_at: String,
     /// The envelope's `correlationId`: a flow's writes carry their root run's id (spec p3/06 C11).
     pub correlation_id: Option<String>,
-    /// The payload: the runs' `$.input`.
+    /// The payload, its ids stored UUIDs: the runs' `$.input` holds them as wire ids.
     pub payload: Value,
     /// The envelope's `orgNodeId` (kn-dev spec p9/06 R12, R36): the node the event is about;
     /// `None`: the root.
@@ -86,7 +87,7 @@ struct EventFlow {
     run_at: String,
 }
 
-const ENTRY: &str = "SELECT triggerable, scope FROM event_type WHERE tenant_id = $1 AND name = $2";
+const ENTRY: &str = "SELECT triggerable, scope, input_schema FROM event_type WHERE tenant_id = $1 AND name = $2";
 
 /// The partial index `flow_event_trigger` answers it.
 const FLOWS: &str = "SELECT id, name, run_as, run_at FROM flow \
@@ -119,18 +120,18 @@ impl EventRuns {
     /// Starts `event`'s runs in `tx`, the event tenant's transaction; the caller commits.
     pub async fn start(&self, tx: &mut TenantTx<'_>, limits: &RunLimits, event: &Event) -> Result<Started, StartError> {
         let tenant = tx.tenant().as_uuid();
-        let entry: Option<(bool, String)> = sqlx::query_as(ENTRY)
+        let entry: Option<(bool, String, Option<Value>)> = sqlx::query_as(ENTRY)
             .bind(tenant)
             .bind(&event.event_type)
             .fetch_optional(tx.conn())
             .await?;
-        match entry {
+        let schema = match entry {
             None => return Ok(Started::Ignored("unknown-type")),
-            Some((triggerable, scope)) if !triggerable || scope == "platform" => {
+            Some((triggerable, scope, _)) if !triggerable || scope == "platform" => {
                 return Ok(Started::Ignored("not-triggerable"));
             }
-            Some(_) => {}
-        }
+            Some((_, _, schema)) => schema,
+        };
         let flows: Vec<EventFlow> = sqlx::query_as(FLOWS)
             .bind(tenant)
             .bind(&event.event_type)
@@ -143,15 +144,18 @@ impl EventRuns {
         let trigger = json!({
             "type": TRIGGER_TYPE,
             "event": event.event_type,
-            "eventId": event.id,
+            "eventId": core_model::prefixes::register_wire("event", event.id),
             "occurredAt": event.occurred_at,
         });
+        // Kn-dev spec p10/09 R37: the run state holds wire ids; the event kept its UUIDs.
+        let input = wire_input(tx, schema.as_ref(), &event.payload).await?;
         let mut runs = 0;
         for flow in flows {
             if store::started(tx, flow.id, event.id).await? {
                 continue;
             }
-            self.start_one(tx, limits, event, &trigger, depth, &flow).await?;
+            self.start_one(tx, limits, event, (&trigger, &input), depth, &flow)
+                .await?;
             runs += 1;
         }
         Ok(Started::Runs(runs))
@@ -162,7 +166,7 @@ impl EventRuns {
         tx: &mut TenantTx<'_>,
         limits: &RunLimits,
         event: &Event,
-        trigger: &Value,
+        (trigger, input): (&Value, &Value),
         depth: i32,
         flow: &EventFlow,
     ) -> Result<(), StartError> {
@@ -251,7 +255,7 @@ impl EventRuns {
                 flow_version: version,
                 test: false,
                 trigger,
-                input: &event.payload,
+                input,
                 actor_id: Some(actor),
                 actor_via: None,
                 actor_source: "RUN_AS",
@@ -275,7 +279,7 @@ impl EventRuns {
             version: i64::from(version),
             started_at: Timestamp::now().to_string(),
         };
-        let run_state = state::started(event.payload.clone(), trigger.clone(), &info);
+        let run_state = state::started(input.clone(), trigger.clone(), &info);
         let deadline = limits.timeout(snapshot.get("timeoutSeconds").and_then(Value::as_u64));
         begin(
             tx,

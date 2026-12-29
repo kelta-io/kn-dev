@@ -2312,10 +2312,19 @@ mod tests {
                 entry.event_type
             );
             let input = entry.input_schema.unwrap();
+            // The details' members; an id among them is a wire id in a run's input (kn-dev spec p10/09 R37).
+            let members = |schema: &serde_json::Value| -> Option<Vec<String>> {
+                Some(schema.get("properties")?.as_object()?.keys().cloned().collect())
+            };
             assert_eq!(
-                Some(&input["properties"]["details"]),
-                entry.details_schema.as_ref(),
+                members(&input["properties"]["details"]),
+                entry.details_schema.as_ref().and_then(members),
                 "{}",
+                entry.event_type
+            );
+            assert!(
+                !input.to_string().contains("\"uuid\""),
+                "{}: a stored UUID",
                 entry.event_type
             );
         }

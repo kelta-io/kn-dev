@@ -9,6 +9,8 @@ import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 import YAML from 'yaml'
 
+import { storedIds, wireId, wireInput } from './event-input-schema.mjs'
+
 const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
 const ajv = new Ajv2020({ strict: false })
 addFormats(ajv)
@@ -30,6 +32,7 @@ const checkRunTrigger = ajv.getSchema(runTrigger.$id)
 const checkRunError = ajv.getSchema(runError.$id)
 const checkLayout = ajv.getSchema(layout.$id)
 const checkSignals = ajv.getSchema(signals.$id)
+const vectors = read('ids.vectors.json')
 const corpus = read('schemas/flows/flow-corpus.v1.json')
 const errors = YAML.parse(readFileSync(new URL('../errors.yaml', import.meta.url), 'utf8'))
 
@@ -455,7 +458,7 @@ test('the event trigger type names an event-types entry and takes its input sche
 })
 
 test('an event run names its event, its id and when it happened', () => {
-  const run = { type: 'event', event: 'vault-credential.created', eventId: '0193a1b2-0000-7000-8000-000000000009', occurredAt: '2026-11-09T08:00:00Z' }
+  const run = { type: 'event', event: 'vault-credential.created', eventId: wireId('evt', '0193a1b2-0000-7000-8000-000000000009'), occurredAt: '2026-11-09T08:00:00Z' }
   assert.ok(checkRunTrigger(run), JSON.stringify(checkRunTrigger.errors))
   assert.ok(!checkRunTrigger({ ...run, eventId: undefined }), 'an event run names the event id')
   assert.ok(!checkRunTrigger({ type: 'launch', event: run.event }), 'only an event run names an event')
@@ -474,7 +477,8 @@ test('flows start on eight phase 3 tenant audit entries, account.unlocked (kn-de
     const readBy = { 'tenant-module.': 'VIEW_SETUP', 'org-node.': 'MANAGE_ORG_TREE', 'connector-request.': 'VIEW_CONNECTOR_LOG', 'analytics-schema.': 'VIEW_ANALYTICS' }
     const prefix = Object.keys(readBy).find((p) => entry.eventType.startsWith(p))
     assert.equal(entry.readPermission, prefix ? readBy[prefix] : 'MANAGE_USERS', entry.eventType)
-    assert.deepEqual(entry.inputSchema.properties.details, entry.detailsSchema, entry.eventType)
+    assert.deepEqual(Object.keys(entry.inputSchema.properties.details?.properties ?? {}), Object.keys(entry.detailsSchema?.properties ?? {}), entry.eventType)
+    assert.deepEqual(storedIds(entry.inputSchema), [], entry.eventType)
   }
   const codes = new Set(errors.constraints.map((c) => c.code))
   for (const code of ['eventNotTriggerable', 'eventNotPermitted', 'inputSchemaNotAllowed']) assert.ok(codes.has(code), code)
@@ -529,7 +533,7 @@ test('a trigger config takes its schema and its references from the trigger type
 })
 
 test('a record run names the change, the readable changed fields and its event (C6)', () => {
-  const run = { type: 'record', change: 'UPDATED', changedFields: ['status'], eventId: '0193a1b2-0000-7000-8000-00000000000a', occurredAt: '2026-11-09T08:00:00Z' }
+  const run = { type: 'record', change: 'UPDATED', changedFields: ['status'], eventId: wireId('evt', '0193a1b2-0000-7000-8000-00000000000a'), occurredAt: '2026-11-09T08:00:00Z' }
   assert.ok(checkRunTrigger(run), JSON.stringify(checkRunTrigger.errors))
   assert.ok(checkRunTrigger({ ...run, change: 'CREATED', changedFields: [], payloadOmitted: true }))
   assert.ok(checkRunTrigger({ ...run, previous: { attributes: { status: 'open' }, references: {} } }), 'the run state adds previous')
@@ -677,4 +681,20 @@ test('llm.complete publishes the review and replay guard input/output contract',
   const output = ajv.compile(schema.$defs.output)
   assert.ok(output({ output: {}, call: 'call', promptVersion: 1, model: 'm', usage: {}, cost: {}, replayed: true }))
   assert.ok(!output({ output: {}, call: 'call', promptVersion: 1, model: 'm', usage: {}, cost: {} }))
+})
+
+test('an event run gets wire ids, by the annotations of its input schema (kn-dev spec p10/09 R37)', () => {
+  for (const vector of vectors.encode) assert.equal(wireId(vector.prefix, vector.uuid), vector.wire)
+  const schema = catalog.eventTypes.find((entry) => entry.eventType === 'form-document.signed').inputSchema
+  const id = vectors.encode[1].uuid
+  const input = wireInput(
+    schema,
+    { target: { type: 'form-document', id, name: null }, user: null, details: { collection: 'employments', record: id, document: id, app: id } },
+    { employments: 'emp' },
+  )
+  assert.equal(input.target.id, wireId('fdo', id))
+  assert.equal(input.details.record, wireId('emp', id))
+  assert.equal(input.details.document, wireId('gdo', id))
+  assert.equal(input.details.app, id, 'only an annotated member is an id')
+  assert.equal(input.user, null)
 })

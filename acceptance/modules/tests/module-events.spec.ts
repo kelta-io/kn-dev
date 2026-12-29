@@ -603,7 +603,7 @@ test.describe('P4.05 published events', forSlice('p4/05'), () => {
       expect(resourceOf(published).attributes.eventType).toBe(event);
 
       const [run] = await awaitRuns(request, admin, flowId);
-      expect(triggerEventOf(run)).toBe(eventId);
+      expect(triggerEventOf(run)).toBe(wire('evt', eventId));
       expect(run.attributes.trigger).toMatchObject({ type: 'event', event });
       expect(run.attributes.input).toEqual({ order: 'A-17' });
     } finally {
@@ -626,7 +626,7 @@ test.describe('P4.05 published events', forSlice('p4/05'), () => {
       await awaitRuns(request, admin, flowId);
       await sleep(SETTLE_MS);
       const runs = await runsOf(request, admin, flowId);
-      expect(runs.map(triggerEventOf)).toEqual([id]);
+      expect(runs.map(triggerEventOf)).toEqual([wire('evt', id)]);
     } finally {
       await deleteFlow(request, admin, flowId);
       await uninstallModule(request, admin, install);

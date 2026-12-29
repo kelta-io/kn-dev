@@ -41,7 +41,7 @@ mod tests {
     }
 
     /// Spec p3/09 C2: a triggerable entry's `inputSchema` is its payload's schema with `details`
-    /// the entry's `detailsSchema`, in the JSON Schema subset kn-core validates (no `oneOf`).
+    /// the entry's `detailsSchema`, no id in it a stored UUID (spec p10/09 R37), in the JSON Schema subset kn-core validates (no `oneOf`).
     #[test]
     fn input_schema_is_the_payload_with_its_details() {
         let file: Value = serde_json::from_str(RECORDS).unwrap();
@@ -52,7 +52,15 @@ mod tests {
             let name = record["name"].as_str().unwrap();
             let schema = &record["inputSchema"];
             assert_eq!(schema["type"], json!("object"), "{name}");
-            assert_eq!(schema["properties"]["details"], record["detailsSchema"], "{name}");
+            let details = |schema: &Value| -> Option<Vec<String>> {
+                Some(schema.get("properties")?.as_object()?.keys().cloned().collect())
+            };
+            assert_eq!(
+                details(&schema["properties"]["details"]),
+                details(&record["detailsSchema"]),
+                "{name}"
+            );
+            assert!(!schema.to_string().contains("\"uuid\""), "{name}: a stored UUID");
             assert!(!schema.to_string().contains("\"oneOf\""), "{name}: outside the subset");
             assert!(record["readPermission"].is_string(), "{name}");
         }

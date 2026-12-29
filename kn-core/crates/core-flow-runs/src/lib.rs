@@ -28,6 +28,7 @@ mod signals;
 pub(crate) mod store;
 pub mod tools;
 pub mod webhook;
+mod wire_input;
 
 use kn_db::TenantId;
 use kn_settings::Settings;
