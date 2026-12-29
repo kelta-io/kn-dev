@@ -728,8 +728,21 @@
             "id": "e10",
             "kind": "http",
             "method": "GET",
-            "path": "/api/collection-definitions/users",
-            "query": [],
+            "path": "/api/currencies",
+            "query": [
+              [
+                "fields[currencies]",
+                "code,exponent,name,symbol,active"
+              ],
+              [
+                "sort",
+                "code"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
             "timeoutMs": 30000
           },
           {
@@ -742,13 +755,27 @@
             "id": "e12",
             "kind": "http",
             "method": "GET",
-            "path": "/api/users/u7",
+            "path": "/api/collection-definitions/users",
             "query": [],
             "timeoutMs": 30000
           },
           {
             "afterMs": 30000,
             "id": "e13",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/users/u7",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
             "kind": "timer"
           }
         ],
@@ -1074,7 +1101,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e14",
+            "id": "e16",
             "kind": "http",
             "method": "GET",
             "path": "/api/items",
@@ -1096,7 +1123,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e15",
+            "id": "e17",
             "kind": "timer"
           }
         ],
