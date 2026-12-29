@@ -203,9 +203,8 @@ The database tests copy one migrated template per Postgres server
 (`TestDatabase::provision_from_template`, in `kn-identity`'s `it::migrated` and
 `kn-identity-admin`'s `testing::migrated`): the first test migrates, each later one copies in about
 60 ms. Copies share the template's app role, so a test must never alter that role. A test of the
-migrations themselves uses `TestDatabase::provision`. Each copy is about 28 MB and can outlive its
-test; `scripts/test-db.sh up` starts an empty server, and a full local run can fill its tmpfs, so
-run it in slices (`--partition hash:1/6`), with a fresh `up` for each.
+migrations themselves uses `TestDatabase::provision`. A test's database (about 28 MB) is dropped with its
+last `TestDatabase` handle, so a fixture keeps one; only a panicking test leaves its database.
 
 OpenID conformance (Docker, git, openssl, python3; about 4 minutes; output in `conformance-out/`,
 never committed), from the kn-dev root:

@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use kn_config::{Database, DatabaseBootstrap};
 use sha2::{Digest as _, Sha256};
@@ -27,12 +28,51 @@ use crate::tenant::{TenantId, TenantScope, check_identifier, quote_identifier};
 use crate::tx::{Db, PLATFORM_ROLE, PlatformTx, TenantTx};
 
 /// A `sqlx::test` database with the role contract.
+///
+/// The database is dropped with its last handle, so keep one for as long as the test uses the
+/// database: a fixture that returns only a [`Db`] loses its connections. A panicking test keeps
+/// its database, as `sqlx::test` does, to look into.
 #[derive(Debug, Clone)]
 pub struct TestDatabase {
     name: String,
     admin: PgConnectOptions,
     app_role: String,
     app_password: String,
+    /// `None` for a template under construction, which outlives its handle.
+    _drop: Option<Arc<DropDatabase>>,
+}
+
+/// Drops a test's database, sessions and all, when the test is done with it.
+///
+/// `sqlx::test` drops it too, but without `FORCE` and while the test's pools and background tasks
+/// are still connected: PostgreSQL then waits 5 s for them to leave, refuses, and the database
+/// stays. After this drop, that one finds nothing and returns at once.
+#[derive(Debug)]
+struct DropDatabase {
+    name: String,
+}
+
+impl Drop for DropDatabase {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let name = std::mem::take(&mut self.name);
+        // A drop cannot await, and the test's runtime cannot be blocked on from within: a thread
+        // with its own runtime does the work.
+        let dropped = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            setup(runtime, "start a runtime").block_on(async {
+                let master = setup(std::env::var("DATABASE_URL"), "DATABASE_URL");
+                let mut admin = setup(PgConnection::connect(&master).await, "connect as DATABASE_URL");
+                let drop = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote_identifier(&name));
+                setup(admin.execute(AssertSqlSafe(drop)).await, "drop the test database");
+                setup(admin.close().await, "close");
+            });
+        });
+        // A test that stopped its PostgreSQL has nothing to drop: the thread's panic is its report.
+        let _ = dropped.join();
+    }
 }
 
 /// Panics with a pointer to the harness: these are test helpers, a failure is a broken setup.
@@ -62,6 +102,7 @@ impl TestDatabase {
         setup(admin.close().await, "close");
         create_extensions(&connect).await;
         Self {
+            _drop: Some(Arc::new(DropDatabase { name: name.clone() })),
             name,
             admin: connect,
             app_role,
@@ -158,6 +199,7 @@ impl TestDatabase {
                 name: building.clone(),
                 app_role: app_role.clone(),
                 app_password: app_password.clone(),
+                _drop: None,
             };
             build(&tdb).await;
             tdb.disconnect_others().await;
@@ -180,6 +222,7 @@ impl TestDatabase {
         setup(admin.execute(AssertSqlSafe(copy)).await, "copy the template");
         setup(admin.close().await, "close");
         Self {
+            _drop: Some(Arc::new(DropDatabase { name: name.clone() })),
             name,
             admin: connect,
             app_role,

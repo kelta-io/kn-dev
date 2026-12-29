@@ -264,6 +264,9 @@ root override and failed there).
 
 Two per-test costs dominate a consumer's suite: migrating a fresh database, and a NATS
 container. Both have an opt-in shared form; `provision` and `NatsServer::start` are unchanged.
+Either way the database is dropped, sessions and all, with the last `TestDatabase` handle: a
+fixture keeps one for as long as its pools are used, and one that returns only a `Db` finds its
+connections closed. A panicking test keeps its database.
 
 **A migrated template database** (`kn_db::testing::TestDatabase::provision_from_template`). The
 first test on a Postgres server runs the `build` closure once, under a server-wide advisory
