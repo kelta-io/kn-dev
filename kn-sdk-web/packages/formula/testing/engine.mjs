@@ -13,7 +13,7 @@ async function engine(options) {
   return value;
 }
 
-test('all457 frozen vectors pass in the exact committed WASM on a fresh module', async () => {
+test('all 474 frozen vectors pass in the exact committed WASM on a fresh module', async () => {
   const report = await runFormulaDiagnostics();
   assert.equal(report.passed, true, JSON.stringify(report));
   assert.equal(report.failureCount, 0);
@@ -23,7 +23,7 @@ test('all457 frozen vectors pass in the exact committed WASM on a fresh module',
     [
       [44, 44],
       [91, 91],
-      [190, 190],
+      [201, 201],
       [138, 138],
     ],
   );
