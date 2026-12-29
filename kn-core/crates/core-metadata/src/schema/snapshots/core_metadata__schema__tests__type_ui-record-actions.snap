@@ -37,7 +37,9 @@ expression: to_canonical_pretty(schema)
               "description": "Field name to a literal or a `$record` token. Each name is a config graph edge to a field of the row's collection.",
               "maxProperties": 20,
               "minProperties": 1,
-              "type": "object"
+              "type": "object",
+              "x-kn-record-from": "collection",
+              "x-kn-widget": "field-map"
             }
           },
           "required": [
@@ -122,7 +124,10 @@ expression: to_canonical_pretty(schema)
             "values": {
               "additionalProperties": true,
               "description": "Child field name to a literal or a `$record` token, prefilled in the form.",
-              "type": "object"
+              "type": "object",
+              "x-kn-collection-from": "collection",
+              "x-kn-record-from": "collection",
+              "x-kn-widget": "field-map"
             }
           },
           "required": [
@@ -352,7 +357,8 @@ expression: to_canonical_pretty(schema)
       "title": "visibleWhen",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 8
+      "x-kn-order": 8,
+      "x-kn-widget": "formula.boolean"
     }
   },
   "required": [

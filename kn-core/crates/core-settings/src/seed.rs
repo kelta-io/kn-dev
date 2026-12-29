@@ -942,7 +942,7 @@ mod tests {
         ("formulas.lookup.max-per-expression", r#"10"#, "P N", "admin", false),
         ("formulas.lookup.max-per-request", r#"500"#, "P N", "admin", false),
         ("formulas.lookup.timeout-ms", r#"2000"#, "P N", "admin", false),
-        ("formulas.related.max-depth", r#"2"#, "P N", "admin", false),
+        ("formulas.related.max-depth", r#"2"#, "P N", "client", false),
         ("formulas.related.max-paths", r#"10"#, "P N", "admin", false),
         ("formulas.related.timeout-ms", r#"2000"#, "P N", "admin", false),
         ("decisions.max-inputs", r#"20"#, "P N", "admin", false),

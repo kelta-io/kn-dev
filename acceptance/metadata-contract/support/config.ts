@@ -66,6 +66,8 @@ export const KN_VOCABULARY = [
   'x-kn-contrast-pairs',
   'x-kn-chart-contrast',
   'x-kn-collection-from',
+  'x-kn-record-from',
+  'x-kn-field',
   'x-kn-template-from',
 ];
 

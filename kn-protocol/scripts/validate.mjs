@@ -107,6 +107,8 @@ const KN_VOCABULARY = [
   'x-kn-derived',
   'x-kn-env',
   'x-kn-widget',
+  'x-kn-collection-from',
+  'x-kn-record-from',
   'x-kn-check',
   'x-kn-placeholder',
   'x-kn-picklist',

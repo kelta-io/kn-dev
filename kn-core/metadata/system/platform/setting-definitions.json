@@ -9609,7 +9609,7 @@
         "platform",
         "tenant"
       ],
-      "exposure": "admin"
+      "exposure": "client"
     },
     {
       "key": "formulas.related.max-paths",

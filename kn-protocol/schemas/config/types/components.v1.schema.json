@@ -101,6 +101,73 @@
           ],
           "type": "object"
         },
+        "fieldRef": {
+          "additionalProperties": false,
+          "description": "The prop, or each item of an array prop, names a field (kn-dev spec p8/40 R1, R2, R5). An annotation: it never changes what validates, and the server's own checks do not depend on it. Every catalog prop kn-core checks as a field name carries it (R3).",
+          "properties": {
+            "hops": {
+              "default": 0,
+              "description": "How many to-one relationships a path may follow. Above 0 only where the server or the shared UI core reads such a path.",
+              "maximum": 3,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "of": {
+              "anyOf": [
+                {
+                  "const": "record"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "prop": {
+                      "$ref": "#/$defs/propName"
+                    }
+                  },
+                  "required": [
+                    "prop"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "target": {
+                      "$ref": "#/$defs/propName"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "Whose fields. `record`: the collection of the enclosing record block or form. `{prop}`: the collection a sibling prop names, or, when that prop names a source (`x-kn-source`), the collection the source reads. A nested member looks beside itself first, then at the component's props. `{target}`: the one target of the reference field a sibling prop names. A scope that cannot be resolved (a binding, an empty sibling) offers nothing and keeps the stored value."
+            },
+            "reference": {
+              "const": true,
+              "description": "Only to-one references fit."
+            },
+            "types": {
+              "description": "The `field-types` keys that fit; absent: any.",
+              "items": {
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "value": {
+              "const": true,
+              "description": "The prop also takes the value object of `field-value.v1` (R16)."
+            }
+          },
+          "required": [
+            "of"
+          ],
+          "type": "object"
+        },
         "placement": {
           "description": "`route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action). `view`: a node of a `ui-views` definition (kn-dev spec p2/29): only components safe as declarative nodes, never a provider, a hook or a router-only component. `slot`: a `ui-slot-assignments` target of kind `component` (kn-dev spec p2/34 C2), opted into per component; it receives no token and no action power beyond its descriptor.",
           "enum": [
@@ -112,7 +179,7 @@
         },
         "prop": {
           "additionalProperties": false,
-          "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.",
+          "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) `x-kn-source` (kn-dev spec p4/16 G2) and `x-kn-field` (kn-dev spec p8/40 R1). Every x-kn- keyword is an annotation: it never changes what validates.",
           "properties": {
             "additionalProperties": {
               "anyOf": [
@@ -234,6 +301,9 @@
             "x-kn-bindable": {
               "const": true,
               "description": "A view or route may bind the value instead of giving it literally (spec p1/11's `{\"$route\": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only."
+            },
+            "x-kn-field": {
+              "$ref": "#/$defs/fieldRef"
             },
             "x-kn-icon": {
               "const": true,

@@ -62385,7 +62385,8 @@
           "type": "STRING",
           "validation": {
             "maxLength": 2000
-          }
+          },
+          "widget": "formula.boolean"
         },
         {
           "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
@@ -80713,7 +80714,8 @@
               "condition": {
                 "description": "A BOOLEAN formula over the collection's new values (the last values of a delete): the flow starts only when it is true.",
                 "minLength": 1,
-                "type": "string"
+                "type": "string",
+                "x-kn-widget": "formula.boolean"
               },
               "fields": {
                 "description": "Fields of the collection: an update starts the flow only when it changed one of them. Needs UPDATED among changeTypes.",
@@ -81468,7 +81470,9 @@
               },
               "fields": {
                 "description": "The transition's `inputs`: field values written in the same write, under the actor's field security.",
-                "type": "object"
+                "type": "object",
+                "x-kn-collection-from": "collection",
+                "x-kn-widget": "field-map"
               },
               "id": {
                 "description": "The record's id. An id the actor cannot see is `Record.NotFound`.",
@@ -81649,7 +81653,12 @@
                 "description": "The sparse fieldset: the attributes and references each record carries.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -81675,10 +81684,16 @@
                 "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API.",
                 "items": {
                   "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$",
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
-                "uniqueItems": true
+                "uniqueItems": true,
+                "x-kn-widget": "sort-keys"
               }
             },
             "required": [
@@ -81786,7 +81801,12 @@
                 "description": "Numeric fields to average.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -81814,7 +81834,12 @@
                 "description": "The fields to group by (at most `query.aggregate.max-group-by`); none: one group, the whole set.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -81823,7 +81848,12 @@
                 "description": "Fields to take the maximum of.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -81832,7 +81862,12 @@
                 "description": "Fields to take the minimum of.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -81841,7 +81876,12 @@
                 "description": "Numeric fields to sum.",
                 "items": {
                   "minLength": 1,
-                  "type": "string"
+                  "type": "string",
+                  "x-kn-field": {
+                    "of": {
+                      "prop": "collection"
+                    }
+                  }
                 },
                 "type": "array",
                 "uniqueItems": true
@@ -83290,7 +83330,12 @@
               },
               "field": {
                 "description": "The field to return.",
-                "type": "string"
+                "type": "string",
+                "x-kn-field": {
+                  "of": {
+                    "prop": "table"
+                  }
+                }
               },
               "keys": {
                 "description": "The key field values by name; each value may be a `.$` path. A null value matches nothing.",
@@ -99585,7 +99630,7 @@
           "category": "formula",
           "default": 2,
           "description": "The most relationships one path of a formula follows (`account.owner.region` is 2); more is `RELATED_LIMIT` at save. Lowering it breaks no stored formula (kn-dev spec p8/40 R44).",
-          "exposure": "admin",
+          "exposure": "client",
           "key": "formulas.related.max-depth",
           "label": "Relationships per formula path",
           "schema": {

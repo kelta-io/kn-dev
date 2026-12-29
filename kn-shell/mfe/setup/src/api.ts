@@ -95,5 +95,6 @@ export const FORMULA_SURFACES = {
   fields: 'applicable-when',
   lifecycles: 'lifecycle-guard',
   'seal-rules': 'seal-rule',
+  'ui-record-actions': 'display-rule',
   'validation-rules': 'validation-rule',
 } as const satisfies Readonly<Record<string, FormulaUsedBy>>;

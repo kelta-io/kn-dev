@@ -266,6 +266,33 @@ describe('JsonSchemaForm', () => {
     expect(onValue).toHaveBeenLastCalledWith({});
   });
 
+  it('x-kn-record-from lets a field-map entry read a field of the record', async () => {
+    const user = userEvent.setup();
+    const onValue = vi.fn();
+    const schema: FormSchema = {
+      type: 'object',
+      properties: {
+        set: { type: 'object', title: 'Set', 'x-kn-widget': 'field-map', 'x-kn-record-from': 'collection' },
+      },
+    };
+    const initial = { set: { title: { $record: 'notes' }, done: true } };
+    renderBlock(
+      <Harness
+        schema={schema}
+        collection="tasks"
+        attributes={{ collection: 'tasks' }}
+        initial={initial}
+        onValue={onValue}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: /^Title from the record, Notes/ }));
+    await user.click(await screen.findByTestId('field-binder-row-details'));
+    expect(onValue).toHaveBeenLastCalledWith({ set: { title: { $record: 'details' }, done: true } });
+    await user.click(screen.getByRole('button', { name: /^Done from the record, Choose a field/ }));
+    await user.click(await screen.findByTestId('field-binder-row-done'));
+    expect(onValue).toHaveBeenLastCalledWith({ set: { title: { $record: 'details' }, done: { $record: 'done' } } });
+  });
+
   it('x-kn-collection-from lists the fields of the collection its sibling names', async () => {
     const schema: FormSchema = {
       type: 'object',

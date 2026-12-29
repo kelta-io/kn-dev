@@ -51,6 +51,11 @@ export interface FormSchema {
   readonly 'x-kn-ref'?: { readonly type: string; readonly by?: string; readonly within?: unknown };
   /** A `field-names` or `field-map` widget lists the fields of the collection this sibling member names. */
   readonly 'x-kn-collection-from'?: string;
+  /**
+   * A `field-map` whose entries also take `{"$record": <field>}`, a field of the collection this
+   * attribute of the config item names (kn-dev spec p8/40 R31).
+   */
+  readonly 'x-kn-record-from'?: string;
   /** A `template-variables` widget lists the variables of the template this sibling member names. */
   readonly 'x-kn-template-from'?: string;
   /** The member holds an icon name: `kn.icon-picker` edits it (kn-dev spec p8/14 R13). */
@@ -462,11 +467,16 @@ function FieldNamesControl({
   );
 }
 
+/** The field a `{"$record": <field>}` token reads, or undefined when the value is not one. */
+const tokenField = (value: unknown): string | undefined =>
+  isRecord(value) && Object.keys(value).length === 1 && typeof value.$record === 'string' ? value.$record : undefined;
+
 /** One `field-map` entry: its field's control, and remove. Emptying the value keeps the key, as `null`. */
 function FieldMapEntry({
   id,
   label,
   schema,
+  record,
   value,
   onChange,
   onRemove,
@@ -475,6 +485,8 @@ function FieldMapEntry({
   readonly id: string;
   readonly label: string;
   readonly schema: FormSchema;
+  /** The collection whose field the entry may read instead of holding a value. */
+  readonly record: string | undefined;
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
   readonly onRemove: () => void;
@@ -482,6 +494,31 @@ function FieldMapEntry({
 }): ReactNode {
   const t = useT();
   const [unparsed, setUnparsed] = useState(false);
+  const token = record === undefined ? undefined : tokenField(value);
+  const reads =
+    record === undefined ? null : (
+      <FieldBinder
+        id={token === undefined ? undefined : id}
+        label={t('blocks.schemaForm.recordField', { label })}
+        collection={record}
+        value={token}
+        disabled={disabled}
+        onChange={(name) => onChange(typeof name === 'string' ? { $record: name } : null)}
+      />
+    );
+  if (token !== undefined) {
+    return (
+      <div className="flex items-end gap-2">
+        <div className="grid min-w-0 flex-1 gap-1">
+          <span className="font-medium text-sm">{label}</span>
+          {reads}
+        </div>
+        <Button variant="secondary" size="sm" disabled={disabled} onClick={onRemove}>
+          {t('blocks.schemaForm.remove', { label })}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="flex items-end gap-2">
       <Field
@@ -502,6 +539,7 @@ function FieldMapEntry({
           />
         )}
       </Field>
+      {reads}
       <Button variant="secondary" size="sm" disabled={disabled} onClick={onRemove}>
         {t('blocks.schemaForm.remove', { label })}
       </Button>
@@ -513,6 +551,7 @@ function FieldMapEntry({
 function FieldMapControl({
   label,
   collection,
+  record,
   fields,
   value,
   onChange,
@@ -521,6 +560,7 @@ function FieldMapControl({
 }: {
   readonly label: string;
   readonly collection: string;
+  readonly record: string | undefined;
   readonly fields: readonly CollectionSchemaField[];
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
@@ -542,6 +582,7 @@ function FieldMapControl({
             key={name}
             id={`${aria.id}-${name}`}
             label={entryLabel}
+            record={record}
             schema={field === undefined ? {} : entrySchema(field, rendererOf(field), storageTypeOf(field))}
             value={entry}
             disabled={disabled}
@@ -586,6 +627,7 @@ function CollectionFieldsField({
   value,
   onChange,
   collection,
+  record,
   disabled,
 }: {
   readonly widget: FieldsWidget;
@@ -597,6 +639,7 @@ function CollectionFieldsField({
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
   readonly collection: string | undefined;
+  readonly record: string | undefined;
   readonly disabled: boolean;
 }): ReactNode {
   const t = useT();
@@ -631,6 +674,7 @@ function CollectionFieldsField({
           <FieldMapControl
             label={label}
             collection={collection ?? ''}
+            record={record}
             fields={fields}
             value={value}
             onChange={onChange}
@@ -1138,6 +1182,7 @@ function ValueField({
         value={value}
         onChange={onChange}
         collection={context.collection}
+        record={recordFrom(schema, context)}
         disabled={disabled}
       />
     );
@@ -1184,6 +1229,14 @@ function ValueField({
   return context.renderField === undefined
     ? control
     : context.renderField({ name, pointer, schema, label, required, value, onChange, control });
+}
+
+/** The collection `x-kn-record-from` names: an attribute's name, or the id of its relationship. */
+function recordFrom(schema: FormSchema, context: Context): string | undefined {
+  const from = schema['x-kn-record-from'];
+  const held = typeof from === 'string' ? context.attributes?.[from] : undefined;
+  const named = isRecord(held) ? held.id : held;
+  return typeof named === 'string' && named !== '' ? named : undefined;
 }
 
 /** A property's context: the collection and template its `x-kn-*-from` siblings name. */

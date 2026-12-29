@@ -34,7 +34,12 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "The fields to group by (at most `query.aggregate.max-group-by`); none: one group, the whole set."
@@ -43,7 +48,12 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "Numeric fields to sum."
@@ -52,7 +62,12 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "Numeric fields to average."
@@ -61,7 +76,12 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "Fields to take the minimum of."
@@ -70,7 +90,12 @@
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "Fields to take the maximum of."

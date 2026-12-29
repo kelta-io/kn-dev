@@ -26,6 +26,9 @@ describe('schemaFieldsOf', () => {
       expect.arrayContaining(['condition', 'fieldUpdates', 'steps', 'submitterField']),
     );
     expect(named('seal-rules')).toContain('condition');
+    const actions = schemaFieldsOf('ui-record-actions', typeSchema('ui-record-actions'));
+    expect(actions.config?.collection).toEqual({ name: 'collection', byId: false });
+    expect(actions.visibleWhen?.surface).toBe('display-rule');
     // A type whose formulas no surface is known for keeps its text.
     expect(named('retention-policies')).not.toContain('condition');
     expect(schemaFieldsOf('metrics', undefined)).toEqual({});
