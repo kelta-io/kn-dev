@@ -217,6 +217,6 @@ export { UploadPickContext } from './upload-button/pick.ts';
 export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';
 export { isUserToken, type UserToken, withUser } from './userToken.ts';
 export { webFiles } from './web/files.ts';
-export { focusControl } from './web/focus.ts';
+export { focusControl, focusNode } from './web/focus.ts';
 export { type CoreRead, clientHttp } from './web/host.ts';
 export { WizardNode as Wizard, WizardStepNode as WizardStep } from './wizard/Wizard.tsx';

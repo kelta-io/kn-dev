@@ -31,6 +31,8 @@ fn props(key: &str) -> Value {
             "minRows",
         ],
         "kn.wizard-step" => &["title", "key"],
+        "kn.record-section" => &["title", "collapsed"],
+        "kn.record-control" => &["field"],
         _ => &[],
     };
     names
@@ -282,6 +284,89 @@ pub(crate) fn open_wizard(edit: &Value) -> Page {
             "actions": {"save": {"kind": "submitForm", "nodeId": "form"}}},
             "name": "orders.new", "area": "app"}}));
     page
+}
+
+/// The form with its number in a section inside another, and an empty-handed neighbour, all
+/// collapsed: by the view, or by the user's stored `ui.layout.collapsed`. With `wizard` they are
+/// the first of two steps.
+pub(crate) fn open_sections(stored: bool, wizard: bool) -> Page {
+    let node = |id: &str, kind: &str, props: Value, children: Value| {
+        json!({"id": id, "kind": "component", "type": kind, "componentVersion": "1.0.0",
+            "props": props, "slots": {"children": children}, "events": {}})
+    };
+    let section = |id: &str, children: Value| {
+        let props = if stored {
+            json!({"title": id})
+        } else {
+            json!({"title": id, "collapsed": true})
+        };
+        node(id, "kn.record-section", props, children)
+    };
+    let mut control = node(
+        "number",
+        "kn.record-control",
+        json!({"field": "number"}),
+        json!([]),
+    );
+    control["slots"] = json!({});
+    let mut sections = json!([
+        section("outer", json!([section("inner", json!([control]))])),
+        section("other", json!([])),
+    ]);
+    if wizard {
+        let step = |id: &str, children: Value| {
+            let props = json!({"key": id, "title": id});
+            node(id, "kn.wizard-step", props, children)
+        };
+        let mut wizard = node("wiz", "kn.wizard", json!({}), json!([]));
+        wizard["slots"] = json!({"steps": [step("s1", sections), step("s2", json!([]))]});
+        wizard["events"] = json!({"submit": ["save"]});
+        sections = json!([wizard]);
+    }
+    let mut form = node("form", "kn.record-form", form_props(), json!([]));
+    form["slots"] = json!({"sections": sections});
+    let mut manifest = manifest(true);
+    if stored {
+        manifest["settings"]["ui.layout.collapsed"] =
+            json!({"orders.new/outer": true, "orders.new/inner": true, "orders.new/other": true});
+    }
+    let mut catalog = catalog();
+    catalog.as_array_mut().expect("catalog").extend([
+        entry("kn.record-section", &["children"]),
+        entry("kn.record-control", &[]),
+    ]);
+    let mut edit = edit();
+    edit.as_object_mut().expect("edit").remove("minRows");
+    let mut page = page(server(&edit), manifest.clone());
+    page.core = UiCore::new(&catalog, manifest, context());
+    page.send(json!({"kind": "open", "sizeClass": "regular",
+        "target": {"definition": {"schemaVersion": 1, "nodes": [form], "sources": {}, "state": {},
+            "actions": {"save": {"kind": "submitForm", "nodeId": "form"}}}, "name": "orders.new", "area": "app"}}));
+    page
+}
+
+/// Whether each of `open_sections`' sections is collapsed: outer, inner, other.
+pub(crate) fn collapsed(page: &Page) -> Vec<bool> {
+    fn walk(node: &Value, out: &mut Vec<bool>) {
+        if node["key"] == "kn.record-section" {
+            out.push(node["model"]["collapsed"] == true);
+        }
+        for child in node["slots"]
+            .as_object()
+            .into_iter()
+            .flat_map(|slots| slots.values())
+            .filter_map(Value::as_array)
+            .flatten()
+        {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(
+        &page.core.tree("s1").expect("the session")["root"],
+        &mut out,
+    );
+    out
 }
 
 /// The caller may not read an order's `secret`.
