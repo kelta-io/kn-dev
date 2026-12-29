@@ -12,12 +12,14 @@ import { useApi, useRecord, useRecords } from '@kn/sdk/react';
 import { Button, ErrorMessage, Field, Icon, NativeSelect, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BlockError } from '../BlockError.tsx';
+import { formulaSchema } from '../clientRules.ts';
 import { useBlocks } from '../context.tsx';
 import { BinderPopover } from '../field-binder/BinderPopover.tsx';
 import { FieldPicker } from '../field-binder/FieldPicker.tsx';
 import { type Accept, type FieldSet, resolvePath } from '../field-binder/model.ts';
 import { type FieldSample, sampleValue } from '../field-binder/sample.ts';
 import { useDefinitions } from '../field-binder/useFields.ts';
+import { useRenderers } from '../hooks.ts';
 import { isCheck } from './check-response.ts';
 import { type ExpressionHandle, ExpressionInput } from './ExpressionInput.tsx';
 import { type FormulaFunction, functionsFor, signatureOf } from './functions.ts';
@@ -39,8 +41,11 @@ export interface FormulaEditorProps {
   readonly fieldId?: string;
   readonly value: FormulaDefinition;
   readonly onChange: (value: FormulaDefinition) => void;
-  /** Collection metadata; keep this immutable between metadata revisions. */
-  readonly fieldSchema: FormulaEnvironmentFieldSchema;
+  /**
+   * Collection metadata; keep this immutable between metadata revisions. Absent: the served
+   * definition's, for a caller that names a saved collection.
+   */
+  readonly fieldSchema?: FormulaEnvironmentFieldSchema | undefined;
   /** Explicit caller samples only. The editor never fetches a record. */
   readonly sampleValues?: Readonly<Record<string, JsonValue>>;
   /** Computed names from collection metadata; their dependency previews belong to Core. */
@@ -78,9 +83,9 @@ function Editor({
   fieldId,
   value,
   onChange,
-  fieldSchema,
+  fieldSchema: givenSchema,
   sampleValues = EMPTY_VALUES,
-  computedFields = NO_COMPUTED,
+  computedFields: givenComputed,
   returnTypeFixed = false,
   returnTypeInferred = false,
   usedBy = 'formula-field',
@@ -94,6 +99,7 @@ function Editor({
   const t = useT();
   const id = useId();
   const { settings } = useBlocks();
+  const { storageTypeOf } = useRenderers({ enabled: givenSchema === undefined });
   const expression = useRef<ExpressionHandle>(null);
   const generation = useRef(0);
   const running = useRef<AbortController | null>(null);
@@ -119,7 +125,7 @@ function Editor({
   const draft = useMemo<FieldSet>(
     () => ({
       collection: DRAFT,
-      fields: Object.entries(fieldSchema).map(
+      fields: Object.entries(givenSchema ?? {}).map(
         ([name, { type }]): CollectionSchemaField => ({
           name,
           displayName: null,
@@ -133,9 +139,23 @@ function Editor({
         }),
       ),
     }),
-    [fieldSchema],
+    [givenSchema],
   );
-  const definitions = useDefinitions(used ? [root, ...entered] : [], draft);
+  const definitions = useDefinitions(used || givenSchema === undefined ? [root, ...entered] : [], draft);
+  const served = definitions.get(root)?.fields;
+  const fieldSchema = useMemo<FormulaEnvironmentFieldSchema>(
+    // The contract's schema does not name MONEY yet; the engine takes it (kn-dev spec p10/03 R16).
+    () => givenSchema ?? (formulaSchema(served ?? [], storageTypeOf) as FormulaEnvironmentFieldSchema),
+    [givenSchema, served, storageTypeOf],
+  );
+  const computedFields = useMemo(
+    () =>
+      givenComputed ??
+      (givenSchema === undefined
+        ? (served ?? []).filter((field) => field.computed === true).map((field) => field.name)
+        : NO_COMPUTED),
+    [givenComputed, givenSchema, served],
+  );
   const hops = relatedHops(usedBy, settings[RELATED_DEPTH_SETTING]);
   const accept = useMemo<Accept>(() => ({ hops, linkPaths: true }), [hops]);
   const functions = useMemo(() => functionsFor(usedBy), [usedBy]);

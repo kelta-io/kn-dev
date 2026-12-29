@@ -16,6 +16,7 @@ import {
 } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { useBlocks } from './context.tsx';
+import { FieldBinder } from './field-binder/LazyFieldBinder.tsx';
 import type { FieldSample } from './field-binder/sample.ts';
 import type { ScopeLevel } from './field-binder/scope.ts';
 import { fieldLabel, type Renderer } from './fields.ts';
@@ -109,10 +110,11 @@ export interface FormulaContext {
   readonly collection?: string | undefined;
   /** The surface the formulas are for (kn-dev spec p8/40 R53). */
   readonly usedBy?: FormulaUsedBy | undefined;
-  readonly fieldSchema: FormulaEnvironmentFieldSchema;
+  /** Absent: the served definition of `collection`. */
+  readonly fieldSchema?: FormulaEnvironmentFieldSchema | undefined;
 }
 
-const NO_FIELDS: FormulaContext = { fieldSchema: {} };
+const NO_FIELDS: FormulaContext = {};
 
 interface Context
   extends Pick<
@@ -505,6 +507,7 @@ function FieldMapEntry({
 /** `field-map`: an object keyed by field names; add a field the map lacks, edit or remove an entry. */
 function FieldMapControl({
   label,
+  collection,
   fields,
   value,
   onChange,
@@ -512,6 +515,7 @@ function FieldMapControl({
   disabled,
 }: {
   readonly label: string;
+  readonly collection: string;
   readonly fields: readonly CollectionSchemaField[];
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
@@ -545,24 +549,19 @@ function FieldMapControl({
         );
       })}
       {absent.length === 0 ? null : (
-        <NativeSelect
-          aria-label={t('blocks.schemaForm.addField', { label })}
-          value=""
+        <FieldBinder
+          label={t('blocks.schemaForm.addField', { label })}
+          collection={collection}
+          fields={absent}
+          value={undefined}
           disabled={disabled}
-          onChange={(event) => {
-            const field = absent.find((candidate) => candidate.name === event.target.value);
+          onChange={(name) => {
+            const field = absent.find((candidate) => candidate.name === name);
             if (field !== undefined) {
               set({ ...entries, [field.name]: rendererOf(field) === 'checkbox' ? false : null });
             }
           }}
-        >
-          <option value="">{t('blocks.schemaForm.chooseField')}</option>
-          {absent.map((field) => (
-            <option key={field.name} value={field.name}>
-              {fieldLabel(field)}
-            </option>
-          ))}
-        </NativeSelect>
+        />
       )}
     </fieldset>
   );
@@ -626,6 +625,7 @@ function CollectionFieldsField({
         ) : (
           <FieldMapControl
             label={label}
+            collection={collection ?? ''}
             fields={fields}
             value={value}
             onChange={onChange}

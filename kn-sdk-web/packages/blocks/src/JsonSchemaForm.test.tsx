@@ -228,24 +228,38 @@ describe('JsonSchemaForm', () => {
       properties: { attributes: { type: 'object', title: 'Attributes', 'x-kn-widget': 'field-map' } },
     };
     renderBlock(<Harness schema={schema} collection="tasks" onValue={onValue} />);
-    const add = await screen.findByRole('combobox', { name: 'Add a field to Attributes' });
-    const offered = within(add)
-      .getAllByRole('option')
-      .map((option) => option.getAttribute('value'))
-      .filter((name) => name !== '');
-    expect(offered).toEqual(['title', 'notes', 'estimate', 'budget', 'done', 'dueOn', 'remindAt', 'details', 'owner']);
-    await user.selectOptions(add, 'title');
+    const open = async () =>
+      user.click(await screen.findByRole('button', { name: /^Add a field to Attributes, Choose a field/ }));
+    const add = async (name: string) => {
+      await open();
+      await user.click(await screen.findByTestId(`field-binder-row-${name}`));
+    };
+    const offered = () =>
+      screen.getAllByRole('treeitem').map((row) => row.dataset.testid?.replace('field-binder-row-', ''));
+    await open();
+    await screen.findByTestId('field-binder-row-title');
+    expect(offered()).toEqual([
+      'title',
+      'notes',
+      'estimate',
+      'budget',
+      'done',
+      'dueOn',
+      'remindAt',
+      'details',
+      'owner',
+    ]);
+    await user.click(screen.getByTestId('field-binder-row-title'));
     await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'x');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Add a field to Attributes' }), 'done');
+    await add('done');
     await user.click(await screen.findByRole('checkbox', { name: 'Done' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Add a field to Attributes' }), 'estimate');
+    await add('estimate');
     await user.type(await screen.findByRole('spinbutton', { name: 'Estimate (hours)' }), '3');
     expect(onValue).toHaveBeenLastCalledWith({ attributes: { title: 'x', done: true, estimate: 3 } });
-    expect(
-      within(screen.getByRole('combobox', { name: 'Add a field to Attributes' }))
-        .getAllByRole('option')
-        .map((option) => option.getAttribute('value')),
-    ).not.toContain('title');
+    await open();
+    await screen.findByTestId('field-binder-row-notes');
+    expect(offered()).not.toContain('title');
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Remove Title' }));
     await user.click(screen.getByRole('button', { name: 'Remove Done' }));
     await user.click(screen.getByRole('button', { name: 'Remove Estimate (hours)' }));
@@ -268,9 +282,9 @@ describe('JsonSchemaForm', () => {
     const { server } = renderBlock(
       <Harness schema={schema} collection="tasks" initial={{ collection: 'people' }} onValue={() => {}} />,
     );
-    const add = await screen.findByRole('combobox', { name: 'Add a field to Attributes' });
-    expect(within(add).getByRole('option', { name: 'Name' })).toBeInTheDocument();
-    expect(within(add).queryByRole('option', { name: 'Title' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /^Add a field to Attributes, Choose a field/ }));
+    expect(await screen.findByTestId('field-binder-row-name')).toBeInTheDocument();
+    expect(screen.queryByTestId('field-binder-row-title')).not.toBeInTheDocument();
     expect(server.requests.map((request) => request.path)).not.toContain('/api/collection-definitions/tasks');
   });
 

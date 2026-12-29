@@ -8,7 +8,7 @@ import { type ReactNode, useState } from 'react';
 import { DOCUMENT_ASSETS } from '../../api.ts';
 import { detailOf } from '../flows/model.ts';
 import { ConditionEditor, InlinesEditor, NumberInput, ProblemsAt, useEditor } from './editors.tsx';
-import { type PathOption, PathSelect, useCollectionPaths } from './fields.tsx';
+import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { CheckField, Labeled } from './labels.tsx';
 import { DEFAULT_MARGIN, FONTS, isObject, type Json, type JsonObject, PAGE_SIZES, type Path } from './model.ts';
 
@@ -109,10 +109,11 @@ function Rows({
 /** The page setup: size, orientation, margins, the base font, its size and colour, first page. */
 export function PageSetup({
   item,
-  fields,
+  collection,
 }: {
   readonly item: JsonObject;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
@@ -230,7 +231,12 @@ export function PageSetup({
         ))}
       </div>
       <h3 className="font-semibold text-sm">{t('setup.documents.fileName')}</h3>
-      <InlinesEditor label={t('setup.documents.fileName')} path={['fileName']} value={item.fileName} fields={fields} />
+      <InlinesEditor
+        label={t('setup.documents.fileName')}
+        path={['fileName']}
+        value={item.fileName}
+        collection={collection}
+      />
       <ProblemsAt path={['page']} />
       <ProblemsAt path={['style']} />
     </div>
@@ -340,19 +346,19 @@ function TableInspector({
   path,
   many,
   childOf,
-  fields,
+  collection,
 }: {
   readonly block: JsonObject;
   readonly path: Path;
   readonly many: readonly PathOption[];
   readonly childOf: (path: string) => string | undefined;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
   const source = typeof block.source === 'string' ? block.source : '';
-  const child = useCollectionPaths(childOf(source) ?? '');
-  const rowFields = child.values;
+  const child = childOf(source) ?? '';
   return (
     <div className="flex flex-col gap-3" data-testid="document-editor-table">
       <PathSelect
@@ -374,13 +380,13 @@ function TableInspector({
               label={t('setup.documents.header')}
               path={[...at, 'header']}
               value={column.header}
-              fields={fields}
+              collection={collection}
             />
             <InlinesEditor
               label={t('setup.documents.cell')}
               path={[...at, 'cell']}
               value={column.cell}
-              fields={rowFields}
+              collection={child}
             />
             <div className="flex flex-wrap gap-2">
               <NumberInput
@@ -404,10 +410,10 @@ function TableInspector({
         blank={() => ({ path: '', direction: 'asc' })}
         row={(entry, at) => (
           <div className="flex flex-wrap gap-2">
-            <PathSelect
+            <FieldPath
               label={t('setup.documents.field')}
               value={String(entry.path ?? '')}
-              options={rowFields}
+              collection={child}
               onChange={(next) => update([...at, 'path'], next)}
             />
             <Labeled label={t('setup.documents.direction')}>
@@ -431,10 +437,15 @@ function TableInspector({
           }
         />
         {block.where === undefined ? null : (
-          <ConditionEditor path={[...path, 'where']} value={block.where} fields={rowFields} />
+          <ConditionEditor path={[...path, 'where']} value={block.where} collection={child} />
         )}
       </div>
-      <InlinesEditor label={t('setup.documents.empty')} path={[...path, 'empty']} value={block.empty} fields={fields} />
+      <InlinesEditor
+        label={t('setup.documents.empty')}
+        path={[...path, 'empty']}
+        value={block.empty}
+        collection={collection}
+      />
       <Rows
         label={t('setup.documents.footerRows')}
         path={[...path, 'footer']}
@@ -455,7 +466,7 @@ function TableInspector({
                   label={t('setup.documents.cell')}
                   path={[...cellAt, 'content']}
                   value={cell.content}
-                  fields={fields}
+                  collection={collection}
                 />
                 <div className="flex flex-wrap gap-2">
                   <NumberInput
@@ -486,14 +497,15 @@ function TableInspector({
 export function BlockInspector({
   block,
   path,
-  fields,
+  collection,
   many,
   childOf,
 }: {
   readonly block: JsonObject;
   readonly path: Path;
   /** The root collection's value paths. */
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
   readonly many: readonly PathOption[];
   readonly childOf: (path: string) => string | undefined;
 }): ReactNode {
@@ -501,7 +513,6 @@ export function BlockInspector({
   const { update } = useEditor();
   const type = String(block.type);
   const set = (member: string, value: Json | undefined) => update([...path, member], value);
-  const scope = fields;
   return (
     <div className="flex flex-col gap-3" data-testid="document-editor-inspector" data-block={type}>
       <h3 className="font-semibold text-sm">{t(`setup.documents.block.${type}`)}</h3>
@@ -523,7 +534,7 @@ export function BlockInspector({
             label={t('setup.documents.content')}
             path={[...path, 'content']}
             value={block.content}
-            fields={scope}
+            collection={collection}
           />
           <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
         </>
@@ -534,7 +545,7 @@ export function BlockInspector({
             label={t('setup.documents.content')}
             path={[...path, 'content']}
             value={block.content}
-            fields={scope}
+            collection={collection}
           />
           <AlignSelect path={[...path, 'align']} value={block.align} options={TEXT_ALIGNS} />
         </>
@@ -557,7 +568,7 @@ export function BlockInspector({
                 label={t('setup.documents.item')}
                 path={[...at, 'content']}
                 value={item.content}
-                fields={scope}
+                collection={collection}
               />
             )}
           />
@@ -589,13 +600,13 @@ export function BlockInspector({
                   label={t('setup.documents.label')}
                   path={[...at, 'label']}
                   value={row.label}
-                  fields={scope}
+                  collection={collection}
                 />
                 <InlinesEditor
                   label={t('setup.documents.value')}
                   path={[...at, 'value']}
                   value={row.value}
-                  fields={scope}
+                  collection={collection}
                 />
               </>
             )}
@@ -603,7 +614,7 @@ export function BlockInspector({
         </>
       ) : null}
       {type === 'table' ? (
-        <TableInspector block={block} path={path} many={many} childOf={childOf} fields={fields} />
+        <TableInspector block={block} path={path} many={many} childOf={childOf} collection={collection} />
       ) : null}
       {type === 'columns' ? (
         <>
@@ -668,16 +679,16 @@ export function BlockInspector({
         </>
       ) : null}
       {type === 'richText' ? (
-        <PathSelect
+        <FieldPath
           label={t('setup.documents.field')}
           value={typeof block.path === 'string' ? block.path : ''}
-          options={scope}
+          collection={collection}
           onChange={(next) => set('path', next)}
         />
       ) : null}
       {type === 'if' ? (
         <>
-          <ConditionEditor path={[...path, 'when']} value={block.when} fields={scope} />
+          <ConditionEditor path={[...path, 'when']} value={block.when} collection={collection} />
           <CheckField
             label={t('setup.documents.hasElse')}
             checked={block.else !== undefined}

@@ -24,6 +24,7 @@ import { isObject, type JsonObject } from './document.ts';
 import { JobRunList } from './JobRuns.tsx';
 import { JsonField } from './JsonField.tsx';
 import { detailOf, objectOr, type Row, STEP_LOGGING, type TriggerType, when } from './model.ts';
+import { recordCollectionOf } from './paths.ts';
 import { attributeMessage, type Problem } from './problems.ts';
 
 const PROPERTY_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array'] as const;
@@ -565,6 +566,10 @@ export function Settings({
               schema={triggerType.configSchema as FormSchema}
               value={objectOr(trigger.config)}
               idPrefix="flow-trigger-config"
+              formula={{
+                collection: recordCollectionOf(trigger, triggerType.runState) ?? undefined,
+                usedBy: 'flow-condition',
+              }}
               onChange={(config) => onChange('trigger', { ...trigger, config }, 'trigger-config')}
             />
           ) : null}

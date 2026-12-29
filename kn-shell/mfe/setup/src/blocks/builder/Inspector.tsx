@@ -2,10 +2,10 @@
 // `JsonSchemaForm`, a binding toggle on `x-kn-bindable` props, `visible`, the descriptor's events
 // and the keyboard's moves. A `$message` prop's text is edited in place (spec p2/41 → Copy): the
 // field changes the copy, never the binding, and the builder's save writes it.
-import { type FormField, type FormSchema, JsonSchemaForm } from '@kn/blocks';
+import { type FormField, type FormSchema, FormulaEditor, JsonSchemaForm } from '@kn/blocks';
 import type { ViewDefinition } from '@kn/sdk';
 import { Button, Field, Input, NativeSelect, useT } from '@kn/ui';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { ActionEditor } from './Actions.tsx';
 import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx';
 import { useBuilder, useBuilderStore } from './context.tsx';
@@ -22,6 +22,7 @@ import {
   siblingPlace,
   updateNode,
 } from './model.ts';
+import { RECORD_FORM, recordAround } from './recordPage.ts';
 import type { BuilderStore, Diagnostic } from './store.ts';
 
 function Moves({ id }: { readonly id: string }): ReactNode {
@@ -147,6 +148,79 @@ function Visible({ node }: { readonly node: BuilderNode }): ReactNode {
   );
 }
 
+/**
+ * `visibleWhen` (kn-dev spec p8/40 R30, R32): a formula over the record of the block around the node,
+ * with paths through its references on a record page and its own fields only on a form (R41).
+ */
+function VisibleWhen({ node }: { readonly node: ComponentNode }): ReactNode {
+  const t = useT();
+  const store = useBuilderStore();
+  const around = recordAround(
+    useBuilder((state) => state.history.present),
+    node.id,
+  );
+  const problem = useBuilder((state) =>
+    state.diagnostics.find((item) => {
+      const target = pointerTarget(state.history.present, item.pointer);
+      return target.node === node.id && target.field === '/visibleWhen';
+    }),
+  );
+  const sample = useBuilder((state) => state.previewRecord);
+  const [adding, setAdding] = useState(false);
+  const stored = node.visibleWhen;
+  const outside = around === null || around.own;
+  if (outside && stored === undefined) return null;
+  const set = (expression: string) =>
+    store.edit((definition) =>
+      updateNode(definition, node.id, (old) => {
+        const { visibleWhen: _old, ...rest } = old as ComponentNode;
+        return expression === '' ? rest : { ...rest, visibleWhen: expression };
+      }),
+    );
+  return (
+    <section
+      className="grid gap-1"
+      aria-label={t('core.builder.visibleWhen')}
+      data-testid={`builder-visible-when-${node.id}`}
+    >
+      <h3 className="text-sm font-medium">{t('core.builder.visibleWhen')}</h3>
+      <p className="text-xs text-muted-foreground">{t('core.builder.visibleWhenHint')}</p>
+      {outside ? <code className="text-sm">{stored}</code> : null}
+      {!outside && (adding || stored !== undefined) ? (
+        <FormulaEditor
+          collection={around.collection}
+          usedBy={around.block === RECORD_FORM ? 'form-visible-when' : 'visible-when'}
+          value={{ expression: stored ?? '', returnType: 'BOOLEAN' }}
+          returnTypeFixed
+          sample={sample ?? undefined}
+          onChange={(next) => set(next.expression)}
+        />
+      ) : null}
+      {problem === undefined ? null : (
+        <p role="alert" className="text-sm text-danger">
+          {problem.message}
+        </p>
+      )}
+      {adding || stored !== undefined ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setAdding(false);
+            set('');
+          }}
+        >
+          {t('core.builder.visibleWhenRemove')}
+        </Button>
+      ) : (
+        <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+          {t('core.builder.visibleWhenAdd')}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function Events({ node, store }: { readonly node: ComponentNode; readonly store: BuilderStore }): ReactNode {
   const t = useT();
   const events = descriptorOf(store, node.type)?.events ?? [];
@@ -244,12 +318,17 @@ function ComponentProps({ node }: { readonly node: ComponentNode }): ReactNode {
   const store = useBuilderStore();
   const diagnostics = useBuilder((state) => state.diagnostics);
   const schema = useBuilder((state) => state.catalog.find((entry) => entry.key === node.type)?.propsSchema);
+  const sources = useBuilder((state) => state.history.present.sources);
+  const sample = useBuilder((state) => state.previewRecord);
   if (schema === undefined) {
     return null;
   }
   return (
     <>
       <JsonSchemaForm
+        record={recordAround(store.definition, node.id)?.collection}
+        sources={sources as Readonly<Record<string, unknown>>}
+        sample={sample ?? undefined}
         reorderableArrays
         schema={schema as FormSchema}
         idPrefix={`builder-prop-${node.id}`}
@@ -327,6 +406,7 @@ export function Inspector(): ReactNode {
           </header>
           {node.kind === 'component' ? <ComponentProps node={node} /> : <TextValue node={node} />}
           <Visible node={node} />
+          {node.kind === 'component' ? <VisibleWhen key={`when-${node.id}`} node={node} /> : null}
           <Moves id={node.id} />
         </>
       )}

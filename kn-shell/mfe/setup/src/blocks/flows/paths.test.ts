@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Tool } from './parameters.ts';
-import { matching, suggestions } from './paths.ts';
+import { matching, recordCollectionOf, suggestions } from './paths.ts';
 
 const invoke: Tool = {
   key: 'flow.invoke',
@@ -13,6 +13,29 @@ const invoke: Tool = {
 };
 
 describe('paths', () => {
+  it('record attributes', () => {
+    // Spec p8/40 E13, R34: a record trigger's state holds the fields under `attributes`.
+    const runState = { type: 'object', properties: { record: { type: 'object' } } };
+    const trigger = { type: 'record', config: { collection: 'orders' } };
+    expect(recordCollectionOf(trigger, runState)).toBe('orders');
+    expect(recordCollectionOf({ type: 'record', config: {} }, runState)).toBeNull();
+    expect(recordCollectionOf(trigger, { type: 'object', properties: {} })).toBeNull();
+    const all = suggestions({
+      definition: { startAt: 'Use', states: { Use: { type: 'pass', end: true } } },
+      path: [],
+      state: 'Use',
+      inputSchema: null,
+      runState,
+      recordFields: ['total', 'due-on'],
+      tools: [],
+      flows: [],
+    });
+    expect(all).toEqual(
+      expect.arrayContaining(['$.record', '$.record.id', '$.record.attributes.total', "$.record.attributes['due-on']"]),
+    );
+    expect(all).not.toContain('$.record.total');
+  });
+
   it('suggestions come from the input, record, trigger, run and earlier results', () => {
     const definition = {
       startAt: 'Sum',
@@ -38,13 +61,15 @@ describe('paths', () => {
       expect.arrayContaining([
         '$.input',
         '$.input.n',
-        '$.record.name',
+        '$.record.id',
+        '$.record.attributes.name',
         '$.trigger.type',
         '$.run.id',
         '$.sum',
         '$.sum.total',
       ]),
     );
+    expect(all).not.toContain('$.record.name');
     expect(all).not.toContain('$.item');
     const own = suggestions({
       definition,

@@ -168,7 +168,6 @@ it('edits a prospective wizard formula without creating hidden metadata or check
   await user.type(within(dialog).getByLabelText('Display name'), 'Total');
   await user.selectOptions(within(dialog).getByLabelText('Type'), 'DERIVED');
   expect(within(dialog).getByRole('checkbox', { name: 'Required' })).toBeDisabled();
-  expect(within(dialog).getByRole('button', { name: 'Check formula' })).toBeDisabled();
   expect(within(dialog).queryByTestId('formula-samples')).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
   expect(onSubmit).not.toHaveBeenCalled();
@@ -222,9 +221,11 @@ it('binds existing field checks to collection/field identity and exact explicit 
   expect(within(dialog).getByRole('combobox', { name: /result type/i })).toBeDisabled();
   const sample = within(dialog).getByTestId('formula-samples');
   fireEvent.change(sample, { target: { value: '{"Amount":9007199254740993}' } });
-  expect(within(dialog).getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Preview' })).toBeDisabled();
   fireEvent.change(sample, { target: { value: '{"Amount":"9007199254740993"}' } });
-  await user.click(within(dialog).getByRole('button', { name: 'Check formula' }));
+  // The editor checks itself after a change (kn-dev spec p8/40 R20).
+  await user.type(within(dialog).getByRole('textbox', { name: /expression/i }), ' ');
+  await user.keyboard('{Backspace}');
   await within(dialog).findByText('Formula is valid');
   expect(checked).toHaveBeenCalledOnce();
   expect(requests.find((request) => request.path === '/api/formula-checks')?.body).toEqual({

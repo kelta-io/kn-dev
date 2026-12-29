@@ -4,13 +4,11 @@
  * stay until it closes. A calculated value exists only on its page (Q4), and the editor says so.
  */
 import { Button, Dialog, Field, Input, useLocale, useT } from '@kn/ui';
-import { type ReactNode, useId, useMemo, useState } from 'react';
-import { formulaSchema } from '../clientRules.ts';
+import { type ReactNode, useId, useState } from 'react';
 import { FormatControls } from '../field-display/FormatControls.tsx';
 import { formatKindsFor } from '../field-display/model.ts';
 import type { ValueFormat, ValueKind } from '../format/value.ts';
 import { type FormulaCheck, FormulaEditor } from '../formula/FormulaEditor.tsx';
-import { useRenderers } from '../hooks.ts';
 import { valueFormatProblem } from '../view-runtime/values.ts';
 import { type FieldEntry, isFormulaEntry, pathOfEntry, storedEntry } from './entry.ts';
 import { FieldPicker } from './FieldPicker.tsx';
@@ -55,7 +53,6 @@ export function ValueEditor({
   const id = useId();
   const locale = useLocale() ?? new Intl.NumberFormat().resolvedOptions().locale;
   const words = useSampleWords();
-  const { storageTypeOf } = useRenderers();
   const stored = typeof entry === 'object' && entry !== null ? (entry as { label?: string; format?: ValueFormat }) : {};
   const calculated = isFormulaEntry(entry);
   const [mode, setMode] = useState<Mode>(calculated ? 'formula' : first);
@@ -72,12 +69,6 @@ export function ValueEditor({
   });
   const [check, setCheck] = useState<FormulaCheck | null>(null);
   const definitions = usePathDefinitions(collection, field.path === '' ? [] : [field.path]);
-  const fields = definitions.get(collection)?.fields;
-  const schema = useMemo(() => formulaSchema(fields ?? [], storageTypeOf), [fields, storageTypeOf]);
-  const computed = useMemo(
-    () => (fields ?? []).filter((one) => one.computed === true).map((one) => one.name),
-    [fields],
-  );
   const resolved = field.path === '' ? null : resolvePath(field.path, collection, definitions);
   const segments = resolved?.state === 'known' ? resolved.segments : null;
   const last = segments?.[segments.length - 1];
@@ -243,8 +234,6 @@ export function ValueEditor({
             collection={collection}
             value={{ expression: formula.formula, returnType: formula.returnType }}
             onChange={(next) => setFormula({ ...formula, formula: next.expression, returnType: next.returnType })}
-            fieldSchema={schema as never}
-            computedFields={computed}
             sample={sampled}
             usedBy="page-value"
             returnTypeInferred

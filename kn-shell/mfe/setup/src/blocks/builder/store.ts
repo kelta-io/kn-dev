@@ -1,6 +1,7 @@
 // The view builder's state (spec p2/35), outside React so a canvas of 500 nodes (R23) repaints only
 // what a selection changes: each node subscribes to its own slice. The server is the only
 // validator (R9): every edit asks it, and only the newest answer counts.
+import type { FieldSample } from '@kn/blocks';
 import type { ViewUpgradePreview } from '@kn/blocks/view-runtime';
 import {
   type ApiClient,
@@ -150,6 +151,8 @@ export interface BuilderState {
   readonly recordCollection: string | null;
   /** Which of the two it is, with its blocks and slot; null with no collection. */
   readonly recordKind: PageKind | null;
+  /** The record the stage previews, whose values the field binder shows (kn-dev spec p8/40 R15). */
+  readonly previewRecord: FieldSample | null;
   /** That collection's schema, for its fields; null until read, or when it cannot be. */
   readonly schema: CollectionSchema | null;
   /**
@@ -237,6 +240,7 @@ export class BuilderStore {
     copy: {},
     copyErrors: {},
     recordCollection: null,
+    previewRecord: null,
     recordKind: null,
     schema: null,
     usage: null,
@@ -445,6 +449,10 @@ export class BuilderStore {
     if (selected !== this.value.selected) {
       this.set({ selected });
     }
+  }
+
+  setPreviewRecord(previewRecord: FieldSample | null): void {
+    this.set({ previewRecord });
   }
 
   setPanel(panel: Panel): void {

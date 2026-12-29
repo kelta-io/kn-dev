@@ -35,7 +35,7 @@ const EDITED = [
 
 type Translate = ReturnType<typeof useT>;
 
-function ruleSchema(t: Translate, fields: readonly string[]): FormSchema {
+function ruleSchema(t: Translate): FormSchema {
   return {
     type: 'object',
     required: ['name', 'errorConditionFormula', 'errorMessage'],
@@ -51,7 +51,12 @@ function ruleSchema(t: Translate, fields: readonly string[]): FormSchema {
         'x-kn-widget': 'formula.boolean',
       },
       errorMessage: { type: 'string', title: t('core.rule.message'), 'x-kn-order': 5 },
-      errorField: { type: 'string', title: t('core.rule.errorField'), enum: fields, 'x-kn-order': 6 },
+      errorField: {
+        type: 'string',
+        title: t('core.rule.errorField'),
+        'x-kn-order': 6,
+        'x-kn-ref': { type: 'fields', by: 'key', within: 'self' },
+      },
       evaluateOn: {
         type: 'string',
         title: t('core.rule.evaluateOn'),
@@ -125,17 +130,15 @@ export function ValidationRules({
   const deleteRule = useDeleteRecord(RULES);
   const [editor, setEditor] = useState<Editor>(CLOSED);
   const [deleting, setDeleting] = useState<JsonApiResource | null>(null);
-  const schema = useMemo(
-    () =>
-      ruleSchema(
-        t,
-        drafts.map((draft) => draft.name),
-      ),
-    [t, drafts],
-  );
+  const schema = useMemo(() => ruleSchema(t), [t]);
   const formula = useMemo(
-    () => ({ collectionId, fieldSchema: formulaSchema(drafts, types.data) }),
-    [collectionId, drafts, types.data],
+    () => ({
+      collectionId,
+      collection: collectionName,
+      usedBy: 'validation-rule' as const,
+      fieldSchema: formulaSchema(drafts, types.data),
+    }),
+    [collectionId, collectionName, drafts, types.data],
   );
 
   const refresh = async (): Promise<void> => {
@@ -279,6 +282,7 @@ export function ValidationRules({
             idPrefix="rule"
             disabled={editor.busy}
             formula={formula}
+            record={collectionName}
           />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditor((current) => ({ ...current, open: false }))}>

@@ -12,7 +12,7 @@
 // - Keyboard (C20): Ctrl/Cmd+Z, Shift+Z or Y, S, C and V.
 import { RecordList, type RecordListProps } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
-import { useApi } from '@kn/sdk/react';
+import { useApi, useCollectionDefinition } from '@kn/sdk/react';
 import { useNavigation, useWorkspace } from '@kn/shell-api';
 import { useFullPage } from '@kn/shell-api/setup';
 import {
@@ -89,7 +89,7 @@ import {
   statusOf,
 } from './model.ts';
 import { usableFrom } from './parameters.ts';
-import { suggestions as pathSuggestions } from './paths.ts';
+import { suggestions as pathSuggestions, recordCollectionOf } from './paths.ts';
 import { banners, type Problem, problemStates, problemsOf } from './problems.ts';
 import { Settings } from './Settings.tsx';
 import { TestDialog } from './TestDialog.tsx';
@@ -303,6 +303,10 @@ function Editor({
   const trigger = objectOr(draft.attributes.trigger);
   const triggerKey = typeof trigger.type === 'string' ? trigger.type : '';
   const triggerType = (triggerTypes.data ?? []).find((type) => type.key === triggerKey);
+  // A record trigger's collection, when its config names one: its fields are in the run's state.
+  const watched = recordCollectionOf(trigger, triggerType?.runState);
+  const watchedSchema = useCollectionDefinition(watched ?? '', { enabled: watched !== null });
+  const recordFields = watched === null ? null : (watchedSchema.data?.fields ?? []).map((field) => field.name);
   const usable = useMemo(
     () => (tools.data ?? []).filter((tool) => usableFrom(tool, triggerKey)),
     [tools.data, triggerKey],
@@ -549,7 +553,7 @@ function Editor({
           state: selection.name,
           inputSchema: isObject(draft.attributes.inputSchema) ? draft.attributes.inputSchema : null,
           runState: isObject(triggerType?.runState) ? triggerType.runState : null,
-          recordFields: null,
+          recordFields,
           tools: tools.data ?? [],
           flows: flows.data ?? [],
         });

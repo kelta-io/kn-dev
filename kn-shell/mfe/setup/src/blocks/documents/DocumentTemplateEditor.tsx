@@ -35,7 +35,7 @@ import { detailOf, statusOf } from '../flows/model.ts';
 import { routeOf, text } from '../pages/props.ts';
 import { Canvas, Palette } from './Canvas.tsx';
 import { EditorContext, type EditorContextValue, ProblemsAt } from './editors.tsx';
-import { useCollectionPaths } from './fields.tsx';
+import { FieldPath, useCollectionPaths } from './fields.tsx';
 import { BlockInspector, PageSetup } from './Inspector.tsx';
 import { CheckField, Labeled } from './labels.tsx';
 import {
@@ -76,12 +76,13 @@ function PlaceSource({
   member,
   item,
   update,
-  fields,
+  collection,
 }: {
   readonly member: 'locale' | 'timeZone';
   readonly item: JsonObject;
   readonly update: (path: Path, value: Json | undefined) => void;
-  readonly fields: readonly { readonly path: string; readonly label: string }[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const value = isObject(item[member]) ? (item[member] as JsonObject) : {};
@@ -114,19 +115,12 @@ function PlaceSource({
         </NativeSelect>
       </Labeled>
       {source === 'field' ? (
-        <Labeled label={t('setup.documents.field')}>
-          <NativeSelect
-            value={String(value.field ?? '')}
-            onChange={(event) => update([member, 'field'], event.target.value)}
-          >
-            <option value="">{t('setup.documents.choose')}</option>
-            {fields.map((option) => (
-              <option key={option.path} value={option.path}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect>
-        </Labeled>
+        <FieldPath
+          label={t('setup.documents.field')}
+          value={String(value.field ?? '')}
+          collection={collection}
+          onChange={(next) => update([member, 'field'], next)}
+        />
       ) : null}
       {source === 'fixed' ? (
         <Labeled label={t('setup.documents.value')}>
@@ -143,11 +137,12 @@ function PlaceSource({
 function Settings({
   item,
   update,
-  fields,
+  collection,
 }: {
   readonly item: JsonObject;
   readonly update: (path: Path, value: Json | undefined) => void;
-  readonly fields: readonly { readonly path: string; readonly label: string }[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const optional = (member: string, value: string) => update([member], value === '' ? null : value);
@@ -184,8 +179,8 @@ function Settings({
           onChange={(event) => optional('theme', event.target.value)}
         />
       </Labeled>
-      <PlaceSource member="locale" item={item} update={update} fields={fields} />
-      <PlaceSource member="timeZone" item={item} update={update} fields={fields} />
+      <PlaceSource member="locale" item={item} update={update} collection={collection} />
+      <PlaceSource member="timeZone" item={item} update={update} collection={collection} />
       {['label', 'description', 'active', 'permission', 'theme', 'locale', 'timeZone'].map((member) => (
         <ProblemsAt key={member} path={[member]} />
       ))}
@@ -393,19 +388,19 @@ function Editor({
                     <BlockInspector
                       block={block}
                       path={selected}
-                      fields={paths.values}
+                      collection={collection}
                       many={paths.many}
                       childOf={paths.childOf}
                     />
                   </>
                 ) : (
-                  <PageSetup item={draft} fields={paths.values} />
+                  <PageSetup item={draft} collection={collection} />
                 )}
               </div>
             </div>
           </TabsPanel>
           <TabsPanel value="settings">
-            <Settings item={draft} update={update} fields={paths.values} />
+            <Settings item={draft} update={update} collection={collection} />
           </TabsPanel>
           <TabsPanel value="history">
             <ConfigHistory

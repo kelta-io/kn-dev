@@ -4,8 +4,7 @@
 // line breaks), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
-import type { PathOption } from './fields.tsx';
-import { PathSelect } from './fields.tsx';
+import { FieldPath } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
   FORMAT_STYLES,
@@ -213,12 +212,13 @@ export function InlinesEditor({
   label,
   path,
   value,
-  fields,
+  collection,
 }: {
   readonly label: string;
   readonly path: Path;
   readonly value: Json | undefined;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const { update, values } = useEditor();
@@ -275,12 +275,11 @@ export function InlinesEditor({
             ) : null}
             {type === 'field' ? (
               <>
-                <PathSelect
+                <FieldPath
                   label={t('setup.documents.field')}
                   value={String(inline.path ?? '')}
-                  options={fields}
+                  collection={collection}
                   onChange={(next) => update([...at, 'path'], next)}
-                  testId="document-editor-field-path"
                 />
                 <FormatEditor path={[...at, 'format']} format={inline.format} />
                 <Marks inline={inline} path={at} />
@@ -333,11 +332,12 @@ const shown = (value: Json | undefined): string =>
 export function ConditionEditor({
   path,
   value,
-  fields,
+  collection,
 }: {
   readonly path: Path;
   readonly value: Json | undefined;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
@@ -369,10 +369,10 @@ export function ConditionEditor({
       </Labeled>
       {kind === 'compare' ? (
         <div className="flex flex-wrap gap-2">
-          <PathSelect
+          <FieldPath
             label={t('setup.documents.field')}
             value={String(condition.path ?? '')}
-            options={fields}
+            collection={collection}
             onChange={(next) => update([...path, 'path'], next)}
           />
           <Labeled label={t('setup.documents.operator')}>
@@ -416,13 +416,13 @@ export function ConditionEditor({
           )}
         </div>
       ) : kind === 'not' ? (
-        <ConditionEditor path={[...path, 'not']} value={condition.not} fields={fields} />
+        <ConditionEditor path={[...path, 'not']} value={condition.not} collection={collection} />
       ) : (
         <>
           {((condition[kind] as readonly Json[] | undefined) ?? []).map((child, index) => (
             <div key={index} className="flex gap-1">
               <div className="grow">
-                <ConditionEditor path={[...path, kind, index]} value={child} fields={fields} />
+                <ConditionEditor path={[...path, kind, index]} value={child} collection={collection} />
               </div>
               <Button
                 variant="ghost"

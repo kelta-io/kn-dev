@@ -82,7 +82,7 @@ export const formulaEditorDescriptor: ComponentDescriptor = {
         'x-kn-order': 11,
       },
     },
-    required: ['value', 'fieldSchema'],
+    required: ['value'],
     additionalProperties: false,
   },
   events: [

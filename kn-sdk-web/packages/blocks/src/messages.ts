@@ -55,7 +55,6 @@ export const blocksMessages: Messages = {
   'blocks.schemaForm.remove': 'Remove {label}',
   'blocks.schemaForm.invalidJson': 'Enter valid JSON',
   'blocks.schemaForm.addField': 'Add a field to {label}',
-  'blocks.schemaForm.chooseField': 'Add a field…',
   'blocks.schemaForm.noCollection': 'No collection to list fields from: enter the value as JSON.',
   'blocks.schemaForm.fieldsUnavailable': 'The fields of {collection} could not be read: enter the value as JSON.',
   'blocks.schemaForm.chooseTemplate': 'Choose a template…',

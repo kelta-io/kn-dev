@@ -34,6 +34,7 @@ import { AlertDialog, Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
+import { schemaEditorsOf } from '../../core/schemaFields.tsx';
 import { ConfigHistory } from './ConfigHistory.tsx';
 import { FIELD_EDITORS } from './fieldEditors.ts';
 import { ItemProvenance, useProvenanceColumn } from './provenance.tsx';
@@ -43,6 +44,8 @@ interface ConfigType {
     readonly name: string;
     readonly displayName?: string | null;
     readonly readOnly?: boolean;
+    /** The type's JSON Schema: which attributes name fields or hold formulas (kn-dev spec p8/40 R4). */
+    readonly schema?: unknown;
   };
 }
 
@@ -54,11 +57,17 @@ const shownValue = (value: unknown): string =>
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 /**
- * The record form's field options: `fieldEditors`' entries whose key has code, and on a create
+ * The record form's field options: the editors the type's own schema asks for, `fieldEditors`' entries whose key has code, and on a create
  * `startValues`' text entries as each field's starting value.
  */
-function controlsOf(editors: unknown, starts: unknown, creating: boolean): FieldControlOptions | undefined {
+function controlsOf(
+  drawn: Readonly<Record<string, FieldEditor>>,
+  editors: unknown,
+  starts: unknown,
+  creating: boolean,
+): FieldControlOptions | undefined {
   const options: Record<string, { editor?: FieldEditor; value?: string }> = {};
+  for (const [field, editor] of Object.entries(drawn)) options[field] = { editor };
   for (const [field, key] of Object.entries(object(editors) ? editors : {})) {
     const editor = typeof key === 'string' ? FIELD_EDITORS[key] : undefined;
     if (editor !== undefined) options[field] = { editor };
@@ -96,10 +105,6 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   const creating = props.mode === 'new';
   const actions = keys(props.actions);
   const readOnlyFields = keys(props.readOnlyFields);
-  const fieldControls = useMemo(
-    () => controlsOf(props.fieldEditors, props.startValues, creating),
-    [props.fieldEditors, props.startValues, creating],
-  );
   const { columnLayout, filters, defaultSort } = props;
   const list = useMemo(() => listShapeOf({ columnLayout, filters, defaultSort }), [columnLayout, filters, defaultSort]);
   const listRoute = text(props.listRoute) ?? '';
@@ -120,6 +125,12 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
         )
       ).data.data,
   });
+  const schema = type.data?.attributes.schema;
+  const drawn = useMemo(() => schemaEditorsOf(configType ?? '', schema), [configType, schema]);
+  const fieldControls = useMemo(
+    () => controlsOf(drawn, props.fieldEditors, props.startValues, creating),
+    [drawn, props.fieldEditors, props.startValues, creating],
+  );
   if (configType === undefined) {
     return <ErrorMessage title={t('core.config.noType')} testId="error-message" />;
   }

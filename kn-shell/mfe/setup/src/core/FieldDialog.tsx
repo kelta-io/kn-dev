@@ -316,6 +316,7 @@ export function FieldForm({
             fieldSchema={context.schema}
             computedFields={context.computed}
             returnTypeFixed
+            usedBy="applicable-when"
             disabled={busy}
             testId="field-dialog-condition-editor"
           />
