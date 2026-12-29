@@ -427,6 +427,9 @@ pub(crate) fn start(
         );
     }
     if !waiting {
+        if let Some(types) = &types {
+            controller.need_currencies(io, crate::fields::fields_of(&schema), types);
+        }
         controller.set_local(io, node, "ready", Value::Bool(true));
     }
 }
@@ -779,6 +782,8 @@ fn cell_change(
     let prefix = row_prefix(key);
     let mut values = values_of(controller, &grid.form, key);
     let value = if renderer == "money" {
+        // A failed read of the currencies is asked again.
+        controller.need_currencies(io, [shown], &grid.types);
         let previous = values.get(field).cloned().unwrap_or(Value::Null);
         crate::fields::money_typed(env, shown, &previous, value)
     } else {

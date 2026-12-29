@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::admission::{ServedCatalog, refusals};
 use crate::check::{DEFAULT_LIMITS, Limits, limits_of, source_refs};
 use crate::controller::drafts::Drafts;
-use crate::controller::{Controller, Env};
+use crate::controller::{Controller, Env, Held};
 use crate::daterange::view_time_zone;
 use crate::diff::diff_node;
 use crate::egress::Request;
@@ -251,12 +251,12 @@ struct Shared<'a> {
 }
 
 impl Shared<'_> {
-    /// The values a session's controller reads; `messages` is its own copy over the manifest's
-    /// (a definition target's draft messages, R37).
-    fn env_for<'b>(&'b self, messages: Option<&'b Map<String, Value>>, read_only: bool) -> Env<'b> {
+    /// The values a session's controller reads: the host's, and the session's own (`held`).
+    fn env_for<'b>(&'b self, held: &'b Held) -> Env<'b> {
         Env {
-            messages,
-            read_only,
+            messages: held.messages.as_deref(),
+            currencies: &held.currencies,
+            read_only: held.read_only,
             catalog: self.catalog,
             manifest: self.manifest,
             now: self.now,
@@ -1042,8 +1042,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.block_picked(&mut self.io, &env, &node, &step, &files);
                 }
             }
@@ -1065,8 +1065,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.block_device_answered(&mut self.io, &env, &node, &step, &value);
                 }
             }
@@ -1089,8 +1089,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.confirmed(&mut self.io, &env, run, yes, record, input);
                 }
             }
@@ -1139,8 +1139,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.block_fired(&mut self.io, &env, &node, &step);
                 }
             }
@@ -1205,8 +1205,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.block_answered(&mut self.io, &env, &node, &step, reply);
                 }
             }
@@ -1222,8 +1222,8 @@ impl UiCore {
                     cells: &self.cells,
                 };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.catalog_answered(&mut self.io, &env, &key, reply);
                 }
             }
@@ -1331,7 +1331,12 @@ impl UiCore {
             locale: &*self.locale,
             cells: &self.cells,
         };
-        let env = shared.env_for(messages.as_deref(), self.sessions[index].read_only);
+        let held = Held {
+            messages: messages.clone(),
+            read_only: self.sessions[index].read_only,
+            ..Held::default()
+        };
+        let env = shared.env_for(&held);
         let session = &mut self.sessions[index];
         session.phase = Phase::Open;
         session.admitted = content_hash.map(|content_hash| Admitted {
@@ -1594,8 +1599,8 @@ impl UiCore {
             };
             for session in &mut self.sessions {
                 if let Some(controller) = session.controller.as_mut() {
-                    let messages = controller.messages.clone();
-                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    let held = controller.held();
+                    let env = shared.env_for(&held);
                     controller.collection_changed(&mut self.io, &env, collection, record);
                 }
             }
@@ -1700,8 +1705,8 @@ impl UiCore {
             return;
         };
         controller.query = query.clone();
-        let messages = controller.messages.clone();
-        let env = shared.env_for(messages.as_deref(), controller.read_only());
+        let held = controller.held();
+        let env = shared.env_for(&held);
         controller.address_changed(&mut self.io, &env);
         for (node, props) in controller.list_nodes() {
             crate::models::record_list_views::route_changed(
@@ -1750,8 +1755,8 @@ impl UiCore {
         let Some(controller) = session.controller.as_mut() else {
             return;
         };
-        let messages = controller.messages.clone();
-        let env = shared.env_for(messages.as_deref(), controller.read_only());
+        let held = controller.held();
+        let env = shared.env_for(&held);
         let id = str_of(input, "node").unwrap_or_default();
         let name = str_of(input, "name").unwrap_or_default();
         let payload = input.get("payload").cloned().unwrap_or_else(empty_object);
@@ -1985,8 +1990,8 @@ impl UiCore {
                 match job {
                     Job::Reconcile { controller } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                            let messages = controller.messages.clone();
-                            let env = shared.env_for(messages.as_deref(), controller.read_only());
+                            let held = controller.held();
+                            let env = shared.env_for(&held);
                             controller.reconcile(io, &env);
                         }
                     }
@@ -1996,8 +2001,8 @@ impl UiCore {
                         outcome,
                     } => {
                         if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                            let messages = controller.messages.clone();
-                            let env = shared.env_for(messages.as_deref(), controller.read_only());
+                            let held = controller.held();
+                            let env = shared.env_for(&held);
                             controller.resume(io, &env, run, outcome);
                         }
                     }
@@ -2022,8 +2027,8 @@ impl UiCore {
                 let Some(controller) = session.controller.as_mut() else {
                     continue;
                 };
-                let messages = controller.messages.clone();
-                let env = shared.env_for(messages.as_deref(), controller.read_only());
+                let held = controller.held();
+                let env = shared.env_for(&held);
                 let projection = project_holds(controller, &env, shared.renderer(), session.setup);
                 let stale: Vec<String> = session
                     .holds
@@ -2105,7 +2110,8 @@ fn tree_of(session: &Session, shared: &Shared<'_>) -> Value {
             root
         }
         (_, Some(controller)) if session.shown => {
-            let env = shared.env_for(controller.messages.as_deref(), controller.read_only());
+            let held = controller.held();
+            let env = shared.env_for(&held);
             let projection = project(controller, &env, shared.renderer(), session.setup);
             let errors = controller
                 .failed_controls()

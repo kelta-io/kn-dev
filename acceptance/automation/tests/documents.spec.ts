@@ -94,7 +94,7 @@ import {
 } from '../support/flows';
 import { removeTenantSetting, writeTenantSetting } from '../support/retention';
 import { forSlice } from '../support/slices';
-import { wire } from '../../support/wire';
+import { storedId, wire } from '../../support/wire';
 
 const MEMBER_PROFILE = 'Standard User';
 const MARKUP = '#pagebreak() #panic("x") *b* _i_ $x$ @ref <b>t</b> #import "@preview/cetz:0.3.0": *';
@@ -185,8 +185,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       {
         number: `INV-${Date.now().toString(36)}`,
         customerName: 'Ada Lovelace',
-        amount: 1234.5,
-        amount_currency_code: 'EUR',
+        amount: { amount: '1234.50', currency: 'EUR' },
         issued: '2026-03-04',
         dueAt: '2026-03-04T23:30:00Z',
         secret: 'not for members',
@@ -267,7 +266,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
     invoices = await scratchCollection(request, admin, [
       { name: 'number', type: 'STRING' },
       { name: 'customerName', type: 'STRING' },
-      { name: 'amount', type: 'CURRENCY' },
+      { name: 'amount', type: 'MONEY', money: { currency: { mode: 'variable' } } },
       { name: 'issued', type: 'DATE' },
       { name: 'dueAt', type: 'DATETIME' },
       { name: 'secret', type: 'STRING' },
@@ -454,6 +453,21 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(errorsOf(unfiltered).some((error) => error.source?.parameter === 'filter[record]'), show(unfiltered)).toBe(true);
     });
 
+    test('ids are wire ids, and a bare UUID is refused', async ({ request }) => {
+      const record = await invoice(request);
+      const bare = storedId(record.id.slice(0, 3), record.id);
+      const input = { template: keyOf(base), collection: inv().name, record: record.id };
+      const document = await generated(request, admin, input);
+      expect(document.id).toMatch(/^gdo_[0-9A-Za-z]{22}$/);
+      expect(document.attributes.record).toBe(record.id);
+      const at = '/data/attributes/record';
+      expectError(await generate(request, admin, { ...input, record: bare }), 400, 'INVALID_ID', at);
+      expectError(await generate(request, admin, { ...input, record: account.id }), 400, 'INVALID_ID', at);
+      const listed = await call(request, admin, 'GET', `${DOCUMENTS}?filter[collection]=${inv().name}&filter[record]=${bare}`);
+      expectError(listed, 400, 'INVALID_QUERY');
+      expectError(await call(request, admin, 'GET', `${DOCUMENTS}/${storedId('gdo', document.id)}`), 404, 'NOT_FOUND');
+    });
+
     test('an idempotency key repeats the same document, and another use of it is 409', async ({ request }) => {
       const record = await invoice(request);
       const other = await invoice(request);
@@ -475,7 +489,8 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
         const record = await postRecord(request, admin, closed, { title: 'members cannot read me' });
         const input = { template: keyOf(closedTemplate), collection: closed.name, record: record.id };
         expectError(await generate(request, asMember, input), 404, 'NOT_FOUND');
-        expectError(await generate(request, admin, { ...input, record: wire('rec', '01900000-0000-7000-8000-000000000000') }), 404, 'NOT_FOUND');
+        const missing = wire(record.id.slice(0, 3), '01900000-0000-7000-8000-000000000000');
+        expectError(await generate(request, admin, { ...input, record: missing }), 404, 'NOT_FOUND');
         expect((await generate(request, anonymous, input)).status).toBe(401);
       });
     });

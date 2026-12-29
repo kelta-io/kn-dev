@@ -214,6 +214,7 @@ local run used its own (spec §9).
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35, @p8-38 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
+| `tests/money-form.spec.ts` | `core.metadata.money-type` | @p10-03 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |

@@ -632,7 +632,11 @@ impl Export {
             if !decision.reads() {
                 continue;
             }
-            let mut resource = documents_read::resource(slug, row);
+            let mut resource = {
+                let records = &self.records;
+                let record = crate::documents::record_wire(records, tx, &row.collection, row.record).await?;
+                documents_read::resource(records.engine().pipeline().registry().prefixes(), slug, row, &record)
+            };
             if let Some(object) = resource.as_object_mut() {
                 object.remove("links");
             }
@@ -796,7 +800,7 @@ impl Export {
                 .bind(tenant)
                 .bind(id)
                 .bind(cursor.n)
-                .bind(format!("documents/{document}.pdf"))
+                .bind(format!("documents/{}.pdf", crate::documents::wire(document)))
                 .bind("file")
                 .bind("application/pdf")
                 .bind(&pdf)

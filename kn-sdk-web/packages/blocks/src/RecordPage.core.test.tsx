@@ -19,7 +19,18 @@ import { RelatedListNode } from './RelatedList.tsx';
 import { RecordContext, RecordPageProvider, type RecordPageProviderProps } from './record-page.tsx';
 import { component, renderCoreView } from './testing/coreView.tsx';
 import { errorResponse, type Intercept } from './testing/fakeServer.ts';
-import { FIELD_TYPES, id, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
+import {
+  CURRENCIES,
+  CURRENCY_RECORDS,
+  FIELD_TYPES,
+  id,
+  PEOPLE,
+  PEOPLE_RECORDS,
+  TASK_RECORDS,
+  TASKS,
+  VENUE_RECORDS,
+  VENUES,
+} from './testing/fixtures.ts';
 import { FakeBlocks, sampleServer } from './testing/harness.tsx';
 import { createViewRegistry, type ViewComponentProps } from './view-runtime/registry.tsx';
 
@@ -52,6 +63,7 @@ const MANIFEST = {
       objectPermissions: {
         tasks: { canRead: true, canCreate: true, canEdit: true, canDelete: true },
         people: { canRead: true, canCreate: true, canEdit: true, canDelete: true },
+        venues: { canRead: true, canCreate: true, canEdit: true, canDelete: true },
       },
     },
   },
@@ -115,6 +127,8 @@ async function open(
       collections: [
         { schema: TASKS, records: TASK_RECORDS },
         { schema: PEOPLE_WITH_TASKS, records: PEOPLE_RECORDS },
+        { schema: VENUES, records: VENUE_RECORDS },
+        { schema: CURRENCIES, records: CURRENCY_RECORDS },
       ],
       fieldTypes: FIELD_TYPES,
       ...(intercept === undefined ? {} : { intercept }),
@@ -169,6 +183,23 @@ describe('kn.record-detail through the core', () => {
     const patch = harness.server.requests.find((request) => request.method === 'PATCH');
     expect(patch?.headers.get('If-Match')).toBeTruthy();
     expect(patch?.body).toEqual({ data: { type: 'tasks', id: id(1), attributes: { title: 'Release notes, final' } } });
+  });
+
+  // Kn-dev spec p10/03 R33, R35: the core reads the currencies; no manifest names them.
+  it('offers the served currencies in an inline money edit', async () => {
+    const user = userEvent.setup();
+    const harness = await open(detail('venues', id(201)));
+    await user.click(await screen.findByRole('button', { name: /edit fee/i }));
+    const code = await screen.findByTestId('field-fee-currency');
+    await waitFor(() => expect(within(code).getByRole('option', { name: /USD/ })).toBeInTheDocument());
+    expect(within(code).queryByRole('option', { name: /DEM/ })).not.toBeInTheDocument();
+    await user.selectOptions(code, 'USD');
+    await user.type(screen.getByTestId('field-fee'), '{Enter}');
+    await harness.settle();
+    const patch = harness.server.requests.find((request) => request.method === 'PATCH');
+    expect(patch?.body).toEqual({
+      data: { type: 'venues', id: id(201), attributes: { fee: { amount: '1234.50', currency: 'USD' } } },
+    });
   });
 
   it('cancels an inline edit on Escape without a write', async () => {

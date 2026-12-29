@@ -380,7 +380,7 @@ struct InlineEditor: View {
             "value": editing["value"] ?? .null, "error": editing["error"] ?? .null, "required": false, "help": .null,
             "disabled": editing["busy"] ?? false,
         ]
-        for key in ["options", "free", "reference"] { if let value = editing[key] { control[key] = value } }
+        for key in ["options", "free", "reference", "money"] { if let value = editing[key] { control[key] = value } }
         return VStack(alignment: .leading, spacing: 6) {
             FieldControl(control: .object(control), copy: session.copy) { name, payload in
                 // The control's edit is the detail's `fieldChange`; a reference's typing is `search`.

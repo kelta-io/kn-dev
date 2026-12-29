@@ -524,8 +524,13 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
     currency}` (texts, `fields::AMOUNT`/`CURRENCY`); the control model carries `money`:
     `{fixed, editable, currencies: [{code, symbol, name, exponent}], amount: {step, digits}|null,
     code?}`. A fixed field (`field.money.currency.mode: fixed`) lists its code, not editable; a
-    variable one lists the active rows of the manifest's served `currencies` (`Env.manifest
-    .currencies`: `code, exponent, name, symbol, active`), narrowed by `money.currency.allowed`.
+    variable one lists the active served `currencies` rows (`Env.currencies`: `code, exponent,
+    name, symbol, active`), narrowed by `money.currency.allowed`. The core reads the rows itself
+    (`Controller::need_currencies`, `GET /api/currencies`, a shared catalog as `field-types`): asked
+    by each block that opens a money field for editing (the form, the inline edit, the draft and
+    line grids), once per session, again after a failed read, never in a read-only session. No
+    fixture or host feeds them (`models::money_tests`). An inline edit's `editing` carries the same
+    `money`.
     `change` refuses digits beyond the exponent as typed (the amount stays); a submit builds the
     wire object, exact to the exponent (`fields::money_from_control`, extra zeros dropped, other
     digits `blocks.check.moneyScale`). `record_list_views` does not treat money as numeric (no

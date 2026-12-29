@@ -668,7 +668,35 @@
     },
     {
       "expect": {
-        "effects": [],
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/currencies",
+            "query": [
+              [
+                "fields[currencies]",
+                "code,exponent,name,symbol,active"
+              ],
+              [
+                "sort",
+                "code"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
         "patches": [
           {
             "generation": "2",
@@ -1173,6 +1201,92 @@
     },
     {
       "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/5/money/currencies/-",
+                "value": {
+                  "code": "EUR",
+                  "exponent": 2,
+                  "name": "Euro",
+                  "symbol": "€"
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/5/money/currencies/-",
+                "value": {
+                  "code": "JPY",
+                  "exponent": 0,
+                  "name": "Yen",
+                  "symbol": "¥"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "active": true,
+                  "code": "EUR",
+                  "exponent": 2,
+                  "name": "Euro",
+                  "symbol": "€"
+                },
+                "id": "EUR",
+                "type": "currencies"
+              },
+              {
+                "attributes": {
+                  "active": true,
+                  "code": "JPY",
+                  "exponent": 0,
+                  "name": "Yen",
+                  "symbol": "¥"
+                },
+                "id": "JPY",
+                "type": "currencies"
+              },
+              {
+                "attributes": {
+                  "active": false,
+                  "code": "DEM",
+                  "exponent": 2,
+                  "name": "Mark",
+                  "symbol": "DM"
+                },
+                "id": "DEM",
+                "type": "currencies"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the served currencies answer: the money control's picker offers the active ones"
+    },
+    {
+      "expect": {
         "effects": [
           {
             "field": "name",
@@ -1318,7 +1432,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -1560,7 +1687,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -1786,7 +1926,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -2032,7 +2185,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -2274,7 +2440,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -2378,7 +2557,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e8",
+            "id": "e10",
             "kind": "http",
             "method": "GET",
             "path": "/api/collection-definitions/users",
@@ -2387,7 +2566,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e9",
+            "id": "e11",
             "kind": "timer"
           }
         ],
@@ -2515,7 +2694,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -2619,7 +2811,7 @@
         "effects": [
           {
             "headers": {},
-            "id": "e10",
+            "id": "e12",
             "kind": "http",
             "method": "GET",
             "path": "/api/users",
@@ -2637,7 +2829,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e11",
+            "id": "e13",
             "kind": "timer"
           }
         ],
@@ -2765,7 +2957,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -2852,7 +3057,7 @@
         }
       },
       "input": {
-        "id": "e8",
+        "id": "e10",
         "kind": "answer",
         "result": {
           "body": {
@@ -3025,7 +3230,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -3112,7 +3330,7 @@
         }
       },
       "input": {
-        "id": "e10",
+        "id": "e12",
         "kind": "answer",
         "result": {
           "body": {
@@ -3275,7 +3493,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -3402,7 +3633,7 @@
               }
             },
             "headers": {},
-            "id": "e12",
+            "id": "e14",
             "kind": "http",
             "method": "POST",
             "path": "/api/items",
@@ -3411,7 +3642,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e13",
+            "id": "e15",
             "kind": "timer"
           }
         ],
@@ -3598,7 +3829,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -3894,7 +4138,20 @@
                         "label": "fee",
                         "money": {
                           "amount": null,
-                          "currencies": [],
+                          "currencies": [
+                            {
+                              "code": "EUR",
+                              "exponent": 2,
+                              "name": "Euro",
+                              "symbol": "€"
+                            },
+                            {
+                              "code": "JPY",
+                              "exponent": 0,
+                              "name": "Yen",
+                              "symbol": "¥"
+                            }
+                          ],
                           "editable": true,
                           "fixed": false
                         },
@@ -3981,7 +4238,7 @@
         }
       },
       "input": {
-        "id": "e12",
+        "id": "e14",
         "kind": "answer",
         "result": {
           "body": {

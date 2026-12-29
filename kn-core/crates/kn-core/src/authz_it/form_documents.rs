@@ -192,6 +192,7 @@ impl Fixture {
 
     /// Answers `form` as the signer, at whatever revision it is.
     pub(crate) async fn answer(&self, form: &str, answers: Value) -> (StatusCode, Value) {
+        let form = crate::testing::rewire(form);
         let path = self.path(&format!("{FORMS}/{form}"));
         let now = jiff::Timestamp::now().as_second();
         let assertion = self.h.running.sign_bound(&json!({
@@ -442,6 +443,9 @@ async fn who_may_sign(pool: PgPoolOptions, connect: PgConnectOptions) {
     let reviews = f.path(REVIEWS);
     let signing = f.path(&format!("{REVIEWS}/{review}/signature"));
     let as_claims = async |extra: Value, path: &str, body: Value| {
+        // The harness read these ids as UUIDs; the API takes wire ids only.
+        let path = &crate::testing::rewire(path);
+        let body = crate::testing::rewire(&body.to_string());
         let now = jiff::Timestamp::now().as_second();
         let mut claims = json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
@@ -455,7 +459,7 @@ async fn who_may_sign(pool: PgPoolOptions, connect: PgConnectOptions) {
             .request(Method::POST, h.running.url(path))
             .header(kn_service::assertion::HEADER, h.running.sign_bound(&claims))
             .header("content-type", "application/vnd.api+json")
-            .body(body.to_string());
+            .body(body);
         read(request.send().await.unwrap()).await
     };
     for amr in [
