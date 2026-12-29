@@ -384,7 +384,8 @@ async fn history_refusals_answer_429_at_the_limit_and_never_lock(pool: PgPoolOpt
 
     s.h.clock.advance(super::REFUSAL_WINDOW + Duration::from_secs(1));
     let access = s.access_with("ada@example.test", NEW_PASSWORD).await;
-    assert_eq!(s.change(Some(&access), NEW_PASSWORD, SECOND).await.status, 201);
+    let set = s.change(Some(&access), NEW_PASSWORD, SECOND).await;
+    assert_eq!(set.status, 201, "{} {:?}", set.body, set.headers);
     assert!(
         super::limited(&s.h.state, s.tenant_id(), ada.user_id, 1)
             .await
@@ -417,7 +418,13 @@ async fn the_admin_reset_link_refuses_a_history_password(pool: PgPoolOptions, co
 /// tenant to the new depth; raising it deletes nothing.
 #[sqlx::test(migrations = false)]
 async fn a_lowered_depth_prunes_the_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack_with(pool, connect, vec![(HISTORY_DEPTH, json!(5))], false).await;
+    // Five attempts from one address, each holding its admission permit until the failure floor: the
+    // seeded limit of 4 refuses the fifth when the first four end within it.
+    let values = vec![
+        (HISTORY_DEPTH, json!(5)),
+        (crate::settings::ADMISSION_ADDRESS, json!(8)),
+    ];
+    let s = stack_with(pool, connect, values, false).await;
     s.h.core.password_policy_value(HISTORY_DEPTH, json!(5));
     let prunes = super::Prunes::default();
     prunes.enqueue(None);

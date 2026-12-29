@@ -161,6 +161,9 @@ compile-fail fixtures. The shape below is binding; names may change in review.
   server-wide advisory lock, and each test's database is a `CREATE DATABASE … TEMPLATE …` copy,
   keeping the role contract (§6). `migrations_fingerprint(&[Migrations], extra)` names the template;
   `TestDatabase::drop_templates` clears stale ones. Copies of one template share its app role.
+  A test's database is dropped, with its sessions, with the last `TestDatabase` handle
+  (2026-12-29): `sqlx::test`'s own drop is not forced, so a session the test left open made it
+  wait 5 s and then keep the database. A panicking test keeps its database.
 
 Message sent by `begin_tenant` (one simple-query message, so one round trip; the UUID and
 numbers are validated, so nothing is escaped):

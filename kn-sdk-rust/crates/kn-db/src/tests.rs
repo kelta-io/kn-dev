@@ -4128,6 +4128,31 @@ async fn public_target_timeout_governs_later_apply_until_finish(pool: PgPoolOpti
     sqlx::query("ROLLBACK").execute(&mut reader).await.unwrap();
 }
 
+/// The database goes with the last handle, although a session on it is still open: `sqlx::test`'s
+/// own drop would wait 5 s for that session and then keep the database.
+#[sqlx::test(migrations = false)]
+async fn a_test_database_is_dropped_with_its_last_handle(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut master = PgConnection::connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let name = tdb.name().to_owned();
+    let mut left_open = tdb.admin().await;
+    let clone = tdb.clone();
+
+    drop(tdb);
+    sqlx::query("SELECT 1").execute(&mut left_open).await.unwrap();
+
+    drop(clone);
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)")
+        .bind(&name)
+        .fetch_one(&mut master)
+        .await
+        .unwrap();
+    assert!(!exists, "{name} outlived its handles");
+    assert!(sqlx::query("SELECT 1").execute(&mut left_open).await.is_err());
+}
+
 // Template databases (`TestDatabase::provision_from_template`).
 
 /// A fingerprint no earlier run used, so the first call builds its template.

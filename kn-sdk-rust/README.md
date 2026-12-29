@@ -209,7 +209,7 @@ every embedded migration is applied.
 
 **Testing** (feature `testing`, dev-dependencies only). `TestDatabase::provision` turns a
 `#[sqlx::test(migrations = false)]` database into the role contract's shape with its own app
-role. `check_catalog(&mut platform_tx, &exceptions)` names every table that breaks the schema
+role; keep the handle while the test uses the database, which is dropped with the last one. `check_catalog(&mut platform_tx, &exceptions)` names every table that breaks the schema
 conventions (RLS forced; one `tenant_isolation` policy on tenant tables, none on platform tables;
 `uuid` ids without defaults; composite child keys; `text`/`timestamptz`/`jsonb`, no enums;
 `created_at`; snake_case). A deliberate exception is data in the repo that owns the table:
