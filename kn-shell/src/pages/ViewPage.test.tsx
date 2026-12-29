@@ -1,6 +1,7 @@
 import { useBlocks } from '@kn/blocks';
 import { useNodeDraft } from '@kn/blocks/view-runtime';
 import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { UiRouteRow } from '../boot/loads.ts';
@@ -220,6 +221,51 @@ describe('shell.view routes', () => {
     });
     expect(await screen.findByTestId('view-node-mode')).toHaveTextContent('edit');
     expect(screen.getByTestId('view-node-id')).toHaveTextContent('r7');
+  });
+});
+
+// Kn-dev spec p2/46 R51, p2/34 R5a: the host's `focus` effect, on the real core.
+describe('a refused save', () => {
+  it('a refused save moves focus to its field', async () => {
+    const field = (name: string) => component(`c-${name}`, 'kn.record-control', { field: name });
+    const section = (id: string, props: object, children: readonly unknown[]) => ({
+      ...component(id, 'kn.record-section', { title: id, ...props }),
+      slots: { children },
+    });
+    const form = {
+      ...component('form', 'kn.record-form', { collection: 'events' }),
+      slots: {
+        sections: [section('Main', {}, [field('kind')]), section('More', { collapsed: true }, [field('place')])],
+      },
+    };
+    const fields = [
+      { name: 'kind', type: 'STRING' },
+      { name: 'place', type: 'STRING' },
+    ];
+    renderShell('/setup/sample/r7', {
+      rows: [...SEED_ROUTES, setupRow],
+      api: {
+        'GET /api/field-types': () => list([], '/api/field-types'),
+        'GET /api/collection-definitions/events': () =>
+          jsonApi(200, {
+            data: {
+              type: 'collection-definitions',
+              id: 'events',
+              attributes: { name: 'events', displayName: 'Events', displayField: 'kind', fields },
+              links: { self: `/${SLUG}/api/collection-definitions/events` },
+            },
+          }),
+        'GET /api/ui-views/core.sample/render': () => render('core.sample', 'setup', [form]),
+        'POST /api/events': () => apiError(422, 'VALIDATION_RULE', 'was refused', '/data/attributes/place'),
+      },
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByTestId('field-kind'), 'Talk');
+    expect(screen.getByTestId('field-place')).not.toBeVisible();
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(screen.getByTestId('field-place')).toHaveFocus());
+    expect(screen.getByTestId('field-place')).toBeVisible();
+    expect(screen.getByTestId('field-place')).toHaveAccessibleDescription(/was refused/);
   });
 });
 
