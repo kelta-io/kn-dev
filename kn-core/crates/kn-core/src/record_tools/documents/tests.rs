@@ -5,7 +5,8 @@ use super::*;
 /// C29: the parameters and their defaults; a malformed record id is `Document.NotFound`.
 #[test]
 fn parameters_are_read_and_checked() {
-    let id = Uuid::now_v7();
+    let bare = Uuid::now_v7();
+    let id = kn_wire_id::encode(kn_wire_id::Prefix::parse("inv").unwrap(), bare);
     let read = parameters(&json!({"template": "invoice", "record": id.to_string()})).unwrap();
     assert_eq!(
         (read.template.as_str(), read.record, read.collection),
@@ -17,10 +18,10 @@ fn parameters_are_read_and_checked() {
         parameters(&json!({"record": id.to_string()})).err().unwrap().name,
         errors::PARAMETERS_INVALID
     );
-    assert_eq!(
-        parameters(&json!({"template": "t", "record": "x"})).err().unwrap().name,
-        NOT_FOUND
-    );
+    for refused in ["x", &bare.to_string()] {
+        let error = parameters(&json!({"template": "t", "record": refused})).err().unwrap();
+        assert_eq!(error.name, NOT_FOUND, "{refused}");
+    }
 }
 
 /// C29: the documents answers by their tool names; a busy render carries its retry time.

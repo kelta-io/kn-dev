@@ -486,7 +486,7 @@ async fn render(
         "data": {
             "type": DOCUMENT_PREVIEWS,
             // JSON:API needs an id on every resource a server answers; nothing is stored under it.
-            "id": Uuid::now_v7(),
+            "id": core_model::prefixes::register_wire(DOCUMENT_PREVIEWS, Uuid::now_v7()),
             "attributes": {
                 "pageCount": output.page_count,
                 "pages": images,

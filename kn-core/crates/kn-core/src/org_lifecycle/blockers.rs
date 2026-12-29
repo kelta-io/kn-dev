@@ -62,12 +62,13 @@ pub async fn find(
     find_in(tx, registry, Some(settings), node, None).await
 }
 
-/// `found` as an answer names it: a domain's or a config row's `id` as its wire id (kn-dev spec
+/// `found` as an answer names it: a domain's, a config row's or a kept document's `id` as its wire id (kn-dev spec
 /// p10/09 R14). The manifest and the offboarding's row keep the stored ids.
 pub fn served(prefixes: &core_model::Prefixes, mut found: Vec<Value>) -> Vec<Value> {
     for blocker in &mut found {
         let collection = match blocker["kind"].as_str() {
             Some("domain") => "org-node-domains".to_owned(),
+            Some("keptDocument") => crate::documents::DOCUMENTS.to_owned(),
             Some("config") => blocker["collection"].as_str().unwrap_or_default().to_owned(),
             _ => continue,
         };

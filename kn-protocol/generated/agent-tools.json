@@ -2886,10 +2886,11 @@
           "in": "query",
           "required": true,
           "family": "filter",
+          "description": "The record's id, with the prefix of `filter[collection]`; anything else is `400 INVALID_QUERY` (kn-dev spec p10/09 R26).",
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 64
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         },
         {
@@ -2979,7 +2980,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^gdo_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "gdo"
           }
         }
       ],
@@ -3009,7 +3011,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^gdo_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "gdo"
           }
         },
         {
@@ -3727,10 +3730,11 @@
           "in": "query",
           "required": false,
           "family": "filter",
+          "description": "The record's id, with the prefix of `filter[collection]`; anything else is `400 INVALID_QUERY` (kn-dev spec p10/09 R26).",
           "schema": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 64
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         },
         {
@@ -9643,8 +9647,9 @@
                 },
                 "record": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type",
+                  "description": "The record's id, with the prefix of `collection`; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26)."
                 },
                 "idempotencyKey": {
                   "type": "string",
@@ -9738,9 +9743,9 @@
                 },
                 "record": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64,
-                  "description": "A record of the template's collection."
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type",
+                  "description": "A record of the template's collection; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26)."
                 },
                 "pages": {
                   "type": "array",
@@ -10152,9 +10157,9 @@
                 },
                 "record": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64,
-                  "description": "A record of the template's collection."
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type",
+                  "description": "A record of the template's collection; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26)."
                 },
                 "pages": {
                   "type": "array",
@@ -10232,8 +10237,9 @@
                 },
                 "record": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type",
+                  "description": "The record's id, with the prefix of `collection`; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26)."
                 }
               }
             }

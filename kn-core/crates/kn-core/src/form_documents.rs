@@ -336,12 +336,9 @@ pub(crate) struct Standing {
     pub(crate) staff: bool,
 }
 
-/// A path id as the stored one: a wire id or a UUID.
+/// A wire id of `kind` as the stored one; a bare UUID is refused (kn-dev spec p10/09 R26).
 pub(crate) fn stored(kind: &str, text: &str) -> Option<Uuid> {
-    core_model::prefixes::register()
-        .stored(kind, text)
-        .ok()
-        .or_else(|| Uuid::try_parse(text).ok())
+    core_model::prefixes::register().stored(kind, text).ok()
 }
 
 /// A register resource's wire id.

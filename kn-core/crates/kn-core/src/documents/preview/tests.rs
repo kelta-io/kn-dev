@@ -14,9 +14,14 @@ fn pointer(error: &ApiError) -> String {
         .to_owned()
 }
 
+/// A record id as the API takes it (kn-dev spec p10/09 R26).
+fn record_id() -> String {
+    kn_wire_id::encode(kn_wire_id::Prefix::parse("inv").unwrap(), Uuid::now_v7())
+}
+
 #[test]
 fn a_preview_body_takes_exactly_one_source_and_defaults_its_pages() {
-    let record = Uuid::now_v7().to_string();
+    let record = record_id();
     let saved = body(&bytes(json!({"template": "invoice", "record": record})), 3).unwrap();
     assert_eq!(saved.source, Source::Saved("invoice".into()));
     assert_eq!((saved.pages, saved.dpi), (vec![1], 96));
@@ -36,7 +41,7 @@ fn a_preview_body_takes_exactly_one_source_and_defaults_its_pages() {
 
 #[test]
 fn a_preview_body_bounds_its_pages_dpi_and_record() {
-    let record = Uuid::now_v7().to_string();
+    let record = record_id();
     for (attributes, at) in [
         (json!({"template": "a", "record": "x"}), "/data/attributes/record"),
         (json!({"template": "a"}), "/data/attributes/record"),
