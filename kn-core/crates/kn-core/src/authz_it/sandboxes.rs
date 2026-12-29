@@ -81,16 +81,28 @@ async fn row(h: &Harness, tenant: &T, id: &str) -> Value {
     attributes(&body).clone()
 }
 
-/// The row once its run ended: neither `PROVISIONING` nor `ARCHIVING`, within 60 s.
+/// The row once its run ended: neither `PROVISIONING` nor `ARCHIVING`. A run has 2 attempts, 60 s
+/// apart, so the wait of 150 s leaves room for the second one.
 async fn settled(h: &Harness, tenant: &T, id: &str) -> Value {
-    for _ in 0..600 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
+    while tokio::time::Instant::now() < deadline {
         let row = row(h, tenant, id).await;
         if !matches!(row["status"].as_str(), Some("PROVISIONING" | "ARCHIVING")) {
             return row;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("sandbox {id} never settled: {}", row(h, tenant, id).await);
+    let mut admin = h.tdb.admin().await;
+    let jobs: Vec<(String, i32, Option<String>)> =
+        sqlx::query_as("SELECT kind, attempts, last_error FROM job_queue WHERE payload->>'sandboxId' = $1")
+            .bind(id)
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    panic!(
+        "sandbox {id} never settled: {}; its jobs: {jobs:?}",
+        row(h, tenant, id).await
+    );
 }
 
 /// A sandbox that became `ACTIVE`, as a [`T`] whose admin is the owner's sandbox user.
