@@ -32,7 +32,7 @@ test('the lazy public facade runs the exact shipped WASM under the shell CSP', a
   await expect(page.locator('#result')).toContainText('"passed":true', { timeout: 30_000 });
   const result = JSON.parse((await page.locator('#result').textContent()) ?? '');
   expect(result.report.failureCount).toBe(0);
-  expect(result.report.files.map((file: { total: number }) => file.total)).toEqual([44, 91, 190, 138]);
+  expect(result.report.files.map((file: { total: number }) => file.total)).toEqual([44, 91, 201, 138]);
   expect(result).toMatchObject({
     exact: '9007199254740994',
     today: '2026-11-02',
