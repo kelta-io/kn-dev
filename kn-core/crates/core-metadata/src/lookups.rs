@@ -694,6 +694,8 @@ pub fn capabilities(lookups: Arc<LookupTables>, decisions: Arc<DecisionTables>, 
         decide,
         max_lookups_per_expression: limits.max_per_expression,
         max_key_fields: limits.max_key_fields,
+        // `CollectionFormulas` adds the paths of its own collection (kn-dev spec p8/40).
+        related: None,
         pure: false,
         calendar: false,
     }
@@ -717,6 +719,11 @@ pub struct HostData {
     pub limits: LookupLimits,
     /// Where a calendar function reads (kn-dev spec p10/20 R25); `None` where no calendar can be.
     pub calendars: Option<Arc<dyn CalendarReader>>,
+    /// The collections a path through a relationship may reach (kn-dev spec p8/40 R43); `None`
+    /// where none is known, and then a stored path reads as null.
+    pub related: Option<crate::related::Related>,
+    /// The bounds of paths (R44).
+    pub related_limits: crate::related::RelatedLimits,
 }
 
 impl HostData {

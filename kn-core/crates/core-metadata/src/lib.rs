@@ -74,6 +74,7 @@ pub mod range_keys;
 pub mod record_actions;
 pub mod record_entry_rules;
 pub mod record_triggers;
+pub mod related;
 pub mod related_lists;
 pub mod reset;
 pub mod resource;

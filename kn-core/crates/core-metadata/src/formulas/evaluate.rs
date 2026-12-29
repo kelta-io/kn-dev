@@ -239,6 +239,7 @@ mod tests {
             })
             .collect();
         CollectionFormulas {
+            related: Arc::new(crate::related::Paths::none(schema.clone())),
             schema,
             compiled,
             codecs: Arc::default(),

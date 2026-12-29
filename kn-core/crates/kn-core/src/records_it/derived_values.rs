@@ -225,3 +225,45 @@ async fn a_lookup_restricts_the_delete_of_its_target_field(pool: PgPoolOptions, 
     delete("order-lines", "title").await.unwrap();
     h.stop().await;
 }
+
+/// Kn-dev spec p8/40 R49: a path in a derivation behaves as a named lookup: read with the writer's
+/// decision, stored, and refused where the writer may not read.
+#[sqlx::test(migrations = false)]
+async fn a_path_is_a_lookup(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    catalog(&h, true).await;
+    h.define(
+        "quotes",
+        Some("name"),
+        json!([
+            {"name": "name", "type": "STRING", "required": true},
+            {"name": "product", "type": "LOOKUP", "reference": {"collection": "products"}},
+            {"name": "quantity", "type": "INTEGER"},
+            {"name": "net", "type": "DOUBLE", "derive": {"expression": "product.listPrice * quantity"}},
+        ]),
+        true,
+    )
+    .await;
+    let product = id(&h.create("products", json!({"name": "Pen", "listPrice": 2.5})).await);
+    let created = h.create_document("quotes", line("a", &product, 4)).await;
+    assert_eq!(created["attributes"]["net"], json!(10.0));
+    // Supplying the reference supplies a source; a change of the target changes nothing stored.
+    let mut change = json!({"data": {"type": "products", "id": product, "attributes": {"listPrice": 3.0}}});
+    let (status, body) = h
+        .call(Method::PATCH, &format!("products/{product}"), Some(change.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let path = format!("quotes/{}", id(&created));
+    let (_, body) = h.call(Method::GET, &path, None).await;
+    assert_eq!(body["data"]["attributes"]["net"], json!(10.0));
+    change = line("a", &product, 4);
+    change["data"]["id"] = json!(id(&created));
+    let (status, body) = h.call(Method::PATCH, &path, Some(change)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["net"], json!(12.0), "{body}");
+    h.rules.lock().unwrap().deny_read.insert("products".to_owned());
+    let (status, body) = h.call(Method::POST, "quotes", Some(line("b", &product, 1))).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert_eq!(body["errors"][0]["meta"]["reason"], "derivedSourceHidden", "{body}");
+    h.stop().await;
+}

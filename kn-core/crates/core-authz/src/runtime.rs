@@ -1186,6 +1186,8 @@ impl TenantAuthorization {
                         .restricted()
                         .iter()
                         .filter(|(_, visibility)| **visibility == crate::access::Visibility::Hidden)
+                        // A path (kn-dev spec p8/40 R46) is no field to name.
+                        .filter(|(name, _)| !core_metadata::related::is_path(name))
                         .map(|(name, _)| name.clone())
                         .collect();
                     (!hidden.is_empty()).then(|| (name.clone(), hidden))

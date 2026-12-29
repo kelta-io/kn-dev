@@ -52,6 +52,7 @@ pub use host::{
 };
 pub use limits::Limits;
 pub use money::{Conversion, ConvertError, RateError, RateMatch, RateRow, convert_amount, resolve_rate};
+pub use parser::position_of;
 pub use types::{FieldSchema, FieldType, ValueType};
 
 #[cfg(any(test, feature = "conformance"))]

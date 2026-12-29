@@ -1,7 +1,7 @@
 //! Nonpersisted, setup-permission-only formula checks over one tenant metadata RR snapshot.
 use crate::body::{self, Target};
 use crate::error::{ApiError, Context};
-use crate::records::Gate;
+use crate::records::{Gate, Operation};
 use axum::http::StatusCode;
 use core_formula::{Diagnostic, Engine as FormulaEngine, Environment, Limits, ValueType};
 use core_metadata::formulas::{CollectionFormulas, FormulaOptions};
@@ -25,6 +25,41 @@ struct Attributes {
     values: Option<Map<String, Value>>,
     /// A derivation's lookups (kn-dev spec p8/16 R1): each name an input typed as its target field.
     lookups: Option<BTreeMap<String, core_model::DeriveLookup>>,
+    /// The surface the draft is for (kn-dev spec p8/40 R53).
+    #[serde(default)]
+    used_by: Surface,
+}
+
+/// Where a draft formula runs (kn-dev spec p8/40 R41, `formula-check.v1` `usedBy`): what it may
+/// read there.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Surface {
+    #[default]
+    FormulaField,
+    ValidationRule,
+    Derive,
+    PageValue,
+    VisibleWhen,
+    FormVisibleWhen,
+    ApplicableWhen,
+    DisplayRule,
+    SealRule,
+    LifecycleGuard,
+    ApprovalCondition,
+    FlowCondition,
+    DocumentCondition,
+    DecisionTable,
+}
+
+impl Surface {
+    /// Whether it reads related records (R41).
+    fn related(self) -> bool {
+        matches!(
+            self,
+            Self::FormulaField | Self::ValidationRule | Self::Derive | Self::PageValue | Self::VisibleWhen
+        )
+    }
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -245,12 +280,46 @@ pub async fn serve<G: Gate>(
     let options = FormulaOptions::from_view(&view)?;
     let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
         .map_err(|_| ApiError::internal(&"formula environment unavailable"))?;
+    // Kn-dev spec p8/40 R43, R53: the draft's paths against the definitions as they stand, a name
+    // the author may not read among the unknown ones.
+    let surface = input.attributes.used_by;
+    let targets = core_metadata::related::targets(
+        &mut Tx::Tenant(&mut tx),
+        registry,
+        &collection,
+        &[&input.attributes.expression],
+    )
+    .await?;
+    let mut readable = BTreeMap::new();
+    for target in targets.values() {
+        let scope = match gate.access(&caller, &mut tx, target, Operation::Read).await {
+            Ok(scope) => Some(scope),
+            Err(error) if error.is_denial() => None,
+            Err(error) => return Err(error),
+        };
+        readable.insert(target.name().to_owned(), scope);
+    }
+    let mut host = core_metadata::lookups::HostData::of(&resolved.collection)
+        .cloned()
+        .unwrap_or_default();
+    host.related = Some(core_metadata::related::Related::strict(Arc::new(targets)));
+    let related_limits = host.related_limits;
+    collection.host_data = host.slot();
     // Kn-dev spec p10/05 R8: a formula field's check compiles as its save does, over the tenant's
     // lookup tables and decision tables.
-    let formula = core_metadata::lookups::HostData::of(&resolved.collection)
-        .map_or_else(FormulaEngine::default, |host| {
-            FormulaEngine::with_capabilities(host.capabilities())
-        });
+    let schema = Arc::new(CollectionFormulas::logical_schema(&collection));
+    let paths = core_metadata::related::Paths::of(
+        &collection,
+        schema,
+        core_metadata::lookups::HostData::of(&collection).and_then(|host| host.related.clone()),
+    );
+    let related: Arc<dyn core_formula::RelatedCatalog> = Arc::new(paths.clone());
+    let formula = FormulaEngine::with_capabilities(core_formula::Capabilities {
+        related: surface.related().then_some(related),
+        ..core_metadata::lookups::HostData::of(&resolved.collection)
+            .map(core_metadata::lookups::HostData::capabilities)
+            .unwrap_or_default()
+    });
     // Kn-dev spec p8/16 R1, R2: each lookup is an input typed as its target field.
     let mut inputs = Vec::new();
     let mut lookup_problems = Vec::new();
@@ -271,7 +340,14 @@ pub async fn serve<G: Gate>(
         let field = resolved_target
             .as_ref()
             .and_then(|target| target.field(&lookup.field))
-            .filter(|field| !field.spec.encrypted && field.companion_of.is_none());
+            .filter(|field| !field.spec.encrypted && field.companion_of.is_none())
+            // Kn-dev spec p8/40 R49.
+            .filter(|field| {
+                field.spec.formula.is_none()
+                    || resolved_target
+                        .as_ref()
+                        .is_none_or(|target| !core_metadata::derive::reads_related(target, field.name()))
+            });
         match field {
             Some(field) => inputs.push((
                 name.clone(),
@@ -293,6 +369,25 @@ pub async fn serve<G: Gate>(
     }
     let schema = Arc::new(schema);
     let mut report = formula.check(&input.attributes.expression, Some(schema.as_ref()), options.limits);
+    // The author's own reads and the live depth, on a surface that reads related records.
+    if surface.related() {
+        let reads = |target: &str, name: &str| {
+            readable
+                .get(target)
+                .is_none_or(|scope| scope.as_ref().is_some_and(|scope| scope.admits_field(name)))
+        };
+        if let Some(problem) = paths.draft_problem(
+            &input.attributes.expression,
+            related_limits.max_depth,
+            options.limits,
+            &reads,
+        ) {
+            report.valid = false;
+            report.inferred_type = None;
+            report.diagnostics.retain(|found| found.position != problem.position);
+            report.diagnostics.push(problem);
+        }
+    }
     if !lookup_problems.is_empty() {
         report.valid = false;
         report.diagnostics.extend(lookup_problems);
@@ -314,7 +409,29 @@ pub async fn serve<G: Gate>(
     let mut plan = None;
     if report.valid {
         match CollectionFormulas::compile(&collection, hard) {
-            Ok(compiled) => plan = Some(compiled.with_inputs(inputs.clone())),
+            Ok(compiled) => {
+                let refused = (!surface.related())
+                    .then(|| compiled.refused_path(&input.attributes.expression, options.limits))
+                    .flatten();
+                let over = surface == Surface::FormulaField
+                    && core_metadata::related::reads_path(&input.attributes.expression)
+                    && core_metadata::related::count(compiled.references()) > related_limits.max_paths;
+                if let Some(problem) = refused {
+                    report.valid = false;
+                    report.diagnostics.push(problem);
+                } else if over {
+                    report.valid = false;
+                    report.diagnostics.push(Diagnostic {
+                        code: core_metadata::related::LIMIT.to_owned(),
+                        message: format!(
+                            "The formula fields of one collection follow at most {} relationship paths",
+                            related_limits.max_paths
+                        ),
+                        position: None,
+                    });
+                }
+                plan = Some(compiled.with_inputs(inputs.clone()));
+            }
             Err(problems) => {
                 report.valid = false;
                 report
@@ -436,6 +553,61 @@ mod tests {
         let mut kind = input();
         kind["data"]["type"] = json!("records");
         assert_eq!(parse(kind.to_string().as_bytes()).unwrap_err().code(), "TYPE_CONFLICT");
+    }
+    /// Kn-dev spec p8/40 R41, R53: `usedBy` is closed, defaults to a formula field, and every
+    /// surface kn-protocol names is one of ours; only the five of R41 read related records.
+    #[test]
+    fn used_by_names_the_surface() {
+        assert_eq!(
+            parse(input().to_string().as_bytes()).unwrap().attributes.used_by,
+            Surface::FormulaField
+        );
+        let schema: Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../kn-protocol/schemas/core/formula-check.v1.schema.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut related = Vec::new();
+        for name in used_by_enum(&schema).unwrap() {
+            let mut body = input();
+            body["data"]["attributes"]["usedBy"] = name.clone();
+            if parse(body.to_string().as_bytes()).unwrap().attributes.used_by.related() {
+                related.push(name.as_str().unwrap().to_owned());
+            }
+        }
+        related.sort();
+        assert_eq!(
+            related,
+            [
+                "derive",
+                "formula-field",
+                "page-value",
+                "validation-rule",
+                "visible-when"
+            ]
+        );
+        let mut bad = input();
+        bad["data"]["attributes"]["usedBy"] = json!("elsewhere");
+        assert_eq!(
+            parse(bad.to_string().as_bytes()).unwrap_err().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    /// The `enum` of the schema's `usedBy`, wherever it stands.
+    fn used_by_enum(value: &Value) -> Option<Vec<Value>> {
+        match value {
+            Value::Object(map) => map
+                .get("usedBy")
+                .and_then(|used_by| used_by.get("enum"))
+                .and_then(Value::as_array)
+                .cloned()
+                .or_else(|| map.values().find_map(used_by_enum)),
+            Value::Array(items) => items.iter().find_map(used_by_enum),
+            _ => None,
+        }
     }
     #[test]
     fn draft_substitution_preserves_the_original_and_reports_actual_self_cycles() {

@@ -805,6 +805,25 @@ impl Engine {
         Ok(included)
     }
 
+    /// The records of `collection` with one of `ids` that `scope` admits, in one statement: an
+    /// include's to-one level (kn-dev spec p8/40 R45). One that is missing is outside the scope or
+    /// gone.
+    pub async fn by_ids(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        scope: &ReadScope,
+        ids: &[Uuid],
+    ) -> Result<Vec<Record>, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let view = scope.view(collection);
+        let select = sql::related(&source, &view, "id", ids, scope, None);
+        let found = rows(tx, collection, &select)
+            .await
+            .map_err(|e| read_error(collection, e))?;
+        decode(&view, &found)
+    }
+
     /// The aggregate (spec p2/03 → Aggregate contract): one statement over every matching row,
     /// read through `scope`. More than `max_groups` groups is [`EngineError::AggregateTooLarge`].
     pub async fn aggregate(

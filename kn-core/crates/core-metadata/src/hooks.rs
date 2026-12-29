@@ -121,6 +121,9 @@ pub struct HookContext<'a> {
     /// The write is a calculation run's result row (`Request::calculation`, kn-dev spec p10/06
     /// R5): the only write an output collection admits.
     pub calculation: bool,
+    /// Reads other collections' records as the writer would (kn-dev spec p8/16 R12, p8/40 R48);
+    /// `None` when no caller's scope applies.
+    pub lookups: Option<crate::derive::LookupReader<'a>>,
 }
 
 /// What a write does, for an [`AccessHook`].

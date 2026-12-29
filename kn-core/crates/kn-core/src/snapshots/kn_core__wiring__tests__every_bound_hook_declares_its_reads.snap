@@ -463,12 +463,15 @@ fields on Delete: decision-tables.name
 fields on Delete: field-types.companions
 fields on Delete: field-types.computed
 fields on Delete: field-types.key
+fields on Delete: fields.active
 fields on Delete: fields.collectionId
 fields on Delete: fields.columnName
 fields on Delete: fields.derive
 fields on Delete: fields.fieldType
+fields on Delete: fields.formula
 fields on Delete: fields.name
 fields on Delete: fields.picklist
+fields on Delete: fields.referenceTarget
 fields on Delete: fields.rollup
 fields on Delete: lifecycles.field
 fields on Delete: lifecycles.name

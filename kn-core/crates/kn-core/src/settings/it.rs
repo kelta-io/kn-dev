@@ -1166,6 +1166,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         pipeline,
         in_cascade: false,
         calculation: false,
+        lookups: None,
     }
 }
 

@@ -2079,12 +2079,23 @@ async fn within<G: Gate>(
     let mut data = if matches!(op, Op::Delete(_)) {
         None
     } else if let Some(read_scope) = &read_scope {
+        let mut reads = crate::related::Reads::default();
         let mut resource = call
             .sealing(
                 crate::formulas::Projection::new(collection, call.formula)?,
                 state.engine.field_keys(),
                 tx.tenant().as_uuid(),
             )
+            .relate(
+                tx,
+                &state.engine,
+                &mut related_scopes(state, &caller, read_scope),
+                &mut reads,
+                &[&written.record],
+                None,
+                read_scope,
+            )
+            .await?
             .warm(tx, std::iter::once(&written.record))
             .await
             .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
@@ -2639,12 +2650,27 @@ async fn perform<G: Gate>(
                     .engine
                     .list_after(tx, &target, &query, &order, position.as_ref(), size)
                     .await?;
+                let mut reads = crate::related::Reads::default();
+                let fetched = match &included {
+                    Some(included) => Some(included.fetch(call, tx, collection, &found.records, &mut reads).await?),
+                    None => None,
+                };
                 let projection = call
                     .sealing(
                         crate::formulas::Projection::new(collection, call.formula)?,
                         state.engine.field_keys(),
                         tx.tenant().as_uuid(),
                     )
+                    .relate(
+                        tx,
+                        &state.engine,
+                        &mut related_scopes(state, caller, scope),
+                        &mut reads,
+                        &found.records.iter().collect::<Vec<_>>(),
+                        query.fields.as_ref(),
+                        scope,
+                    )
+                    .await?
                     .warm(tx, found.records.iter())
                     .await
                     .unseal(&found.sealed)
@@ -2684,9 +2710,18 @@ async fn perform<G: Gate>(
                 if let Some(rows) = rows.as_mut() {
                     rows.add(collection, &found.records);
                 }
-                if let Some(included) = included {
+                if let (Some(included), Some(fetched)) = (included, fetched) {
                     included
-                        .compound(call, tx, collection, &found.records, &mut document, &mut rows)
+                        .compound(
+                            call,
+                            tx,
+                            collection,
+                            caller,
+                            fetched,
+                            &mut reads,
+                            &mut document,
+                            &mut rows,
+                        )
                         .await?;
                 }
                 return Ok(Done::Read(Answer::of(document).at(rows)));
@@ -2707,12 +2742,23 @@ async fn perform<G: Gate>(
                     .engine
                     .list_ahead(tx, &scope.view(collection), &query, &page)
                     .await?;
+                let mut reads = crate::related::Reads::default();
                 let projection = call
                     .sealing(
                         crate::formulas::Projection::new(collection, call.formula)?,
                         state.engine.field_keys(),
                         tx.tenant().as_uuid(),
                     )
+                    .relate(
+                        tx,
+                        &state.engine,
+                        &mut related_scopes(state, caller, scope),
+                        &mut reads,
+                        &ahead.records.iter().collect::<Vec<_>>(),
+                        query.fields.as_ref(),
+                        scope,
+                    )
+                    .await?
                     .warm(tx, ahead.records.iter())
                     .await
                     .unseal(&ahead.sealed)
@@ -2740,12 +2786,31 @@ async fn perform<G: Gate>(
             }
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
+            let mut reads = crate::related::Reads::default();
+            let fetched = match &included {
+                Some(included) => Some(
+                    included
+                        .fetch(call, tx, collection, &listed.records, &mut reads)
+                        .await?,
+                ),
+                None => None,
+            };
             let projection = call
                 .sealing(
                     crate::formulas::Projection::new(collection, call.formula)?,
                     state.engine.field_keys(),
                     tx.tenant().as_uuid(),
                 )
+                .relate(
+                    tx,
+                    &state.engine,
+                    &mut related_scopes(state, caller, scope),
+                    &mut reads,
+                    &listed.records.iter().collect::<Vec<_>>(),
+                    query.fields.as_ref(),
+                    scope,
+                )
+                .await?
                 .warm(tx, listed.records.iter())
                 .await
                 .unseal(&listed.sealed)
@@ -2807,9 +2872,18 @@ async fn perform<G: Gate>(
             if let Some(rows) = rows.as_mut() {
                 rows.add(collection, &listed.records);
             }
-            if let Some(included) = included {
+            if let (Some(included), Some(fetched)) = (included, fetched) {
                 included
-                    .compound(call, tx, collection, &listed.records, &mut document, &mut rows)
+                    .compound(
+                        call,
+                        tx,
+                        collection,
+                        caller,
+                        fetched,
+                        &mut reads,
+                        &mut document,
+                        &mut rows,
+                    )
                     .await?;
             }
             return Ok(Done::Read(Answer::of(document).at(rows)));
@@ -2836,12 +2910,31 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, scan_params, &[]).await?;
             let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
+            let mut reads = crate::related::Reads::default();
+            let fetched = match &included {
+                Some(included) => Some(
+                    included
+                        .fetch(call, tx, collection, std::slice::from_ref(&record), &mut reads)
+                        .await?,
+                ),
+                None => None,
+            };
             let data = call
                 .sealing(
                     crate::formulas::Projection::new(collection, call.formula)?,
                     state.engine.field_keys(),
                     tx.tenant().as_uuid(),
                 )
+                .relate(
+                    tx,
+                    &state.engine,
+                    &mut related_scopes(state, caller, scope),
+                    &mut reads,
+                    &[&record],
+                    fields.as_ref(),
+                    scope,
+                )
+                .await?
                 .warm(tx, std::iter::once(&record))
                 .await
                 .unseal(std::iter::once(&sealed))
@@ -2897,13 +2990,15 @@ async fn perform<G: Gate>(
                     });
                 }
             }
-            if let Some(included) = included {
+            if let (Some(included), Some(fetched)) = (included, fetched) {
                 included
                     .compound(
                         call,
                         tx,
                         collection,
-                        std::slice::from_ref(&record),
+                        caller,
+                        fetched,
+                        &mut reads,
                         &mut document,
                         &mut rows,
                     )
@@ -3282,6 +3377,57 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
     }
 }
 
+/// [`RelatedScopes`] for `caller`, whose read of the primary data `scope` decided.
+fn related_scopes<'r, G: Gate>(
+    state: &'r RecordsState<G>,
+    caller: &'r G::Caller,
+    scope: &ReadScope,
+) -> RelatedScopes<'r, G> {
+    RelatedScopes {
+        gate: &*state.gate,
+        engine: &state.engine,
+        caller,
+        stamp: scope.stamp(),
+    }
+}
+
+/// The targets of a response's formula paths (kn-dev spec p8/40 R47): the access stage of an
+/// include, whose refusal is a formula's error and never the request's.
+struct RelatedScopes<'r, G: Gate> {
+    gate: &'r G,
+    engine: &'r Engine,
+    caller: &'r G::Caller,
+    stamp: Option<core_model::AuthorizationVersion>,
+}
+
+impl<G: Gate> crate::related::Scopes for RelatedScopes<'_, G> {
+    fn scope<'a>(
+        &'a mut self,
+        tx: &'a mut TenantTx<'_>,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<include::Target>, ApiError>> {
+        Box::pin(async move {
+            let system = self.engine.pipeline().registry().get(name).is_some();
+            // Kn-dev spec p9/03 R23: off the root, the binding reads nothing of a system collection.
+            if system && !tx.is_root() && !self.gate.node_admin(name) {
+                return Ok(None);
+            }
+            let mut targets = RequestTargets {
+                gate: self.gate,
+                engine: self.engine,
+                tx,
+                caller: self.caller,
+                stamp: self.stamp,
+            };
+            match include::Targets::target(&mut targets, name).await {
+                Ok(target) => Ok(target),
+                Err(Failure::Api(error)) => Err(error),
+                Err(Failure::Stale) => Err(ApiError::busy(&format!("the definition of {name} changed"))),
+            }
+        })
+    }
+}
+
 /// Kn-dev spec p9/03 R23: off the root, an include never reaches a `root` collection (every
 /// system collection): the binding reads nothing of it, so the path is the parameter's `400`.
 fn include_reaches(at_root: bool, name: &str, collection: &Collection) -> Result<(), core_query::QueryError> {
@@ -3551,6 +3697,24 @@ impl Includes {
         Ok(Some(Self { plan, fieldsets }))
     }
 
+    /// Steps 5–8: the included rows of `data`, read before the primary data renders, so its
+    /// formulas reuse them (kn-dev spec p8/40 R45): they go into `reads`.
+    async fn fetch<G: Gate>(
+        &self,
+        call: &Call<'_, G>,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        data: &[core_metadata::store::Record],
+        reads: &mut crate::related::Reads,
+    ) -> Result<include::Included, Failure> {
+        let max = call.view.u64_or(include::MAX_RESOURCES, 5000);
+        let found = call.state.engine.include(tx, &self.plan, collection, data, max).await?;
+        for (index, record) in &found.resources {
+            reads.seed(self.plan.levels[*index].target.name(), std::iter::once(record));
+        }
+        Ok(found)
+    }
+
     /// Steps 5–9: the included resources of `data`, and the to-many linkage they bring, into
     /// `document` (its `data` already rendered): `included` is present, `[]` when nothing is
     /// related (C5).
@@ -3559,12 +3723,12 @@ impl Includes {
         call: &Call<'_, G>,
         tx: &mut TenantTx<'_>,
         collection: &Collection,
-        data: &[core_metadata::store::Record],
+        caller: &G::Caller,
+        found: include::Included,
+        reads: &mut crate::related::Reads,
         document: &mut Value,
         rows: &mut Option<NodeRows>,
     ) -> Result<(), Failure> {
-        let max = call.view.u64_or(include::MAX_RESOURCES, 5000);
-        let found = call.state.engine.include(tx, &self.plan, collection, data, max).await?;
         let links = &call.ctx.links;
         let mut included = Vec::with_capacity(found.resources.len());
         let mut projections = std::collections::BTreeMap::new();
@@ -3588,14 +3752,29 @@ impl Includes {
                 .as_ref()
                 .ok_or_else(|| ApiError::internal(&"included row has no read scope"))?;
             if !projections.contains_key(index) {
-                projections.insert(
-                    *index,
-                    call.sealing(
+                let level_records: Vec<&core_metadata::store::Record> = found
+                    .resources
+                    .iter()
+                    .filter(|(at, _)| at == index)
+                    .map(|(_, record)| record)
+                    .collect();
+                let projection = call
+                    .sealing(
                         crate::formulas::Projection::new(target, call.formula)?,
                         call.state.engine.field_keys(),
                         tx.tenant().as_uuid(),
-                    ),
-                );
+                    )
+                    .relate(
+                        tx,
+                        &call.state.engine,
+                        &mut related_scopes(call.state, caller, target_scope),
+                        reads,
+                        &level_records,
+                        fields.as_ref(),
+                        target_scope,
+                    )
+                    .await?;
+                projections.insert(*index, projection);
             }
             let projection = projections
                 .get(index)

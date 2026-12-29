@@ -275,7 +275,7 @@ fn precedence(op: BinOp) -> u8 {
 
 /// The UTF-16 offset where the field or path `name` first stands in `src`, for a diagnostic that
 /// is about a name.
-pub(crate) fn position_of(src: &str, name: &str) -> Option<u32> {
+pub fn position_of(src: &str, name: &str) -> Option<u32> {
     let toks = tokenize(src).ok()?;
     toks.iter()
         .find(|token| matches!(&token.tok, Tok::Ident(found) if found.as_ref() == name))
