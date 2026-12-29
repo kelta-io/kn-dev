@@ -63,8 +63,20 @@ impl Shown {
     }
 }
 
-/// `row` as a `form-documents` resource, without `values`.
-pub(crate) fn resource(state: &Forms, slug: &str, row: &FormRow) -> Value {
+/// The id every route serves for `row`'s record (kn-dev spec p10/09 R2). A collection that is gone
+/// has no prefix, so its record keeps the stored id.
+async fn record_id(state: &Forms, tx: &mut kn_db::TenantTx<'_>, row: &FormRow) -> Result<String, ApiError> {
+    let engine = state.documents.records.engine();
+    let stored = row.record.to_string();
+    match engine.resolve(tx, &row.collection, core_query::Fresh::Registry).await {
+        Ok(resolved) => Ok(resolved.collection.prefixes.wire(&row.collection, &stored)),
+        Err(core_query::EngineError::CollectionNotFound(_)) => Ok(stored),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// `row` as a `form-documents` resource, without `values`; `record` is its [`record_id`].
+fn resource(state: &Forms, slug: &str, row: &FormRow, record: &str) -> Value {
     let id = super::wire(FORM_DOCUMENTS, row.id);
     json!({
         "type": FORM_DOCUMENTS,
@@ -75,7 +87,7 @@ pub(crate) fn resource(state: &Forms, slug: &str, row: &FormRow) -> Value {
             "templateVersion": row.template_version,
             "label": row.label,
             "collection": row.collection,
-            "record": row.record.to_string(),
+            "record": record,
             "createdAt": instant(row.created_micros),
             "updatedAt": instant(row.updated_micros),
             "signedAt": row.signed_micros.map(instant),
@@ -184,12 +196,13 @@ pub(crate) async fn show(
     with_definition: bool,
 ) -> Result<Shown, ApiError> {
     let state = request.state;
+    let mut tx = request.tx(false).await?;
+    let record = record_id(state, &mut tx, row).await?;
     let mut shown = Shown {
-        resource: resource(state, &request.slug, row),
+        resource: resource(state, &request.slug, row, &record),
         definition: None,
         unavailable: Vec::new(),
     };
-    let mut tx = request.tx(false).await?;
     let revision = store::revision(&mut tx, row.revision_id)
         .await
         .map_err(db)?
@@ -452,7 +465,11 @@ pub(crate) async fn list(
             next.append_pair("page[after]", &super::wire(FORM_DOCUMENTS, last.id));
             links["next"] = json!(format!("{base}?{}", next.finish()));
         }
-        let data: Vec<Value> = page.iter().map(|row| resource(&state, &slug, row)).collect();
+        let mut data = Vec::with_capacity(page.len());
+        for row in &page {
+            let record = record_id(&state, &mut tx, row).await?;
+            data.push(resource(&state, &slug, row, &record));
+        }
         Ok(json!({"links": links, "data": data}))
     }
     .await;

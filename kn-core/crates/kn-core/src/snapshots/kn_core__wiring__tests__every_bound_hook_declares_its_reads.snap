@@ -1725,12 +1725,16 @@ form-templates on write key: form-templates.key
 form-templates on write permission: permissions.name
 form-templates on write readPermission: permissions.name
 form-templates on write writes: collections.name
+form-templates on AnyCreate: users.email
+form-templates on AnyCreate: users.status
 form-templates on AnyUpdate: collections.name
 form-templates on AnyUpdate: form-templates.collection
 form-templates on AnyUpdate: form-templates.permission
 form-templates on AnyUpdate: form-templates.readPermission
 form-templates on AnyUpdate: form-templates.writes
 form-templates on AnyUpdate: permissions.name
+form-templates on AnyUpdate: users.email
+form-templates on AnyUpdate: users.status
 form-templates on Delete: form-templates.key
 metrics on write collection: collections.name
 metrics on write dimensions: collections.name

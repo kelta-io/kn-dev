@@ -156,7 +156,7 @@ test.describe('P6.17 form documents', forSlice('p6/17'), () => {
     const record = await person(request, attributes);
     const answer = await start(request, keyOf(on), record.id);
     expect(answer.status, show(answer)).toBe(201);
-    expect(resourceOf(answer).attributes.status).toBe('draft');
+    expect(resourceOf(answer).attributes).toMatchObject({ status: 'draft', record: record.id });
     return [resourceOf(answer).id, record];
   }
 

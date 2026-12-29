@@ -420,6 +420,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p6/12 C6, C9: a template's save reads its assets' sizes and the fields
             // delete guard reads the templates; nothing is served.
             "core-documents/src/assets.rs",
+            // Kn-dev spec p6/17 R23: the user a form template's `runAs` names, read for its
+            // status when the template is saved; nothing of the row is served.
+            "core-documents/src/forms/hook.rs",
             "core-documents/src/templates.rs",
             // Spec p3/01: run now reads its scheduled job (C17).
             "core-jobs/src/hooks.rs",

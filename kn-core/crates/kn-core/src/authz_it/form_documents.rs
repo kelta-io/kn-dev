@@ -186,6 +186,7 @@ impl Fixture {
     pub(crate) async fn started(&self) -> String {
         let (status, body) = self.start_of("election", &self.record).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["attributes"]["record"], json!(self.record), "{body}");
         body["data"]["id"].as_str().unwrap().to_owned()
     }
 

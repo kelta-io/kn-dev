@@ -1023,6 +1023,7 @@ components:
               type: string
             record:
               type: string
+              description: The record's id, as its own routes serve it.
             values:
               type: object
               propertyNames:
