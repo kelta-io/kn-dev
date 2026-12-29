@@ -1466,6 +1466,9 @@ pub(crate) async fn a_stream_aborts_when_short_or_idle(pool: PgPoolOptions, conn
 // --- C17 ---
 
 pub(crate) async fn deadline_before_and_after_the_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    // How long the module stalls: far past the route's 600 ms, so an answer within half of it is the
+    // deadline's even on a loaded runner.
+    const STALL: Duration = Duration::from_secs(30);
     let quick = json!([route(
         "slow",
         "/slow",
@@ -1477,7 +1480,7 @@ pub(crate) async fn deadline_before_and_after_the_head(pool: PgPoolOptions, conn
     p.script(|_| {
         Box::new(|mut tls: ModuleStream| {
             Box::pin(async move {
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                tokio::time::sleep(STALL).await;
                 let _ = tls.shutdown().await;
             })
         })
@@ -1489,7 +1492,7 @@ pub(crate) async fn deadline_before_and_after_the_head(pool: PgPoolOptions, conn
         (StatusCode::GATEWAY_TIMEOUT, "MODULE_TIMEOUT"),
         "{body}"
     );
-    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(started.elapsed() < STALL / 2, "{:?}", started.elapsed());
     // After it: the response is aborted, never completed.
     p.script(|_| {
         Box::new(|mut tls: ModuleStream| {
@@ -1497,7 +1500,7 @@ pub(crate) async fn deadline_before_and_after_the_head(pool: PgPoolOptions, conn
                 let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\npart";
                 let _ = tls.write_all(head).await;
                 let _ = tls.flush().await;
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                tokio::time::sleep(STALL).await;
                 let _ = tls.shutdown().await;
             })
         })
@@ -1513,7 +1516,7 @@ pub(crate) async fn deadline_before_and_after_the_head(pool: PgPoolOptions, conn
         }
     };
     assert!(cut, "a late answer was completed");
-    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(started.elapsed() < STALL / 2, "{:?}", started.elapsed());
 }
 
 pub(crate) async fn caps_answer_module_busy(pool: PgPoolOptions, connect: PgConnectOptions) {

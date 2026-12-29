@@ -13,12 +13,13 @@ use crate::it::{CLIENT, Check, Jar, NEW_PASSWORD, PASSWORD, Stack, stack, stack_
 use crate::settings::{ADMISSION_ADDRESS, ADMISSION_TENANT, LOCKOUT_THRESHOLD, MIN_FAILURE};
 
 const CHANGE: &str = "/acme/auth/password/change";
-/// The seeded floor: one hash and the outcome write fit under it on a loaded test node.
-const FAST: u64 = 400;
+/// A floor that one hash and the outcome write fit under on a loaded test node. A write that misses
+/// the floor answers `Unavailable`, and on CI one missed the seeded 400 ms.
+const FLOOR: u64 = 2000;
 
-/// A stack on the seeded floor (a value under the setting's minimum of 100 reads as this default).
+/// The settings of a stack whose failed attempts answer `Failed` on a loaded test node.
 pub(crate) fn fast() -> Vec<(&'static str, Value)> {
-    vec![(MIN_FAILURE, json!(FAST))]
+    vec![(MIN_FAILURE, json!(FLOOR))]
 }
 
 /// Every event with a pending record, oldest first.
@@ -542,10 +543,10 @@ async fn refused_redeem_holds_the_floor_and_checks_the_lane(pool: PgPoolOptions,
 /// C14: password change takes the tenant's count after the caller is authenticated.
 #[sqlx::test(migrations = false)]
 async fn change_paths_take_the_tenant_count(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack_with(pool, connect, fast(), false).await;
+    let s = stack(pool, connect).await;
     s.user_with_password("ada@example.test", PASSWORD).await;
     let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
-    // The sign-in's permit ends at its floor.
+    // The sign-in's permit ends at its floor, the seeded 400 ms.
     tokio::time::sleep(Duration::from_millis(600)).await;
     let unauthenticated = change(&s, "not-a-token", PASSWORD, NEW_PASSWORD).await;
     assert_eq!(unauthenticated.status, 401);
@@ -626,7 +627,7 @@ async fn unfinished_write_answers_503_at_the_floor_and_still_counts(pool: PgPool
     // The write is held until after the answer: the answer came at the floor, without it.
     let (checked, ()) = tokio::join!(checking, entered.notified());
     assert!(matches!(checked, Check::Unavailable));
-    assert!(started.elapsed() >= Duration::from_millis(FAST));
+    assert!(started.elapsed() >= Duration::from_millis(FLOOR));
     release.notify_one();
     s.h.state.attempts.close();
     tokio::time::timeout(Duration::from_secs(5), s.h.state.attempts.wait())

@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kn_config::{Database, DatabaseBootstrap};
 use sha2::{Digest as _, Sha256};
@@ -57,22 +58,36 @@ impl Drop for DropDatabase {
         if std::thread::panicking() {
             return;
         }
-        let name = std::mem::take(&mut self.name);
-        // A drop cannot await, and the test's runtime cannot be blocked on from within: a thread
-        // with its own runtime does the work.
-        let dropped = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-            setup(runtime, "start a runtime").block_on(async {
-                let master = setup(std::env::var("DATABASE_URL"), "DATABASE_URL");
-                let mut admin = setup(PgConnection::connect(&master).await, "connect as DATABASE_URL");
-                let drop = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote_identifier(&name));
-                setup(admin.execute(AssertSqlSafe(drop)).await, "drop the test database");
-                setup(admin.close().await, "close");
-            });
-        });
-        // A test that stopped its PostgreSQL has nothing to drop: the thread's panic is its report.
-        let _ = dropped.join();
+        drop_database(std::mem::take(&mut self.name), DROP_WAIT);
     }
+}
+
+/// How long a drop holds the test's thread. PostgreSQL waits for every session on the server to
+/// answer before it drops a database, and one that is signing in answers only after its client does.
+/// When that client is a task of this thread, neither moves until the server ends the sign-in after
+/// 60 s.
+const DROP_WAIT: Duration = Duration::from_secs(10);
+
+/// Drops the database `name`, sessions and all, and returns when it is gone or after `wait`; the
+/// drop then goes on without the caller.
+pub(crate) fn drop_database(name: String, wait: Duration) {
+    let (done, dropped) = std::sync::mpsc::channel::<()>();
+    // A drop cannot await, and the test's runtime cannot be blocked on from within: a thread with
+    // its own runtime does the work.
+    std::thread::spawn(move || {
+        let _done = done;
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        setup(runtime, "start a runtime").block_on(async {
+            let master = setup(std::env::var("DATABASE_URL"), "DATABASE_URL");
+            let mut admin = setup(PgConnection::connect(&master).await, "connect as DATABASE_URL");
+            let drop = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote_identifier(&name));
+            setup(admin.execute(AssertSqlSafe(drop)).await, "drop the test database");
+            setup(admin.close().await, "close");
+        });
+    });
+    // The thread's end closes the channel. A test that stopped its PostgreSQL has nothing to drop:
+    // the thread's panic is its report.
+    let _ = dropped.recv_timeout(wait);
 }
 
 /// Panics with a pointer to the harness: these are test helpers, a failure is a broken setup.

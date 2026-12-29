@@ -4153,6 +4153,39 @@ async fn a_test_database_is_dropped_with_its_last_handle(pool: PgPoolOptions, co
     assert!(sqlx::query("SELECT 1").execute(&mut left_open).await.is_err());
 }
 
+/// PostgreSQL drops a database only after every session has answered it, and a session still signing
+/// in answers once its client does. That client may be another task on the thread the drop blocks, so
+/// the drop gives the thread back. The wait here is short: this session holds up every drop on the
+/// server.
+#[sqlx::test(migrations = false)]
+async fn a_drop_does_not_wait_for_a_session_that_is_signing_in(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::io::{Read as _, Write as _};
+
+    let tdb = TestDatabase::provision(pool, connect.clone()).await;
+    let mut signing_in = std::net::TcpStream::connect((connect.get_host(), connect.get_port())).unwrap();
+    let mut startup = 196_608_u32.to_be_bytes().to_vec();
+    startup.extend(format!("user\0{}\0database\0postgres\0\0", connect.get_username()).bytes());
+    let length = u32::try_from(startup.len() + 4).unwrap().to_be_bytes();
+    signing_in.write_all(&length).unwrap();
+    signing_in.write_all(&startup).unwrap();
+    // The server's authentication request, left unanswered.
+    let mut request = [0_u8; 9];
+    signing_in.read_exact(&mut request).unwrap();
+    assert_eq!(request[0], b'R');
+    assert_ne!(
+        request[5..9],
+        [0; 4],
+        "the server signs this user in without a password"
+    );
+
+    let started = std::time::Instant::now();
+    crate::testing::drop_database(tdb.name().to_owned(), Duration::from_millis(500));
+    assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
+    // The drop goes on by itself once the session is gone.
+    drop(signing_in);
+    drop(tdb);
+}
+
 // Template databases (`TestDatabase::provision_from_template`).
 
 /// A fingerprint no earlier run used, so the first call builds its template.
@@ -4293,11 +4326,15 @@ async fn concurrent_first_callers_build_one_template(pool: PgPoolOptions, connec
             let mut conn = tdb.admin().await;
             let tables = count(&mut conn, "tenant").await;
             conn.close().await.unwrap();
-            tables
+            // The caller keeps the handle: a drop here would block the tasks still connecting.
+            (tables, tdb)
         }));
     }
+    let mut kept = Vec::new();
     for task in tasks {
-        assert_eq!(task.await.unwrap(), 0, "every copy has the fixture's tables");
+        let (tables, tdb) = task.await.unwrap();
+        assert_eq!(tables, 0, "every copy has the fixture's tables");
+        kept.push(tdb);
     }
     assert_eq!(built.load(Ordering::SeqCst), 1);
     let template = crate::testing::template_name(&fingerprint);
