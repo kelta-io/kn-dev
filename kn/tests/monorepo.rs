@@ -129,16 +129,16 @@ fn sdk_is_self_contained() {
 }
 
 /// T5: no image binary links a `testing` feature (dev-dependencies enable them in test builds; a
-/// release image builds with `-p <bin>`).
+/// release build selects the image packages with `-p`, never the workspace): each alone, and all of
+/// them in one build, as CI compiles them (spec D8).
 #[test]
 fn release_binaries_have_no_test_features() {
-    for bin in IMAGE_BINARIES {
+    let alone = IMAGE_BINARIES.iter().map(std::slice::from_ref);
+    for bins in alone.chain([IMAGE_BINARIES]) {
         let out = cargo()
             .args([
                 "tree",
                 "--locked",
-                "-p",
-                bin,
                 "-e",
                 "features,normal,build",
                 "--target",
@@ -146,12 +146,13 @@ fn release_binaries_have_no_test_features() {
                 "--prefix",
                 "none",
             ])
+            .args(bins.iter().flat_map(|bin| ["-p", bin]))
             .output()
             .unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let tree = String::from_utf8_lossy(&out.stdout);
         let hits: Vec<&str> = tree.lines().filter(|l| l.contains("feature \"testing\"")).collect();
-        assert!(hits.is_empty(), "{bin} links test features: {hits:?}");
+        assert!(hits.is_empty(), "{bins:?} links test features: {hits:?}");
     }
 }
 

@@ -274,6 +274,25 @@ version = "9.0.0"
         self.assertIn("core-authz", res.rust)
         self.assertIn("core", groups(res))
 
+    def test_the_rust_services_build_together_and_every_other_image_alone(self):
+        def split(*paths):
+            out = affected.outputs(affected.compute(list(paths)))
+            return ([i["image"] for i in json.loads(out["images_services"])],
+                    [i["image"] for i in json.loads(out["images_matrix"])["include"]])
+        services = ["kn", "kn-core", "kn-edge", "kn-files", "kn-identity", "kn-mcp", "kn-notify", "kn-observability"]
+        self.assertEqual(split("kn-edge/crates/kn-edge/src/main.rs"), (["kn", "kn-edge"], []))
+        self.assertEqual(split("kn-shell/src/x.ts"), ([], ["kn-shell"]))
+        # Every service is compiled in kn's Dockerfile.
+        self.assertEqual(split("kn/Dockerfile")[0], services)
+        everything = split("Cargo.toml")
+        self.assertEqual(everything[0], services)
+        self.assertIn("kn-conformance", everything[1])
+        self.assertFalse(set(everything[0]) & set(everything[1]))
+        # The compile names each of them: it selects the packages, and BINS the binaries.
+        dockerfile = (affected.ROOT / "kn/Dockerfile").read_text()
+        for name in services:
+            self.assertRegex(dockerfile, rf"-p {name}[ \n]")
+
     def test_the_gate_runner_images_inputs_run_the_acceptance_jobs(self):
         # acceptance.yml builds acceptance/gate/Dockerfile, which copies these from outside acceptance/.
         res = affected.compute(["kn-identity/conformance/pins.env"])

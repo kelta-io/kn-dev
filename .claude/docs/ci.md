@@ -158,10 +158,15 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `tree-operations.json` (`inventory/gen/isolation.py lint`, R33). `parity.yml` also runs
   `isolation.py --check`: every committed isolation report regenerates from its own gate
   evidence (R36).
-- **Images** (`push: main` and a dispatch on main; never on a PR): `Image (<image>)` builds each
-  image whose inputs are affected, with the repo root as context, labels it
-  `org.opencontainers.image.source`/`.revision` and pushes `ghcr.io/kelta-io/<image>:<commit>`;
-  `Re-tag unchanged images` gives every other image the new `:<commit>` from the previous main
+- **Images** (`push: main` and a dispatch on main; never on a PR): each image whose inputs are
+  affected is built with the repo root as context, labelled
+  `org.opencontainers.image.source`/`.revision` and pushed as `ghcr.io/kelta-io/<image>:<commit>`.
+  `Images (Rust services)` compiles every affected service (`service = true` in `affects.toml`) in
+  one Cargo run, `kn/Dockerfile`'s `build` target with `BINS`, and packages each with its own
+  Dockerfile over those binaries; `Image (<image>)` builds each other image on its own. A new
+  service goes in `affects.toml`, in `kn/Dockerfile`'s `-p` list and in `kn/tests/monorepo.rs`'s
+  `IMAGE_BINARIES`.
+  `Re-tag unchanged images` gives every image not built the new `:<commit>` from the previous main
   commit (`docker buildx imagetools create`), so every main commit has a complete set. Main runs
   are not serialized, so it first waits up to 70 minutes for the previous commit's tag (that run
   may still be building or re-tagging); only then is a missing tag an error. Only these jobs get

@@ -497,6 +497,7 @@ def outputs(res: Result, passed: set[str] | None = None, root: Path = ROOT, pref
         core_filter = archive_groups.get("core", "")
         if "package(kn-core)" not in core_filter.split(" | "):
             archive_groups["core"] = " | ".join(filter(None, [core_filter, "package(kn-core)"]))
+    images = res._cfg["images"]  # type: ignore[attr-defined]
     return {
         "everything": str(res.everything).lower(),
         "rust": str(bool(res.rust)).lower(),
@@ -524,8 +525,11 @@ def outputs(res: Result, passed: set[str] | None = None, root: Path = ROOT, pref
         **{f"job_{j.replace('-', '_')}": str(j in res.jobs).lower() for j in (*JOBS, "sdk")},
         # Apple has a pass marker: a main push skips it at inputs that already passed.
         "job_apple": str(run["apple"]).lower(),
-        "images": json.dumps(sorted(res.images)),
-        "images_matrix": json.dumps({"include": [{"image": i, **res._cfg["images"][i]} for i in sorted(res.images)]}),  # type: ignore[attr-defined]
+        # The Rust services, built together, and every other image, one matrix job each (spec D8).
+        "images_services": json.dumps([{"image": i, "dockerfile": images[i]["dockerfile"]}
+                                       for i in sorted(res.images) if images[i].get("service")]),
+        "images_matrix": json.dumps({"include": [{"image": i, **images[i]} for i in sorted(res.images)
+                                                 if not images[i].get("service")]}),
         "images_kept": json.dumps(res.kept, sort_keys=True),
     }
 

@@ -244,6 +244,11 @@ jobs = ["protocol"]
 glob = [".github/**"]
 jobs = ["guards"]
 
+# The Dockerfile every service's binary is compiled in (`service = true` below).
+[[path]]
+glob = ["kn/Dockerfile", "kn/Dockerfile.dockerignore"]
+images = ["kn", "kn-core", "kn-edge", "kn-files", "kn-identity", "kn-mcp", "kn-notify", "kn-observability"]
+
 [[path]]
 glob = ["github-stand-in/**"]
 images = ["kn-github-stand-in"]
@@ -352,30 +357,41 @@ nats = false
 # Images (spec D8). A Rust image is rebuilt when its package is affected; a pnpm image when its
 # package is; any other image when a [[path]] above names it. The Dockerfile and its .dockerignore
 # count as the image's inputs.
+# `service = true`: the platform's Rust services. One job compiles the affected ones in one Cargo
+# run (kn/Dockerfile's `build` stage) and packages each with its own Dockerfile; every other image
+# has a matrix job of its own.
 [images.kn]
 dockerfile = "kn/Dockerfile"
 rust = "kn"
+service = true
 [images.kn-core]
 dockerfile = "kn-core/Dockerfile"
 rust = "kn-core"
+service = true
 [images.kn-identity]
 dockerfile = "kn-identity/Dockerfile"
 rust = "kn-identity"
+service = true
 [images.kn-edge]
 dockerfile = "kn-edge/Dockerfile"
 rust = "kn-edge"
+service = true
 [images.kn-notify]
 dockerfile = "kn-notify/Dockerfile"
 rust = "kn-notify"
+service = true
 [images.kn-observability]
 dockerfile = "kn-observability/Dockerfile"
 rust = "kn-observability"
+service = true
 [images.kn-files]
 dockerfile = "kn-files/Dockerfile"
 rust = "kn-files"
+service = true
 [images.kn-mcp]
 dockerfile = "kn-mcp/Dockerfile"
 rust = "kn-mcp"
+service = true
 [images.kn-conformance]
 dockerfile = "kn-sdk-rust/crates/kn-conformance/Dockerfile"
 rust = "kn-conformance"
