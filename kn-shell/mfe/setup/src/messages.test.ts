@@ -16,7 +16,7 @@ import {
 } from './blocks/documents/model.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
-import { BORDERS, FIELD_TYPES, SET_SOURCES } from './blocks/form-templates/model.ts';
+import { BORDERS, FIELD_TYPES, MISSING, SET_SOURCES } from './blocks/form-templates/model.ts';
 import { SANDBOX_CODES, codeSegment as sandboxCodeSegment } from './blocks/sandboxes/sandboxes.ts';
 import { PARTS } from './core/connectorTest.tsx';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
@@ -86,6 +86,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.forms.name.': ['grammar', 'taken'],
   'setup.forms.source.': SET_SOURCES,
   'setup.forms.type.': FIELD_TYPES,
+  'setup.forms.unfinished.': MISSING,
   'setup.sandboxes.code.': SANDBOX_CODES.map(sandboxCodeSegment),
 };
 

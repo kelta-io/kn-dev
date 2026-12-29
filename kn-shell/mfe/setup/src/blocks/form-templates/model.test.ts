@@ -11,6 +11,7 @@ import {
   fallbackLabel,
   fieldName,
   fieldOf,
+  freePlace,
   type Inspection,
   makeChoice,
   movePlace,
@@ -22,6 +23,7 @@ import {
   type Place,
   renameField,
   resizePlace,
+  unfinishedWrites,
   unmapped,
   withType,
 } from './model.ts';
@@ -54,6 +56,35 @@ describe('places', () => {
   it('never leave it by a rounding error', () => {
     const cut = onPage(place(0, 0, { width: 700 }), { number: 1, width: 595.276, height: 841.89 });
     expect(cut.x + cut.width).toBeLessThanOrEqual(595.276);
+  });
+});
+
+describe('a box the editor places', () => {
+  it('stays when nothing is there, goes to the nearest free spot, and stays on a full page', () => {
+    const wanted = place(50, 100);
+    expect(freePlace(wanted, [place(50, 100, { page: 2 })], PAGE)).toEqual(wanted);
+    const moved = freePlace(wanted, [place(50, 100)], PAGE);
+    expect(moved).toMatchObject({ page: 1, width: 100, height: 14 });
+    expect(Math.abs(moved.x - 50) + Math.abs(moved.y - 100)).toBeLessThanOrEqual(24);
+    expect(moved.y + 14 <= 98 || moved.y >= 116).toBe(true);
+    expect(freePlace(wanted, [place(0, 0, { width: 600, height: 800 })], PAGE)).toEqual(wanted);
+  });
+});
+
+describe('unfinished writes', () => {
+  it('say what is still to be chosen, and pass a finished one', () => {
+    const writes: JsonObject[] = [
+      { collection: '', set: {} },
+      { collection: 'choices', set: {} },
+      { collection: 'choices', set: { a: { answer: '' }, b: { path: '' }, c: { value: '' }, d: { signedAt: true } } },
+      { collection: 'choices', set: { a: { answer: 'x' }, b: { path: 'id' } } },
+    ];
+    expect(unfinishedWrites({ writes }).map(({ record, field, missing }) => [record, field, missing])).toEqual([
+      [1, undefined, 'collection'],
+      [2, undefined, 'fields'],
+      [3, 'a', 'answer'],
+      [3, 'b', 'path'],
+    ]);
   });
 });
 
@@ -154,6 +185,8 @@ describe('editing', () => {
       type: 'money',
       place: place(1, 1),
       required: true,
+      format: { style: 'decimal', minFractionDigits: 2 },
+      align: 'end',
     });
     const choice = withType(text, 'choice', PAGE);
     expect(choice).not.toHaveProperty('place');
@@ -165,6 +198,16 @@ describe('editing', () => {
       place: place(1, 1),
       required: true,
     });
+  });
+  it('money starts with two decimals at the end of its box, and keeps what the admin chose', () => {
+    const field: JsonObject = { name: 'a', label: 'A', type: 'text', place: place(1, 1) };
+    expect(withType({ ...field, align: 'center' }, 'money', PAGE)).toMatchObject({ align: 'center' });
+    // A stored money field is left as it is.
+    const stored: JsonObject = { ...field, type: 'money' };
+    expect(withType(stored, 'money', PAGE)).toBe(stored);
+    const money = withType(field, 'money', PAGE);
+    expect(withType(money, 'text', PAGE)).toEqual(field);
+    expect(withType(money, 'number', PAGE)).toEqual({ ...field, type: 'number', align: 'end' });
   });
   it('a rename follows into the rules and the writes', () => {
     const item: JsonObject = {
@@ -289,5 +332,22 @@ describe('a copy and a new form', () => {
     expect(made.signature).toEqual({ statement: 'I agree.', place: place(50, 700) });
     const bare = newForm({ ...form, ...texts }, { ...INSPECTION, fields: [] });
     expect(names(bare)).toEqual(['newField']);
+    expect(bare.signature).toMatchObject({ place: { page: 1, x: 40, y: 740 } });
+  });
+  it('puts the signature of a PDF without a signature field on none of its boxes', () => {
+    const boxes = [box(30, 730, null, { width: 300, height: 40 }), box(30, 690, null, { width: 300, height: 30 })];
+    const form = { key: 'k', label: 'K', collection: 'orders', signer: 'owner', source: 'eA==' };
+    const texts = { statement: 'I agree.', fieldLabel: 'New field' };
+    const made = newForm({ ...form, ...texts }, { ...INSPECTION, fields: [pdfField('a', { boxes })] });
+    const at = (made.signature as { place: Place }).place;
+    expect(at).toMatchObject({ page: 1, width: 200, height: 24 });
+    for (const other of boxes) {
+      expect(
+        at.x >= other.x + other.width ||
+          at.x + at.width <= other.x ||
+          at.y >= other.y + other.height ||
+          at.y + at.height <= other.y,
+      ).toBe(true);
+    }
   });
 });

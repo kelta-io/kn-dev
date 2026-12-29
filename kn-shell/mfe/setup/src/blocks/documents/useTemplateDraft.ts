@@ -26,8 +26,16 @@ export async function loadTemplate(
   return { id: answer.data.data.id, attributes: answer.data.data.attributes, etag: answer.etag };
 }
 
-/** `onReplaced` runs when the saved version replaces the draft: after a reload or a save. */
-export function useTemplateDraft(type: string, initial: Loaded, onReplaced?: (by: 'reload' | 'save') => void) {
+/**
+ * `onReplaced` runs when the saved version replaces the draft: after a reload or a save. `explain`
+ * says a refused save's problems in the admin's words, over the draft that was sent.
+ */
+export function useTemplateDraft(
+  type: string,
+  initial: Loaded,
+  onReplaced?: (by: 'reload' | 'save') => void,
+  explain: (problems: readonly Problem[], sent: JsonObject) => readonly Problem[] = (problems) => problems,
+) {
   const api = useApi();
   const [saved, setSaved] = useState<Loaded>(initial);
   const [draft, setDraft] = useState<JsonObject>(initial.attributes);
@@ -61,7 +69,7 @@ export function useTemplateDraft(type: string, initial: Loaded, onReplaced?: (by
     } catch (error) {
       if (statusOf(error) === 409) setConflict(true);
       else {
-        const found = problemsOfError(error);
+        const found = explain(problemsOfError(error), draft);
         setSaveProblems(found);
         if (found.length === 0) setRefusal(detailOf(error));
       }

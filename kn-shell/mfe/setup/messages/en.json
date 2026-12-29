@@ -1546,6 +1546,7 @@
   "setup.documents.source.tenant": "The workspace's",
   "setup.documents.span": "Columns spanned",
   "setup.documents.stripes": "Striped rows",
+  "setup.documents.systemFields": "System fields",
   "setup.documents.tabs": "Template editor",
   "setup.documents.text": "Text",
   "setup.documents.theme": "Theme key",
@@ -1586,6 +1587,10 @@
   "setup.forms.addWrite": "Add a record",
   "setup.forms.added": "New in this PDF",
   "setup.forms.allChecked": "All checked",
+  "setup.forms.allPages": {
+    "one": "Show all pages ({count})",
+    "other": "Show all pages ({count})"
+  },
   "setup.forms.availableFrom": "Available from",
   "setup.forms.availableUntil": "Available until",
   "setup.forms.border": "Border",
@@ -1628,6 +1633,7 @@
   "setup.forms.makeChoice": "Make one choice",
   "setup.forms.map": "Add {name}",
   "setup.forms.mapAll": "Add all",
+  "setup.forms.mapPage": "Add this page's",
   "setup.forms.max": "Largest value",
   "setup.forms.maxLength": "Most characters",
   "setup.forms.min": "Smallest value",
@@ -1648,6 +1654,7 @@
   "setup.forms.options": "Options",
   "setup.forms.overflow": "Sample text does not fit in: {fields}",
   "setup.forms.page": "Page {number}",
+  "setup.forms.pageDone": "Every field of this page is on the form.",
   "setup.forms.pageNumber": "Page",
   "setup.forms.pageOf": "Page {page} of {count}",
   "setup.forms.pattern": "Pattern",
@@ -1678,6 +1685,8 @@
   "setup.forms.signer": "Signer",
   "setup.forms.signerFields": "Whoever may write these fields chooses who signs: {fields}. Restrict who may write them.",
   "setup.forms.signerFills": "The signer fills it in",
+  "setup.forms.signingZone": "The signing date is printed in the workspace's time zone: {zone}. Choose another here if the form needs one.",
+  "setup.forms.signingZoneUnknown": "The signing date is printed in the workspace's time zone, which may differ from yours. Choose another here if the form needs one.",
   "setup.forms.source": "Gets",
   "setup.forms.source.answer": "An answer",
   "setup.forms.source.formDocument": "The form's id",
@@ -1695,10 +1704,18 @@
   "setup.forms.type.money": "Money",
   "setup.forms.type.number": "Number",
   "setup.forms.type.text": "Text",
+  "setup.forms.unfinished.answer": "Record {number} ({collection}), field “{field}”: choose the answer it gets.",
+  "setup.forms.unfinished.collection": "Record {number}: choose the collection it is created in.",
+  "setup.forms.unfinished.fields": "Record {number} ({collection}): set at least one field.",
+  "setup.forms.unfinished.path": "Record {number} ({collection}), field “{field}”: choose the field of the record it gets.",
   "setup.forms.unguarded": "Anyone who can read the record could download this value. Set a permission to read signed forms in Settings.",
   "setup.forms.unmapped": {
     "one": "Not on the form yet ({count})",
     "other": "Not on the form yet ({count})"
+  },
+  "setup.forms.unmappedOnPage": {
+    "one": "Page {page}: not on the form yet ({count})",
+    "other": "Page {page}: not on the form yet ({count})"
   },
   "setup.forms.writeCollection": "Create a record in",
   "setup.forms.writes": "Records",

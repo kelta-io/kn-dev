@@ -11,7 +11,9 @@ import {
   listOf,
   needsLabel,
   objectsOf,
+  onPageOnly,
   type Place,
+  pageOfGroup,
   pdfLabel,
   textOf,
   type Unmapped,
@@ -23,6 +25,9 @@ export const placesOf = (field: JsonObject): readonly Json[] =>
 
 export function FieldList({
   item,
+  page,
+  allPages,
+  onAllPages,
   unmapped,
   offers,
   added,
@@ -37,6 +42,10 @@ export function FieldList({
   onRestore,
 }: {
   readonly item: JsonObject;
+  /** The page shown, whose unmapped fields are listed unless `allPages`. */
+  readonly page: number;
+  readonly allPages: boolean;
+  readonly onAllPages: (all: boolean) => void;
   readonly unmapped: readonly Unmapped[];
   readonly offers: readonly CheckboxGroup[];
   /** The PDF names a new edition added. */
@@ -46,7 +55,8 @@ export function FieldList({
   readonly selected: Path | null;
   readonly onSelect: (path: Path) => void;
   readonly onMap: (entry: Unmapped) => void;
-  readonly onMapAll: () => void;
+  /** Adds the listed fields. */
+  readonly onMapAll: (entries: readonly Unmapped[]) => void;
   readonly onChoice: (group: CheckboxGroup) => void;
   readonly onSeparate: (group: CheckboxGroup) => void;
   readonly onRestore: (index: number) => void;
@@ -55,7 +65,14 @@ export function FieldList({
   const { problems } = useEditor();
   const signature = isObject(item.signature) ? item.signature : {};
   const offered = new Set(offers.flatMap((group) => group.members.map((pdf) => pdf.name)));
-  const rest = unmapped.filter((entry) => !offered.has(entry.pdf.name));
+  const everything = unmapped.filter((entry) => !offered.has(entry.pdf.name));
+  const rest = allPages ? everything : onPageOnly(everything, page);
+  const questions = allPages ? offers : offers.filter((group) => pageOfGroup(group) === page);
+  const total = everything.length + offers.length;
+  const shown = rest.length + questions.length;
+  const elsewhere = [...everything.map((entry) => entry.box.page), ...offers.map(pageOfGroup)].some(
+    (other) => other !== page,
+  );
   const marked = (places: readonly (Json | undefined)[]) => places.some((place) => isPlace(place) && check.has(place));
 
   const row = (path: Path, first: Path, label: string, detail: string, badges: ReactNode) => {
@@ -102,20 +119,37 @@ export function FieldList({
           </ul>
         </section>
       )}
-      {rest.length === 0 && offers.length === 0 ? null : (
+      {total === 0 ? null : (
         <section className="flex flex-col gap-1" data-testid="form-editor-unmapped">
           <div className="flex items-center justify-between gap-1">
             <h3 className="font-semibold text-sm">
-              {t('setup.forms.unmapped', { count: rest.length + offers.length })}
+              {t(allPages || !elsewhere ? 'setup.forms.unmapped' : 'setup.forms.unmappedOnPage', {
+                count: shown,
+                page,
+              })}
             </h3>
             {rest.some((entry) => entry.pdf.kind !== 'signature') ? (
-              <Button variant="ghost" size="sm" onClick={onMapAll} testId="form-editor-map-all">
-                {t('setup.forms.mapAll')}
+              <Button variant="ghost" size="sm" onClick={() => onMapAll(rest)} testId="form-editor-map-all">
+                {t(allPages || !elsewhere ? 'setup.forms.mapAll' : 'setup.forms.mapPage')}
               </Button>
             ) : null}
           </div>
+          {elsewhere ? (
+            <div>
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-pressed={allPages}
+                onClick={() => onAllPages(!allPages)}
+                testId="form-editor-all-pages"
+              >
+                {t('setup.forms.allPages', { count: total })}
+              </Button>
+            </div>
+          ) : null}
+          {shown === 0 ? <p className="text-muted-fg text-xs">{t('setup.forms.pageDone')}</p> : null}
           <ul className="flex flex-col gap-1">
-            {offers.map((group) => (
+            {questions.map((group) => (
               <li
                 key={group.key}
                 className="flex flex-col gap-1 rounded border border-info p-1 text-xs"
@@ -146,6 +180,7 @@ export function FieldList({
                   <Icon name="plus" />
                   <span className="min-w-0 grow truncate">{pdfLabel(entry.pdf)}</span>
                   {entry.pdf.kind === 'signature' ? <Badge>{t('setup.forms.signature')}</Badge> : null}
+                  {allPages && elsewhere ? <Badge>{t('setup.forms.page', { number: entry.box.page })}</Badge> : null}
                   {added.has(entry.pdf.name) ? <Badge tone="info">{t('setup.forms.added')}</Badge> : null}
                 </Button>
               </li>

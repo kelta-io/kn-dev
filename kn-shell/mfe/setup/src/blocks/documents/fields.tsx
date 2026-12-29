@@ -14,6 +14,8 @@ import { Labeled } from './labels.tsx';
 export interface PathOption {
   readonly path: string;
   readonly label: string;
+  /** Goes through a field the platform keeps (created by, updated at): a picker lists it last. */
+  readonly system?: boolean;
 }
 
 function readable(schema: CollectionSchema, permissions: PrincipalPermissions): CollectionSchemaField[] {
@@ -31,12 +33,17 @@ export function valuePaths(
 ): PathOption[] {
   const options: PathOption[] = [];
   for (const field of readable(root, permissions)) {
-    options.push({ path: field.name, label: labelOf(field) });
+    const system = field.systemMaintained === true;
+    options.push({ path: field.name, label: labelOf(field), ...(system ? { system } : {}) });
     const target = field.reference === undefined ? undefined : targets.get(field.reference.target);
     if (target === undefined) continue;
     for (const child of readable(target, permissions)) {
       if (child.reference !== undefined) continue;
-      options.push({ path: `${field.name}.${child.name}`, label: `${labelOf(field)} › ${labelOf(child)}` });
+      options.push({
+        path: `${field.name}.${child.name}`,
+        label: `${labelOf(field)} › ${labelOf(child)}`,
+        ...(system || child.systemMaintained === true ? { system: true } : {}),
+      });
     }
   }
   return options;
@@ -111,7 +118,10 @@ export function useCollectionPaths(collection: string) {
   };
 }
 
-/** A select of `options`; a stored path the list lacks stays shown, so a load never loses it. */
+/**
+ * A select of `options`, the system fields in a group at the end; a stored path the list lacks stays
+ * shown, so a load never loses it.
+ */
 export function PathSelect({
   label,
   value,
@@ -130,16 +140,21 @@ export function PathSelect({
 }): ReactNode {
   const t = useT();
   const known = options.some((option) => option.path === value);
+  const system = options.filter((option) => option.system === true);
+  const choice = (option: PathOption) => (
+    <option key={option.path} value={option.path}>
+      {option.label}
+    </option>
+  );
   return (
     <Labeled label={label}>
       <NativeSelect value={value} onChange={(event) => onChange(event.target.value)} testId={testId}>
         <option value="">{empty ?? t('setup.documents.choose')}</option>
         {known || value === '' ? null : <option value={value}>{value}</option>}
-        {options.map((option) => (
-          <option key={option.path} value={option.path}>
-            {option.label}
-          </option>
-        ))}
+        {options.filter((option) => option.system !== true).map(choice)}
+        {system.length === 0 ? null : (
+          <optgroup label={t('setup.documents.systemFields')}>{system.map(choice)}</optgroup>
+        )}
       </NativeSelect>
     </Labeled>
   );

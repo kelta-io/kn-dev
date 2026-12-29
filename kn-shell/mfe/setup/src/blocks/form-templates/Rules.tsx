@@ -4,15 +4,16 @@ import type { CollectionSchema, CollectionSchemaField } from '@kn/sdk';
 import { collectionSchemaQuery, useApi } from '@kn/sdk/react';
 import { useCollections } from '@kn/shell-api';
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ConditionEditor, operand, ProblemsAt, useEditor } from '../documents/editors.tsx';
 import { type PathOption, PathSelect } from '../documents/fields.tsx';
 import { Labeled } from '../documents/labels.tsx';
-import { isObject, type Json, type JsonObject, type Path } from '../documents/model.ts';
+import { isObject, type Json, type JsonObject, type Path, pointerOf, within } from '../documents/model.ts';
+import type { Problem } from '../documents/Preview.tsx';
 import { RunAsInput } from '../flows/RunAsInput.tsx';
 import { RemoveButton } from './controls.tsx';
-import { objectsOf, SET_SOURCES, type SetSource, textOf } from './model.ts';
+import { objectsOf, SET_SOURCES, type SetSource, textOf, unfinishedWrites } from './model.ts';
 
 /** The form's fields as a picker's choices. */
 export const formFields = (item: JsonObject): readonly PathOption[] =>
@@ -90,6 +91,34 @@ export function Rules({ item }: { readonly item: JsonObject }): ReactNode {
       <ProblemsAt path={['rules']} exact />
     </div>
   );
+}
+
+/**
+ * Says core's refusal of an unfinished write in the admin's words: which record, which field and what
+ * is still to be chosen. Core stays the judge: a write it does not refuse gets no problem here.
+ */
+export function useWriteProblems(): (problems: readonly Problem[], item: JsonObject) => readonly Problem[] {
+  const t = useT();
+  const api = useApi();
+  const queries = useQueryClient();
+  return (problems, item) => {
+    let left = problems;
+    const found: Problem[] = [];
+    for (const { path, record, collection, field, missing } of unfinishedWrites(item)) {
+      const others = left.filter((problem) => !within(problem.pointer, path));
+      if (others.length === left.length) continue;
+      left = others;
+      // The Records tab read the schema to offer the fields, so it is in the cache.
+      const schema = queries.getQueryData<CollectionSchema>(collectionSchemaQuery(api, collection).queryKey);
+      const name = schema?.displayName ?? collection;
+      const label = schema?.fields.find((entry) => entry.name === field)?.displayName ?? field ?? '';
+      found.push({
+        pointer: pointerOf(path),
+        message: t(`setup.forms.unfinished.${missing}`, { number: record, collection: name, field: label }),
+      });
+    }
+    return [...left, ...found];
+  };
 }
 
 const sourceOf = (source: Json | undefined): SetSource =>

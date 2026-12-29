@@ -197,10 +197,11 @@ tenant's own app; core stores the signed PDF and writes the answers in one trans
   Rust that names the `form_*` tables; `form_documents/seal.rs` is the only place that seals or opens their bytes.
 - **Who signs.** `in_person`: an `oidc` session of the signer, or an `app` token of an active connected app with `signsDocuments`. A
   delegate, an impersonation, a PAT and a service principal are `403 SIGNATURE_NOT_ALLOWED`.
-- **The signature.** The PDF is drawn first with no transaction open. Then one `TenantTx`, bound as the template's `runAs` at the root
-  record's node, locks the form's row, checks everything again, stores the document and the evidence, creates the `writes` records
-  through the record entry and enqueues the events. The signer's own read of the record is checked just before it, since a
-  transaction has one binding.
+- **The signature.** The PDF is drawn first with no transaction open. Then one `TenantTx`, bound as the template's `runAs` (with no
+  `writes`, as the signer) at the root record's node, locks the form's row, checks everything again, stores the document and the evidence, creates the `writes` records
+  through the record entry and enqueues the events. A transaction has one binding, so with `writes` the
+  signer's own read of the record is checked just before the PDF is drawn and not again: an accepted limit (R21). With no `writes` the
+  binding is the signer's, and the read is checked again inside.
 - **Sealed columns** (R31): `form_document.answers`, `form_review.content` and `.pdf`, `form_evidence.evidence` and
   `document_content.sealed`, under the tenant's data key of purpose `documents`, each bound to its tenant, table, row and part.
   `protection status`, `rewrap` and the in-use check count them (`docs/runbooks/field-keys.md`).
@@ -252,6 +253,14 @@ pointers mark their blocks. The preview pane posts the working copy as `definiti
 `/document-templates/new` also takes a PDF form, and `/form-templates/:id` is kn-shell's block `kn.form-template-editor`. Boxes and field
 names come from `POST /form-template-inspections`, never from the uploaded file in the browser; the preview is a button that posts to
 `/form-template-previews` for a sample record (the first 10 pages, protected values as `•`).
+
+- **Unmapped fields** are listed for the page shown; a switch lists every page's.
+- **Pickers** (shared with the document editor) list `systemMaintained` fields last, under "System fields".
+- **What the editor sets for the admin to change:** a field made `money` gets `format` decimal with `minFractionDigits` 2 and `align` `end`;
+  the signature and the date go to the nearest spot clear of the PDF's boxes. None of it touches a stored field.
+- **An unfinished write** is still refused by core; the editor replaces that refusal's text with the record, the field and what is missing.
+- **Time zone.** With none set, Settings shows `users.timezone.default` from `/api/admin/settings`, or says only that the workspace's is
+  used when the admin may not read it.
 
 ## Spike: the numbers the limits are set from (C39)
 

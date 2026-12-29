@@ -1,11 +1,13 @@
 // The Settings tab (kn-dev spec p6/17 R7–R9, R28, R33): who signs, who starts and reads, when the
 // form is available and how long a signed one is kept.
+import { useApi } from '@kn/sdk/react';
 import { Input, Textarea, useT } from '@kn/ui';
+import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { InlinesEditor, NumberInput, PlaceSource, ProblemsAt, useEditor } from '../documents/editors.tsx';
 import { type PathOption, PathSelect } from '../documents/fields.tsx';
 import { CheckField, Labeled } from '../documents/labels.tsx';
-import type { JsonObject } from '../documents/model.ts';
+import { isObject, type JsonObject } from '../documents/model.ts';
 import { TextMember } from './controls.tsx';
 import { textOf } from './model.ts';
 
@@ -54,6 +56,33 @@ export function SignerSelect({
         </p>
       )}
     </>
+  );
+}
+
+const ZONE = 'users.timezone.default';
+
+/** The zone the signing date is printed in while the template sets none; its name when the admin may read it. */
+function SigningZone(): ReactNode {
+  const t = useT();
+  const api = useApi();
+  const zone = useQuery({
+    queryKey: ['form-editor', 'time-zone'],
+    queryFn: async ({ signal }) => {
+      const answer = await api.get<{
+        readonly data: readonly { readonly attributes: { readonly key: string; readonly value: unknown } }[];
+      }>('/api/admin/settings', { signal, query: { 'filter[key][in]': ZONE } });
+      const value = answer.data.data.find((setting) => setting.attributes.key === ZONE)?.attributes.value;
+      return typeof value === 'string' && value !== '' ? value : null;
+    },
+    retry: false,
+  });
+  if (zone.isPending) return null;
+  return (
+    <p className="text-muted-fg text-xs" data-testid="form-editor-signing-zone">
+      {typeof zone.data === 'string'
+        ? t('setup.forms.signingZone', { zone: zone.data })
+        : t('setup.forms.signingZoneUnknown')}
+    </p>
   );
 }
 
@@ -137,6 +166,7 @@ export function Settings({
       <InlinesEditor label={t('setup.documents.fileName')} path={['fileName']} value={item.fileName} fields={paths} />
       <PlaceSource member="locale" item={item} update={update} fields={paths} />
       <PlaceSource member="timeZone" item={item} update={update} fields={paths} />
+      {!isObject(item.timeZone) || item.timeZone.source === 'tenant' ? <SigningZone /> : null}
       {MEMBERS.map((member) => (
         <ProblemsAt key={member} path={[member]} />
       ))}

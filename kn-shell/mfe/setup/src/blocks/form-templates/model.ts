@@ -116,6 +116,36 @@ function overlap(a: Place, b: Place): number {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
+/** Points between a box the editor places itself and the boxes around it. */
+const GAP = 2;
+const STEP = 4;
+
+/** `place`, or the nearest spot of its size on its page that lies on none of `taken` (R37). */
+export function freePlace(place: Place, taken: readonly Place[], size: PageSize | undefined): Place {
+  const start = onPage(place, size);
+  const others = taken.filter((other) => other.page === start.page);
+  const free = (at: Place) => {
+    const wide = { ...at, x: at.x - GAP, y: at.y - GAP, width: at.width + 2 * GAP, height: at.height + 2 * GAP };
+    return others.every((other) => overlap(wide, other) === 0);
+  };
+  if (size === undefined || free(start)) return start;
+  let best: Place | undefined;
+  let nearest = Number.POSITIVE_INFINITY;
+  for (let y = 0; y <= size.height - start.height; y += STEP) {
+    for (let x = 0; x <= size.width - start.width; x += STEP) {
+      const distance = (x - start.x) ** 2 + (y - start.y) ** 2;
+      if (distance >= nearest || !free({ ...start, x, y })) continue;
+      best = { ...start, x, y };
+      nearest = distance;
+    }
+  }
+  // A full page has no such spot: the admin moves the box.
+  return best ?? start;
+}
+
+/** Every box of the PDF a person can see. */
+export const pdfBoxes = (inspection: Inspection): readonly Place[] => inspection.fields.flatMap(visible);
+
 /** The index of the box `place` lies on most, or -1. */
 function bestBox(place: Place, boxes: readonly Place[]): number {
   let best = -1;
@@ -293,6 +323,14 @@ export function unmapped(item: JsonObject, inspection: Inspection): readonly Unm
   });
 }
 
+/** The unmapped boxes on one page. */
+export const onPageOnly = (entries: readonly Unmapped[], page: number): readonly Unmapped[] =>
+  entries.filter((entry) => entry.box.page === page);
+
+/** The page a group's checkboxes start on. */
+export const pageOfGroup = (group: CheckboxGroup): number | undefined =>
+  group.members.flatMap((pdf) => visible(pdf))[0]?.page;
+
 /** The checkbox groups still to offer: neither made a choice nor turned down. */
 export function choiceOffers(
   item: JsonObject,
@@ -402,6 +440,9 @@ const OWN_MEMBERS: Readonly<Record<FieldType, readonly string[]>> = {
 };
 const TYPED = [...new Set(Object.values(OWN_MEMBERS).flat()), 'format'];
 
+/** What a field starts with when it becomes `money`: two decimals, at the end of its box (R37). */
+const MONEY = { format: { style: 'decimal', minFractionDigits: 2 }, align: 'end' } as const;
+
 /** `field` as `type`: members the type cannot have go, and its boxes become options or the reverse. */
 export function withType(field: JsonObject, type: FieldType, size: PageSize | undefined): JsonObject {
   const was = field.type;
@@ -413,6 +454,13 @@ export function withType(field: JsonObject, type: FieldType, size: PageSize | un
     if (!TYPED.includes(key) || keep.includes(key)) next[key] = value;
   }
   next.type = type;
+  if (type === 'money') {
+    next.format = MONEY.format;
+    next.align ??= MONEY.align;
+  } else if (was === 'money' && !numeric(type) && next.align === MONEY.align) {
+    // Only a number keeps the alignment `money` starts with.
+    delete next.align;
+  }
   if (type === 'choice') {
     const place = isPlace(field.place) ? field.place : { page: 1, x: 0, y: 0, width: 10, height: 10 };
     delete next.place;
@@ -640,6 +688,33 @@ export function copyOf(
   };
 }
 
+/** What an unfinished write can lack: each is a message under `setup.forms.unfinished.`. */
+export const MISSING = ['collection', 'fields', 'answer', 'path'] as const;
+
+/** A record a signature creates, or one field of it, that the admin has not finished (R22). */
+export interface Unfinished {
+  readonly path: Path;
+  readonly record: number;
+  readonly collection: string;
+  readonly field?: string;
+  readonly missing: (typeof MISSING)[number];
+}
+
+/** What is still to be chosen in `item`'s writes. */
+export function unfinishedWrites(item: JsonObject): readonly Unfinished[] {
+  return listOf(item.writes).flatMap((write, index): Unfinished[] => {
+    if (!isObject(write)) return [];
+    const of = { record: index + 1, collection: textOf(write.collection) };
+    if (of.collection === '') return [{ ...of, path: ['writes', index, 'collection'], missing: 'collection' }];
+    const set = Object.entries(isObject(write.set) ? write.set : {});
+    if (set.length === 0) return [{ ...of, path: ['writes', index, 'set'], missing: 'fields' }];
+    return set.flatMap(([field, source]): Unfinished[] => {
+      const missing = (['answer', 'path'] as const).find((kind) => isObject(source) && source[kind] === '');
+      return missing === undefined ? [] : [{ ...of, field, path: ['writes', index, 'set', field], missing }];
+    });
+  });
+}
+
 export interface NewForm {
   readonly key: string;
   readonly label: string;
@@ -682,7 +757,7 @@ export function newForm(form: NewForm, inspection: Inspection): JsonObject {
       statement,
       place:
         signature === undefined
-          ? onPage({ page: 1, x: 40, y: bottom, width: 200, height: 24 }, size)
+          ? freePlace({ page: 1, x: 40, y: bottom, width: 200, height: 24 }, pdfBoxes(inspection), size)
           : placeOfBox(signature.box, inspection),
     },
   };

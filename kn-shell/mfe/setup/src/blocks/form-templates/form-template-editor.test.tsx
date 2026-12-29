@@ -446,6 +446,147 @@ describe('kn.form-template-editor', () => {
     });
   });
 
+  it('lists the shown page’s fields that are not on the form, and all pages when asked', async () => {
+    const view = render();
+    const { user } = view;
+    await ready();
+    const left = within(screen.getByTestId('form-editor-unmapped'));
+    expect(left.getByRole('heading')).toHaveTextContent('Page 1: not on the form yet (5)');
+    expect(left.queryByRole('button', { name: 'Add notes' })).toBeNull();
+    expect(screen.getByTestId('form-editor-choice-offer')).toBeInTheDocument();
+    const all = screen.getByTestId('form-editor-all-pages');
+    expect(all).toHaveTextContent('Show all pages (6)');
+    await user.click(all);
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(left.getByRole('button', { name: 'Add notes' })).toHaveTextContent('Page 2');
+    await user.click(all);
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(left.getByRole('heading')).toHaveTextContent('Page 2: not on the form yet (1)');
+    expect(screen.queryByTestId('form-editor-choice-offer')).toBeNull();
+    // Adds this page's only.
+    expect(screen.getByTestId('form-editor-map-all')).toHaveTextContent("Add this page's");
+    await user.click(screen.getByTestId('form-editor-map-all'));
+    expect(left.getByText('Every field of this page is on the form.')).toBeInTheDocument();
+    const fields = (await save(view)).fields as { name: string }[];
+    expect(fields.map((entry) => entry.name)).toEqual(['fullName', 'notes']);
+  });
+
+  it('lists system fields last in the prefill picker, still to be chosen', async () => {
+    const view = render({
+      'GET /api/collection-definitions/memberships': schema('memberships', 'Memberships', [
+        field('createdBy', { ...reference('people'), systemMaintained: true }),
+        field('number'),
+        field('person', reference('people')),
+      ]),
+      'GET /api/collection-definitions/people': schema('people', 'People', [
+        field('updatedAt', { type: 'DATETIME', systemMaintained: true }),
+        field('name'),
+        field('account', reference('users')),
+      ]),
+    });
+    const { user } = view;
+    await ready();
+    await user.click(boxAt('/fields/0/place'));
+    const prefill = screen.getByTestId('form-editor-prefill');
+    const group = await within(prefill).findByRole('group', { name: 'System fields' });
+    const values = (within_: HTMLElement) =>
+      within(within_)
+        .getAllByRole('option')
+        .map((option) => (option as HTMLOptionElement).value);
+    await waitFor(() =>
+      expect(values(group)).toEqual(['createdBy', 'createdBy.updatedAt', 'createdBy.name', 'person.updatedAt']),
+    );
+    expect(values(prefill).slice(0, 4)).toEqual(['', 'number', 'person', 'person.name']);
+    expect(prefill.lastElementChild).toBe(group);
+    await user.selectOptions(prefill, 'createdBy.name');
+    expect(((await save(view)).fields as object[])[0]).toMatchObject({ prefill: 'createdBy.name' });
+  });
+
+  it('starts a money field with two decimals at the end of its box, still to be changed', async () => {
+    const view = render();
+    const { user } = view;
+    await ready();
+    await user.click(boxAt('/fields/0/place'));
+    await user.selectOptions(screen.getByTestId('form-editor-type'), 'money');
+    expect(screen.getByLabelText('Fewest decimals')).toHaveValue(2);
+    expect(screen.getByLabelText('Alignment')).toHaveValue('end');
+    await user.selectOptions(screen.getByLabelText('Alignment'), 'center');
+    expect(((await save(view)).fields as object[])[0]).toMatchObject({
+      type: 'money',
+      format: { style: 'decimal', minFractionDigits: 2 },
+      align: 'center',
+    });
+  });
+
+  it('puts the date of signing beside the signature, on no other box', async () => {
+    const taken = { page: 1, x: 255, y: 695, width: 200, height: 30 };
+    const view = render({}, { ...ITEM, fields: [{ ...ITEM.fields[0], place: taken }] });
+    await ready();
+    await view.user.click(screen.getByTestId('form-editor-add-date'));
+    const { datePlace } = (await save(view)).signature as { datePlace: typeof taken };
+    expect(datePlace).toMatchObject({ page: 1, width: 100, height: 24 });
+    expect(datePlace.y + datePlace.height <= 695 || datePlace.y >= 725 || datePlace.x >= 455).toBe(true);
+  });
+
+  it('names the record and the field of an unfinished write, and what is missing', async () => {
+    const view = render({
+      'GET /api/collection-definitions/choices': schema('choices', 'Choices', [field('title'), field('note')]),
+      [`PATCH /api/form-templates/${ID}`]: () =>
+        jsonApi(400, {
+          errors: ['title', 'note'].map((name) => ({
+            status: '400',
+            code: 'oneOf',
+            detail: 'fails oneOf',
+            source: { pointer: `/data/attributes/writes/0/set/${name}` },
+          })),
+        }),
+    });
+    const { user } = view;
+    await ready();
+    await user.click(screen.getByRole('tab', { name: 'Records' }));
+    await user.click(screen.getByTestId('form-editor-add-write'));
+    await screen.findByRole('option', { name: 'Choices' });
+    await user.selectOptions(screen.getByLabelText('Create a record in'), 'choices');
+    await screen.findByRole('option', { name: 'Title' });
+    await user.selectOptions(screen.getByTestId('form-editor-add-target'), 'title');
+    await user.selectOptions(screen.getByTestId('form-editor-add-target'), 'note');
+    await user.selectOptions(screen.getAllByLabelText('Gets')[1] as HTMLElement, 'path');
+    await user.click(screen.getByTestId('form-editor-save'));
+    const answer = 'Record 1 (Choices), field “Title”: choose the answer it gets.';
+    const path = 'Record 1 (Choices), field “Note”: choose the field of the record it gets.';
+    expect(await screen.findByText(answer)).toBeInTheDocument();
+    expect(screen.getByText(path)).toBeInTheDocument();
+    expect(screen.queryByText('fails oneOf')).toBeNull();
+    // Another tab says it too.
+    await user.click(screen.getByRole('tab', { name: 'Fields' }));
+    expect(screen.getByText(answer)).toBeInTheDocument();
+  });
+
+  it('shows the time zone of the signing date while the template sets none', async () => {
+    const { user, requests } = render({
+      'GET /api/admin/settings': () =>
+        list(
+          [{ type: 'settings', id: 's1', attributes: { key: 'users.timezone.default', value: 'Europe/Berlin' } }],
+          '/api/admin/settings',
+        ),
+    });
+    await ready();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(await screen.findByTestId('form-editor-signing-zone')).toHaveTextContent('time zone: Europe/Berlin.');
+    expect(requests.some((request) => request.path === '/api/admin/settings')).toBe(true);
+    await user.selectOptions(screen.getByLabelText('Time zone'), 'fixed');
+    expect(screen.queryByTestId('form-editor-signing-zone')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Time zone'), 'tenant');
+    expect(screen.getByTestId('form-editor-signing-zone')).toBeInTheDocument();
+  });
+
+  it('says the workspace’s time zone is used when the admin may not read which', async () => {
+    const { user } = render({ 'GET /api/admin/settings': () => apiError(403, 'FORBIDDEN', 'No') });
+    await ready();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(await screen.findByTestId('form-editor-signing-zone')).toHaveTextContent('may differ from yours');
+  });
+
   it('names a box’s measures in points and an active form as startable', async () => {
     const { user } = render();
     await ready();

@@ -60080,6 +60080,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.systemFields",
+          "locale": "en",
+          "text": "System fields"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.tabs",
           "locale": "en",
           "text": "Template editor"
@@ -60287,6 +60293,15 @@
           "key": "setup.forms.allChecked",
           "locale": "en",
           "text": "All checked"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.allPages",
+          "locale": "en",
+          "text": {
+            "one": "Show all pages ({count})",
+            "other": "Show all pages ({count})"
+          }
         },
         {
           "area": "setup",
@@ -60512,6 +60527,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.forms.mapPage",
+          "locale": "en",
+          "text": "Add this page's"
+        },
+        {
+          "area": "setup",
           "key": "setup.forms.max",
           "locale": "en",
           "text": "Largest value"
@@ -60629,6 +60650,12 @@
           "key": "setup.forms.page",
           "locale": "en",
           "text": "Page {number}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.pageDone",
+          "locale": "en",
+          "text": "Every field of this page is on the form."
         },
         {
           "area": "setup",
@@ -60812,6 +60839,18 @@
         },
         {
           "area": "setup",
+          "key": "setup.forms.signingZone",
+          "locale": "en",
+          "text": "The signing date is printed in the workspace's time zone: {zone}. Choose another here if the form needs one."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.signingZoneUnknown",
+          "locale": "en",
+          "text": "The signing date is printed in the workspace's time zone, which may differ from yours. Choose another here if the form needs one."
+        },
+        {
+          "area": "setup",
           "key": "setup.forms.source",
           "locale": "en",
           "text": "Gets"
@@ -60914,6 +60953,30 @@
         },
         {
           "area": "setup",
+          "key": "setup.forms.unfinished.answer",
+          "locale": "en",
+          "text": "Record {number} ({collection}), field “{field}”: choose the answer it gets."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unfinished.collection",
+          "locale": "en",
+          "text": "Record {number}: choose the collection it is created in."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unfinished.fields",
+          "locale": "en",
+          "text": "Record {number} ({collection}): set at least one field."
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unfinished.path",
+          "locale": "en",
+          "text": "Record {number} ({collection}), field “{field}”: choose the field of the record it gets."
+        },
+        {
+          "area": "setup",
           "key": "setup.forms.unguarded",
           "locale": "en",
           "text": "Anyone who can read the record could download this value. Set a permission to read signed forms in Settings."
@@ -60925,6 +60988,15 @@
           "text": {
             "one": "Not on the form yet ({count})",
             "other": "Not on the form yet ({count})"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.forms.unmappedOnPage",
+          "locale": "en",
+          "text": {
+            "one": "Page {page}: not on the form yet ({count})",
+            "other": "Page {page}: not on the form yet ({count})"
           }
         },
         {

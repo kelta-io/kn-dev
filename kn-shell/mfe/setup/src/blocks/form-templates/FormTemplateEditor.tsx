@@ -35,6 +35,7 @@ import {
   choiceOffers,
   type FormBox,
   fieldOf,
+  freePlace,
   isPlace,
   listOf,
   makeChoice,
@@ -42,6 +43,7 @@ import {
   newEdition,
   onPage,
   type Place,
+  pdfBoxes,
   placeOfBox,
   renameField,
   textOf,
@@ -51,7 +53,7 @@ import {
 import { PageCanvas } from './PageCanvas.tsx';
 import { PdfInput } from './PdfInput.tsx';
 import { reachesEncrypted, signerFields, signerPaths } from './paths.ts';
-import { Rules, Writes } from './Rules.tsx';
+import { Rules, useWriteProblems, Writes } from './Rules.tsx';
 import { Settings } from './Settings.tsx';
 
 const LETTER = { width: 612, height: 792 };
@@ -91,16 +93,23 @@ function Editor({
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState('fields');
   const [notes, setNotes] = useState<EditionNotes>(NO_NOTES);
+  const [allPages, setAllPages] = useState(false);
   const [declined, setDeclined] = useState<ReadonlySet<string>>(NOTHING);
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [copying, setCopying] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | undefined>(undefined);
+  const explain = useWriteProblems();
   const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
-    useTemplateDraft(FORM_TEMPLATES, initial, (by) => {
-      setNotes(NO_NOTES);
-      if (by === 'reload') setSelected(null);
-    });
+    useTemplateDraft(
+      FORM_TEMPLATES,
+      initial,
+      (by) => {
+        setNotes(NO_NOTES);
+        if (by === 'reload') setSelected(null);
+      },
+      explain,
+    );
   const collection = textOf(draft.collection);
   const paths = useCollectionPaths(collection);
   const pdf = useInspection(textOf(draft.source), page);
@@ -145,7 +154,11 @@ function Editor({
     const signature = isObject(draft.signature) ? draft.signature.place : undefined;
     const beside = isPlace(signature) ? signature : { page, x: 40, y: 40, width: 100, height: 16 };
     const at = sizes.find((entry) => entry.number === beside.page);
-    const place = onPage({ ...beside, x: beside.x + beside.width + 12, width: 100 }, at);
+    const place = freePlace(
+      { ...beside, x: beside.x + beside.width + 12, width: 100 },
+      [...boxes.map((box) => box.place), ...(inspection === undefined ? [] : pdfBoxes(inspection))],
+      at,
+    );
     update(['signature', 'datePlace'], place);
     setSelected(['signature', 'datePlace']);
     setPage(place.page);
@@ -251,6 +264,7 @@ function Editor({
         <ProblemsAt path={[]} exact />
         <ProblemsAt path={['source']} />
         <ProblemsAt path={['fields']} exact />
+        {tab === 'writes' ? null : <ProblemsAt path={['writes']} />}
         {toCheck === 0 ? null : (
           <div
             role="status"
@@ -279,6 +293,9 @@ function Editor({
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)_20rem]">
               <FieldList
                 item={draft}
+                page={page}
+                allPages={allPages}
+                onAllPages={setAllPages}
                 unmapped={left}
                 offers={offers}
                 added={notes.added}
@@ -287,8 +304,8 @@ function Editor({
                 selected={selected}
                 onSelect={select}
                 onMap={map}
-                onMapAll={() => {
-                  if (inspection !== undefined) setDraft(addAll(draft, inspection, left, offers));
+                onMapAll={(entries) => {
+                  if (inspection !== undefined) setDraft(addAll(draft, inspection, entries, offers));
                 }}
                 onChoice={(group) => {
                   if (inspection !== undefined) show(makeChoice(draft, group, inspection));
@@ -374,7 +391,11 @@ function Editor({
                   onFile={(file) => void upload(file)}
                   testId="form-editor-new-edition"
                 />
-                <FormPreview item={draft} collection={collection} onProblems={setPreviewProblems} />
+                <FormPreview
+                  item={draft}
+                  collection={collection}
+                  onProblems={(found) => setPreviewProblems(explain(found, draft))}
+                />
               </div>
               <div>
                 {isObject(field) && selected !== null ? (
