@@ -14,7 +14,7 @@ use bytes::Bytes;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_db::testing::check_catalog;
-use kn_db::{SchemaName, TenantScope};
+use kn_db::{Db, SchemaName, TenantScope, Timeouts, TxTimeouts};
 use kn_nats::config::{ConfigChange, ConfigChanged, ConfigDispatcher, ConfigRegistry, HandlerError};
 use kn_nats::streams::{CORE_STREAMS, KN_CONFIG, StreamDecl};
 use kn_nats::testing::NatsServer;
@@ -596,6 +596,145 @@ async fn poll_picks_up_rows_from_another_process(pool: PgPoolOptions, connect: P
     let pending = other.enqueue(&mut tx, message("kn.test.a", "k", "x")).await.unwrap();
     other.commit(tx, vec![pending]).await.unwrap();
     until("the polling relay", Duration::from_secs(2), || fake.count() == 1).await;
+    relay.stop().await;
+}
+
+/// Counts the relay's transactions: one per claim.
+struct CountClaims {
+    inner: Arc<dyn TxTimeouts>,
+    claims: Arc<AtomicUsize>,
+}
+
+impl TxTimeouts for CountClaims {
+    fn tenant(&self, scope: &TenantScope) -> Timeouts {
+        self.inner.tenant(scope)
+    }
+
+    fn platform(&self, label: &'static str) -> Timeouts {
+        if label == kn_outbox::RELAY_LABEL {
+            self.claims.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.platform(label)
+    }
+}
+
+fn counting(db: &Db) -> (Db, Arc<AtomicUsize>) {
+    let claims = Arc::new(AtomicUsize::new(0));
+    let db = db.clone().with_timeouts(Arc::new(CountClaims {
+        inner: db.timeouts(),
+        claims: claims.clone(),
+    }));
+    (db, claims)
+}
+
+/// Commits one row per message as another process does: this process's relay gets no wake-up.
+async fn write_elsewhere(t: &TestOutbox, scope: &TenantScope, messages: Vec<OutboxMessage>) {
+    let other = kn_outbox::Outbox::connect(&t.db).await.unwrap();
+    let mut tx =
+        t.db.begin_tenant(scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let mut pending = Vec::new();
+    for msg in messages {
+        pending.push(other.enqueue(&mut tx, msg).await.unwrap());
+    }
+    other.commit(tx, pending).await.unwrap();
+}
+
+/// Kn-dev spec ops/db-query-load-2 A1, A3: the idle cost is one claim per interval for the relay,
+/// whatever its number of tasks.
+#[sqlx::test(migrations = false)]
+async fn idle_relay_claims_once_per_poll(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let (db, claims) = counting(&t.db);
+    let settings = RelaySettings {
+        tasks: 4,
+        poll: Duration::from_millis(100),
+        ..fast()
+    };
+    let relay = run(Relay::new(&db, t.outbox.clone(), Arc::new(Fake::default()), settings));
+    tokio::time::sleep(Duration::from_millis(500)).await; // each task's first look is over
+    let before = claims.load(Ordering::SeqCst);
+    let started = Instant::now();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let claimed = claims.load(Ordering::SeqCst) - before;
+    let intervals = usize::try_from(started.elapsed().as_millis() / 100).unwrap();
+    assert!(claimed <= intervals + 1, "{claimed} claims in {intervals} intervals");
+    assert!(claimed > 0, "the idle relay never polled");
+    relay.stop().await;
+}
+
+/// A2, K2: the poll that finds another process's rows wakes the other tasks to drain with it.
+#[sqlx::test(migrations = false)]
+async fn rows_from_another_process_reach_every_task(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let fake = Arc::new(Fake::default());
+    // Every ack takes far longer than the deadline below, so one task cannot drain two partitions.
+    fake.state.lock().unwrap().slow_acks = vec![Duration::from_secs(8); 4];
+    let settings = RelaySettings {
+        tasks: 4,
+        poll: Duration::from_millis(500),
+        ack_timeout: Duration::from_secs(10),
+        ..fast()
+    };
+    let relay = run(relay_with(&t, fake.clone(), settings));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let rows = (0..4).map(|p| message("kn.test.a", &key_in(p, "k"), "x")).collect();
+    write_elsewhere(&t, &scope, rows).await;
+    until("four tasks to claim four partitions", Duration::from_secs(4), || {
+        fake.count() == 4
+    })
+    .await;
+    // One poll led there: the sends are closer together than the polls.
+    let state = fake.state.lock().unwrap();
+    let spread = state.sent[3].0 - state.sent[0].0;
+    drop(state);
+    assert!(spread < Duration::from_millis(400), "{spread:?}");
+    relay.stop().await;
+}
+
+/// A1: a task held up by a publish never holds the poll, so rows another process writes to other
+/// partitions are still found.
+#[sqlx::test(migrations = false)]
+async fn a_blocked_task_does_not_stop_the_poll(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let fake = Arc::new(Fake::default());
+    fake.state.lock().unwrap().slow_acks = vec![Duration::from_secs(8)];
+    let settings = RelaySettings {
+        poll: Duration::from_millis(100),
+        ack_timeout: Duration::from_secs(10),
+        ..fast()
+    };
+    let relay = run(relay_with(&t, fake.clone(), settings));
+    write_elsewhere(&t, &scope, vec![message("kn.test.a", &key_in(0, "k"), "x")]).await;
+    until("the first row to be sent", Duration::from_secs(3), || fake.count() == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await; // the other task is idle again
+    write_elsewhere(&t, &scope, vec![message("kn.test.b", &key_in(1, "k"), "x")]).await;
+    until("the idle task to poll", Duration::from_secs(3), || fake.count() == 2).await;
+    relay.stop().await;
+}
+
+/// A4: a scale-down never leaves the relay without a poll.
+#[sqlx::test(migrations = false)]
+async fn scale_down_keeps_the_poll(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let t = TestOutbox::provision(pool, connect).await;
+    let scope = t.tenant("acme").await;
+    let fake = Arc::new(Fake::default());
+    let tasks = Arc::new(AtomicUsize::new(4));
+    let wanted = tasks.clone();
+    let settings = kn_config::Live::from_fn(move || RelaySettings {
+        tasks: wanted.load(Ordering::SeqCst),
+        poll: Duration::from_millis(100),
+        ..fast()
+    });
+    let relay = run(Relay::new(&t.db, t.outbox.clone(), fake.clone(), settings));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    tasks.store(1, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    write_elsewhere(&t, &scope, vec![message("kn.test.a", "k", "x")]).await;
+    until("the last task to poll", Duration::from_secs(2), || fake.count() == 1).await;
     relay.stop().await;
 }
 

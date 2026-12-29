@@ -109,6 +109,10 @@ commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
 
 ## Native dev loop (`scripts/dev-native.sh`)
 
+**The default for day-to-day work on a laptop.** An image build of `kn` recompiles the whole
+workspace in release mode inside Docker's VM (16–28 minutes of many cores); the native build is
+incremental. Build an image only when the image or a compose stack is what you are testing.
+
 The dev stack with `kn` on the host: only `postgres` and `nats` run in compose (the script stops
 the compose `kn` and `kn-shell`, which hold port 8080), and `kn` is an incremental
 `cargo build -p kn` (`KN_PROFILE=release` for a release build) that runs `migrate`, `bootstrap`
@@ -119,6 +123,19 @@ the dev values keep one source. The shell is Vite: `pnpm dev` in `kn-shell/`, at
 routes at it. The data volume is the compose stack's, and migrate and bootstrap are idempotent,
 so switching between the two keeps the admin's password.
 
+- **One stack per linked worktree.** In a linked git worktree the script uses its own compose
+  project `kn-native-<port>` and a block of five ports from 20000 to 29999 (edge, Postgres, NATS,
+  shell, CLI config), chosen at the first run and kept in the worktree's git directory
+  (`kn-dev-native-port`). `scripts/dev-native.sh env` prints them as exports. The main checkout
+  keeps the project `kelta-next` and the default ports. A `KN_DEV_*_PORT` or
+  `COMPOSE_PROJECT_NAME` the caller sets wins.
+- **Stopping.** A linked worktree's Postgres and NATS stop when the script exits, and keep their
+  data. Run `scripts/dev-native.sh down` before you remove the worktree: it deletes that stack's
+  containers and volumes. It refuses in the main checkout.
+- **The shell.** The script prints the command that serves it on the stack's shell port:
+  `KN_SHELL_DEV_EDGE=<edge> pnpm --filter kn-shell run dev --port <port>`. The seed admits only
+  `http://localhost:5173`, so on another port sign in once the origin is added, by the
+  `ADMIN_PASSWORD` run below.
 - **`/cli/config.json`** (what `kelta auth login` reads, spec p5/19): kn-cli's entrypoint
   (`--print`) writes it from the same issuer base, a static server on
   `127.0.0.1:${KN_DEV_CLI_PORT:-8091}` serves it, and `KN_CLI_URL` points the edge's `/cli/**` at
@@ -126,8 +143,8 @@ so switching between the two keeps the admin's password.
 - **`platform.public-base-url`**: native module calls (kn-mcp, kn-notify) are signed with
   `{platform.public-base-url}/api/modules`, so while it is blank they answer `503
   MODULE_SIGNING_UNAVAILABLE`. With `ADMIN_PASSWORD` (and `NEW_PASSWORD` at the forced first
-  change) the script runs `scripts/stack-origin.sh` once serve is ready, which sets it and the
-  stack origin; without it, it says to run that once.
+  change) the script runs `scripts/stack-origin.sh` once serve is ready, which sets it and adds the
+  stack origin (and the shell's, when its port is not 5173); without it, it says to do that once.
 - The script waits on its children (the static server and serve) and stops both on exit.
 
 ## Test stack (`compose/overlays/test.yaml`)

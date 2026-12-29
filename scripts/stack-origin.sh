@@ -32,6 +32,8 @@
 #                    compose.yaml's bootstrap admin, whom the first bootstrap made platform admin).
 #   TENANT_SLUG      the admin's tenant (default KN_DEV_TENANT_SLUG, else dev).
 #   STACK_ORIGIN     the stack's origin (default http://localhost:${KN_DEV_HTTP_PORT:-8080}).
+#   API_ORIGIN       where the settings API answers (default STACK_ORIGIN). scripts/dev-native.sh sets
+#                    it when it adds the origin of a Vite server that is not up yet.
 #   ISSUER           the admin's tenant issuer (default "$STACK_ORIGIN/auth/$TENANT_SLUG").
 #   SPA_CLIENT_ID    the shell's client (default kelta-platform, the seeded SPA client).
 #   CLI_CLIENT_ID    the client to sign in with (default kelta-cli, the seeded CLI client).
@@ -100,7 +102,7 @@ KN_PHASE="${KN_PHASE:-1}"
 [[ "$STACK_ORIGIN" =~ ^https?://[^/?#*@]+$ ]] || die "STACK_ORIGIN '$STACK_ORIGIN' is not an origin"
 [[ "$ISSUER" =~ ^(https?://[^/]+)(/.*)?/([a-z0-9][a-z0-9-]*[a-z0-9])$ ]] || die "ISSUER '$ISSUER' is not a tenant issuer"
 issuer_origin="${BASH_REMATCH[1]}"
-api_base="$STACK_ORIGIN/$TENANT_SLUG"
+api_base="${API_ORIGIN:-$STACK_ORIGIN}/$TENANT_SLUG"
 cli_redirect="http://127.0.0.1:53682/$TENANT_SLUG/auth/callback"
 spa_redirect_uri="$STACK_ORIGIN/auth/callback"
 spa_callback="$STACK_ORIGIN/$TENANT_SLUG/auth/callback"

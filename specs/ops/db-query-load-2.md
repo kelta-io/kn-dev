@@ -1,6 +1,6 @@
 # ops — Database query load on staging, round 2
 
-> **Status:** ⚪ Draft (2026-12-12). A measurement, not a port.
+> **Status:** 🟡 Part A built (2026-12-29); Parts B, C and D not started. A measurement, not a port.
 > **Repos:** kn-dev (`kn-sdk-rust/crates/kn-outbox`, `kn-core/`) · **Extractor session:** none ·
 > **Implementer session:** a later session, after review.
 > **Reference:** none. No response changes. Part B is in `kn-core/crates/core-authz/`, a security
@@ -68,10 +68,10 @@ show the old cost. The remaining load:
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| A1 | **One poller.** While the relay is idle, only drain task 0 wakes on `poll-ms`. Tasks 1…n wait for a wake-up only: an in-process `commit` (K1) or a wake from task 0. | no | The claim is `SKIP LOCKED` across every partition, so one claim per interval answers "is there any work" for the whole relay. Four claims ask the same question four times. |
-| A2 | **The poller wakes the rest.** When task 0's poll claims a partition, it sends the relay's wake-up before it drains, so tasks 1…n claim the other partitions together with it. | no | Keeps K2's drain rate for a backlog that another process wrote. |
+| A1 | **One poll per relay.** While the relay is idle, one drain task at a time holds the poll and wakes on `poll-ms`. The other idle tasks wait for a wake-up: an in-process `commit` (K1) or a wake from the poll (A2). A task takes the poll only while it is idle, and gives it up when it looks (build 2026-12-29: the draft fixed the poll on task 0). | no | The claim is `SKIP LOCKED` across every partition, so one claim per interval answers "is there any work" for the whole relay. Four claims ask the same question four times. A fixed poller would stop polling while it waits for an ack or backs off, and rows another process writes to the other partitions would wait for it. |
+| A2 | **The poll wakes the rest.** When the poll claims a partition, its task sends the relay's wake-up before it drains, so the idle tasks claim the other partitions together with it. | no | Keeps K2's drain rate for a backlog that another process wrote. |
 | A3 | `poll-ms` keeps its default of 100 ms, and spec p1/05 Q8's lag target is unchanged. Idle cost becomes 10 claims/s per relay instead of 40: at most 80/s on staging instead of 320/s, or about 400 statements/s instead of 1,600. | no | Spike j found 250 ms misses the lag target when wake-ups are lost. A1 cuts the cost without touching the interval. |
-| A4 | A change of `events.outbox.relay.tasks` still starts or stops tasks within one interval. Task 0 is never the one retired. | no | The poller must survive a scale-down. |
+| A4 | A change of `events.outbox.relay.tasks` still starts or stops tasks within one interval. A stopped task gives up the poll, so any remaining task takes it. | no | The poll must survive a scale-down. |
 
 ### Part B — the principal reads only the copied fields
 
@@ -125,8 +125,9 @@ Nothing. No behavior is dropped.
 | Rule | Test | Where |
 |---|---|---|
 | A1, A3 | `kn_outbox` `idle_relay_claims_once_per_poll`: 4 tasks, an empty outbox, 2 s: the claims, counted through `kn_outbox::testing`, are at most 2 s / `poll` + 1 | kn-outbox integration (`tests/it.rs`) |
-| A2, K2 | `rows_from_another_process_reach_every_task`: rows inserted in 4 partitions with no wake are drained within two intervals, by more than one task; the existing `poll_picks_up_rows_from_another_process` and `lag_p99_at_1k_per_second` still pass | kn-outbox integration |
-| A4 | `scale_down_keeps_the_poller`: `tasks` 4 → 1 → rows from another process are still found within an interval | kn-outbox integration |
+| A2, K2 | `rows_from_another_process_reach_every_task`: rows inserted in 4 partitions with no wake are claimed by four tasks from one poll; the existing `poll_picks_up_rows_from_another_process` and `lag_p99_at_1k_per_second` still pass | kn-outbox integration |
+| A1 | `a_blocked_task_does_not_stop_the_poll`: one task waits for an ack; rows another process writes to another partition are still sent | kn-outbox integration |
+| A4 | `scale_down_keeps_the_poll`: `tasks` 4 → 1 → rows from another process are still found within an interval | kn-outbox integration |
 | K1 | the existing in-process wake tests | kn-outbox integration |
 | B1, K4 | `kn_core::authz_it::field_security::copies_read_only_the_copied_fields`: a tenant with 500 fields, one permission copying `users.email`: `QUALIFIED` returns one row; `HIDDEN` on it loses the permission, and so does a copy naming a removed field; `core_authz::field_access::tests` (the `copies_lost` cases) still pass | kn-core integration |
 | B2 | `core_authz::principal::tests::malformed_copy_resolves_to_no_field` | core-authz unit |

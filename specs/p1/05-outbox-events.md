@@ -224,7 +224,9 @@ subject, which has no tenant token.
   lives in one queue only, so per-key order holds, and the idle cost stays one claim per poll.
 
   A drain task keeps draining a partition until it is empty, then waits for a wake-up or the
-  poll interval (`events.outbox.relay.poll-ms`). The relay transaction sets
+  poll interval (`events.outbox.relay.poll-ms`). The poll is the relay's, not each task's: one
+  idle task at a time takes it, and wakes the others when it finds rows (spec
+  [ops/db-query-load-2](../ops/db-query-load-2.md) Part A, 2026-12-29). The relay transaction sets
   `idle_in_transaction_session_timeout` (`events.outbox.relay.idle-in-transaction-timeout-ms`) and
   spec 02's platform `statement_timeout`. Drain tasks and consumer loops are critical
   background tasks (spec 01 C18): one that ends starts a graceful shutdown with exit `1`. A
@@ -485,7 +487,7 @@ settings (Q33). The partition count is not a setting either: it is the row count
 | C10 | Oversize events: a record event over the limit is stored slim at enqueue time. Any other event over the limit, or a slim record event still over it, fails the write with `500 INTERNAL_ERROR` and rolls it back. | yes: such a write now fails instead of losing its event | Spike j decision 5. Today the event is logged and dropped. |
 | C11 | No in-flight publish cap: today's `kelta.nats.max-inflight-publishes` (1000) has no successor (review 2026-11-01: no `events.publish.max-in-flight` setting). Each drain task has at most `events.outbox.relay.batch-size` unacked publishes, and back-pressure is the outbox depth, which is measured and alerted. This is not the payload limit: `events.max-payload-bytes` `0` means the server's `max_payload` minus 65 536 bytes, never "no limit" (Q23). | no | Today the 1000-permit semaphore drops events silently (`NATS/NatsEventPublisher.java:150-157`). |
 | C12 | Only `MaxPayloadExceeded` is permanent and moves the row to `outbox_dead`; every other error retries and blocks only its partition. `kn-core outbox dead` (`list`, `replay`, `discard`) manages dead rows. | no | Spike j decision 6. |
-| C13 | Relay tasks run in every `kn-core serve` process, are woken in-process by `commit`, and poll every 100 ms for other rows. No `NOTIFY` in the business transaction, no `LISTEN`, no direct database URL. | no | `NOTIFY` in the transaction caps commits at about 850/s; `LISTEN` does not work through PgBouncer transaction mode (spike j decision 1). |
+| C13 | Relay tasks run in every `kn-core serve` process, are woken in-process by `commit`, and one idle task per relay polls every 100 ms for other rows (ops/db-query-load-2 A1). No `NOTIFY` in the business transaction, no `LISTEN`, no direct database URL. | no | `NOTIFY` in the transaction caps commits at about 850/s; `LISTEN` does not work through PgBouncer transaction mode (spike j decision 1). |
 | C14 | Every relay step has a timeout: 5 s per publish ack, `idle_in_transaction_session_timeout` 15 s and the platform `statement_timeout` on the relay transaction; the outbox tables get per-table autovacuum settings; an alert watches `backend_xmin` age. | no | `ROADMAP.md` rule 5; spike j §5 (a held snapshot grew the outbox heap 84-fold). |
 | C15 | Streams are provisioned by `kn-core migrate` (`provision-streams`), which creates or updates them to the declared configuration and fails on an immutable mismatch. `serve` creates nothing and is not ready until its streams exist. | no | Today every pod adds missing streams at start, never updates an existing one, and only logs a failure (`NATS/JetStreamInitializer.java:88-117`). |
 | C16 | Config broadcast is one generic event per config write on `kn.config.<collection>.changed.<tenantId>` in stream `KN_CONFIG`. It replaces the 16 `kelta.config.*` families, `kelta.cerbos.policies.changed` and stream `KELTA_CONFIG`. No legacy mirror: these subjects are internal (Appendix A). | only to a reader of internal subjects | Spec 03 item 6; one handler per collection instead of one hand-written publisher per resource. |
@@ -610,7 +612,7 @@ new.
   fix, since flows started from an update or delete run as the record's creator.
 - **Q8. Poll fallback.** *Recommendation:* 100 ms. The in-process wake covers writes in the
   same process; the poll covers `migrate` and other pods. Idle cost: 10 claim
-  queries per second per task, 40 per process. Spike j: 250 ms fails the lag target when
+  queries per second per relay (ops/db-query-load-2 A1; it was per task, 40 per process). Spike j: 250 ms fails the lag target when
   wakes are lost, 20 ms costs 50 queries per second per task. The in-process wake was not
   measured in spike j; this slice's lag test measures it.
 - **Q9. Retention of `KN_CONFIG` and `KN_INVAL`.** Broadcast consumers start at "new" and
