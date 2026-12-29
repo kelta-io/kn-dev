@@ -8,7 +8,7 @@ export const signatureInputDescriptor: ComponentDescriptor = {
     "Captures a drawn or typed signature as an image attached to the record in context (kn-files). Who signed and when are kn-files' own record of the attachment, never the client's. Shown read-only to a caller who cannot edit the record.",
   category: 'data',
   icon: 'pen-line',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -41,6 +41,7 @@ export const signatureInputDescriptor: ComponentDescriptor = {
           'A JSON field of the record that receives {attachment, sha256, method}. Without it, the newest signature of this node on the record is the current one.',
         pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,99}$',
         'x-kn-order': 2,
+        'x-kn-field': { of: 'record', types: ['JSON'] },
       },
       typed: {
         type: 'boolean',

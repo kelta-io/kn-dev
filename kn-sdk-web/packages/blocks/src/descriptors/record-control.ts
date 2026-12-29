@@ -23,6 +23,7 @@ export const recordControlDescriptor: ComponentDescriptor = {
         title: 'Field',
         description: "The field's name in the form's collection.",
         'x-kn-order': 0,
+        'x-kn-field': { of: 'record' },
       },
       label: {
         type: 'string',

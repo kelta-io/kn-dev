@@ -11,7 +11,7 @@ export const scanInputDescriptor: ComponentDescriptor = {
     "Reads a barcode or QR code through the host's scanner, or a typed code, into a string view state entry or a STRING field inside a record form, checked against a pattern; then runs its scan event.",
   category: 'data',
   icon: 'scan-barcode',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -21,7 +21,7 @@ export const scanInputDescriptor: ComponentDescriptor = {
     required: ['label'],
     additionalProperties: false,
     properties: {
-      ...valueInputProps('string', 'STRING'),
+      ...valueInputProps('string', 'STRING', ['STRING']),
       formats: {
         type: 'array',
         title: 'Formats',

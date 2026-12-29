@@ -145,7 +145,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
         title: 'Summary fields',
         description:
           "Up to eight fields whose live values a summary card repeats beside the form, then each draft grid's totals. Beside the fields where there is room, under them otherwise.",
-        items: { type: 'string' },
+        items: { type: 'string', 'x-kn-field': { of: 'record' } },
         maxItems: 8,
         uniqueItems: true,
         'x-kn-order': 6,

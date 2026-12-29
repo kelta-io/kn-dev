@@ -11596,11 +11596,32 @@
                 },
                 "values": {
                   "type": "object",
-                  "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+                  "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53)."
                 },
                 "lookups": {
                   "$ref": "schemas/metadata/derive.v1.schema.json#/properties/lookups",
                   "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
+                },
+                "usedBy": {
+                  "type": "string",
+                  "enum": [
+                    "formula-field",
+                    "validation-rule",
+                    "derive",
+                    "page-value",
+                    "visible-when",
+                    "form-visible-when",
+                    "applicable-when",
+                    "display-rule",
+                    "seal-rule",
+                    "lifecycle-guard",
+                    "approval-condition",
+                    "flow-condition",
+                    "document-condition",
+                    "decision-table"
+                  ],
+                  "default": "formula-field",
+                  "description": "The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one."
                 }
               },
               "required": [
@@ -11725,11 +11746,32 @@
                     },
                     "values": {
                       "type": "object",
-                      "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+                      "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53)."
                     },
                     "lookups": {
                       "$ref": "schemas/metadata/derive.v1.schema.json#/properties/lookups",
                       "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
+                    },
+                    "usedBy": {
+                      "type": "string",
+                      "enum": [
+                        "formula-field",
+                        "validation-rule",
+                        "derive",
+                        "page-value",
+                        "visible-when",
+                        "form-visible-when",
+                        "applicable-when",
+                        "display-rule",
+                        "seal-rule",
+                        "lifecycle-guard",
+                        "approval-condition",
+                        "flow-condition",
+                        "document-condition",
+                        "decision-table"
+                      ],
+                      "default": "formula-field",
+                      "description": "The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one."
                     }
                   },
                   "required": [
@@ -16650,8 +16692,16 @@
             "MONEY_CURRENCY_MISMATCH",
             "MONEY_ROUNDING_MODE",
             "MONEY_ROUNDING_REQUIRED",
-            "MONEY_SCALE"
-          ]
+            "MONEY_SCALE",
+            "RELATED_UNAVAILABLE",
+            "RELATED_REFERENCE",
+            "RELATED_FIELD",
+            "RELATED_LIMIT",
+            "RELATED_NOT_READABLE",
+            "RELATED_TIMEOUT",
+            "PROTECTED_FIELD"
+          ],
+          "description": "`RELATED_*` (kn-dev spec p8/40 R41–R47). At save and in a check: `RELATED_UNAVAILABLE` (the surface reads no related record), `RELATED_REFERENCE` (a name on the path is not a to-one reference with one fixed target), `RELATED_FIELD` (the path ends on a formula field), `RELATED_LIMIT` (too deep, or too many paths), and `UNKNOWN_FIELD` also for a target or field the author cannot read. In `meta.formulaErrors`: `RELATED_NOT_READABLE` (the related record is gone or outside the caller's access, one answer for both) and `RELATED_TIMEOUT`."
         },
         "message": {
           "type": "string",

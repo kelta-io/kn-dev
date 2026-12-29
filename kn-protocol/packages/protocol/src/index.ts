@@ -1157,7 +1157,8 @@ export type AutoNumberDefinition = {
  * Source: `schemas/metadata/formula-diagnostic.v1.schema.json`.
  */
 export type FormulaDiagnostic = {
-  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR" | "PRIOR_VALUE_UNAVAILABLE" | "LOOKUP_UNAVAILABLE" | "LOOKUP_LITERAL" | "LOOKUP_TABLE_SCOPE" | "LOOKUP_KEY_MISMATCH" | "LOOKUP_NO_UNIQUE_KEY" | "LOOKUP_FIELD_TYPE" | "LOOKUP_ASOF_TYPE" | "LOOKUP_KEY_TYPE" | "LOOKUP_LIMIT" | "LOOKUP_NESTED" | "LOOKUP_NOT_READABLE" | "LOOKUP_NOT_FOUND" | "LOOKUP_TIMEOUT" | "LOOKUP_AMBIGUOUS" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" | "DECIDE_LITERAL" | "DECIDE_INPUTS" | "DECIDE_INPUT_TYPE" | "DECIDE_COLLECT" | "DECIDE_TABLE" | "DECISION_PURE" | "DECISION_NO_MATCH" | "DECISION_AMBIGUOUS" | "DECISION_LIMIT" | "DECISION_INPUT_INVALID" | "FX_RATE_NOT_FOUND" | "FX_SOURCE_REQUIRED" | "MONEY_CURRENCIES_UNAVAILABLE" | "MONEY_CURRENCY" | "MONEY_CURRENCY_MISMATCH" | "MONEY_ROUNDING_MODE" | "MONEY_ROUNDING_REQUIRED" | "MONEY_SCALE";
+  /** `RELATED_*` (kn-dev spec p8/40 R41–R47). At save and in a check: `RELATED_UNAVAILABLE` (the surface reads no related record), `RELATED_REFERENCE` (a name on the path is not a to-one reference with one fixed target), `RELATED_FIELD` (the path ends on a formula field), `RELATED_LIMIT` (too deep, or too many paths), and `UNKNOWN_FIELD` also for a target or field the author cannot read. In `meta.formulaErrors`: `RELATED_NOT_READABLE` (the related record is gone or outside the caller's access, one answer for both) and `RELATED_TIMEOUT`. */
+  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR" | "PRIOR_VALUE_UNAVAILABLE" | "LOOKUP_UNAVAILABLE" | "LOOKUP_LITERAL" | "LOOKUP_TABLE_SCOPE" | "LOOKUP_KEY_MISMATCH" | "LOOKUP_NO_UNIQUE_KEY" | "LOOKUP_FIELD_TYPE" | "LOOKUP_ASOF_TYPE" | "LOOKUP_KEY_TYPE" | "LOOKUP_LIMIT" | "LOOKUP_NESTED" | "LOOKUP_NOT_READABLE" | "LOOKUP_NOT_FOUND" | "LOOKUP_TIMEOUT" | "LOOKUP_AMBIGUOUS" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" | "DECIDE_LITERAL" | "DECIDE_INPUTS" | "DECIDE_INPUT_TYPE" | "DECIDE_COLLECT" | "DECIDE_TABLE" | "DECISION_PURE" | "DECISION_NO_MATCH" | "DECISION_AMBIGUOUS" | "DECISION_LIMIT" | "DECISION_INPUT_INVALID" | "FX_RATE_NOT_FOUND" | "FX_SOURCE_REQUIRED" | "MONEY_CURRENCIES_UNAVAILABLE" | "MONEY_CURRENCY" | "MONEY_CURRENCY_MISMATCH" | "MONEY_ROUNDING_MODE" | "MONEY_ROUNDING_REQUIRED" | "MONEY_SCALE" | "RELATED_UNAVAILABLE" | "RELATED_REFERENCE" | "RELATED_FIELD" | "RELATED_LIMIT" | "RELATED_NOT_READABLE" | "RELATED_TIMEOUT" | "PROTECTED_FIELD";
   /** A safe diagnostic with no record/source values. */
   message: string;
   /** Zero-based UTF-16 code-unit offset, when known. */
@@ -1188,10 +1189,12 @@ export type FormulaCheckRequest = {
       /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
       expression: string;
       returnType: "TEXT" | "NUMBER" | "BOOLEAN";
-      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name. */
+      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53). */
       values?: Record<string, unknown>;
       /** A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`. */
       lookups?: unknown;
+      /** The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one. */
+      usedBy?: "formula-field" | "validation-rule" | "derive" | "page-value" | "visible-when" | "form-visible-when" | "applicable-when" | "display-rule" | "seal-rule" | "lifecycle-guard" | "approval-condition" | "flow-condition" | "document-condition" | "decision-table";
     };
     relationships: {
       collectionId: {
@@ -7937,7 +7940,7 @@ export type ComponentDescriptorPropName = string;
 export type ComponentDescriptorPropMap = { [key: string]: ComponentDescriptorProp };
 
 /**
- * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.
+ * One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) `x-kn-source` (kn-dev spec p4/16 G2) and `x-kn-field` (kn-dev spec p8/40 R1). Every x-kn- keyword is an annotation: it never changes what validates.
  *
  * Source: `schemas/ui/component.v1.schema.json#/$defs/prop`.
  */
@@ -7983,6 +7986,7 @@ export type ComponentDescriptorProp = {
   "x-kn-value-format"?: true;
   /** The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself. */
   "x-kn-source"?: true;
+  "x-kn-field"?: ComponentDescriptorFieldRef;
 };
 
 /**
@@ -8040,6 +8044,28 @@ export type ComponentDescriptorA11y = {
     action: string;
   }[];
   notes?: string | null;
+};
+
+/**
+ * The prop, or each item of an array prop, names a field (kn-dev spec p8/40 R1, R2, R5). An annotation: it never changes what validates, and the server's own checks do not depend on it. Every catalog prop kn-core checks as a field name carries it (R3).
+ *
+ * Source: `schemas/ui/component.v1.schema.json#/$defs/fieldRef`.
+ */
+export type ComponentDescriptorFieldRef = {
+  /** Whose fields. `record`: the collection of the enclosing record block or form. `{prop}`: the collection a sibling prop names, or, when that prop names a source (`x-kn-source`), the collection the source reads. A nested member looks beside itself first, then at the component's props. `{target}`: the one target of the reference field a sibling prop names. A scope that cannot be resolved (a binding, an empty sibling) offers nothing and keeps the stored value. */
+  of: ("record" | {
+    prop: ComponentDescriptorPropName;
+  } | {
+    target: ComponentDescriptorPropName;
+  });
+  /** How many to-one relationships a path may follow. Above 0 only where the server or the shared UI core reads such a path. */
+  hops?: number;
+  /** The `field-types` keys that fit; absent: any. */
+  types?: string[];
+  /** Only to-one references fit. */
+  reference?: true;
+  /** The prop also takes the value object of `field-value.v1` (R16). */
+  value?: true;
 };
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/field`. */
@@ -8250,10 +8276,12 @@ export type FormulaCheckRequestRequest = {
       /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
       expression: string;
       returnType: "TEXT" | "NUMBER" | "BOOLEAN";
-      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name. */
+      /** Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53). */
       values?: Record<string, unknown>;
       /** A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`. */
       lookups?: unknown;
+      /** The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one. */
+      usedBy?: "formula-field" | "validation-rule" | "derive" | "page-value" | "visible-when" | "form-visible-when" | "applicable-when" | "display-rule" | "seal-rule" | "lifecycle-guard" | "approval-condition" | "flow-condition" | "document-condition" | "decision-table";
     };
     relationships: {
       collectionId: {

@@ -328,7 +328,7 @@
       }
     },
     "prop": {
-      "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) and `x-kn-source` (kn-dev spec p4/16 G2). Every x-kn- keyword is an annotation: it never changes what validates.",
+      "description": "One prop (or a nested value) in the props dialect: a JSON Schema 2020-12 subset with no `$ref`, `if`/`then`, `allOf`, `oneOf` or `patternProperties`, plus the x-kn- annotations of config type schemas (`x-kn-ref`, `x-kn-widget`, `x-kn-order`), `x-kn-bindable`, `x-kn-writes` (kn-dev spec p2/41 R16), `x-kn-state` (kn-dev spec p6/06 C17) `x-kn-source` (kn-dev spec p4/16 G2) and `x-kn-field` (kn-dev spec p8/40 R1). Every x-kn- keyword is an annotation: it never changes what validates.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -499,6 +499,9 @@
         "x-kn-source": {
           "const": true,
           "description": "The prop's literal value names a view source the component reads whole, with its paging (kn-dev spec p4/16 G2): on a view node the value must name an entry of the view's `sources` (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). A string prop only, given literally. The node holds that source while it is mounted, as a binding into it would. An annotation: it never changes what validates the prop itself."
+        },
+        "x-kn-field": {
+          "$ref": "#/$defs/fieldRef"
         }
       }
     },
@@ -694,6 +697,73 @@
             "null"
           ],
           "maxLength": 1000
+        }
+      }
+    },
+    "fieldRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "of"
+      ],
+      "description": "The prop, or each item of an array prop, names a field (kn-dev spec p8/40 R1, R2, R5). An annotation: it never changes what validates, and the server's own checks do not depend on it. Every catalog prop kn-core checks as a field name carries it (R3).",
+      "properties": {
+        "of": {
+          "description": "Whose fields. `record`: the collection of the enclosing record block or form. `{prop}`: the collection a sibling prop names, or, when that prop names a source (`x-kn-source`), the collection the source reads. A nested member looks beside itself first, then at the component's props. `{target}`: the one target of the reference field a sibling prop names. A scope that cannot be resolved (a binding, an empty sibling) offers nothing and keeps the stored value.",
+          "anyOf": [
+            {
+              "const": "record"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "prop"
+              ],
+              "properties": {
+                "prop": {
+                  "$ref": "#/$defs/propName"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "target"
+              ],
+              "properties": {
+                "target": {
+                  "$ref": "#/$defs/propName"
+                }
+              }
+            }
+          ]
+        },
+        "hops": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 0,
+          "description": "How many to-one relationships a path may follow. Above 0 only where the server or the shared UI core reads such a path."
+        },
+        "types": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "description": "The `field-types` keys that fit; absent: any."
+        },
+        "reference": {
+          "const": true,
+          "description": "Only to-one references fit."
+        },
+        "value": {
+          "const": true,
+          "description": "The prop also takes the value object of `field-value.v1` (R16)."
         }
       }
     }

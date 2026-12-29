@@ -1,0 +1,446 @@
+{
+  "$comment": "kn-dev spec p8/40 R21: the functions the formula editor offers. `arguments` in call order (`optional`, `repeats`); `returns` a logical type or `any`; `messageKey` the one line of help; `availableOn` the `usedBy` surfaces of formula-check.v1 that run it, absent for every surface. core-formula's test `function_catalog_matches_builtins` keeps it equal to the engine.",
+  "functions": [
+    {
+      "name": "IF",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "condition",
+          "type": "boolean"
+        },
+        {
+          "name": "then",
+          "type": "any"
+        },
+        {
+          "name": "else",
+          "type": "any"
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.IF"
+    },
+    {
+      "name": "AND",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "condition",
+          "type": "boolean",
+          "repeats": true
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.AND"
+    },
+    {
+      "name": "OR",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "condition",
+          "type": "boolean",
+          "repeats": true
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.OR"
+    },
+    {
+      "name": "NOT",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "condition",
+          "type": "boolean"
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.NOT"
+    },
+    {
+      "name": "ISBLANK",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "any"
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.ISBLANK"
+    },
+    {
+      "name": "BLANKVALUE",
+      "category": "logic",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "any"
+        },
+        {
+          "name": "fallback",
+          "type": "any"
+        }
+      ],
+      "returns": "any",
+      "messageKey": "blocks.fieldBinder.functions.BLANKVALUE"
+    },
+    {
+      "name": "LEN",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.LEN"
+    },
+    {
+      "name": "CONTAINS",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        },
+        {
+          "name": "part",
+          "type": "text"
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.CONTAINS"
+    },
+    {
+      "name": "UPPER",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ],
+      "returns": "text",
+      "messageKey": "blocks.fieldBinder.functions.UPPER"
+    },
+    {
+      "name": "LOWER",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ],
+      "returns": "text",
+      "messageKey": "blocks.fieldBinder.functions.LOWER"
+    },
+    {
+      "name": "TRIM",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ],
+      "returns": "text",
+      "messageKey": "blocks.fieldBinder.functions.TRIM"
+    },
+    {
+      "name": "TEXT",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "any"
+        }
+      ],
+      "returns": "text",
+      "messageKey": "blocks.fieldBinder.functions.TEXT"
+    },
+    {
+      "name": "REGEX",
+      "category": "text",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        },
+        {
+          "name": "pattern",
+          "type": "text"
+        }
+      ],
+      "returns": "boolean",
+      "messageKey": "blocks.fieldBinder.functions.REGEX"
+    },
+    {
+      "name": "VALUE",
+      "category": "number",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "text"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.VALUE"
+    },
+    {
+      "name": "ROUND",
+      "category": "number",
+      "arguments": [
+        {
+          "name": "number",
+          "type": "number"
+        },
+        {
+          "name": "digits",
+          "type": "number"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.ROUND"
+    },
+    {
+      "name": "ABS",
+      "category": "number",
+      "arguments": [
+        {
+          "name": "number",
+          "type": "number"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.ABS"
+    },
+    {
+      "name": "MAX",
+      "category": "number",
+      "arguments": [
+        {
+          "name": "first",
+          "type": "number"
+        },
+        {
+          "name": "second",
+          "type": "number"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.MAX"
+    },
+    {
+      "name": "MIN",
+      "category": "number",
+      "arguments": [
+        {
+          "name": "first",
+          "type": "number"
+        },
+        {
+          "name": "second",
+          "type": "number"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.MIN"
+    },
+    {
+      "name": "TODAY",
+      "category": "date",
+      "arguments": [],
+      "returns": "date",
+      "messageKey": "blocks.fieldBinder.functions.TODAY"
+    },
+    {
+      "name": "NOW",
+      "category": "date",
+      "arguments": [],
+      "returns": "datetime",
+      "messageKey": "blocks.fieldBinder.functions.NOW"
+    },
+    {
+      "name": "DATEDIFF",
+      "category": "date",
+      "arguments": [
+        {
+          "name": "from",
+          "type": "date"
+        },
+        {
+          "name": "to",
+          "type": "date"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.DATEDIFF"
+    },
+    {
+      "name": "MONEY",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "amount",
+          "type": "number"
+        },
+        {
+          "name": "currency",
+          "type": "text"
+        },
+        {
+          "name": "mode",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "money",
+      "messageKey": "blocks.fieldBinder.functions.MONEY"
+    },
+    {
+      "name": "AMOUNT",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.AMOUNT"
+    },
+    {
+      "name": "MINORUNITS",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.MINORUNITS"
+    },
+    {
+      "name": "CURRENCYOF",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        }
+      ],
+      "returns": "text",
+      "messageKey": "blocks.fieldBinder.functions.CURRENCYOF"
+    },
+    {
+      "name": "MULTIPLY",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        },
+        {
+          "name": "factor",
+          "type": "number"
+        },
+        {
+          "name": "mode",
+          "type": "text"
+        }
+      ],
+      "returns": "money",
+      "messageKey": "blocks.fieldBinder.functions.MULTIPLY"
+    },
+    {
+      "name": "DIVIDE",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        },
+        {
+          "name": "divisor",
+          "type": "number"
+        },
+        {
+          "name": "mode",
+          "type": "text"
+        }
+      ],
+      "returns": "money",
+      "messageKey": "blocks.fieldBinder.functions.DIVIDE"
+    },
+    {
+      "name": "CONVERT",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "money",
+          "type": "money"
+        },
+        {
+          "name": "currency",
+          "type": "text"
+        },
+        {
+          "name": "asOf",
+          "type": "date"
+        },
+        {
+          "name": "mode",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "money",
+      "messageKey": "blocks.fieldBinder.functions.CONVERT",
+      "availableOn": [
+        "formula-field",
+        "validation-rule",
+        "derive"
+      ]
+    },
+    {
+      "name": "FXRATE",
+      "category": "money",
+      "arguments": [
+        {
+          "name": "from",
+          "type": "text"
+        },
+        {
+          "name": "to",
+          "type": "text"
+        },
+        {
+          "name": "asOf",
+          "type": "date"
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "optional": true
+        }
+      ],
+      "returns": "number",
+      "messageKey": "blocks.fieldBinder.functions.FXRATE",
+      "availableOn": [
+        "formula-field",
+        "validation-rule",
+        "derive"
+      ]
+    }
+  ]
+}

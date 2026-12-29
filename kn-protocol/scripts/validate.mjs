@@ -98,6 +98,7 @@ const KN_VOCABULARY = [
   'x-kn-principal-email',
   'x-kn-icon',
   'x-kn-value-format',
+  'x-kn-field',
   'x-kn-schema-from',
   'x-kn-immutable',
   'x-kn-id-prefix',

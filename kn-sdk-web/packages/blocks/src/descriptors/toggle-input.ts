@@ -9,7 +9,7 @@ export const toggleInputDescriptor: ComponentDescriptor = {
     'A switch that writes a boolean view state entry, or a BOOLEAN field inside a record form. Null shows as off.',
   category: 'data',
   icon: 'toggle-left',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -19,7 +19,7 @@ export const toggleInputDescriptor: ComponentDescriptor = {
     required: ['label'],
     additionalProperties: false,
     properties: {
-      ...valueInputProps('boolean', 'BOOLEAN'),
+      ...valueInputProps('boolean', 'BOOLEAN', ['BOOLEAN']),
       onLabel: {
         type: 'string',
         title: 'On text',

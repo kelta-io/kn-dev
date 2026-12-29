@@ -9,7 +9,7 @@ export const mapDescriptor: ComponentDescriptor = {
     "Points from a source's rows, or a record's geolocation field, always listed and drawn over raster tiles when the workspace names a tile provider (ui.map.tile-url). Choosing a point or list entry writes its key to a state entry; a key written elsewhere centres the map.",
   category: 'data',
   icon: 'map',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -60,6 +60,7 @@ export const mapDescriptor: ComponentDescriptor = {
         pattern: '^[a-z][a-zA-Z0-9_]*$',
         maxLength: 64,
         'x-kn-order': 5,
+        'x-kn-field': { of: 'record', types: ['GEOLOCATION'] },
       },
       selectState: {
         type: 'string',

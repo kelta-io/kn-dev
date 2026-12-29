@@ -14,7 +14,7 @@ export const stagePathDescriptor: ComponentDescriptor = {
     "Where the record in context is in an ordered set of stages: a picklist's options or a lookup's rows. With edit, it moves the record to another stage.",
   category: 'data',
   icon: 'list-ordered',
-  version: '1.2.0',
+  version: '1.2.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -29,12 +29,14 @@ export const stagePathDescriptor: ComponentDescriptor = {
         title: 'Field',
         description: 'A picklist or lookup field of the record in context.',
         'x-kn-order': 0,
+        'x-kn-field': { of: 'record', types: ['PICKLIST', 'LOOKUP', 'MASTER_DETAIL'] },
       },
       stageSort: {
         ...FIELD_NAME,
         title: 'Stage order',
         description: "A lookup's stages are sorted by this field of the stage rows.",
         'x-kn-order': 1,
+        'x-kn-field': { of: { target: 'field' } },
       },
       stageFilter: {
         type: 'object',

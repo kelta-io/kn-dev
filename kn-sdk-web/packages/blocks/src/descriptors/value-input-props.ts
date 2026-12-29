@@ -11,6 +11,7 @@ import { STATE_NAME } from './format-prop.ts';
 export function valueInputProps(
   writes: 'boolean' | 'integer' | 'string-array' | 'string',
   fieldTypes: string,
+  types: string[],
 ): Record<string, ComponentDescriptorProp> {
   return {
     state: {
@@ -27,6 +28,7 @@ export function valueInputProps(
       title: 'Field',
       description: `Inside a record form: the field the value is written to (${fieldTypes}). Give this or a state entry.`,
       maxLength: 128,
+      'x-kn-field': { of: 'record', types },
       'x-kn-order': 1,
     },
     label: {
