@@ -1,6 +1,6 @@
 # ops — Creating a tenant with fewer statements and fewer rows
 
-> **Status:** 🟡 Built, in review (2026-12-29): Parts A and B. Q1 is open and not built. A cost change, not a port.
+> **Status:** 🟡 Built, in review (2026-12-29): Parts A, B and C. A cost change, not a port.
 > **Repos:** kn-dev (`kn-core/`, `kn-sdk-rust/crates/kn-outbox`) · **Extractor session:** none ·
 > **Implementer session:** the session that wrote this spec.
 > **Reference:** none. Part A changes `core-metadata/src/store.rs`, `core-metadata/src/pipeline.rs`
@@ -39,13 +39,15 @@ tenant takes **29,985 statements** and about **18–19 seconds** once warm.
 | `authz_revision` updates, and reads | 2,187 each |
 | `field` inserts | 1,912 |
 
-After Parts A and B, on the same machine: **203 statements** and about **0.95 seconds**.
+After Parts A and B, on the same machine: **203 statements** and about **0.95 seconds**. With Part C:
+**200 statements**, about **0.53 seconds**, and 5 tenant events instead of 5,512.
 
-The slice has two parts, and one proposal that is not built (§5 Q1):
+The slice has three parts:
 
 - **Part A.** A tenant holds no copy of a package row it never changed. This spec turns it on for
   `ui-messages`.
 - **Part B.** The rows a tenant still gets are written in batches.
+- **Part C.** Creating a tenant emits no event per installed row.
 
 ## 2. Behavior to keep
 
@@ -94,6 +96,16 @@ and moving its raw readers.
 | B3 | A created row's version is written as version 1, in batches, with no `MAX(version_number)`. An updated row still reads it. | no | A new row has a new id, so it has no earlier version |
 | B4 | The install's events are enqueued in batches, in write order, and the authorization revision advances once per install. | no | R8 |
 
+### Part C: a new tenant's install emits no event per row
+
+Craig approved this on 2026-12-29 (§5 Q1). It amends p1/03's Loader contract, step 4, and p1/05 C25.
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | The install in the transaction that creates the tenant emits no `ConfigChanged` per row. Its history versions stay. | no | No process holds a row of a tenant that did not exist |
+| C2 | Two events still announce the tenant: `tenants` (its create) and one `authz-generations`. The rows provisioning writes itself, such as the first admin, keep theirs. | no | Each process loads the tenant on these |
+| C3 | An install into a tenant that already has a package emits every row's event, as before. The path without events refuses such a tenant. | no | Processes hold its rows |
+
 ## 4. Not ported
 
 Nothing.
@@ -102,7 +114,8 @@ Nothing.
 
 For Craig.
 
-- **Q1. May a new tenant's install stop emitting one `ConfigChanged` per row?** Not built. No
+- **Q1. May a new tenant's install stop emitting one `ConfigChanged` per row?** **Yes** (Craig,
+  2026-12-29): Part C. No
   consumer in kn-core, kn-edge, kn-identity, kn-mcp, kn-notify, kn-files or kn-observability needs
   them for a tenant created in the same transaction (from reading the code, not from a test).
   Two events must stay: the `tenants` event and the one `authz-generations` event. An upgrade of
@@ -125,6 +138,7 @@ For Craig.
 | A5 | `authz_it::shared_package_rows::two_first_edits_serialize` | kn-core DB test |
 | R4, A8, A9 | `authz_it::shared_package_rows::an_upgrade_follows_the_provenance_rule` ; `…::an_unedited_copy_is_removed_once` | kn-core DB test |
 | R5, A1 | `authz_it::shared_package_rows::the_first_edit_copies_the_row_once` ; `…::tenants_only_read_the_shared_rows` | kn-core DB test |
+| C1–C3 | `tenancy::it::provision_cost::a_new_tenant_emits_no_event_per_row` ; `authz_it::lifecycle_builds::a_new_tenant_is_served_from_its_two_events` | kn-core DB test |
 | R6 | `authz_it::shared_package_rows::a_packaged_key_is_taken` | kn-core DB test |
 | A1, A3 | `authz_it::shared_package_rows::{reads_answer_the_packaged_row, a_refused_first_edit_copies_nothing}` | kn-core DB test |
 

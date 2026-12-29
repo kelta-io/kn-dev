@@ -261,7 +261,10 @@ async fn historical_field_install(
             .await
             .unwrap();
     }
-    let pending = loader.publish(&mut tx, tenant, &ids, changed).await.unwrap();
+    let pending = loader
+        .publish(&mut tx, tenant, &ids, changed, RowEvents::Each)
+        .await
+        .unwrap();
     Emitter::outbox(&emitter(&db).await)
         .commit_platform(tx, pending)
         .await

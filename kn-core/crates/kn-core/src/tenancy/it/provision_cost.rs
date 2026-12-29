@@ -168,3 +168,36 @@ async fn installed_rows_history_and_provenance_are_unchanged(pool: PgPoolOptions
     assert_eq!(versions["collections"], (definitions.0, definitions.0));
     assert_eq!(versions["fields"], (definitions.1, definitions.1));
 }
+
+/// C1-C3: a new tenant's outbox holds the events that announce it and none per installed row; the
+/// quiet install refuses a tenant that already has a package.
+#[sqlx::test(migrations = false)]
+async fn a_new_tenant_emits_no_event_per_row(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (tenant, _) = f.provision(new_tenant("quiet")).await.unwrap();
+    let mut admin = f.tdb.admin().await;
+    let kinds: Vec<(String, i64)> =
+        sqlx::query_as("SELECT kind, count(*) FROM outbox WHERE tenant_id = $1 GROUP BY 1 ORDER BY 1")
+            .bind(tenant.as_uuid())
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let of = |name: &str| {
+        let prefix = format!("kn.config.{name}.changed.");
+        kinds
+            .iter()
+            .filter(|(kind, _)| kind.starts_with(&prefix))
+            .map(|(_, n)| n)
+            .sum::<i64>()
+    };
+    assert_eq!(of("tenants"), 1, "{kinds:?}");
+    assert_eq!(of("authz-generations"), 1, "{kinds:?}");
+    for installed in ["collections", "fields", "profiles", "permissions", "ui-routes"] {
+        assert_eq!(of(installed), 0, "{installed}: {kinds:?}");
+    }
+
+    let loader = core_metadata::loader::Loader::new(f.registry.clone(), f.emitter.clone());
+    let mut tx = f.db.begin_platform("test: installed already").await.unwrap();
+    let refused = loader.install_into_new(&mut tx, tenant).await.unwrap_err();
+    assert!(refused.to_string().contains("already has a package"), "{refused}");
+}

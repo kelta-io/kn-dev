@@ -553,7 +553,7 @@ impl EffectHook for InstallPackage<'_> {
                 return Err(WriteError::Internal("provisioning needs a platform transaction".into()));
             };
             let tenant = *tenant;
-            self.loader.install(tx, tenant, &mut Vec::new()).await
+            self.loader.install_into_new(tx, tenant).await
         })
     }
 }

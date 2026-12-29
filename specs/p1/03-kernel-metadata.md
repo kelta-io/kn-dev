@@ -404,7 +404,9 @@ A tenant whose install fails is rolled back alone and reported, and the step goe
 next tenant. When every tenant succeeded, the step upserts `package_state` (`core`, package
 hash) in its own `PlatformTx`. Tenant provisioning (slice 06) and the converter's import
 (Phase 7) install the package into a new tenant with the same function, in the transaction that
-creates the tenant.
+creates the tenant. (revised 2026-12-29, spec [ops/tenant-provisioning](../ops/tenant-provisioning.md)
+Part C) There step 4 writes the versions and no `ConfigChanged` per row: the `tenants` event and one
+`authz-generations` event announce the tenant.
 
 The step prints one JSON line per item other than `KEEP` (`tenant`, `collection`, `naturalKey`,
 `action`; for platform content `resource` instead of `collection` and no `tenant`) and a

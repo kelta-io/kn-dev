@@ -546,6 +546,15 @@ pub struct Loader {
     emitter: Emitter,
 }
 
+/// Whether an install emits a `ConfigChanged` for each row it writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowEvents {
+    /// An existing tenant's: processes hold its rows.
+    Each,
+    /// A tenant created in the same transaction.
+    None,
+}
+
 impl Loader {
     /// A loader of `registry`'s package, enqueueing through `emitter`.
     pub fn new(registry: Arc<SystemCollectionRegistry>, emitter: Emitter) -> Self {
@@ -565,6 +574,40 @@ impl Loader {
         tx: &mut PlatformTx<'_>,
         tenant: TenantId,
         items: &mut Vec<Item>,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        self.install_with(tx, tenant, items, RowEvents::Each).await
+    }
+
+    /// [`Loader::install`] into the tenant that `tx` itself creates (kn-dev spec
+    /// ops/tenant-provisioning C1-C3): no `ConfigChanged` per row. Nothing can hold a copy of a row
+    /// of a tenant no one has seen, and the create's `tenants` event and the one authorization
+    /// revision event tell every process to load it.
+    ///
+    /// # Errors
+    /// As [`Loader::install`], and for a tenant that already has a package.
+    pub async fn install_into_new(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let installed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM package_install WHERE tenant_id = $1)")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await?;
+        if installed {
+            return Err(WriteError::Internal(
+                "the tenant already has a package installed".into(),
+            ));
+        }
+        self.install_with(tx, tenant, &mut Vec::new(), RowEvents::None).await
+    }
+
+    async fn install_with(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        tenant: TenantId,
+        items: &mut Vec<Item>,
+        row_events: RowEvents,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         // A package writes UI inputs: this fence comes before the metadata guard (spec p2/29 §8).
         if !tx.has_ui_input_guard() {
@@ -619,7 +662,7 @@ impl Loader {
                 });
             }
         }
-        let pending = self.publish(tx, tenant, &definitions, changed).await?;
+        let pending = self.publish(tx, tenant, &definitions, changed, row_events).await?;
         for original in self.registry.content_packages() {
             // Core's install row tracks the whole graph, while module rows retain their own hash.
             let package = if original.key() == self.registry.package().key() {
@@ -986,6 +1029,7 @@ impl Loader {
         tenant: TenantId,
         definitions: &BTreeMap<String, Uuid>,
         changed: Vec<Changed>,
+        row_events: RowEvents,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
         let actor = Actor::PACKAGE_INSTALL;
         let context = EventContext {
@@ -1061,6 +1105,9 @@ impl Loader {
             .iter()
             .map(|event| event.collection.clone())
             .find(|name| core_events::authz::compiler_input(name));
+        if row_events == RowEvents::None {
+            events.clear();
+        }
         let mut pending = emit_platform_config_changes(&self.emitter, tx, tenant, &context, events).await?;
         if let Some(input) = input {
             pending.extend(
