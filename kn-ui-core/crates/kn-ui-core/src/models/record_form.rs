@@ -234,6 +234,8 @@ pub(crate) fn resume(
             controller.set_local(io, node, "phase", Value::from("error"));
         }
         Catalog::Ready(ref schema) if types.is_some() => {
+            // Spec p10/03 R33: a money control's picker and digits are the served currencies'.
+            need_currencies(controller, io, env, node, props);
             // R19: a lookup is typed as its target field, so the targets' definitions come first.
             // One that fails leaves its derivations to the server.
             let mut targets = lookup_targets(schema);
@@ -264,6 +266,20 @@ pub(crate) fn resume(
             }
         }
         Catalog::Ready(_) => {}
+    }
+}
+
+/// Reads the `currencies` rows when the form edits a money field.
+fn need_currencies(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    if let Some((schema, types)) = schema_types(controller, props) {
+        let fields = editable_fields(controller, env, node, &schema, props);
+        controller.need_currencies(io, &fields, &types);
     }
 }
 
@@ -2855,6 +2871,8 @@ fn change(
     };
     let mut values = local_object(controller, node, "values");
     let value = if renderer_of(shown, &types) == "money" {
+        // A failed read of the currencies is asked again.
+        controller.need_currencies(io, [shown], &types);
         let previous = values.get(field).cloned().unwrap_or(Value::Null);
         crate::fields::money_typed(env, shown, &previous, value)
     } else {
@@ -3635,11 +3653,7 @@ pub(crate) fn control_of(
     // Spec p10/03 R33: a money control is an amount input whose step and digits come from the
     // currency's exponent, and a currency picker, both bound to the one `{amount, currency}`.
     if renderer == "money" {
-        model["money"] = crate::fields::money_picker(env, field);
-        model["money"]["amount"] = crate::fields::money_amount(env, field, &value);
-        if let Some(code) = crate::fields::money_code(field, &value) {
-            model["money"]["code"] = Value::from(code);
-        }
+        model["money"] = crate::fields::money_member(env, field, &value);
     }
     // Kn-dev spec p8/14 R26: a money, percent or unit amount shows its affix; the typed text
     // stays as typed.
@@ -4818,6 +4832,7 @@ mod tests {
         let context = json!({});
         let cells = crate::models::data_table::CellMemo::default();
         let env = Env {
+            currencies: &[],
             read_only: false,
             catalog: &catalog,
             manifest: &manifest,
@@ -5275,12 +5290,20 @@ mod tests {
         );
         let mut fixture: Value =
             serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
-        fixture["manifest"]["currencies"] = json!([
-            {"code": "EUR", "exponent": 2, "name": "Euro", "symbol": "€", "active": true},
-            {"code": "SEK", "exponent": 2, "name": "Krona", "symbol": "kr", "active": true},
-            {"code": "JPY", "exponent": 0, "name": "Yen", "symbol": "¥", "active": true},
-            {"code": "DEM", "exponent": 2, "name": "Mark", "symbol": "DM", "active": false}
-        ]);
+        // The rows come from the served read alone, never the manifest (spec p10/03 R35).
+        fixture["steps"][5]["input"]["result"]["body"]["data"] = Value::Array(
+            [
+                ("EUR", 2, "Euro", "€", true),
+                ("SEK", 2, "Krona", "kr", true),
+                ("JPY", 0, "Yen", "¥", true),
+                ("DEM", 2, "Mark", "DM", false),
+            ]
+            .map(|(code, exponent, name, symbol, active)| {
+                json!({"type": "currencies", "id": code, "attributes": {"code": code,
+                    "exponent": exponent, "name": name, "symbol": symbol, "active": active}})
+            })
+            .into(),
+        );
         // The fixture's field types answer a `money` entry; this test names it as the field type is.
         for step in fixture["steps"].as_array_mut().into_iter().flatten() {
             for entry in step["input"]["result"]["body"]["data"]
@@ -5317,7 +5340,7 @@ mod tests {
             fixture["context"].clone(),
             Box::new(AffixLocale),
         );
-        for step in fixture["steps"].as_array().into_iter().flatten().take(5) {
+        for step in fixture["steps"].as_array().into_iter().flatten().take(6) {
             core.handle(&step["input"], Some(&now));
         }
         let control = |core: &crate::UiCore, name: &str| -> Value {

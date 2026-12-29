@@ -2739,6 +2739,21 @@ export type RenderModelRecordField = ({
       status: "idle" | "loading" | "ready" | "error";
       options: RenderModelRecordFormOption[];
     };
+    money?: {
+      fixed: boolean;
+      editable: boolean;
+      code?: string;
+      amount?: {
+        step: string;
+        digits: number;
+      } | null;
+      currencies: ({
+        code: string;
+        symbol?: string | null;
+        name?: string | null;
+        exponent?: number | null;
+      })[];
+    };
   };
   status: "ready";
   span: number;
@@ -9598,7 +9613,7 @@ export type RenderModelRecordDetailField = {
   value: RenderModelRecordListDisplay;
   editable: boolean;
   editLabel?: string;
-  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them. */
+  /** The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) a reference's `reference` (its search: the renderer sends `search {field, text}`) and a money's `money` (its currencies and digits, kn-dev spec p10/03 R33), as a form's control has them. */
   editing?: {
     renderer: string;
     value: unknown;
@@ -9613,6 +9628,21 @@ export type RenderModelRecordDetailField = {
       placeholder: string;
       status: "idle" | "loading" | "ready" | "error";
       options: RenderModelRecordFormOption[];
+    };
+    money?: {
+      fixed: boolean;
+      editable: boolean;
+      code?: string;
+      amount?: {
+        step: string;
+        digits: number;
+      } | null;
+      currencies: ({
+        code: string;
+        symbol?: string | null;
+        name?: string | null;
+        exponent?: number | null;
+      })[];
     };
   };
   /** Kn-dev spec p8/29 R11, R16: the peek of a reference value that links, when its target's definition is read and names key fields. Not on the shared `display`: a header highlight offers none. */
@@ -9811,11 +9841,15 @@ export type RenderModelRecordFormControl = {
   decimal?: boolean;
   /** A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search. */
   hierarchical?: boolean;
-  /** A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`. */
+  /** A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed` (empty until the core has read them). `code` is the fixed or picked currency, absent until one is picked; `amount` is its input step and digits, `null` while no served currency is picked. The renderer sends `change {field, value: {amount, currency}}`. */
   money?: {
     fixed: boolean;
     editable: boolean;
-    amount?: string | null;
+    code?: string;
+    amount?: {
+      step: string;
+      digits: number;
+    } | null;
     currencies: ({
       code: string;
       symbol?: string | null;

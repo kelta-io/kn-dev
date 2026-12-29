@@ -65,18 +65,9 @@ pub(crate) fn money_rule(field: &Value) -> MoneyRule {
     MoneyRule { fixed, allowed }
 }
 
-/// The served `currencies` rows (`code`, `exponent`, `name`, `symbol`, `active`) the manifest
-/// carries (spec p10/03 R35).
-pub(crate) fn currency_rows<'a>(env: &'a Env<'_>) -> &'a [Value] {
-    env.manifest
-        .get("currencies")
-        .and_then(Value::as_array)
-        .map_or(&[], Vec::as_slice)
-}
-
 /// A currency's exponent (digits after the point), from the served rows.
 pub(crate) fn exponent_of(env: &Env<'_>, code: &str) -> Option<u64> {
-    currency_rows(env)
+    env.currencies
         .iter()
         .find(|row| str_of(row, "code") == Some(code))
         .and_then(|row| row.get("exponent")?.as_u64())
@@ -684,7 +675,7 @@ pub(crate) fn money_code(field: &Value, control: &Value) -> Option<String> {
 
 /// A `money` control's amount step and digits from the currency's exponent: `{step, digits}`,
 /// `null` while no currency (or no served row) names one.
-pub(crate) fn money_amount(env: &Env<'_>, field: &Value, control: &Value) -> Value {
+fn money_amount(env: &Env<'_>, field: &Value, control: &Value) -> Value {
     let Some(exponent) = money_code(field, control).and_then(|code| exponent_of(env, &code)) else {
         return Value::Null;
     };
@@ -701,9 +692,9 @@ pub(crate) fn money_amount(env: &Env<'_>, field: &Value, control: &Value) -> Val
 
 /// The currency picker of a `money` control (spec p10/03 R33): a fixed field shows its code, not
 /// editable; a variable one the active served currencies, narrowed by `money.currency.allowed`.
-pub(crate) fn money_picker(env: &Env<'_>, field: &Value) -> Value {
+fn money_picker(env: &Env<'_>, field: &Value) -> Value {
     let rule = money_rule(field);
-    let rows = currency_rows(env).iter().filter(|row| match &rule.fixed {
+    let rows = env.currencies.iter().filter(|row| match &rule.fixed {
         Some(code) => str_of(row, "code") == Some(code),
         None => {
             row["active"] != Value::Bool(false)
@@ -734,6 +725,17 @@ pub(crate) fn money_picker(env: &Env<'_>, field: &Value) -> Value {
         ("editable", Value::Bool(rule.fixed.is_none())),
         ("currencies", Value::Array(currencies)),
     ])
+}
+
+/// The `money` member of a money control or inline edit whose control value is `value`: the
+/// picker, the amount's step and digits, and the currency when one is known.
+pub(crate) fn money_member(env: &Env<'_>, field: &Value, value: &Value) -> Value {
+    let mut member = money_picker(env, field);
+    member["amount"] = money_amount(env, field, value);
+    if let Some(code) = money_code(field, value) {
+        member["code"] = Value::from(code);
+    }
+    member
 }
 
 /// A typed `money` value that keeps to the currency's exponent: an amount with a digit beyond

@@ -745,6 +745,7 @@ fn open_draft(
     if fields.is_empty() {
         return false;
     }
+    controller.need_currencies(io, &fields, types);
     let zone = str_of(schema, "formulaTimeZone").unwrap_or(env.time_zone);
     let mut values = Map::new();
     for each in &fields {
@@ -865,7 +866,9 @@ fn open_new(
     controller.set_local(io, node, "drafts", Value::from(count));
     let zone = str_of(schema, "formulaTimeZone").unwrap_or(env.time_zone);
     let mut values = Map::new();
-    for each in draft_fields(env, schema, related, columns, true) {
+    let fields = draft_fields(env, schema, related, columns, true);
+    controller.need_currencies(io, &fields, types);
+    for each in fields {
         let default = each.get("default").cloned().unwrap_or(Value::Null);
         values.insert(
             name_of(&each).to_owned(),
@@ -995,6 +998,14 @@ fn cell_change(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    let value = if renderer_of(shown, types) == "money" {
+        // A failed read of the currencies is asked again.
+        controller.need_currencies(io, [shown], types);
+        let previous = values.get(field).cloned().unwrap_or(Value::Null);
+        crate::fields::money_typed(env, shown, &previous, value)
+    } else {
+        value
+    };
     values.insert(field.to_owned(), value.clone());
     let mut dirty = current.get("dirty").map(strings).unwrap_or_default();
     if !dirty.iter().any(|each| each == field) {

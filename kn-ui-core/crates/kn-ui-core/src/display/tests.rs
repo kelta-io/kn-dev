@@ -53,6 +53,7 @@ fn shown(field: Value, value: Value) -> Value {
     let context = json!({});
     let cells = CellMemo::default();
     let env = Env {
+        currencies: &[],
         read_only: false,
         catalog: &catalog,
         manifest: &manifest,
@@ -190,6 +191,7 @@ fn reference_carries_target_icon() {
     let context = json!({});
     let cells = CellMemo::default();
     let env = Env {
+        currencies: &[],
         read_only: false,
         catalog: &catalog,
         manifest: &manifest,
@@ -350,6 +352,7 @@ fn a_number_is_numeric() {
     let context = json!({});
     let cells = CellMemo::default();
     let env = Env {
+        currencies: &[],
         read_only: false,
         catalog: &catalog,
         manifest: &manifest,
@@ -415,6 +418,7 @@ fn displayed(
     let manifest = json!({"settings": settings, "messages": {"blocks.value.empty": "—"}});
     let context = json!({});
     let env = Env {
+        currencies: &[],
         read_only: false,
         catalog: &catalog,
         manifest: &manifest,
@@ -806,6 +810,7 @@ fn stat_and_chart_take_currency_default() {
     let with = |settings: Value, props: Value| {
         let manifest = json!({"settings": settings});
         let env = Env {
+            currencies: &[],
             read_only: false,
             catalog: &catalog,
             manifest: &manifest,

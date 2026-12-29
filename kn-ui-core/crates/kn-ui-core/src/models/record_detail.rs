@@ -657,8 +657,13 @@ pub(crate) fn field_model(
                 )),
             ),
         ]);
-        // A picklist's choices and a reference's search, as a form's control has them.
+        // A picklist's choices, a reference's search and a money's currencies, as a form's control
+        // has them.
         match renderer_of(shown, &types) {
+            "money" => {
+                out["editing"]["money"] =
+                    crate::fields::money_member(env, shown, &editing["value"]);
+            }
             "picklist" | "multi_picklist" => {
                 let values = record["attributes"]
                     .as_object()
@@ -738,6 +743,7 @@ pub(crate) fn open_edit(
     if !(can_edit(env, &schema, collection, &record) && is_editable(shown, &schema, env, true)) {
         return;
     }
+    controller.need_currencies(io, [shown], &types);
     let name = name_of(shown);
     let original = field_value(&record, name).cloned().unwrap_or(Value::Null);
     let companions = companion_values(shown, companions_of(shown, &types), &record);
@@ -903,7 +909,13 @@ pub(crate) fn field_event(
         }
         "fieldChange" => {
             if let Some(mut editing) = editing {
-                editing["value"] = payload.get("value").cloned().unwrap_or(Value::Null);
+                let mut value = payload.get("value").cloned().unwrap_or(Value::Null);
+                if renderer == "money" {
+                    // A failed read of the currencies is asked again.
+                    controller.need_currencies(io, [shown], &types);
+                    value = crate::fields::money_typed(env, shown, &editing["value"], value);
+                }
+                editing["value"] = value;
                 editing["error"] = Value::Null;
                 controller.set_local(io, detail, "editing", editing);
             }

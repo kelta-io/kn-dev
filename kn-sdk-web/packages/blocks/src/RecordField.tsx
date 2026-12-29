@@ -210,6 +210,7 @@ function InlineEditor({
     ...(editing.options === undefined ? {} : { options: editing.options }),
     ...(editing.free === undefined ? {} : { free: editing.free }),
     ...(editing.reference === undefined ? {} : { reference: editing.reference }),
+    ...(editing.money === undefined ? {} : { money: editing.money }),
   };
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     // Keys from a portal (a dialog) bubble here through React; they are not the field's.

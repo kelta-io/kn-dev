@@ -14,6 +14,8 @@ import { component, renderCoreView } from './testing/coreView.tsx';
 import { errorResponse, type FakeServerOptions, jsonResponse } from './testing/fakeServer.ts';
 import {
   ALL_ALLOWED,
+  CURRENCIES,
+  CURRENCY_RECORDS,
   etagOfFixture,
   FIELD_TYPES,
   id,
@@ -51,14 +53,7 @@ function route(name: string, path: string, ref: string): Record<string, unknown>
   };
 }
 
-/** The served `currencies` rows the core reads for a money control's exponent (spec p10/03 R35). */
-const CURRENCIES_SERVED = [
-  { code: 'USD', exponent: 2, name: 'US dollar', symbol: '$', active: true },
-  { code: 'EUR', exponent: 2, name: 'Euro', symbol: '€', active: true },
-];
-
 const MANIFEST = {
-  currencies: CURRENCIES_SERVED,
   messages: Object.fromEntries(Object.entries(MESSAGES).filter(([, value]) => typeof value === 'string')),
   routes: [
     route(ROUTES.list, '/r/:collection', 'kn.record-list'),
@@ -71,6 +66,7 @@ const SERVER: FakeServerOptions = {
     { schema: TASKS, records: TASK_RECORDS },
     { schema: PEOPLE, records: PEOPLE_RECORDS },
     { schema: VENUES, records: VENUE_RECORDS },
+    { schema: CURRENCIES, records: CURRENCY_RECORDS },
   ],
   fieldTypes: FIELD_TYPES,
 };
