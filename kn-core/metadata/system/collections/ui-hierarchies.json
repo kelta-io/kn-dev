@@ -27,6 +27,7 @@
       "name": "name",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "maxLength": 100,
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"

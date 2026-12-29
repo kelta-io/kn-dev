@@ -29,6 +29,7 @@
       "name": "name",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "minLength": 1,
         "maxLength": 63,

@@ -27,6 +27,7 @@
       "name": "code",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "pattern": "^[A-Z]{3}$"
       },

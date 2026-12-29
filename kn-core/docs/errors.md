@@ -127,7 +127,9 @@ pool timeout, deadlock, serialization failure, lock timeout → `DATABASE_BUSY`;
 `REFERENCED_RECORD`, on insert or update → `400 reference` at the field. A constraint name maps
 to its field by computing every field's constraint name from the definition (user tables:
 `kn_db::ddl::names`; system tables: the Postgres default names), never by parsing it; an
-unmapped constraint, an RLS refusal and a data error on a list are defects: `500`, logged.
+unmapped constraint, an RLS refusal and a data error on a list are defects: `500`, logged. So a
+system collection's one-field natural key is `"unique": true` in its package file, and its
+constraint keeps the name PostgreSQL gives it; `authz_it::natural_keys` fails on one that is not.
 
 ## Adding a code
 

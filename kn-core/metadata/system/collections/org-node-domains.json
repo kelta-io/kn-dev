@@ -29,6 +29,7 @@
       "name": "host",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "maxLength": 253
       },

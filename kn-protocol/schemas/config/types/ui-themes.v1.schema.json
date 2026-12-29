@@ -545,7 +545,8 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 0
+      "x-kn-order": 0,
+      "x-kn-unique": true
     },
     "tokens": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",

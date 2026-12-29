@@ -3499,6 +3499,7 @@ mod module_tokens;
 mod modules;
 pub(crate) mod native_installs;
 mod native_jobs;
+mod natural_keys;
 pub(crate) mod node_admin;
 pub(crate) mod node_federation;
 pub(crate) mod node_identity;

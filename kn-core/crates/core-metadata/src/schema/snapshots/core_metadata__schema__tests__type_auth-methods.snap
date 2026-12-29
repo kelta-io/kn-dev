@@ -188,7 +188,8 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 0
+      "x-kn-order": 0,
+      "x-kn-unique": true
     },
     "orgNodeId": {
       "description": "The org node this method is bound to (kn-dev spec p9/09 R12, R18): an oidc method of a node-bound provider names the provider's node; every other method names none. Never the root; empty for a tenant-wide method. Immutable. A node-bound method binds only assignments at its node or below, never counts toward the lockout guard (R13), and is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a method names cannot be deleted.",

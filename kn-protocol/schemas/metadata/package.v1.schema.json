@@ -48893,6 +48893,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*$"
@@ -48988,6 +48989,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$"
@@ -49097,6 +49099,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 63,
             "minLength": 1,
@@ -49450,6 +49453,7 @@
           "name": "host",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 253
           }
@@ -49608,6 +49612,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 63,
             "minLength": 1,
@@ -50001,6 +50006,7 @@
           "name": "domain",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 253
           }
@@ -72860,6 +72866,7 @@
           "name": "code",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "pattern": "^[A-Z]{3}$"
           }
@@ -75134,6 +75141,7 @@
           "name": "key",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9-]{0,99}$"
@@ -86725,7 +86733,8 @@
             "collection": "users",
             "onDelete": "cascade"
           },
-          "type": "LOOKUP"
+          "type": "LOOKUP",
+          "unique": true
         },
         {
           "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings.",
@@ -87692,6 +87701,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 63,
             "minLength": 1,
@@ -90184,6 +90194,7 @@
           "name": "key",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 127,
             "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
@@ -90460,6 +90471,7 @@
           "name": "name",
           "required": true,
           "type": "STRING",
+          "unique": true,
           "validation": {
             "maxLength": 100,
             "pattern": "^[a-z][a-z0-9_-]*$"

@@ -752,7 +752,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key, and what ui.theme.active names. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key, and what ui.theme.active names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The editor's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the theme is for. |
 | `tokens` | `JSON` | `tokens` | required | Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair. |
@@ -774,7 +774,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` | The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$` | The natural key a `kn.tree` block's `hierarchy` names: lowercase words, dot-separated as a package's (`core.org-tree`, kn-dev spec p9/13 R6). Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The tree's title. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the tree shows. |
 | `levels` | `JSON` | `levels` | required | The levels, root level first (kn-protocol ui-hierarchy-levels.v1). Keys are unique, the first level has no parent, and every other names an earlier level's key. |
@@ -793,7 +793,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a node's `nodeType` and another type's `allowedParents` name. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The type's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What a node of the type stands for. |
 | `allowedParents` | `JSON` | `allowed_parents` | required | The types a node of this type may sit under (kn-protocol org-node-type-parents.v1): 1-50 distinct type names, `root` to sit directly under the root; `root` itself lists none. A change judges only later node writes. |
@@ -874,7 +874,7 @@ Immutable: `host`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `host` | `STRING` | `host` | required, ≤ 253 chars | The host, lower case A-labels (R1, C16). Never changes. |
+| `host` | `STRING` | `host` | required, unique, ≤ 253 chars | The host, lower case A-labels (R1, C16). Never changes. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the host routes to. A node a domain names cannot be deleted (R7). |
 | `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED; follows custom_host (R12). |
 | `token` | `STRING` | `token` | server-only, system-maintained | The proof's token (R9): served inside verification.recordValue. |
@@ -904,7 +904,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a provision names. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key a provision names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The template's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What a node made from it is for. |
 | `nodeType` | `STRING` | `node_type` | required, ≤ 63 chars | The type of a node made from it, an org-node-types name; never `root` (`400 rootTypeReserved`, R2). |
@@ -991,7 +991,7 @@ Immutable: `domain`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `domain` | `STRING` | `domain` | required, ≤ 253 chars | The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes. |
+| `domain` | `STRING` | `domain` | required, unique, ≤ 253 chars | The mail domain, lower case A-labels (R2): it matches an email whose part after the last @, ASCII lower-cased, equals it. Never changes. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | required | The node the domain belongs to. A node an email domain names cannot be deleted (R7). |
 | `signInMethod` | `STRING` | `sign_in_method` | ≤ 63 chars | The auth-methods name of the oidc method the sign-in page starts for this domain (R21, R23): a tenant-wide method or one bound at or above the domain's node. A method an email domain names cannot be deleted. |
 | `status` | `STRING` | `status` | system-maintained, one of PENDING, ACTIVE, LAPSED | PENDING, ACTIVE or LAPSED (R9, R10). |
@@ -1129,7 +1129,7 @@ Immutable: `code`, `exponent`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `code` | `STRING` | `code` | required, pattern `^[A-Z]{3}$` | Three capitals; the natural key. Immutable. |
+| `code` | `STRING` | `code` | required, unique, pattern `^[A-Z]{3}$` | Three capitals; the natural key. Immutable. |
 | `numericCode` | `STRING` | `numeric_code` | pattern `^[0-9]{3}$` | The ISO 4217 numeric code, if any. |
 | `name` | `STRING` | `name` | required, ≤ 200 chars |  |
 | `symbol` | `STRING` | `symbol` | ≤ 10 chars |  |
@@ -1374,7 +1374,7 @@ Immutable: `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `key` | `STRING` | `key` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key. Immutable. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 200 chars | What a person reads. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive reason is not offered. |
 
@@ -2548,7 +2548,7 @@ User entitlements · table `user_entitlement` · core package · kind `data` · 
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `user` | `LOOKUP` → `users` | `user_id` |  | The member; empty on the tenant's default row. |
+| `user` | `LOOKUP` → `users` | `user_id` | unique | The member; empty on the tenant's default row. |
 | `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
 | `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The plan the base entitlements come from. |
 | `source` | `STRING` | `source` | one of subscription, pass, default | Where the base comes from: a subscription, the default plan (with a pass on top), or the default row. |
@@ -2755,7 +2755,7 @@ Immutable: `name`, `kind`, `orgNodeId`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
 | `kind` | `STRING` | `kind` | required, one of password, oidc, magic-link | What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable. |
 | `label` | `STRING` | `label` | ≤ 100 chars | The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it. |
 | `position` | `INTEGER` | `position` | required, default `100` | The page lists methods by position, then name. |
@@ -3230,7 +3230,7 @@ Immutable: `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `key` | `STRING` | `key` | required, unique, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key an image block names; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars |  |
 | `mediaType` | `STRING` | `media_type` | required, one of image/png, image/jpeg | Must agree with the bytes' signature (documentAssetType). |
 | `content` | `TEXT` | `content` | required, ≤ 2796204 chars | The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list. |
@@ -3284,7 +3284,7 @@ Immutable: `name`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key: the id of GET /api/metric-definitions/{name} and what a view's metric source names. Immutable. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 255 chars | The number's label, for people and agents. |
 | `description` | `TEXT` | `description` | ≤ 2000 chars | What the number means, for people and agents. |
 | `synonyms` | `JSON` | `synonyms` |  | Other names people use for it (backlog, open cases), at most 10 of at most 60 characters; filter[q] matches them. |

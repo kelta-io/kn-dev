@@ -23,7 +23,8 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 0
+      "x-kn-order": 0,
+      "x-kn-unique": true
     },
     "exponent": {
       "description": "Digits after the point. Immutable.",
