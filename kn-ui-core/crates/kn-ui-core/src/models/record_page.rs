@@ -621,6 +621,34 @@ fn group_tabs(controller: &Controller, env: &Env<'_>, node: &str) -> Vec<Value> 
         .collect()
 }
 
+/// The user's choice on this page, else the stored one, else the view's `collapsed`.
+fn is_collapsed(controller: &Controller, node: &str, prop: Option<&Value>, env: &Env<'_>) -> bool {
+    let stored = env
+        .setting(LAYOUT_COLLAPSED)
+        .and_then(|prefs| prefs.get(pref_key(controller, node)))
+        .and_then(Value::as_bool);
+    controller
+        .local(node, "collapsed")
+        .and_then(Value::as_bool)
+        .or(stored)
+        .unwrap_or(prop == Some(&Value::Bool(true)))
+}
+
+/// Opens every collapsed section around `node`, for this page only: the user's stored
+/// `ui.layout.collapsed` stays as they chose it (kn-dev spec p2/34 R5a).
+pub(crate) fn open_sections(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+    let mut current = node.to_owned();
+    while let Some(section) = controller.ancestor(&current, &[SECTION_KEY]) {
+        let prop = controller
+            .node(&section)
+            .and_then(|section| section["props"].get("collapsed"));
+        if is_collapsed(controller, &section, prop, env) {
+            controller.set_local(io, &section, "collapsed", Value::Bool(false));
+        }
+        current = section;
+    }
+}
+
 pub(crate) fn section_model(
     controller: &Controller,
     node: &str,
@@ -638,15 +666,7 @@ pub(crate) fn section_model(
         .and_then(|definition| definition["slots"]["children"].as_array())
         .cloned()
         .unwrap_or_default();
-    let stored = env
-        .setting(LAYOUT_COLLAPSED)
-        .and_then(|prefs| prefs.get(pref_key(controller, node)))
-        .and_then(Value::as_bool);
-    let collapsed = controller
-        .local(node, "collapsed")
-        .and_then(Value::as_bool)
-        .or(stored)
-        .unwrap_or(props.get("collapsed") == Some(&Value::Bool(true)));
+    let collapsed = is_collapsed(controller, node, props.get("collapsed"), env);
     let mut model = object([
         ("title", title.map_or(Value::Null, Value::from)),
         ("columns", Value::from(columns)),

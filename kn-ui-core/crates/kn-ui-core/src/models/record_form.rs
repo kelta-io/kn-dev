@@ -2060,12 +2060,45 @@ pub(crate) fn toast(io: &mut Io, severity: &str, text: String) {
     ]));
 }
 
-fn focus(io: &mut Io, node: &str, field: &str) {
+/// Focuses `field`'s control in the form `node`. A collapsed section around the control opens
+/// first: hidden, it could take no focus, and its error would not show (kn-dev spec p2/34 R5a).
+pub(crate) fn focus(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    field: &str,
+) {
+    if let Some(control) = controller
+        .node(node)
+        .and_then(|form| control_node(form, field))
+        .map(str::to_owned)
+    {
+        record_page::open_sections(controller, io, env, &control);
+    }
     io.push(object([
         ("kind", Value::from("focus")),
         ("node", Value::from(node)),
         ("field", Value::from(field)),
     ]));
+}
+
+/// The id of the control of `field` under `form`, in slot order.
+fn control_node<'a>(form: &'a Value, field: &str) -> Option<&'a str> {
+    form["slots"]
+        .as_object()?
+        .values()
+        .filter_map(Value::as_array)
+        .flatten()
+        .find_map(|child| {
+            let control = str_of(child, "type").is_some_and(|key| FIELD_CONTROLS.contains(&key))
+                && str_of(&child["props"], "field") == Some(field);
+            if control {
+                str_of(child, "id")
+            } else {
+                control_node(child, field)
+            }
+        })
 }
 
 pub(crate) fn error_entry(kind: &str, message: String) -> Value {
@@ -2077,8 +2110,9 @@ pub(crate) fn error_entry(kind: &str, message: String) -> Value {
 
 /// The first field in form order with an error gets focus (R19).
 pub(crate) fn focus_first_invalid(
-    controller: &Controller,
+    controller: &mut Controller,
     io: &mut Io,
+    env: &Env<'_>,
     node: &str,
     fields: &[Value],
 ) {
@@ -2088,7 +2122,7 @@ pub(crate) fn focus_first_invalid(
         .map(|field| name_of(field).to_owned())
         .collect();
     if let Some(name) = first_invalid_field(&order, |name| errors.contains_key(name)) {
-        focus(io, node, name);
+        focus(controller, io, env, node, name);
     }
 }
 
@@ -2200,7 +2234,7 @@ pub(crate) fn submit(
     let invalid = !errors.is_empty();
     controller.set_local(io, node, "errors", Value::Object(errors));
     if invalid {
-        focus_first_invalid(controller, io, node, &drawn);
+        focus_first_invalid(controller, io, env, node, &drawn);
         return Some(StepOutcome::Stop);
     }
     let record = record_of(controller, node);
@@ -2232,7 +2266,7 @@ pub(crate) fn submit(
         }
         controller.set_local(io, node, "errors", Value::Object(errors));
         controller.set_local(io, node, "summary", Value::Array(rest));
-        focus_first_invalid(controller, io, node, &drawn);
+        focus_first_invalid(controller, io, env, node, &drawn);
         return Some(StepOutcome::Stop);
     }
     if let Some(invalid) = &lines.invalid {
@@ -2586,7 +2620,7 @@ fn atomic_answered(
         .iter()
         .any(|field| parent.contains_key(name_of(field)))
     {
-        focus_first_invalid(controller, io, node, &fields);
+        focus_first_invalid(controller, io, env, node, &fields);
     } else if let Some(invalid) = first {
         draft_grid::focus(controller, io, env, node, &invalid);
     }
@@ -2833,7 +2867,7 @@ fn save_answered(
         Value::Array(summary.into_iter().map(Value::from).collect()),
     );
     let _ = types;
-    focus_first_invalid(controller, io, node, &fields);
+    focus_first_invalid(controller, io, env, node, &fields);
     resume_run(controller, io, node, StepOutcome::Stop);
 }
 
@@ -3111,6 +3145,14 @@ pub(crate) fn event(
         }
         "submit" => {
             let _ = submit(controller, io, env, node, None);
+        }
+        // A link of the error summary.
+        "focusField" => {
+            if let Some(field) = field
+                && local_object(controller, node, "errors").contains_key(&field)
+            {
+                focus(controller, io, env, node, &field);
+            }
         }
         "keepEditing" => controller.set_local(io, node, "conflict", Value::Null),
         "reloadRecord" => {
@@ -4335,6 +4377,78 @@ mod tests {
         assert_eq!(rows[0]["editing"]["field"], "product");
         let focus = effects.iter().find(|effect| effect["kind"] == "focus");
         assert_eq!(focus.expect("focus")["field"], "product");
+    }
+
+    /// Kn-dev spec p2/34 R5a: what a refused field's collapsed sections do.
+    #[test]
+    fn a_refused_field_opens_its_collapsed_sections_and_takes_focus() {
+        let focused = |effects: &[Value]| {
+            effects
+                .iter()
+                .filter(|effect| effect["kind"] == "focus")
+                .map(|effect| (effect["node"].clone(), effect["field"].clone()))
+                .collect::<Vec<_>>()
+        };
+        let number = || vec![(Value::from("form"), Value::from("number"))];
+        for stored in [false, true] {
+            let mut page = lines::open_sections(stored, false);
+            lines::number(&mut page, "A-1");
+            assert_eq!(lines::collapsed(&page), [true, true, true]);
+            let effects = lines::submit(&mut page);
+            let post = http(&effects, "POST")[0].clone();
+            assert!(focused(&effects).is_empty(), "{effects:?}");
+            let effects = page.answer(
+                &post["id"].clone(),
+                422,
+                serde_json::json!({"errors": [{"status": "422", "code": "VALIDATION_RULE",
+                    "detail": "is taken", "source": {"pointer": "/data/attributes/number"}}]}),
+            );
+            assert_eq!(focused(&effects), number());
+            // The sections around the field, not their neighbour; the preference is not written.
+            assert_eq!(lines::collapsed(&page), [false, false, true]);
+            assert!(http(&effects, "PATCH").is_empty() && http(&effects, "POST").is_empty());
+
+            // A summary link after the user closed the section again.
+            page.event("kn.record-section", "toggle", serde_json::json!({}));
+            assert_eq!(lines::collapsed(&page), [true, false, true]);
+            let link = serde_json::json!({"field": "number"});
+            let effects = page.event("kn.record-form", "focusField", link);
+            assert_eq!(focused(&effects), number());
+            assert_eq!(lines::collapsed(&page), [false, false, true]);
+            // Only a field with an error is one.
+            let other = serde_json::json!({"field": "secret"});
+            let effects = page.event("kn.record-form", "focusField", other);
+            assert!(focused(&effects).is_empty(), "{effects:?}");
+        }
+    }
+
+    /// A refused submit goes back to the wizard step of the field, whose sections it opens.
+    #[test]
+    fn a_refused_wizard_opens_the_sections_of_the_step_it_returns_to() {
+        let mut page = lines::open_sections(false, true);
+        lines::number(&mut page, "A-1");
+        page.event("kn.wizard", "next", serde_json::json!({}));
+        assert!(lines::collapsed(&page).is_empty(), "the second step");
+        let effects = page.event("kn.wizard", "submit", serde_json::json!({}));
+        let post = http(&effects, "POST")[0].clone();
+        let effects = page.answer(
+            &post["id"].clone(),
+            422,
+            serde_json::json!({"errors": [{"status": "422", "code": "VALIDATION_RULE",
+                "detail": "is taken", "source": {"pointer": "/data/attributes/number"}}]}),
+        );
+        assert!(effects.iter().any(|effect| effect["field"] == "number"));
+        assert_eq!(lines::collapsed(&page), [false, false, true]);
+    }
+
+    /// A client check's refusal opens them too.
+    #[test]
+    fn a_client_refusal_opens_collapsed_sections() {
+        let mut page = lines::open_sections(false, false);
+        let effects = lines::submit(&mut page);
+        assert!(http(&effects, "POST").is_empty(), "{effects:?}");
+        assert!(effects.iter().any(|effect| effect["kind"] == "focus"));
+        assert_eq!(lines::collapsed(&page), [false, false, true]);
     }
 
     #[test]

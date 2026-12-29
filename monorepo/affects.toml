@@ -32,10 +32,11 @@ paths = [
 reads = ["Cargo.toml", "rust-toolchain.toml", ".cargo/**", ".github/workflows/ci.yml", ".github/actions/**"]
 cargo = ["kn-ui-core-ffi"]
 
-# The migration rehearsals consume the converter and the kn-core lib test harness.
+# The migration rehearsals take ~30 minutes, so only the migration's own files select them (the
+# [[path]] rule below): no root build input and no crate that merely depends on them, or that they
+# depend on, does. nightly.yml runs them every night and catches what another change broke.
 [scoped.migration]
-reads = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/**", ".config/**", ".github/workflows/ci.yml", ".github/actions/**", "scripts/affected.py", "monorepo/affects.toml"]
-cargo = ["kn-core", "kn-migrate-from-kelta"]
+reads = []
 
 [nothing]
 paths = [
@@ -59,7 +60,7 @@ images = []
 # The migration suite also rehearses the synthetic target importer against a migrated KN database.
 [[path]]
 glob = [
-  "acceptance/migration/**", ".github/workflows/migration-acceptance.yml", ".github/workflows/acceptance.yml",
+  "acceptance/migration/**", ".github/workflows/migration-acceptance.yml",
   ".github/scripts/migration-target-artifact.py", "scripts/test_migration_target_artifact.py",
   "kn-core/crates/kn-migrate-from-kelta/**",
   "kn-core/crates/core-tenancy/src/migration.rs", "kn-core/crates/core-tenancy/src/migration/**", "kn-core/crates/core-tenancy/src/provision.rs",
@@ -68,12 +69,12 @@ glob = [
   "kn-core/crates/kn-core/migrations/0436_phase7_record_provenance.sql",
   "kn-core/crates/kn-core/migrations/0437_phase7_identity_stage.sql",
   "kn-core/crates/kn-core/migrations/0440_phase7_data_import.sql",
-  "scripts/test-db.sh", "kn-sdk-rust/crates/kn-config/**",
+  "scripts/test-db.sh",
 ]
 jobs = ["acceptance", "migration"]
 
 [[path]]
-glob = ["acceptance/**"]
+glob = ["acceptance/**", ".github/workflows/acceptance.yml"]
 jobs = ["acceptance"]
 
 # The gate runner image's inputs outside acceptance/ (acceptance/gate/Dockerfile's COPY lines):
