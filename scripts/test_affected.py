@@ -62,6 +62,19 @@ class AffectedTest(unittest.TestCase):
         self.assertEqual(out["job_migration"], "false")
         self.assertEqual(out["rust_build"], "false")
 
+    def test_only_migration_files_run_the_migration_rehearsals(self):
+        for path in ("kn-core/crates/kn-migrate-from-kelta/src/lib.rs", "kn-core/crates/core-tenancy/src/migration/identity.rs",
+                     "kn-core/crates/kn-core/src/authz_it/data_import.rs", "scripts/test-db.sh"):
+            with self.subTest(path=path):
+                self.assertIn("migration", affected.compute([path]).jobs)
+        # Neither another change to kn-core or its dependencies nor a root build input: the nightly has those.
+        for path in ("kn-core/crates/kn-core/src/documents.rs", "kn-sdk-rust/crates/kn-db/src/lib.rs",
+                     "kn-sdk-rust/crates/kn-config/src/lib.rs", "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml",
+                     ".github/workflows/acceptance.yml", "monorepo/affects.toml"):
+            with self.subTest(path=path):
+                self.assertNotIn("migration", affected.compute([path]).jobs)
+        self.assertIn("acceptance", affected.compute([".github/workflows/acceptance.yml"]).jobs)
+
     def test_migration_needs_archive_even_when_all_core_shards_passed(self):
         res = affected.compute(["kn-core/crates/kn-core/src/tenancy/it.rs"])
         with mock.patch.object(affected, "input_keys", side_effect=lambda units, *_: {key: "passed" for key in units}):

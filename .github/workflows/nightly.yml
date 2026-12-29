@@ -2,8 +2,9 @@
 # #[ignore]d ones (the kn-outbox crash suite, kn-identity's equal-timing suite, …) in ci.yml's shards,
 # `pnpm -r test` and `test:browser`. It replaces kn-sdk-rust's and kn-identity's nightlies and
 # catches what the affected set missed (D7.4). It also archives the apple app unsigned
-# (apple-release.yml, spec p8/02 R58), and runs acceptance/ui-runtime in a browser on the commit's
-# images (scripts/ui-runtime.sh). Its `nightly / Quality Gate` is not a required check.
+# (apple-release.yml, spec p8/02 R58), runs acceptance/ui-runtime in a browser on the commit's
+# images (scripts/ui-runtime.sh), and runs the migration rehearsals (migration-acceptance.yml), which
+# a pull request runs only for the migration's own files. Its `nightly / Quality Gate` is not a required check.
 # The SDK mirror export joins it with the export (D13).
 name: nightly
 
@@ -310,9 +311,49 @@ jobs:
     with:
       unsigned: true
 
+  # The migration rehearsals (specs p7/01, p7/03): in ci.yml only the migration's own files select them
+  # (affects.toml, [scoped.migration]), so a kn-core change that breaks the importer shows here. As
+  # ci.yml's Rust build: the kn-core lib test binary, packed from a nextest archive of this run.
+  migration-target:
+    name: Migration target test
+    runs-on: kelta-large
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Archive and extract the kn-core test binary
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          cargo nextest archive --locked -p kn-core -E 'package(kn-core)' \
+            --archive-file "$RUNNER_TEMP/nextest-core.tar.zst"
+          python3 .github/scripts/migration-target-artifact.py pack \
+            "$RUNNER_TEMP/nextest-core.tar.zst" "$RUNNER_TEMP/migration-target"
+      - uses: actions/upload-artifact@v7
+        timeout-minutes: 10
+        with:
+          name: migration-target-test
+          path: ${{ runner.temp }}/migration-target/
+          retention-days: 7
+          compression-level: 1
+          if-no-files-found: error
+          overwrite: true
+
+  migration-acceptance:
+    name: Migration acceptance
+    needs: migration-target
+    uses: ./.github/workflows/migration-acceptance.yml
+
   quality-gate:
     name: Quality Gate
-    needs: [plan, rust, typescript, browser, ui-core-bench, ui-runtime-images, ui-runtime, apple-release]
+    needs: [plan, rust, typescript, browser, ui-core-bench, ui-runtime-images, ui-runtime, apple-release, migration-target, migration-acceptance]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

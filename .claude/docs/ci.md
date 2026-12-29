@@ -25,7 +25,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `[everything]` (the root build inputs, `ci.yml`, `.github/actions/**`), `[scoped.<job>]` (a job
   that reads only some of them: `Apple` runs on `Cargo.toml`, the toolchain, `.cargo/`, `ci.yml`
   and `.github/actions/**`; any change that reaches `kn-ui-core-ffi`, a moved lock included, runs
-  it),
+  it; `migration acceptance`, ~30 minutes, runs on none of them, nor on a crate change: only the
+  migration's own files in its `[[path]]` rule select it, and the nightly runs it every night),
   `[nothing]` (prose, specs, `.claude/`), `[[path]]` rules to packages, jobs or images; an
   unmatched file in an area runs that whole area. `kn-core/modules/**` (the link to kn-protocol's
   `modules/`) runs only the crates that read it: `core-modules`, `core-settings`, `core-vault`,
@@ -178,7 +179,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   ones too (`--run-ignored all`), in `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
   and `UI core benches` (`cargo bench -p kn-ui-core --bench core`, spec p2/46 R57/R58, thresholds
   enforced, the timings in the step summary; it has no pass marker, since the runner's timing is
-  what it measures), and the `UI runtime` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`). It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
+  what it measures), and the `UI runtime` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`) and runs the migration
+  rehearsals (`Migration target test` builds kn-core's test binary, then `Migration acceptance` calls
+  `migration-acceptance.yml`), with no pass marker. It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
   required. A slow or Docker-heavy suite is `#[ignore]`d so pull requests skip it.
 - **`UI runtime (<part>)`** (`nightly.yml`): every case of `acceptance/ui-runtime` in a browser, on
   the images of the commit the nightly runs. `UI runtime images` waits for them first (up to 70
