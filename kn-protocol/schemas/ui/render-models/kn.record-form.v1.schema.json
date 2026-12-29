@@ -166,12 +166,21 @@
         "money": {
           "type": "object",
           "additionalProperties": false,
-          "description": "A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`.",
+          "description": "A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed` (empty until the core has read them). `code` is the fixed or picked currency, absent until one is picked; `amount` is its input step and digits, `null` while no served currency is picked. The renderer sends `change {field, value: {amount, currency}}`.",
           "required": ["fixed", "editable", "currencies"],
           "properties": {
             "fixed": {"type": "boolean"},
             "editable": {"type": "boolean"},
-            "amount": {"type": ["string", "null"]},
+            "code": {"type": "string"},
+            "amount": {
+              "type": ["object", "null"],
+              "required": ["step", "digits"],
+              "additionalProperties": false,
+              "properties": {
+                "step": {"type": "string"},
+                "digits": {"type": "integer", "minimum": 0, "maximum": 8}
+              }
+            },
             "currencies": {
               "type": "array",
               "items": {

@@ -757,7 +757,35 @@
     },
     {
       "expect": {
-        "effects": [],
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/currencies",
+            "query": [
+              [
+                "fields[currencies]",
+                "code,exponent,name,symbol,active"
+              ],
+              [
+                "sort",
+                "code"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
         "patches": [
           {
             "generation": "2",
@@ -1074,6 +1102,92 @@
         }
       },
       "note": "the definition: state and notes start at the state's value, name at the source's, amount (its route parameter missing) at its default"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/5/money/currencies/-",
+                "value": {
+                  "code": "EUR",
+                  "exponent": 2,
+                  "name": "Euro",
+                  "symbol": "€"
+                }
+              },
+              {
+                "id": "form",
+                "op": "add",
+                "path": "/model/fields/5/money/currencies/-",
+                "value": {
+                  "code": "JPY",
+                  "exponent": 0,
+                  "name": "Yen",
+                  "symbol": "¥"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "active": true,
+                  "code": "EUR",
+                  "exponent": 2,
+                  "name": "Euro",
+                  "symbol": "€"
+                },
+                "id": "EUR",
+                "type": "currencies"
+              },
+              {
+                "attributes": {
+                  "active": true,
+                  "code": "JPY",
+                  "exponent": 0,
+                  "name": "Yen",
+                  "symbol": "¥"
+                },
+                "id": "JPY",
+                "type": "currencies"
+              },
+              {
+                "attributes": {
+                  "active": false,
+                  "code": "DEM",
+                  "exponent": 2,
+                  "name": "Mark",
+                  "symbol": "DM"
+                },
+                "id": "DEM",
+                "type": "currencies"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the served currencies answer: the money control's picker offers the active ones"
     },
     {
       "expect": {

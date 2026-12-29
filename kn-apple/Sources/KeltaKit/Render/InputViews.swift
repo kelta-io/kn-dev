@@ -146,7 +146,9 @@ struct FieldControl: View {
                 SinglePicklist(control: control, copy: copy, change: change).accessibilityIdentifier(testId)
             case "multi_picklist":
                 MultiPicklist(control: control, copy: copy, change: change).accessibilityIdentifier(testId)
-            case "currency", "geolocation":
+            case "money":
+                MoneyControl(control: control, copy: copy, change: change, testId: testId)
+            case "geolocation":
                 PartsControl(control: control, copy: copy, change: change, testId: testId)
             case "checkbox":
                 Toggle(label, isOn: Binding(get: { control["value"]?.bool == true }, set: { change(.bool($0)) }))
@@ -386,41 +388,112 @@ struct MultiPicklist: View {
     }
 }
 
-/// A currency (its amount and each companion code) or a geolocation (latitude, longitude): the
-/// core's value holds every part as text.
+/// A money value (kn-dev spec p10/03 R33): the amount, its digits the currency's, and the currency
+/// (a variable field's picker, a fixed field's code), written as the one `{amount, currency}`. The
+/// core's `money` says the currencies and the digits.
+struct MoneyControl: View {
+    let control: JSONValue
+    let copy: RendererCopy
+    let change: (JSONValue) -> Void
+    let testId: String
+    /// What the amount shows while it is typed: a refused digit is taken out again.
+    @State private var typed = ""
+
+    private var money: JSONValue? { control["money"] }
+    private var amount: String { control["value"]?["amount"]?.string ?? "" }
+    private var code: String { money?["code"]?.string ?? control["value"]?["currency"]?.string ?? "" }
+
+    var body: some View {
+        let label = control["label"]?.string ?? ""
+        let amountName = copy.text("blocks.currency.amount")
+        let codeName = copy.text("blocks.currency.code")
+        HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(amountName).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("", text: $typed)
+                    .textFieldStyle(.roundedBorder)
+                    .modifier(KeyboardFor(renderer: "number"))
+                    .accessibilityLabel("\(label), \(amountName)")
+                    .accessibilityIdentifier(testId)
+            }
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(codeName).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                if money?["fixed"]?.bool == true {
+                    Text(code)
+                        .accessibilityLabel("\(label), \(codeName)")
+                        .accessibilityValue(code)
+                        .accessibilityIdentifier("\(testId)-currency")
+                } else {
+                    Picker(codeName, selection: Binding(get: { code }, set: { change(Self.value(typed, $0)) })) {
+                        Text(verbatim: "").tag("")
+                        ForEach(Self.codes(money, picked: code), id: \.self) { Text(verbatim: $0).tag($0) }
+                    }
+                    .labelsHidden()
+                    .accessibilityLabel("\(label), \(codeName)")
+                    .accessibilityIdentifier("\(testId)-currency")
+                }
+            }
+        }
+        .onAppear { typed = amount }
+        .onChange(of: amount) { _, next in if typed != next { typed = next } }
+        .onChange(of: typed) { _, next in
+            guard next != amount else { return }
+            if Self.fits(next, digits: money?["amount"]?["digits"]?.number.map(Int.init)) {
+                change(Self.value(next, code))
+            } else {
+                typed = amount
+            }
+        }
+    }
+
+    /// The value sent: the amount as typed and its currency, always together.
+    static func value(_ amount: String, _ code: String) -> JSONValue {
+        ["amount": .string(amount), "currency": .string(code)]
+    }
+
+    /// The codes the picker offers; a stored one that is no longer offered stays shown.
+    static func codes(_ money: JSONValue?, picked: String) -> [String] {
+        let offered = (money?["currencies"]?.array ?? []).compactMap { $0["code"]?.string }
+        return picked.isEmpty || offered.contains(picked) ? offered : offered + [picked]
+    }
+
+    /// Whether `text` keeps to the currency's digits, as `@kn/blocks`' `MoneyInputs`; any text does
+    /// while no currency is known.
+    static func fits(_ text: String, digits: Int?) -> Bool {
+        guard let digits, let point = text.firstIndex(of: ".") else { return true }
+        return digits > 0 && text.distance(from: text.index(after: point), to: text.endIndex) <= digits
+    }
+}
+
+/// A geolocation (latitude, longitude): the core's value holds every part as text.
 struct PartsControl: View {
     let control: JSONValue
     let copy: RendererCopy
     let change: (JSONValue) -> Void
     let testId: String
 
-    static let amount = "$amount"
-
     var body: some View {
-        let currency = control["renderer"]?.string == "currency"
-        let parts = control["value"]?.object ?? (currency ? [Self.amount: ""] : ["latitude": "", "longitude": ""])
-        let keys = currency ? [Self.amount] + parts.keys.filter { $0 != Self.amount }.sorted() : ["latitude", "longitude"]
+        let parts = control["value"]?.object ?? ["latitude": "", "longitude": ""]
         HStack(alignment: .bottom, spacing: 8) {
-            ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                let name = currency
-                    ? copy.text(key == Self.amount ? "blocks.currency.amount" : "blocks.currency.code")
-                    : copy.text("blocks.geolocation.\(key)")
+            ForEach(["latitude", "longitude"], id: \.self) { key in
+                let name = copy.text("blocks.geolocation.\(key)")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                     TextField("", text: Binding(
                         get: { parts[key]?.string ?? "" },
                         set: { typed in
                             var next = parts
-                            next[key] = .string(currency && key != Self.amount ? typed.uppercased() : typed)
+                            next[key] = .string(typed)
                             change(.object(next))
                         }
                     ))
                     .textFieldStyle(.roundedBorder)
-                    .modifier(KeyboardFor(renderer: currency && key != Self.amount ? "text" : "number"))
+                    .modifier(KeyboardFor(renderer: "number"))
                     .accessibilityLabel("\(control["label"]?.string ?? ""), \(name)")
-                    .accessibilityIdentifier(index == 0 && currency ? testId : "\(testId)-\(key)")
+                    .accessibilityIdentifier("\(testId)-\(key)")
                 }
-                .frame(maxWidth: currency && key != Self.amount ? 96 : .infinity)
+                .frame(maxWidth: .infinity)
             }
         }
     }

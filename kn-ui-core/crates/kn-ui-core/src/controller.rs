@@ -39,6 +39,9 @@ pub(crate) struct Env<'a> {
     pub(crate) manifest: &'a Value,
     /// The session's own messages over the manifest's (a definition target's, R37).
     pub(crate) messages: Option<&'a Map<String, Value>>,
+    /// The served `currencies` rows (spec p10/03 R35) as the session read them; empty until a
+    /// block asks ([`Controller::need_currencies`]) and the read answers.
+    pub(crate) currencies: &'a [Value],
     pub(crate) now: &'a str,
     pub(crate) time_zone: &'a str,
     pub(crate) week_start: i64,
@@ -51,6 +54,17 @@ pub(crate) struct Env<'a> {
     /// The core's memo of formatted cell texts (R58).
     pub(crate) cells: &'a crate::models::data_table::CellMemo,
 }
+
+/// What a session's controller adds to the host's values (`Shared::env_for`).
+#[derive(Default)]
+pub(crate) struct Held {
+    pub(crate) messages: Option<std::sync::Arc<Map<String, Value>>>,
+    pub(crate) currencies: std::sync::Arc<Vec<Value>>,
+    pub(crate) read_only: bool,
+}
+
+/// The shared catalog of `currencies` rows (spec p10/03 R35).
+const CURRENCIES: &str = "currencies";
 
 impl Env<'_> {
     /// Whether the host offers the device port `capability` (`scanner`, `location`, …).
@@ -305,6 +319,8 @@ pub(crate) struct Controller {
     pub(crate) view: String,
     /// The session's own messages over the manifest's (a definition target's, R37).
     pub(crate) messages: Option<std::sync::Arc<Map<String, Value>>>,
+    /// The `currencies` rows' attributes, once read.
+    currencies: std::sync::Arc<Vec<Value>>,
     /// A collection's id by name, from its definition's `relationships.collection`.
     collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
@@ -512,6 +528,7 @@ impl Controller {
             preview,
             read_only: false,
             messages: None,
+            currencies: std::sync::Arc::default(),
             formulas: std::cell::RefCell::new(BTreeMap::new()),
             patterns: Patterns::default(),
         };
@@ -2308,6 +2325,62 @@ impl Controller {
         }
     }
 
+    /// The session's own part of the values its blocks read.
+    pub(crate) fn held(&self) -> Held {
+        Held {
+            messages: self.messages.clone(),
+            currencies: self.currencies.clone(),
+            read_only: self.read_only,
+        }
+    }
+
+    /// Asks for the `currencies` rows when one of `fields`, which a block is about to edit, is
+    /// money (spec p10/03 R33, R35): once per session, and again after a failed read. The block
+    /// does not wait: its picker and digits fill in when the read answers. A read-only session
+    /// edits nothing, so it never asks.
+    pub(crate) fn need_currencies<'a>(
+        &mut self,
+        io: &mut Io,
+        fields: impl IntoIterator<Item = &'a Value>,
+        types: &crate::fields::FieldTypes,
+    ) {
+        if self.read_only
+            || !fields
+                .into_iter()
+                .any(|field| crate::fields::renderer_of(field, types) == "money")
+        {
+            return;
+        }
+        match self.catalog_status(CURRENCIES) {
+            Some(Catalog::Pending | Catalog::Ready(_)) => return,
+            Some(Catalog::Error(_)) | None => {}
+        }
+        let path = "/api/currencies".to_owned();
+        // Every row: an inactive currency is not offered, but a stored amount still needs its
+        // exponent (R11).
+        let query: Vec<(String, String)> = [
+            ("fields[currencies]", "code,exponent,name,symbol,active"),
+            ("sort", "code"),
+            ("page[size]", "200"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into();
+        let status = if self.catalog_read(io, CURRENCIES, path.clone(), query.clone()) {
+            Catalog::Pending
+        } else {
+            Catalog::Error(None)
+        };
+        let read = CatalogRead {
+            status,
+            waiting: BTreeSet::new(),
+            rows: Vec::new(),
+            pages: 0,
+            path,
+            query,
+        };
+        self.catalogs.insert(CURRENCIES.to_owned(), read);
+    }
+
     fn catalog(
         &mut self,
         io: &mut Io,
@@ -2371,9 +2444,17 @@ impl Controller {
             return;
         };
         match reply.ok_body() {
-            // Both are lists paged by their sort key (`fetchAllByKey`).
-            Some(document) if key == "field-types" || key == crate::models::activity::SOURCES => {
-                let by = if key == "field-types" { "key" } else { "name" };
+            // Lists paged by their sort key (`fetchAllByKey`).
+            Some(document)
+                if key == "field-types"
+                    || key == CURRENCIES
+                    || key == crate::models::activity::SOURCES =>
+            {
+                let by = match key {
+                    "field-types" => "key",
+                    CURRENCIES => "code",
+                    _ => "name",
+                };
                 let rows = document["data"].as_array().cloned().unwrap_or_default();
                 let last = rows
                     .last()
@@ -2392,7 +2473,13 @@ impl Controller {
                     }
                 }
                 if let Some(read) = self.catalogs.get_mut(key) {
-                    read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
+                    let rows = std::mem::take(&mut read.rows);
+                    if key == CURRENCIES {
+                        self.currencies = std::sync::Arc::new(
+                            rows.iter().map(|row| row["attributes"].clone()).collect(),
+                        );
+                    }
+                    read.status = Catalog::Ready(Value::Array(rows));
                 }
             }
             // Kn-dev spec p8/23 R15: the caller's launchable flows, one page (the first 200); a flow

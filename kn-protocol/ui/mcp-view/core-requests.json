@@ -5773,6 +5773,25 @@
       ]
     ],
     [],
+    [
+      [
+        "/api/currencies",
+        [
+          [
+            "fields[currencies]",
+            "code,exponent,name,symbol,active"
+          ],
+          [
+            "sort",
+            "code"
+          ],
+          [
+            "page[size]",
+            "200"
+          ]
+        ]
+      ]
+    ],
     [],
     [],
     [],
@@ -5994,6 +6013,25 @@
       ]
     ],
     [],
+    [
+      [
+        "/api/currencies",
+        [
+          [
+            "fields[currencies]",
+            "code,exponent,name,symbol,active"
+          ],
+          [
+            "sort",
+            "code"
+          ],
+          [
+            "page[size]",
+            "200"
+          ]
+        ]
+      ]
+    ],
     [],
     [],
     [],
