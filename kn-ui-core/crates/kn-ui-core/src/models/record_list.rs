@@ -539,7 +539,11 @@ fn read(
         .filter(|sort| sort.is_object())
     {
         let name = str_of(sort, "field").unwrap_or_default();
-        if is_sortable(field_named(&schema, name)) {
+        let field = related
+            .get(name)
+            .map(|(_, _, field)| field)
+            .or_else(|| field_named(&schema, name));
+        if is_sortable(field) {
             let desc = sort["desc"] == Value::Bool(true);
             query.push((
                 "sort".to_owned(),
@@ -1344,7 +1348,7 @@ pub(crate) fn model(
     model["columns"] = Value::Array(
         shown
             .iter()
-            .map(|(name, field, related)| {
+            .map(|(name, field, _)| {
                 let direction = if str_of(&sort, "field") == Some(name) {
                     Value::from(if sort["desc"] == Value::Bool(true) {
                         "desc"
@@ -1368,10 +1372,7 @@ pub(crate) fn model(
                     ),
                     (
                         "sortable",
-                        // Kn-dev spec p8/40 R36: the server sorts by the list's own fields only.
-                        Value::Bool(
-                            limit.is_none() && related.is_none() && is_sortable(Some(field)),
-                        ),
+                        Value::Bool(limit.is_none() && is_sortable(Some(field))),
                     ),
                     ("sort", direction),
                 ])

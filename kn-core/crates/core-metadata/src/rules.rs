@@ -782,7 +782,7 @@ impl ValidatorHook for Rules {
             let readable = |collection: &str, field: &str| {
                 context
                     .admissions
-                    .is_none_or(|admissions| admissions.can_read_fields(collection, &[field]))
+                    .is_none_or(|admissions| admissions.can_author_over(collection, field))
             };
             // Kn-dev spec p10/20 R25: a calendar a function names as a literal must exist.
             let unknown = crate::lookups::unknown_calendars(tx, host.as_ref(), expression, options.limits).await;

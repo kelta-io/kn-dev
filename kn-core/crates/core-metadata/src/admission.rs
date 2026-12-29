@@ -214,6 +214,9 @@ pub trait AdmissionSource: std::fmt::Debug + Send + Sync {
     /// The entry of `collection`, from the bundle the request was admitted against. `None` when
     /// the bundle has no such collection: the write is refused.
     fn entry(&self, collection: &str) -> Option<WriteAdmission>;
+
+    /// Whether the bundle the request was admitted against has the collection at all.
+    fn knows(&self, collection: &str) -> bool;
 }
 
 /// The write admissions of one request.
@@ -294,6 +297,16 @@ impl Admissions {
                 .map(std::borrow::Cow::Owned)
         });
         entry.is_some_and(|entry| entry.can_read() && fields.iter().all(|name| !entry.hidden.contains(*name)))
+    }
+
+    /// Whether the author of an expression can inspect `field` of `collection` (kn-dev spec p8/40
+    /// R43): as [`Self::can_read_fields`], and a collection the pinned bundle does not have was
+    /// made by this same write, since the write fence holds the bundle's revision, so there is
+    /// nothing in it to hide from its author.
+    pub(crate) fn can_author_over(&self, collection: &str, field: &str) -> bool {
+        let made_here = !self.entries.contains_key(collection)
+            && self.source.as_ref().is_some_and(|source| !source.knows(collection));
+        made_here || self.can_read_fields(collection, &[field])
     }
 
     /// The admissions of a cascade into `collection`: its entry from the bundle if the request

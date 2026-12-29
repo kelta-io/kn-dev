@@ -132,6 +132,10 @@ impl core_metadata::AdmissionSource for BundleAdmissions {
         };
         Some(access.owned_admission(reads, self.exempt, self.held.clone()))
     }
+
+    fn knows(&self, collection: &str) -> bool {
+        self.table.knows(collection)
+    }
 }
 
 /// The same gate owns policies, grants, and the exact served metadata. No request can fill

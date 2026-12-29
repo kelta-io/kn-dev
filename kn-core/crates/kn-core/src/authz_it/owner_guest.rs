@@ -1827,3 +1827,178 @@ async fn hnid_never_places_a_signed_in_create(pool: PgPoolOptions, connect: PgCo
     let id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(node_of(&w, &id).await, w.h.b.uuid().to_string());
 }
+
+/// Kn-dev spec p8/40 C6: formula fields that read `notes` through a reference, and a rule, over
+/// the real gate. The admin's `errands`: `about` references a note, `heading` and `unused` are
+/// formulas over it.
+const ERRANDS: &str = "errands";
+
+impl World {
+    async fn errands(&self, crud: Value) -> Uuid {
+        let admin = self.h.b.admin;
+        let path = definitions_path(&self.h.b, None);
+        let formula = |name: &str, expression: &str| {
+            json!({"name": name, "type": "FORMULA",
+            "formula": {"expression": expression, "returnType": "TEXT"}})
+        };
+        let fields = json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "about", "type": "LOOKUP", "reference": {"collection": COLLECTION}},
+            formula("heading", "about.title"),
+            formula("unused", "IF(true, 'x', about.title)"),
+        ]);
+        let body = definition(ERRANDS, fields);
+        let (status, body) = self
+            .h
+            .call(Method::POST, &path, &self.h.b, Some(admin), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let errands = self.h.collection_id(&self.h.b, ERRANDS).await;
+        let mut object = crud;
+        object["profileId"] = json!(self.profile);
+        object["collectionId"] = json!(errands);
+        let (status, body) = self
+            .h
+            .post(&self.h.b, admin, "profile-object-permissions", object)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        errands
+    }
+
+    async fn errand(&self, user: Uuid, name: &str, note: Option<&str>) -> (StatusCode, Value) {
+        let mut body = create_body(ERRANDS, json!({"title": name}));
+        if let Some(note) = note {
+            body["data"]["relationships"] = json!({"about": {"data": {"type": COLLECTION, "id": note}}});
+        }
+        self.h
+            .call(
+                Method::POST,
+                &api_path(&self.h.b, ERRANDS),
+                &self.h.b,
+                Some(user),
+                Some(body),
+            )
+            .await
+    }
+}
+
+/// R47: a related row outside the caller's own access makes the formula null with
+/// `RELATED_NOT_READABLE`, for one whose branch would not have run as well; the caller's own row
+/// reads through, an empty reference is null with no error, and so is one the delete of its
+/// target cleared.
+#[sqlx::test(migrations = false)]
+async fn a_formula_reads_only_rows_the_caller_may(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    w.errands(all()).await;
+    let theirs = w.note(w.second, "Theirs").await;
+    let mine = w.note(w.first, "Mine").await;
+    let admin = w.h.b.admin;
+    for (name, note) in [("1", Some(theirs.as_str())), ("2", Some(mine.as_str())), ("3", None)] {
+        let (status, body) = w.errand(admin, name, note).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    w.scope("createdBy", "ALL", true).await;
+    let path = api_path(&w.h.b, &format!("{ERRANDS}?sort=title"));
+    let (status, body) = w.h.get(&path, &w.h.b, w.first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = |index: usize| body["data"][index].clone();
+    let closed = row(0);
+    for field in ["heading", "unused"] {
+        assert_eq!(closed["attributes"][field], Value::Null, "{body}");
+        assert_eq!(
+            closed["meta"]["formulaErrors"][field]["code"], "RELATED_NOT_READABLE",
+            "{body}"
+        );
+    }
+    assert!(!body.to_string().contains("Theirs"), "{body}");
+    assert_eq!(row(1)["attributes"]["heading"], "Mine", "{body}");
+    assert_eq!(row(1)["attributes"]["unused"], "x", "{body}");
+    assert_eq!(row(2)["attributes"]["heading"], Value::Null, "{body}");
+    assert!(row(2)["meta"].get("formulaErrors").is_none(), "{body}");
+}
+
+/// R46: a hidden end, or no read of the target collection, takes the formula field away with its
+/// error and its definition's expression; the plain reference stays.
+#[sqlx::test(migrations = false)]
+async fn a_hidden_source_takes_the_formula_away(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    w.errands(all()).await;
+    let note = w.note(w.first, "Quiet").await;
+    let (status, body) = w.errand(w.h.b.admin, "1", Some(&note)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let list = api_path(&w.h.b, ERRANDS);
+    let define = definitions_path(&w.h.b, Some(ERRANDS));
+    let (_, body) = w.h.get(&list, &w.h.b, w.first).await;
+    assert_eq!(body["data"][0]["attributes"]["heading"], "Quiet", "{body}");
+    w.field_grant(&w.profile, w.collection, "title", "HIDDEN").await;
+    let (status, body) = w.h.get(&list, &w.h.b, w.first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = &body["data"][0];
+    for field in ["heading", "unused"] {
+        assert!(row["attributes"].get(field).is_none(), "{body}");
+    }
+    assert!(row["relationships"].get("about").is_some(), "{body}");
+    assert!(!body.to_string().contains("formulaErrors"), "{body}");
+    let (status, body) = w.h.get(&define, &w.h.b, w.first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.to_string().contains("about.title"), "{body}");
+    // The admin, whose fields are open, still gets both.
+    let (_, body) = w.h.get(&list, &w.h.b, w.h.b.admin).await;
+    assert_eq!(body["data"][0]["attributes"]["heading"], "Quiet", "{body}");
+}
+
+/// R48: a rule that reads a note judges the new reference; a writer who may not open the note is
+/// refused with no word about the rule's answer.
+#[sqlx::test(migrations = false)]
+async fn a_rule_over_an_unreadable_row_refuses_the_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let errands = w.errands(all()).await;
+    let rule = json!({"data": {"type": "validation-rules", "attributes": {"name": "no_late",
+        "errorConditionFormula": "about.title = 'Late'", "errorMessage": "Not a late one"},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": errands}}}}});
+    let (status, body) =
+        w.h.call(
+            Method::POST,
+            &api_path(&w.h.b, "validation-rules"),
+            &w.h.b,
+            Some(w.h.b.admin),
+            Some(rule),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let theirs = w.note(w.second, "Late").await;
+    let late = w.note(w.first, "Late").await;
+    let fine = w.note(w.first, "Early").await;
+    w.scope("createdBy", "ALL", true).await;
+    let (status, body) = w.errand(w.first, "1", Some(&late)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = w.errand(w.first, "2", Some(&fine)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = w.errand(w.first, "3", Some(&theirs)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["errors"][0]["meta"]["reason"], "ruleSourceHidden", "{body}");
+    assert!(!body.to_string().contains("late one"), "{body}");
+}
+
+/// C6: a guest who reads `errands` but not `notes` gets no formula over a note, no error and no
+/// expression; with both open the formula reads.
+#[sqlx::test(migrations = false)]
+async fn a_guest_gets_no_formula_over_a_closed_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let errands = w.errands(all()).await;
+    let note = w.note(w.first, "Private").await;
+    let (status, body) = w.errand(w.h.b.admin, "1", Some(&note)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    w.open(errands, ERRANDS, json!({"canRead": true})).await;
+    let (status, body) = w.anonymous(Method::GET, ERRANDS, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row = &body["data"][0];
+    assert_eq!(row["attributes"]["title"], "1", "{body}");
+    assert!(row["attributes"].get("heading").is_none(), "{body}");
+    assert!(!body.to_string().contains("formulaErrors"), "{body}");
+    assert!(!body.to_string().contains("Private"), "{body}");
+    w.open(w.collection, COLLECTION, json!({"canRead": true})).await;
+    let (status, body) = w.anonymous(Method::GET, ERRANDS, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["attributes"]["heading"], "Private", "{body}");
+}

@@ -203,12 +203,19 @@ pub struct FieldTable {
     profiles: BTreeMap<Uuid, ProfileFields>,
     /// Each collection's active field identities by name.
     identities: BTreeMap<String, BTreeMap<String, Uuid>>,
+    /// Every collection the bundle was compiled from, served or not.
+    collections: BTreeSet<String>,
 }
 
 impl FieldTable {
     /// One profile's decisions; `None` for a profile the bundle does not hold.
     pub fn profile(&self, profile: Uuid) -> Option<&ProfileFields> {
         self.profiles.get(&profile)
+    }
+
+    /// Whether the bundle was compiled from `collection`.
+    pub fn knows(&self, collection: &str) -> bool {
+        self.collections.contains(collection)
     }
 
     /// The identities of `collection`'s fields `access` does not hide.
@@ -704,7 +711,15 @@ pub fn compile(
     closure: &BTreeMap<String, Vec<StoredRead>>,
 ) -> Result<FieldTable, Refused> {
     let mut decided = Vec::new();
-    let mut table = FieldTable::default();
+    let mut table = FieldTable {
+        collections: input
+            .collections
+            .iter()
+            .map(|collection| collection.access.name.clone())
+            .chain(served.values().map(|collection| collection.name().to_owned()))
+            .collect(),
+        ..FieldTable::default()
+    };
     {
         let definitions = Definitions::read(input, served);
         for (id, (collection, field)) in &definitions.rows {

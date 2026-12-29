@@ -418,9 +418,9 @@ fn a_condition_reads_a_related_record() {
     }
 }
 
-/// R36 (E12): a list's related column has no sort, and a sort asked for by its path is not sent.
+/// R36 (E12): a list sorts by a related column as by its own, and sends its path.
 #[test]
-fn related_column_not_sortable() {
+fn related_column_sorts() {
     let mut server = server(deal());
     server.insert(
         "GET /api/deals".to_owned(),
@@ -454,13 +454,15 @@ fn related_column_not_sortable() {
         .collect();
     assert_eq!(
         sortable,
-        [("name", &json!(true)), ("account.region", &json!(false))],
+        [("name", &json!(true)), ("account.region", &json!(true))],
         "{model}"
     );
     let sent = page.event("kn.record-list", "sort", json!({"field": "account.region"}));
     assert!(
-        !json!(sent).to_string().contains("\"sort\""),
-        "a sort was sent: {sent:?}"
+        json!(sent)
+            .to_string()
+            .contains(r#"["sort","account.region"]"#),
+        "the server resolves a one-hop sort: {sent:?}"
     );
 }
 

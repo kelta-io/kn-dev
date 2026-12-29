@@ -169,7 +169,7 @@ impl ValidatorHook for Rules {
             let readable = |collection: &str, field: &str| {
                 context
                     .admissions
-                    .is_none_or(|admissions| admissions.can_read_fields(collection, &[field]))
+                    .is_none_or(|admissions| admissions.can_author_over(collection, field))
             };
             Ok(judge(&Judged {
                 user,

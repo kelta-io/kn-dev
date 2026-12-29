@@ -1225,7 +1225,7 @@ impl ValidatorHook for Rules {
                 let readable = |collection: &str, field: &str| {
                     context
                         .admissions
-                        .is_none_or(|admissions| admissions.can_read_fields(collection, &[field]))
+                        .is_none_or(|admissions| admissions.can_author_over(collection, field))
                 };
                 if let Some(problem) = formulas.related().draft_problem(&draft, depth, limits, &readable) {
                     return Ok(vec![refusal(Problem::Invalid(problem))]);
