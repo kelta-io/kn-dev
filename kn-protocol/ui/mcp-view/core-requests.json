@@ -6701,6 +6701,76 @@
       ]
     ]
   ],
+  "models/kn.record-header.paths.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/collection-definitions/deals",
+        []
+      ],
+      [
+        "/api/field-types",
+        [
+          [
+            "sort",
+            "key"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/collection-definitions/accounts",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/deals/d1",
+        [
+          [
+            "include",
+            "account,account.owner,previous,owner"
+          ]
+        ]
+      ],
+      [
+        "/api/collection-definitions/people",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/collection-definitions/vaults",
+        []
+      ],
+      [
+        "/api/vaults",
+        [
+          [
+            "filter[id][in]",
+            "v1"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "1"
+          ]
+        ]
+      ]
+    ],
+    []
+  ],
   "models/kn.record-input.json": [
     [],
     [
@@ -9442,7 +9512,7 @@
         [
           [
             "include",
-            "owner,manager,assistant,reviewer,team,colleague"
+            "owner,manager,assistant,colleague,reviewer,team"
           ]
         ]
       ]
@@ -9513,6 +9583,76 @@
     ],
     [],
     [],
+    []
+  ],
+  "models/kn.related-record.paths.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/collection-definitions/deals",
+        []
+      ],
+      [
+        "/api/field-types",
+        [
+          [
+            "sort",
+            "key"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/collection-definitions/accounts",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/deals/d1",
+        [
+          [
+            "include",
+            "account,account.owner,owner,previous"
+          ]
+        ]
+      ],
+      [
+        "/api/collection-definitions/people",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/collection-definitions/vaults",
+        []
+      ],
+      [
+        "/api/vaults",
+        [
+          [
+            "filter[id][in]",
+            "v1"
+          ],
+          [
+            "page[number]",
+            "1"
+          ],
+          [
+            "page[size]",
+            "1"
+          ]
+        ]
+      ]
+    ],
     []
   ],
   "models/kn.scan-input.json": [
