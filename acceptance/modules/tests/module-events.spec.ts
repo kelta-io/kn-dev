@@ -393,8 +393,17 @@ test.describe('P4.05 deliveries', forSlice('p4/05'), () => {
       await createLabelled(request, admin, collection.name, name);
       const attempts = await awaitDeliveries(() => deliveriesLabelled(space, 'changes', name), 2);
       expect(bodyOf(attempts[0]).timeoutMs).toBe(1000);
-      expect(attempts[1].at - attempts[0].at, 'the deadline, not the answer, ended the first attempt').toBeLessThan(20_000);
-      expect(bodyOf(attempts[1]).attempt).toBe(2);
+      // Observe the HTTP response's abandonment. A later broker attempt might fail before
+      // reaching the module (C13), so its arrival time cannot measure the first call's deadline.
+      expect(attempts[0].responseAbortedAt, 'the first HTTP response was abandoned').toBeDefined();
+      expect((attempts[0].responseAbortedAt ?? Infinity) - attempts[0].at,
+        'the deadline ended the first call before the slow response').toBeLessThan(20_000);
+      const firstAttempt = bodyOf(attempts[0]).attempt;
+      const retryAttempt = bodyOf(attempts[1]).attempt;
+      expect(typeof firstAttempt === 'number' && firstAttempt >= 1).toBe(true);
+      expect(typeof retryAttempt === 'number' && typeof firstAttempt === 'number' && retryAttempt > firstAttempt).toBe(true);
+      expect(attempts[1].headers['idempotency-key']).toBe(attempts[0].headers['idempotency-key']);
+      expect(eventOf(attempts[1]).id).toBe(eventOf(attempts[0]).id);
     } finally {
       await uninstallModule(request, admin, install);
     }

@@ -23,6 +23,8 @@ export interface RecordedRequest {
   readonly body: Buffer;
   /** When it arrived (ms since the epoch). */
   readonly at: number;
+  /** When an HTTP response was abandoned before completion (ms since the epoch). */
+  readonly responseAbortedAt?: number;
 }
 
 /** What one path answers. Every field is optional: the default is `200`, an empty body. */
