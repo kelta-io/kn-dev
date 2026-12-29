@@ -311,10 +311,12 @@ unit tests (`scripts/test_affected.py`, run by `Guards`):
     (`--paths`, a dispatch) or when no crate moved, it is an `[everything]` path;
   - `[scoped.<job>]`: a job that reads only some root build inputs. An `[everything]` path runs it
     only if it is in the job's `reads`; a change that reaches one of its `cargo` crates through the
-    Cargo graph runs it, a moved `Cargo.lock` included, and an unknown `Cargo.lock` always does. Only `apple` is
-    scoped (`cargo = ["kn-ui-core-ffi"]`, `reads` the root `Cargo.toml`, `rust-toolchain.toml`,
+    Cargo graph runs it, a moved `Cargo.lock` included, and an unknown `Cargo.lock` always does. Two jobs are
+    scoped. `apple` (`cargo = ["kn-ui-core-ffi"]`, `reads` the root `Cargo.toml`, `rust-toolchain.toml`,
     `.cargo/**`, `ci.yml`, `.github/actions/**`): the macOS runner is one machine, and a pnpm,
-    nextest or map change never reaches the Swift build;
+    nextest or map change never reaches the Swift build. `migration` (`reads = []`, no `cargo`): the
+    rehearsals take about 30 minutes, so only the migration's own files, listed in its `[[path]]`
+    rule, run them, and the nightly (D7.5) catches what any other change broke (Craig, 2026-12-29);
   - `[nothing]`: prose and specs (`**/*.md`, `specs/**`, `docs/**`, `**/.claude/**`, `reports/**`,
     `inventory/**`, `samples/**`, …): no job but `Guards`;
   - `[[path]]` rules that map a non-package path to packages, jobs or images: for example
@@ -425,7 +427,9 @@ GitHub Enterprise Cloud, and `kelta-io` is on the **Team** plan (one seat). So:
 
 - every Rust test of the workspace, the `#[ignore]`d ones too (`--run-ignored all`), in `ci.yml`'s
   shards;
-- `pnpm -r test` and `test:browser`.
+- `pnpm -r test` and `test:browser`;
+- the migration rehearsals (`migration-acceptance.yml`), which `ci.yml` runs only for the
+  migration's own files (D7.1).
 
 The SDK mirror export is not part of it: `ci.yml`'s `SDK mirror` job runs it whenever the SDK is
 affected (D13). A unit whose inputs have not moved since a nightly passed it is skipped (D7.6).
