@@ -13,7 +13,7 @@
 import type { APIRequestContext } from '@playwright/test';
 
 import {
-  INGEST_PERMISSION, MEMBER_GRANTS, REGISTRY, WATCHES, admitted, awaitAlerts, awaitFinalDeliveries, awaitIngestReady, awaitMatched,
+  DELIVERIES, INGEST_PERMISSION, MEMBER_GRANTS, REGISTRY, WATCHES, admitted, awaitAlerts, awaitFinalDeliveries, awaitIngestReady, awaitMatched,
   billingUrl, channelsKey, createPoller, deactivate, defaultPlan, deletePoller, deliveriesOf, dispatchUnavailable, install, issuerA, mailIdsTo,
   newSourceTarget, newWatch, observation, observe, outputCount, profileWith, proxyAlerting, proxyBilling, putSettings, readMail, record,
   registerVersion, runFanOut, setFanOutActive, slotKey, uninstallQuietly, userOn, MAIL_TIMEOUT_MS,
@@ -88,8 +88,11 @@ test.describe('kn-alerting: push (spec p6/14)', forSlice('p6/14'), () => {
 
   interface Opened { readonly target: Resource; readonly item: Observation; readonly alert: Resource; readonly deliveries: Readonly<Record<string, Resource>> }
 
-  /** `member` watches a new target on email and push, and a slot of it opens; waits for both outcomes. */
-  async function openingFor(request: APIRequestContext, member: Member): Promise<Opened> {
+  /**
+   * `member` watches a new target on email and push, and a slot of it opens; waits for both outcomes.
+   * With `pushWaits`, the push has only been decided once and waits for its next attempt.
+   */
+  async function openingFor(request: APIRequestContext, member: Member, pushWaits = false): Promise<Opened> {
     const target = await newSourceTarget(request);
     const watch = await newWatch(request, member.client, target.id, { channels: BOTH });
     const item = observation(target, slotKey('push'));
@@ -98,7 +101,13 @@ test.describe('kn-alerting: push (spec p6/14)', forSlice('p6/14'), () => {
     await awaitMatched(request, result.slot as string);
     const alerts = await awaitAlerts(request, watch.id);
     expect(alerts.length).toBe(1);
-    const rows = await awaitFinalDeliveries(request, alerts[0].id);
+    const rows = pushWaits
+      ? await until(
+          () => deliveriesOf(request, alerts[0].id),
+          (found) => found.length === 2 && found.every((row) => (row.attributes.channel === 'push' ? row.attributes.reason !== null : row.attributes.status !== 'pending')),
+          45_000,
+        )
+      : await awaitFinalDeliveries(request, alerts[0].id);
     expect(rows.map((row) => String(row.attributes.channel)).sort()).toEqual(BOTH);
     return { target, item, alert: alerts[0], deliveries: Object.fromEntries(rows.map((row) => [String(row.attributes.channel), row])) };
   }
@@ -175,12 +184,12 @@ test.describe('kn-alerting: push (spec p6/14)', forSlice('p6/14'), () => {
     try {
       await putSettings(request, installed, { ...BASE_SETTINGS, 'channels.entitlement-key': key });
 
-      // No answer from kn-billing (it is not installed): the default sends email and never push.
+      // No answer from kn-billing (it is not installed): email is sent, and push waits for an answer.
       const unanswered = await newMember(request);
       const first = await enroll(request, unanswered);
-      const withoutBilling = await openingFor(request, unanswered);
+      const withoutBilling = await openingFor(request, unanswered, true);
       expect(withoutBilling.deliveries.email.attributes).toMatchObject({ status: 'sent' });
-      expect(withoutBilling.deliveries.push.attributes).toMatchObject({ status: 'skipped', reason: 'not-entitled' });
+      expect(withoutBilling.deliveries.push.attributes).toMatchObject({ status: 'pending', reason: 'entitlements-unavailable' });
 
       billingVersion = await registerVersion(request, platformAdmin as Client, proxyBilling(moduleFixture));
       billingInstall = await install(request, admin, billingVersion);
@@ -192,6 +201,19 @@ test.describe('kn-alerting: push (spec p6/14)', forSlice('p6/14'), () => {
       const withoutPush = await openingFor(request, basic);
       expect(withoutPush.deliveries.email.attributes).toMatchObject({ status: 'sent' });
       expect(withoutPush.deliveries.push.attributes).toMatchObject({ status: 'skipped', reason: 'not-entitled' });
+
+      // The push that waited gets its answer on a later run: not entitled.
+      const waited = withoutBilling.deliveries.push.id;
+      const answered = await until(
+        async () => {
+          await runFanOut(request);
+          await sleep(2000);
+          return record(request, DELIVERIES, waited);
+        },
+        (row) => row.attributes.status !== 'pending',
+        120_000,
+      );
+      expect(answered.attributes).toMatchObject({ status: 'skipped', reason: 'not-entitled' });
       await retire(plans[0]);
 
       // A plan that lists push as well.
@@ -229,7 +251,7 @@ test.describe('kn-alerting: push (spec p6/14)', forSlice('p6/14'), () => {
     const rows = await deliveriesOf(request, opened.alert.id);
     expect(rows.length).toBe(2);
     for (const channel of BOTH) {
-      const now = await record(request, 'kn_alerting_deliveries', opened.deliveries[channel].id);
+      const now = await record(request, DELIVERIES, opened.deliveries[channel].id);
       expect(now.attributes, channel).toMatchObject({ status: 'sent', attempts: 1, message: opened.deliveries[channel].attributes.message });
     }
   });

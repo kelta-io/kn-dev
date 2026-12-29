@@ -22,6 +22,7 @@ import {
   call,
   create,
   isRecord,
+  errorsOf,
   resourceOf,
   resourcesOf,
   show,
@@ -161,12 +162,18 @@ export async function install(request: APIRequestContext, client: Client, versio
 export async function uninstallQuietly(request: APIRequestContext, client: Client, installId: string | null, removeData = true): Promise<void> {
   if (installId === null) return;
   const planned: Planned = { operation: 'uninstall', installId, removeData };
-  const plan = await planOf(request, client, planned);
-  if (plan.status !== 200) {
-    if (plan.status !== 404) console.warn(`cleanup: uninstall plan of ${installId}: ${show(plan)}`);
-    return;
-  }
-  const applied = await applyOf(request, client, planned, resourceOf(plan).id, true);
+  let applied: ApiResult;
+  let attempts = 0;
+  do {
+    const plan = await planOf(request, client, planned);
+    if (plan.status !== 200) {
+      if (plan.status !== 404) console.warn(`cleanup: uninstall plan of ${installId}: ${show(plan)}`);
+      return;
+    }
+    applied = await applyOf(request, client, planned, resourceOf(plan).id, true);
+    attempts += 1;
+    // The tenant's last change may land between the plan and the apply (`PLAN_STALE`): plan again.
+  } while (applied.status === 409 && errorsOf(applied)[0]?.code === 'PLAN_STALE' && attempts < 5);
   if (applied.status >= 300) console.warn(`cleanup: uninstall apply of ${installId}: ${show(applied)}`);
 }
 
