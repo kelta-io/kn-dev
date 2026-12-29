@@ -21,6 +21,7 @@ import {
   type Json,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { observeFederatedRefusal } from '../support/refused-federation';
 
 const TYPE = 'oidc-providers';
 
@@ -96,10 +97,12 @@ test.describe('P5.07 JIT provisioning', forSlice('p5/07'), () => {
     test('provisioning off keeps no-account', async ({ playwright, request }) => {
       for (const value of [null, provisioning({ create: false })]) {
         const { kc, p, email, account } = await setup(playwright, request, value);
-        const run = await signsIn(playwright, kc, p, account);
-        expect(run.code, JSON.stringify(value)).toBeNull();
+        const run = await observeFederatedRefusal(() => signsIn(playwright, kc, p, account), async (attempt) => {
+          expectNoCode(attempt.code, 'provisioning is off');
+          expect(await usersWith(request, email), 'no user is created by any attempt').toEqual([]);
+        });
+        expect(run.callback.status).toBe(200);
         expect(failedNotice(run.callback)).toBe(true);
-        expect(await usersWith(request, email), 'no user is created').toEqual([]);
         await auditWith(request, 'sign-in.failed', { reason: 'no-account', provider: p.name });
       }
     });
