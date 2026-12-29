@@ -83,7 +83,7 @@ export function Settings({
         />
       </Labeled>
       <CheckField
-        label={t('setup.documents.active')}
+        label={t('setup.forms.active')}
         checked={item.active === true}
         onCheckedChange={(checked) => update(['active'], checked === true)}
       />

@@ -1329,7 +1329,8 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 0
+      "x-kn-order": 0,
+      "x-kn-unique": true
     },
     "label": {
       "description": "Shown in the template picker, and the default file name's first part.",

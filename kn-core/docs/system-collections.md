@@ -3199,7 +3199,7 @@ Immutable: `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `key` | `STRING` | `key` | required, unique, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars | Shown in the template picker, and the default file name's first part. |
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |
@@ -3249,7 +3249,7 @@ Immutable: `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `key` | `STRING` | `key` | required, unique, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars | Shown to the starter and the signer, and the default file name's first part. |
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |

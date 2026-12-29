@@ -80,12 +80,7 @@ export function PlaceFields({
       />
       <PointInput label={t('setup.forms.y')} value={place.y} min={0} onChange={(y) => set({ y })} />
       <PointInput label={t('setup.documents.width')} value={place.width} min={1} onChange={(width) => set({ width })} />
-      <PointInput
-        label={t('setup.documents.height')}
-        value={place.height}
-        min={1}
-        onChange={(height) => set({ height })}
-      />
+      <PointInput label={t('setup.forms.height')} value={place.height} min={1} onChange={(height) => set({ height })} />
       <Labeled label={t('setup.forms.border')}>
         <NativeSelect value={place.border ?? 'none'} onChange={(event) => set({ border: event.target.value })}>
           {BORDERS.map((border) => (

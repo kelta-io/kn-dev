@@ -1474,6 +1474,7 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
     let calc = Uuid::now_v7();
     let definitions = Uuid::now_v7();
     let page_job = Uuid::now_v7();
+    let (open_form, signed_form, signed_document) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let generation = "g".repeat(130);
     let statements: Vec<String> = vec![
         format!(
@@ -1547,8 +1548,48 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
             "0".repeat(64)
         ),
         format!(
-            "INSERT INTO document_usage (id, tenant_id, bytes) VALUES ('{}', '{t}', {stored}) \
-             ON CONFLICT (tenant_id) DO UPDATE SET bytes = document_usage.bytes + {stored}",
+            "INSERT INTO document_usage (id, tenant_id, bytes) VALUES ('{}', '{t}', {both}) \
+             ON CONFLICT (tenant_id) DO UPDATE SET bytes = document_usage.bytes + {both}",
+            Uuid::now_v7(),
+            both = 2 * stored
+        ),
+        // Kn-dev spec p6/17: a form in review with its review, and a signed one with its evidence and
+        // its document, each on a revision only it uses.
+        format!(
+            "INSERT INTO document (id, tenant_id, name, template, template_version, collection, record, locale, \
+             time_zone, page_count, byte_size, viewer_pages, generated_by, generated_via, kind, stored_bytes, \
+             org_node_id) VALUES ('{signed_document}', '{t}', 'signed.pdf', 'seeded-form', 1, 'cases', '{}', 'en', \
+             'UTC', 1, {stored}, 0, '{u}', 'form', 'form', {stored}, '{n}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO form_template_revision (id, tenant_id, template_id, template, version, definition, source, \
+             source_sha256, blank, pages) SELECT r.id::uuid, '{t}', '{}', 'seeded-form', r.version, '{{}}', '\\x00', \
+             repeat('0', 64), '\\x00', '[]' FROM (VALUES ('{open_form}', 1), ('{signed_form}', 2)) AS r (id, version)",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO form_document (id, tenant_id, org_node_id, revision_id, template_id, template, \
+             template_version, label, collection, record, signer, status, answers, started_by, started_via, \
+             signed_at, document_id) SELECT f.id::uuid, '{t}', '{n}', f.id::uuid, '{}', 'seeded-form', 1, 'Seeded', \
+             'cases', '{}', '{u}', f.status, decode(repeat('00', 47), 'hex'), '{u}', 'api', f.signed_at::timestamptz, \
+             f.document::uuid FROM (VALUES ('{open_form}', 'in-review', NULL, NULL), \
+             ('{signed_form}', 'signed', '2027-01-04T00:00:00Z', '{signed_document}')) \
+             AS f (id, status, signed_at, document)",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO form_review (id, tenant_id, form_document_id, challenge_hash, content_digest, content, pdf, \
+             page_count, expires_at) VALUES ('{}', '{t}', '{open_form}', decode(repeat('00', 32), 'hex'), \
+             repeat('0', 64), decode(repeat('00', 47), 'hex'), decode(repeat('00', 47), 'hex'), 1, now())",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO form_evidence (id, tenant_id, form_document_id, review_id, challenge_hash, signer, method, \
+             content_digest, signed_at, evidence) VALUES ('{}', '{t}', '{signed_form}', '{}', \
+             decode(repeat('00', 32), 'hex'), '{u}', 'typed', repeat('0', 64), now(), decode(repeat('00', 47), 'hex'))",
+            Uuid::now_v7(),
             Uuid::now_v7()
         ),
         format!(
@@ -1682,6 +1723,19 @@ async fn usage(h: &Harness) -> i64 {
         .unwrap_or(0)
 }
 
+/// The tenant `b`'s form revisions, reviews and evidence: tables with no node of their own, which go
+/// with their form (kn-dev spec p6/17 R34).
+async fn form_rows(h: &Harness) -> [i64; 3] {
+    [
+        h.count("SELECT count(*) FROM form_template_revision WHERE tenant_id = $1", &h.b)
+            .await,
+        h.count("SELECT count(*) FROM form_review WHERE tenant_id = $1", &h.b)
+            .await,
+        h.count("SELECT count(*) FROM form_evidence WHERE tenant_id = $1", &h.b)
+            .await,
+    ]
+}
+
 /// The rows at `nodes` of each table `PURGED` lists, by table.
 async fn rows_at(h: &Harness, nodes: &[Uuid]) -> Vec<(String, i64)> {
     let mut admin = h.tdb.admin().await;
@@ -1741,7 +1795,12 @@ async fn one_row_of_each_table_at_s_and_lowers_document_usage(pool: PgPoolOption
     const STORED: i64 = 4096;
     let before = usage(&h).await;
     seed_each_purged_table(&h, &tree, STORED).await;
-    assert_eq!(usage(&h).await, before + STORED);
+    assert_eq!(usage(&h).await, before + 2 * STORED);
+    assert_eq!(
+        form_rows(&h).await,
+        [2, 1, 1],
+        "the seeded forms' revisions, review and evidence"
+    );
     let nodes = [tree.north, tree.north_1];
     let seeded = rows_at(&h, &nodes).await;
     for (table, count) in &seeded {
@@ -1753,6 +1812,7 @@ async fn one_row_of_each_table_at_s_and_lowers_document_usage(pool: PgPoolOption
     assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
     let left = rows_at(&h, &nodes).await;
     assert!(left.iter().all(|(_, count)| *count == 0), "left at S: {left:?}");
+    assert_eq!(form_rows(&h).await, [0, 0, 0], "what hangs off a form goes with it");
     assert_eq!(
         h.count(
             "SELECT count(*) FROM defined_value_revalidation_page_record WHERE tenant_id = $1",
@@ -1770,5 +1830,5 @@ async fn one_row_of_each_table_at_s_and_lowers_document_usage(pool: PgPoolOption
             id,
         )
         .await;
-    assert_eq!(counts, 1);
+    assert_eq!(counts, 2);
 }

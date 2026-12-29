@@ -2,7 +2,9 @@
 
 kn-core vendors the built renderer and runs every tenant's document templates on it (kn-dev spec
 p6/12 C17). So the binary must be provably this source: **one commit gives one `sha256`, on any
-machine, in any directory.** This file pins every input of that build. Change an input here, in
+Linux x86-64 machine, in any directory.** Another build machine gives other bytes (a Mac's compiler
+lays the same code out differently), so vendor from Linux, or take the `renderer` artifact that CI's
+`Wasm renderer` job keeps even when its digest step fails. This file pins every input of that build. Change an input here, in
 `kn-core/scripts/build-renderer.sh` and in the lock file together, and commit the new digest.
 
 ```bash

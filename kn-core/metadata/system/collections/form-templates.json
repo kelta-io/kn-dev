@@ -36,6 +36,7 @@
       "name": "key",
       "type": "STRING",
       "required": true,
+      "unique": true,
       "validation": {
         "maxLength": 127,
         "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"

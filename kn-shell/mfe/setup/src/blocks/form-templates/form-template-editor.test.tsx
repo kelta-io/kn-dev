@@ -416,6 +416,46 @@ describe('kn.form-template-editor', () => {
     });
   });
 
+  it('links a new record to the form’s own, and offers no encrypted field of it', async () => {
+    const view = render({
+      'GET /api/collection-definitions/choices': schema('choices', 'Choices', [
+        field('member', reference('memberships')),
+      ]),
+    });
+    const { user } = view;
+    await ready();
+    await user.click(screen.getByRole('tab', { name: 'Records' }));
+    await user.type(screen.getByLabelText('Run as'), 'automation@example.com');
+    await user.click(screen.getByTestId('form-editor-add-write'));
+    await screen.findByRole('option', { name: 'Choices' });
+    await user.selectOptions(screen.getByLabelText('Create a record in'), 'choices');
+    await screen.findByRole('option', { name: 'Member' });
+    await user.selectOptions(screen.getByTestId('form-editor-add-target'), 'member');
+    await user.selectOptions(screen.getByLabelText('Gets'), 'path');
+    const source = screen.getByLabelText('Field');
+    expect(within(source).getByRole('option', { name: 'The record itself' })).toBeTruthy();
+    const offered = within(source)
+      .getAllByRole('option')
+      .map((option) => (option as HTMLOptionElement).value);
+    expect(offered).toContain('person.name');
+    expect(offered).not.toContain('person.taxNumber');
+    await user.selectOptions(source, 'id');
+    expect(await save(view)).toEqual({
+      runAs: 'automation@example.com',
+      writes: [{ collection: 'choices', set: { member: { path: 'id' } } }],
+    });
+  });
+
+  it('names a box’s measures in points and an active form as startable', async () => {
+    const { user } = render();
+    await ready();
+    await user.click(boxAt('/fields/0/place'));
+    expect(screen.getByLabelText('Height')).toBeTruthy();
+    expect(screen.queryByLabelText('Height (mm)')).toBeNull();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByLabelText('Active: can be started')).toBeTruthy();
+  });
+
   it('adds a rule over the form’s fields', async () => {
     const view = render();
     const { user } = view;

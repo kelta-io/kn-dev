@@ -423,7 +423,7 @@ function Editor({
             <Rules item={draft} />
           </TabsPanel>
           <TabsPanel value="writes">
-            <Writes item={draft} paths={paths.values} />
+            <Writes item={draft} paths={paths.values} isEncrypted={isEncrypted} />
           </TabsPanel>
           <TabsPanel value="settings">
             <Settings

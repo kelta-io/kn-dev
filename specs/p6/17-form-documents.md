@@ -333,7 +333,7 @@ small PDFs made for the tests; no official form is committed.
 | R19, R24 | `F › sign › a used, wrong or foreign challenge has one answer`; `› a repeated signature is replayed once` |
 | R20 | `F › sign › the signed PDF has no form fields, scripts or links`; `documents_render::tests::{form_page_carries_no_active_content, script_in_page_resources_is_refused}` |
 | R21, R22 | `F › writes › the record and the PDF are stored together`; `› a refused record leaves the form unsigned and names no cause`; `kn_core::authz_it::form_documents::{sign_is_atomic, sign_races_sign_answer_review_and_delete, write_runs_at_the_records_node}` |
-| R23 | `kn_core::authz_it::form_documents::run_as_is_covered`; `F › writes › the writing user is required and must exist`; `› a protected answer needs an encrypted field`; `› an encrypted record path, or a formula over one, is refused` |
+| R23 | `kn_core::authz_it::form_documents::{run_as_is_covered, a_key_is_taken_once}`; `F › writes › the writing user is required and must exist`; `› a protected answer needs an encrypted field`; `› an encrypted record path, or a formula over one, is refused` |
 | R25, R26 | `F › read › the blank form has every page`; `› the signed form is in the record's documents` |
 | R27 | `core_wasm::render::check` (no import); `documents_render::tests::inspect_damaged_and_hostile_files`; `kn_core::scans::no_crate_links_a_pdf_reader` |
 | R28 | `F › read › a person who cannot read the number cannot download the form`; `› staff see the status, not the answers`; `› removing the read permission does not open signed forms`; `kn_core::authz_it::form_documents::{read_matrix, a_sibling_node_finds_no_form}` |
@@ -384,4 +384,10 @@ row; the status lines of p6/12, p2/21, p5/08 and p10/08; the inventory rows of �
 - **The signature as drawn.** A typed signature is the name set as text; a drawn one is the PNG, placed inside the box.
 - **Concurrency.** A form document's `ETag` is its revision number. `PATCH` without `If-Match` is `428 PRECONDITION_REQUIRED`; a stale one is
   `412 PRECONDITION_FAILED`.
-- **Not tried:** a real official form end to end. The spike read ten; the build's fixtures are small made-up PDFs.
+- **Tried once with a real official form.** The US Form W-4 for 2027 (8 pages, 98 fields) went from upload in the shell to a typed and a
+  drawn signature on a local stack: 17 fields of page 1 mapped in the editor, three checkboxes as one choice, one rule, one written record.
+  The form is not in the repository, so no test repeats this run; the tests' fixtures are small made-up PDFs. No other official form
+  was filled or signed.
+- **The record itself as a write's source.** `{"path": "id"}` links the created record to the form's own; the Records tab offers it as "The
+  record itself", and offers no encrypted path, which R23 refuses.
+- **A template's key is taken once** per tenant: a second one is `400 unique` at `/data/attributes/key`.

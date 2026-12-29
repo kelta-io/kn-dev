@@ -211,12 +211,19 @@ function Write({
 export function Writes({
   item,
   paths,
+  isEncrypted,
 }: {
   readonly item: JsonObject;
   readonly paths: readonly PathOption[];
+  readonly isEncrypted: (path: string) => boolean;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
+  // `id` links the new record to the form's own; core refuses an encrypted path here (R23).
+  const sources = [
+    { path: 'id', label: t('setup.forms.recordItself') },
+    ...paths.filter((option) => !isEncrypted(option.path)),
+  ];
   const collections = useCollections('app');
   const writes = objectsOf(item.writes);
   const options = (collections.data ?? []).map((entry) => ({ path: entry.name, label: entry.displayName }));
@@ -235,7 +242,7 @@ export function Writes({
           write={write}
           at={['writes', index]}
           answers={formFields(item)}
-          paths={paths}
+          paths={sources}
           collections={options}
           onRemove={() =>
             update(

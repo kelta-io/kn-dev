@@ -5,7 +5,8 @@
 #   kn-render.wasm          the component of crates/documents-render
 #   kn-render.wasm.sha256   its hex digest and a newline
 #
-# Two builds of one commit give the same bytes, on any machine and in any directory: every input
+# Two builds of one commit give the same bytes, on any Linux x86-64 machine and in any directory
+# (another build machine gives other bytes: BUILD.md): every input
 # is pinned (the toolchain by rust-toolchain.toml, the crates by crates/documents-render/Cargo.lock)
 # and every path that could reach the output is remapped. crates/documents-render/BUILD.md lists
 # the inputs; change them there and here together.

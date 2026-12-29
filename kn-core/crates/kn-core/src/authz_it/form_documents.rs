@@ -1052,3 +1052,26 @@ async fn run_as_is_covered(pool: PgPoolOptions, connect: PgConnectOptions) {
         assert_eq!(status, expected, "{change}: {body}");
     }
 }
+
+/// R1: a key is taken once per tenant, and a second template by it is told so at its key.
+#[sqlx::test(migrations = false)]
+async fn a_key_is_taken_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (h, admin) = (&f.h, f.h.b.admin);
+    let document = json!({"key": "twice", "label": "Twice", "collection": "people", "active": false,
+        "body": [{"type": "paragraph", "content": [{"type": "field", "path": "title"}]}]});
+    for (collection, item) in [
+        (TEMPLATES, template(json!({"key": "twice"}))),
+        ("document-templates", document),
+    ] {
+        let (status, body) = h.post(&h.b, admin, collection, item.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{collection}: {body}");
+        let (status, body) = h.post(&h.b, admin, collection, item).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{collection}: {body}");
+        assert_eq!(code(&body), "unique", "{collection}: {body}");
+        assert_eq!(
+            body["errors"][0]["source"]["pointer"], "/data/attributes/key",
+            "{collection}: {body}"
+        );
+    }
+}
