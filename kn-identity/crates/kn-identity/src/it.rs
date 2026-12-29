@@ -128,6 +128,22 @@ pub(crate) async fn stack_with_pool_max(
 ) -> Stack {
     stack_with_notify(pool, connect, values, direct_login_allowed, pool_max, None).await
 }
+
+/// A `sqlx::test` database with the role contract and core's and kn-identity's schemas at head (no
+/// steps, so no package content): a copy of one template per Postgres server and set of
+/// migrations, migrated once by the first test. Copies share the template's app role, so a test
+/// must not alter it.
+async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+    let sets = [kn_core::schema::migrations(), crate::migrate::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, "kn-identity schemas");
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await {
+            panic!("migrate: {}", e.lines().join("\n"));
+        }
+    })
+    .await
+}
+
 pub(crate) async fn stack_with_notify(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
@@ -136,11 +152,7 @@ pub(crate) async fn stack_with_notify(
     pool_max: Option<u32>,
     notify: Option<crate::delivery::notify::Client>,
 ) -> Stack {
-    let tdb = TestDatabase::provision(pool, connect).await;
-    let sets = [kn_core::schema::migrations(), crate::migrate::migrations()];
-    if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await {
-        panic!("migrate: {}", e.lines().join("\n"));
-    }
+    let tdb = migrated(pool, connect).await;
     let db = if let Some(pool_max) = pool_max {
         let mut database = tdb.database();
         database.pool_max = pool_max;
