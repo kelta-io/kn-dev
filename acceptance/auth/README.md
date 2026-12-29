@@ -181,6 +181,11 @@ KN_PHASE=8 KN_SLICES=p8/07 ALLOW_MUTATION=1 npx playwright test tests/mcp-oauth.
 | `tests/mcp-oauth.spec.ts` | Playwright `request` spec (p8/07) | R2, R4, C5, C7–C14, C17 |
 | `fixtures/client-docs/` | p8/07: the client documents the client document host serves | — |
 
+The provisioning-off case checks that every attempt issues no code and creates no user. If the
+federation callback returns the explicit failure-floor `503` with `Retry-After: 1` (p2/11), it begins
+a fresh sign-in at most twice. It still requires the terminal failure notice and the matching
+`no-account` audit reason.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](../../inventory/features.yaml). Test paths are
