@@ -19,6 +19,7 @@ core.email-suppressions administration
 core.erasure administration
 core.flow-runs automation
 core.flows automation
+core.form-templates userInterface
 core.lifecycles dataModel
 core.llm-models automation
 core.login-history administration

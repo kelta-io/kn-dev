@@ -180,7 +180,51 @@ pub(crate) async fn decide(
         }
         decisions.push(decision);
     }
+    forms(reader, tx, documents, &mut decisions).await?;
     Ok(decisions)
+}
+
+/// Kn-dev spec p6/17 R28 (b): a signed form's PDF is read by its signer while they read the
+/// record, and by another reader only with the `readPermission` of the version it was signed
+/// under and of the template now.
+async fn forms(
+    reader: &Reader<'_>,
+    tx: &mut TenantTx<'_>,
+    documents: &[Row],
+    decisions: &mut [Decision],
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = documents.iter().filter(|d| d.form.is_some()).map(|d| d.id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let facts: BTreeMap<Uuid, crate::form_documents::store::ReadFacts> =
+        crate::form_documents::store::read_facts(tx, &ids)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .into_iter()
+            .map(|facts| (facts.document, facts))
+            .collect();
+    let user = user_of(reader.caller).ok().map(|(user, _)| user);
+    for (document, decision) in documents.iter().zip(decisions) {
+        if document.form.is_none() {
+            continue;
+        }
+        let Some(facts) = facts.get(&document.id) else {
+            decision.denied = true;
+            continue;
+        };
+        if user == Some(facts.signer) {
+            decision.denied = false;
+            decision.missing = false;
+            continue;
+        }
+        for permission in &facts.permissions {
+            if !reader.gate.permission_result(reader.caller, permission)? {
+                decision.denied = true;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The reader of a document route: a user (`INTERNAL` or `PORTAL`, or a delegated caller acting

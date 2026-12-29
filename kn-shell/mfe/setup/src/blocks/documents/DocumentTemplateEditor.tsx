@@ -18,7 +18,6 @@ import {
   Button,
   ErrorMessage,
   Input,
-  NativeSelect,
   Page,
   PageHeader,
   Skeleton,
@@ -28,19 +27,17 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { DOCUMENT_TEMPLATES } from '../../api.ts';
 import { ConfigHistory } from '../config/ConfigHistory.tsx';
-import { detailOf, statusOf } from '../flows/model.ts';
 import { routeOf, text } from '../pages/props.ts';
 import { Canvas, Palette } from './Canvas.tsx';
-import { EditorContext, type EditorContextValue, ProblemsAt } from './editors.tsx';
-import { FieldPath, useCollectionPaths } from './fields.tsx';
+import { EditorContext, type EditorContextValue, PlaceSource, ProblemsAt } from './editors.tsx';
+import { useCollectionPaths } from './fields.tsx';
 import { BlockInspector, PageSetup } from './Inspector.tsx';
 import { CheckField, Labeled } from './labels.tsx';
 import {
   type BlockType,
-  changedMembers,
   getAt,
   insertAt,
   isObject,
@@ -51,88 +48,10 @@ import {
   type Path,
   pointerOf,
   removeAt,
-  setAt,
   within,
 } from './model.ts';
-import { Preview, type Problem, problemsOfError } from './Preview.tsx';
-
-interface Loaded {
-  readonly id: string;
-  readonly attributes: JsonObject;
-  readonly etag: string | null;
-}
-
-async function loadTemplate(api: ReturnType<typeof useApi>, id: string, signal?: AbortSignal): Promise<Loaded> {
-  const answer = await api.get<{ readonly data: { readonly id: string; readonly attributes: JsonObject } }>(
-    `/api/${DOCUMENT_TEMPLATES}/${encodeURIComponent(id)}`,
-    signal === undefined ? {} : { signal },
-  );
-  return { id: answer.data.data.id, attributes: answer.data.data.attributes, etag: answer.etag };
-}
-
-const SOURCES = ['tenant', 'generator', 'field', 'fixed'] as const;
-
-function PlaceSource({
-  member,
-  item,
-  update,
-  collection,
-}: {
-  readonly member: 'locale' | 'timeZone';
-  readonly item: JsonObject;
-  readonly update: (path: Path, value: Json | undefined) => void;
-  /** The collection whose fields are offered. */
-  readonly collection: string;
-}): ReactNode {
-  const t = useT();
-  const value = isObject(item[member]) ? (item[member] as JsonObject) : {};
-  const source = typeof value.source === 'string' ? value.source : '';
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Labeled label={t(`setup.documents.${member}`)}>
-        <NativeSelect
-          value={source}
-          onChange={(event) => {
-            const next = event.target.value;
-            update(
-              [member],
-              next === ''
-                ? undefined
-                : next === 'field'
-                  ? { source: next, field: '' }
-                  : next === 'fixed'
-                    ? { source: next, value: '' }
-                    : { source: next },
-            );
-          }}
-        >
-          <option value="">{t('setup.documents.formatDefault')}</option>
-          {SOURCES.map((option) => (
-            <option key={option} value={option}>
-              {t(`setup.documents.source.${option}`)}
-            </option>
-          ))}
-        </NativeSelect>
-      </Labeled>
-      {source === 'field' ? (
-        <FieldPath
-          label={t('setup.documents.field')}
-          value={String(value.field ?? '')}
-          collection={collection}
-          onChange={(next) => update([member, 'field'], next)}
-        />
-      ) : null}
-      {source === 'fixed' ? (
-        <Labeled label={t('setup.documents.value')}>
-          <Input
-            value={String(value.value ?? '')}
-            onChange={(event) => update([member, 'value'], event.target.value)}
-          />
-        </Labeled>
-      ) : null}
-    </div>
-  );
-}
+import { Preview, type Problem } from './Preview.tsx';
+import { type Loaded, loadTemplate, useTemplateDraft } from './useTemplateDraft.ts';
 
 function Settings({
   item,
@@ -196,28 +115,19 @@ function Editor({
   readonly listRoute: string | undefined;
 }): ReactNode {
   const t = useT();
-  const api = useApi();
   const navigation = useNavigation();
-  const [saved, setSaved] = useState<Loaded>(initial);
-  const [draft, setDraft] = useState<JsonObject>(initial.attributes);
   const [selected, setSelected] = useState<Path | null>(null);
   const [target, setTarget] = useState<Path>(['body']);
   const [tab, setTab] = useState('design');
-  const [saveProblems, setSaveProblems] = useState<readonly Problem[]>([]);
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
-  const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const { saved, draft, setDraft, update, dirty, busy, conflict, refusal, saveProblems, save, reload, overwrite } =
+    useTemplateDraft(DOCUMENT_TEMPLATES, initial, (by) => {
+      if (by === 'reload') setSelected(null);
+    });
   const collection = typeof draft.collection === 'string' ? draft.collection : '';
   const paths = useCollectionPaths(collection);
-  const changed = useMemo(() => changedMembers(draft, saved.attributes), [draft, saved]);
-  const dirty = Object.keys(changed).length > 0;
 
-  const update = useCallback(
-    (path: Path, value: Json | undefined) => setDraft((current) => setAt(current, path, value) as JsonObject),
-    [],
-  );
   const problems = useMemo(() => [...saveProblems, ...previewProblems], [saveProblems, previewProblems]);
   const context: EditorContextValue = useMemo(() => ({ update, problems, values }), [update, problems, values]);
 
@@ -251,54 +161,6 @@ function Editor({
       // A block that holds blocks targets its first list, so the palette adds inside it.
       if (isObject(block) && block.type === 'columns') setTarget([...path, 'columns', 0, 'blocks']);
       else if (isObject(block) && block.type === 'if') setTarget([...path, 'then']);
-    }
-  };
-
-  const save = async (etag: string | null = saved.etag) => {
-    if (busy || !dirty) return;
-    setBusy(true);
-    setSaveProblems([]);
-    setRefusal(null);
-    try {
-      const answer = await api.patch<{ readonly data: { readonly id: string; readonly attributes: JsonObject } }>(
-        `/api/${DOCUMENT_TEMPLATES}/${encodeURIComponent(saved.id)}`,
-        { data: { type: DOCUMENT_TEMPLATES, id: saved.id, attributes: changedMembers(draft, saved.attributes) } },
-        etag === null ? {} : { ifMatch: etag },
-      );
-      const next = { id: saved.id, attributes: answer.data.data.attributes, etag: answer.etag };
-      setSaved(next);
-      setDraft(next.attributes);
-      setConflict(false);
-    } catch (error) {
-      if (statusOf(error) === 409) setConflict(true);
-      else {
-        const found = problemsOfError(error);
-        setSaveProblems(found);
-        if (found.length === 0) setRefusal(detailOf(error));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-  const reload = async () => {
-    setConflict(false);
-    try {
-      const next = await loadTemplate(api, saved.id);
-      setSaved(next);
-      setDraft(next.attributes);
-      setSelected(null);
-      setSaveProblems([]);
-    } catch (error) {
-      setRefusal(detailOf(error));
-    }
-  };
-  const overwrite = async () => {
-    try {
-      const current = await loadTemplate(api, saved.id);
-      setSaved((before) => ({ ...before, etag: current.etag }));
-      await save(current.etag);
-    } catch (error) {
-      setRefusal(detailOf(error));
     }
   };
 
@@ -423,7 +285,7 @@ export function DocumentTemplateEditor({ props }: ViewComponentProps): ReactNode
   const loaded = useQuery({
     queryKey: ['document-editor', 'template', id],
     enabled: id !== null,
-    queryFn: ({ signal }) => loadTemplate(api, id as string, signal),
+    queryFn: ({ signal }) => loadTemplate(api, DOCUMENT_TEMPLATES, id as string, signal),
     gcTime: 0,
     refetchOnWindowFocus: false,
   });

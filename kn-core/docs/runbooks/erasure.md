@@ -30,3 +30,9 @@ A hold keeps its records from erasure, deletes and (with `freezeUpdates`) update
 history versions from `core.history.retention`, and suspends `core.audit.retention` for the tenant
 while any active hold has `suspendAuditRetention`. An org-node purge stays `PURGE_BLOCKED` with a
 `legalHold` blocker (the hold's name, never its reason) until the hold is released.
+
+## Signed form documents
+
+An erasure leaves a signed form document whose `keepDays` have not passed, with its evidence, and
+names it in the request's `surfaces.generatedDocuments.kept` with its `keepUntil` (kn-dev spec p6/17
+R33). Run a new request from that day on. A form that is not signed is erased with its record.

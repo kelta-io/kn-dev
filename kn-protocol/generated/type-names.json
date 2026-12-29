@@ -18,6 +18,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/core/search-index.v1.schema.json": "SearchIndex",
   "https://schemas.kelta.io/kn-protocol/schemas/core/search-reindex.v1.schema.json": "SearchReindex",
   "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json": "DocumentTemplate",
+  "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json": "FormTemplate",
   "https://schemas.kelta.io/kn-protocol/schemas/events/config-reload.v1.schema.json": "ConfigReload",
   "https://schemas.kelta.io/kn-protocol/schemas/events/identity-delivery-requested.v1.schema.json": "IdentityDeliveryRequested",
   "https://schemas.kelta.io/kn-protocol/schemas/events/identity-invitation-requested.v1.schema.json": "IdentityInvitationRequested",

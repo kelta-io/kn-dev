@@ -733,6 +733,117 @@
       "maxBodyBytes": 8388608
     },
     {
+      "id": "core.form-templates",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-templates",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "core.form-templates.item",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-templates/*",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "core.form-documents",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-documents",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.form-documents.item",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-documents/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.form-reviews",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-reviews",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      }
+    },
+    {
+      "id": "core.form-reviews.item",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-reviews/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "core.form-template-inspections",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-template-inspections",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
+      "id": "core.form-template-previews",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/form-template-previews",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 30000
+      },
+      "maxBodyBytes": 8388608
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

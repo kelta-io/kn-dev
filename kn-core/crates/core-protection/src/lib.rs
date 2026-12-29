@@ -11,6 +11,7 @@
 //! - [`envelope`]: the version-2 `KF` envelope and the AAD that binds a value to its slot
 //!   ([`Slot`]).
 //! - [`codec`]: a value as plaintext bytes, by storage type.
+//! - [`documents`]: the seal of form documents (kn-dev spec p6/17 R31).
 //! - [`vault`]: the vault's AEAD (spec p3/05 C5); `core_vault::seal` builds its envelope and AAD.
 //!
 //! Plaintext crosses this crate's boundary only as [`Plain`], which has no `Serialize`:
@@ -25,6 +26,7 @@ pub mod cache;
 pub mod codec;
 pub mod dek;
 pub mod directory;
+pub mod documents;
 pub mod envelope;
 pub mod field_keys;
 pub mod keys;
@@ -32,8 +34,11 @@ pub mod provider;
 pub mod vault;
 
 pub use codec::StorageTag;
-pub use dek::{DekId, DekRecord, DekState, Owner, PURPOSE_FIELD, PURPOSE_VAULT, PURPOSES, WrapContext};
+pub use dek::{
+    DekId, DekRecord, DekState, Owner, PURPOSE_DOCUMENTS, PURPOSE_FIELD, PURPOSE_VAULT, PURPOSES, WrapContext,
+};
 pub use directory::{DekDirectory, KeyError, MemoryDirectory};
+pub use documents::{DocumentSlot, claimed_document_dek};
 pub use envelope::{RewrapFailure, Slot, claimed_dek};
 pub use field_keys::FieldKeys;
 pub use keys::{KeyId, KeyRingError, Ring, parse_key, parse_previous};

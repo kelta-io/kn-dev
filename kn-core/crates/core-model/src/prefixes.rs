@@ -35,6 +35,11 @@ pub const REGISTER: &[(&str, &str)] = &[
     ("user-sign-outs", "uso"),
     ("password-changes", "pwc"),
     ("module-versions", "mvr"),
+    ("form-documents", "fdo"),
+    ("form-reviews", "frv"),
+    ("form-signatures", "fsg"),
+    ("form-template-inspections", "fti"),
+    ("form-template-previews", "ftp"),
     ("event", "evt"),
     ("audit-entry", "aud"),
 ];

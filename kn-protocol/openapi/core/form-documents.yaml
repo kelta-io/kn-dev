@@ -1,0 +1,1588 @@
+# Form documents: an official PDF form, filled, reviewed and signed through the API (kn-dev spec
+# p6/17 -> Contract B). Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next form documents
+  version: 1.0.0
+  description: |-
+    A form document is one official PDF form for one record and one signer, from start to signature (kn-dev spec p6/17). `form-templates` is a config type served by the generic config routes (`openapi/core/config.yaml`); this file holds the routes that start, fill, review and sign a form, and the setup area's inspection and preview. The signed PDF is a document of `kind: form` (`openapi/core/documents.yaml`).
+
+    The tenant's own app draws the form and calls these routes as the signer (`docs/app-profile.md` -> Fill and sign a form). Every answer is `Cache-Control: no-store`. A form document the caller may not read, or of another tenant, is `404 NOT_FOUND`. A protected field's value is never served: `values` holds `{present, hint}` for everyone, always (R13).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/form-documents:
+    post:
+      operationId: startFormDocument
+      x-kn-agent:
+        expose: tool
+        tier: write
+        gate:
+          system: START_FORM_DOCUMENTS
+        toolset: documents
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: Starts a form for a record (`START_FORM_DOCUMENTS`, R8).
+      description: "Checks, in order: the body (`400`); the caller, a user holding `START_FORM_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held, inside its availability window (`422 FORM_TEMPLATE_UNAVAILABLE`, one answer for every cause); the record, readable (`404 NOT_FOUND`); the signer the template's `signer` path reaches, active (`422 FORM_SIGNER_UNAVAILABLE`, R9); every `locked` field, readable by the signer (`422 FORM_SIGNER_CANNOT_READ`, one error per field with `meta.field`, R11); no open form of the same template, record and signer (`409 FORM_DOCUMENT_OPEN`, `meta.formDocument` its id, R10). A client that lost the answer finds its form that way, so a start takes no idempotency key."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/start"
+      responses:
+        "201":
+          description: The form document, `draft`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            ETag:
+              description: A strong entity tag of the form document; send it back in `If-Match`.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/formDocument"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+    get:
+      operationId: listFormDocuments
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate: none
+        toolset: documents
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: The caller's own forms, or a record's, newest first (R28).
+      description: Needs `filter[signer]=me`, or both `filter[collection]` and `filter[record]` (`400` otherwise). Every check of R28(a) decides before paging, so a page is never short. Ordered by `createdAt` descending, then `id` descending.
+      parameters:
+        - name: filter[signer]
+          in: query
+          required: false
+          schema:
+            const: me
+        - name: filter[collection]
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-z][a-z0-9_-]*$
+        - name: filter[record]
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+        - name: filter[status]
+          in: query
+          required: false
+          schema:
+            enum:
+              - draft
+              - in-review
+              - signed
+        - name: filter[template]
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$
+        - name: page[after]
+          in: query
+          required: false
+          description: The cursor of `links.next`.
+          schema:
+            type: string
+        - name: page[size]
+          in: query
+          required: false
+          description: 1 to 100; default 20.
+          schema:
+            type: string
+            default: "20"
+      responses:
+        "200":
+          description: A page of form documents.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/formDocument"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/form-documents/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getFormDocument
+      x-kn-agent:
+        expose: tool
+        tier: read
+        gate: none
+        toolset: documents
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: One form document (R28); `include=form` adds what an app needs to draw it.
+      description: A read by the signer is audited `form-document.opened` once per `documents.audit.view-window-seconds`. `values` is left out for a caller R28(c) does not give it to; a prefilled path the signer cannot read is left out and named in `meta.unavailableFields` (R11).
+      parameters:
+        - name: include
+          in: query
+          required: false
+          schema:
+            const: form
+      responses:
+        "200":
+          description: The form document.
+          headers:
+            ETag:
+              description: A strong entity tag of the form document; send it back in `If-Match`.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - allOf:
+                      - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                      - type: object
+                        properties:
+                          data:
+                            $ref: "#/components/schemas/formDocument"
+                  - type: object
+                    properties:
+                      included:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/formDefinition"
+                      meta:
+                        type: object
+                        properties:
+                          unavailableFields:
+                            type: array
+                            items:
+                              type: string
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+    patch:
+      operationId: answerFormDocument
+      x-kn-agent:
+        expose: tool
+        tier: write
+        detail: Fills in answers for the signer it acts for; the signer reviews and signs.
+        gate: none
+        toolset: documents
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: Saves the signer's answers (R12).
+      description: "By the signer only: a reader who is not is `403 FORBIDDEN`, an impersonation too; a delegated caller of the signer may answer. A name not sent is unchanged; `null` removes the answer, so the prefill shows again; an empty string is an answer. `400 formAnswerNotAllowed` for an unknown or `locked` field, `400 formAnswerInvalid` for a value of the wrong type or over a limit. Required fields and rules are not judged. A form `in-review` goes back to `draft` and its review ends (R14); a signed one is `409 FORM_DOCUMENT_SIGNED`."
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          description: The `ETag` of the last read; `428` without it, `412` when it is stale.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/answers"
+      responses:
+        "200":
+          description: The form document.
+          headers:
+            ETag:
+              description: A strong entity tag of the form document; send it back in `If-Match`.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/formDocument"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "412":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "428":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteFormDocument
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "kn-dev spec p6/17 Contract B: a delete is never a tool."
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: Deletes an unsigned form (R34).
+      description: "By whoever may read its status under R28(a), except its signer without that permission (`403 FORBIDDEN`). A signed one is `409 FORM_DOCUMENT_SIGNED`: its document is deleted through `DELETE /api/documents/{id}` and the form goes with it."
+      responses:
+        "204":
+          description: Deleted.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/form-documents/{id}/blank:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: downloadBlankForm
+      x-kn-jsonapi: false
+      x-kn-standard: ISO 32000 PDF (media type application/pdf) as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-file-representations:
+        - mediaType: application/pdf
+          standard: ISO 32000
+          description: The blank form of the template version the form document was started from.
+          headers:
+            Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of the name>
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: Every page of the form with no values (R25).
+      description: For whoever may read the form document. Core draws it, so it carries no script of the uploaded file.
+      responses:
+        "200":
+          description: The PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/form-reviews:
+    post:
+      operationId: reviewFormDocument
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: Checks the whole form, freezes it and answers the PDF's one-time challenge (R15, R16).
+      description: "By the signer in person (R18), else `403 SIGNATURE_NOT_ALLOWED`. `422 FORM_INCOMPLETE` answers every problem of the content together: one error per problem with `meta.field`, `meta.reason` (`required`, `type`, `length`, `pattern`, `range`, `option`, `unreadable`, `overflow`, `rule`) and a rule's `meta.rule`. `422 FORM_TEMPLATE_UNAVAILABLE` for an inactive template or a closed window, `422 FORM_SIGNER_UNAVAILABLE`, `409 FORM_SIGNER_CHANGED`, `409 FORM_DOCUMENT_SIGNED`. A new review ends the older one. It spends one unit of the documents' hourly rates and one render slot (R35)."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/review"
+      responses:
+        "201":
+          description: "The review: the only answer that holds the `challenge`."
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/formReview"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        "504":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/form-reviews/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getFormReview
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: One review of the signer's, without the challenge.
+      description: An ended or expired review is `404 NOT_FOUND`.
+      responses:
+        "200":
+          description: The review.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/formReview"
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/form-reviews/{id}/file:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: downloadFormReview
+      x-kn-jsonapi: false
+      x-kn-standard: ISO 32000 PDF (media type application/pdf) as an RFC 6266 attachment; failures are JSON:API error documents
+      x-kn-file-representations:
+        - mediaType: application/pdf
+          standard: ISO 32000
+          description: The unsigned form.
+          headers:
+            Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 encoding of the name>
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: The exact PDF to be signed, protected values in full (R16).
+      description: For the signer in person (R18), while the review is live.
+      responses:
+        "200":
+          description: The PDF.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/form-reviews/{id}/signature:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      operationId: signFormReview
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "A signature is the signer's own act (kn-dev spec p6/17 R18): refused to a delegated caller."
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      x-kn-app-surface: true
+      summary: "Signs the reviewed form: stores the signed PDF and writes the template's records in one transaction (R19-R24)."
+      description: "By the signer in person (R18). A wrong or expired challenge, an ended review or another digest is `409 FORM_REVIEW_ENDED`, one answer for all. A repeat of the request that signed (same review, challenge and signer) is `200` with the stored result and `meta.replayed: true`. A refused write is `422 FORM_WRITE_REFUSED` and nothing is stored; the review stays usable until it expires."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/sign"
+      responses:
+        "200":
+          description: A replay of the signature.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: "#/components/schemas/formSignatureDocument"
+        "201":
+          description: Signed.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: "#/components/schemas/formSignatureDocument"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        "504":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/form-template-inspections:
+    post:
+      operationId: inspectFormTemplate
+      x-kn-agent:
+        expose: tool
+        tier: read
+        detail: Reads the pages and fields of an uploaded PDF; stores nothing.
+        gate:
+          system: CUSTOMIZE_APPLICATION
+        toolset: checks
+      x-kn-no-location: An inspection is not stored, so there is nothing to locate.
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The pages, form fields and page images of a PDF (`CUSTOMIZE_APPLICATION`); stores nothing.
+      description: The PDF is parsed in the sandboxed renderer only (R27). `400 formSourceUnreadable` and `formSourceTooLarge` as a template save.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/inspectRequest"
+      responses:
+        "201":
+          description: The inspection.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/inspection"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        "504":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/form-template-previews:
+    post:
+      operationId: previewFormTemplate
+      x-kn-agent:
+        expose: tool
+        tier: read
+        detail: Renders a preview of the form; stores nothing.
+        gate:
+          system: CUSTOMIZE_APPLICATION
+        toolset: checks
+      x-kn-no-location: A preview is not stored, so there is nothing to locate.
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Pages of a saved or unsaved form template with a sample record's values (`CUSTOMIZE_APPLICATION`, R38); stores nothing.
+      description: Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: "#/components/schemas/previewRequest"
+      responses:
+        "201":
+          description: The rendered pages.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/preview"
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        "504":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+  schemas:
+    start:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - attributes
+          properties:
+            type:
+              const: form-documents
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+                - template
+                - collection
+                - record
+              properties:
+                template:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$
+                  description: A `form-templates` key.
+                collection:
+                  type: string
+                  pattern: ^[a-z][a-z0-9_-]*$
+                  maxLength: 63
+                record:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+    answers:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - attributes
+          properties:
+            type:
+              const: form-documents
+            id:
+              type: string
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+                - answers
+              properties:
+                answers:
+                  type: object
+                  propertyNames:
+                    pattern: ^[a-z][a-zA-Z0-9]{0,62}$
+                  maxProperties: 1000
+                  additionalProperties:
+                    type:
+                      - string
+                      - boolean
+                      - "null"
+                      - object
+                    description: "By the field's type: `text`, `date` (`YYYY-MM-DD`), `choice` (an option's `value`) and `number` (a decimal) a string; `checkbox` a boolean; `money` `{amount, currency}`; `null` removes the answer."
+    review:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - relationships
+          properties:
+            type:
+              const: form-reviews
+            relationships:
+              type: object
+              additionalProperties: false
+              required:
+                - formDocument
+              properties:
+                formDocument:
+                  type: object
+                  required:
+                    - data
+                  properties:
+                    data:
+                      type: object
+                      required:
+                        - type
+                        - id
+                      additionalProperties: false
+                      properties:
+                        type:
+                          const: form-documents
+                        id:
+                          type: string
+                          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                          x-kn-id-prefix: from-type
+    sign:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - attributes
+          properties:
+            type:
+              const: form-signatures
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+                - challenge
+                - contentDigest
+                - statementAccepted
+                - name
+                - method
+              properties:
+                challenge:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                contentDigest:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+                statementAccepted:
+                  const: true
+                  description: The signer accepted the review's `statement`, shown directly before the signature.
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: The name the signer typed.
+                method:
+                  enum:
+                    - typed
+                    - drawn
+                image:
+                  type: string
+                  maxLength: 1398104
+                  pattern: ^[A-Za-z0-9+/]+={0,2}$
+                  description: "`drawn` only: a PNG in standard base64, at most `documents.forms.max-signature-bytes` decoded."
+    inspectRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - attributes
+          properties:
+            type:
+              const: form-template-inspections
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+                - source
+              properties:
+                source:
+                  type: string
+                  minLength: 1
+                  maxLength: 2796204
+                  pattern: ^[A-Za-z0-9+/]+={0,2}$
+                  description: The PDF in standard base64.
+                pages:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  uniqueItems: true
+                  items:
+                    type: integer
+                    minimum: 1
+                  default:
+                    - 1
+                dpi:
+                  type: integer
+                  minimum: 48
+                  maximum: 200
+                  default: 96
+    previewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - attributes
+          properties:
+            type:
+              const: form-template-previews
+            attributes:
+              type: object
+              additionalProperties: false
+              required:
+                - record
+              properties:
+                template:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$
+                definition:
+                  $ref: ../../schemas/documents/form-template.v1.schema.json
+                record:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: A record of the template's collection.
+                pages:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  uniqueItems: true
+                  items:
+                    type: integer
+                    minimum: 1
+                  default:
+                    - 1
+                dpi:
+                  type: integer
+                  minimum: 48
+                  maximum: 200
+                  default: 96
+              oneOf:
+                - required:
+                    - template
+                - required:
+                    - definition
+    value:
+      description: One field's value. `source` is `record` (prefilled), `answer` or `none`. A protected field has `present` (`false` for an answer that leaves the box blank) and, when long enough, `hint`; never `value` (R13).
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - source
+            - value
+          properties:
+            source:
+              enum:
+                - record
+                - answer
+            value:
+              type:
+                - string
+                - boolean
+                - "null"
+                - object
+              description: "By the field's type: `text`, `date` (`YYYY-MM-DD`), `choice` (an option's `value`) and `number` (a decimal) a string; `checkbox` a boolean; `money` `{amount, currency}`; `null` removes the answer."
+        - type: object
+          additionalProperties: false
+          required:
+            - source
+            - present
+          properties:
+            source:
+              enum:
+                - record
+                - answer
+            present:
+              type: boolean
+            hint:
+              type: string
+              minLength: 1
+              maxLength: 4
+        - type: object
+          additionalProperties: false
+          required:
+            - source
+          properties:
+            source:
+              const: none
+    formDocument:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-documents
+        id:
+          type: string
+          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - status
+            - template
+            - templateVersion
+            - label
+            - collection
+            - record
+            - createdAt
+            - updatedAt
+          properties:
+            status:
+              enum:
+                - draft
+                - in-review
+                - signed
+            template:
+              type: string
+            templateVersion:
+              type: integer
+              minimum: 1
+            label:
+              type: string
+            collection:
+              type: string
+            record:
+              type: string
+              description: The record's id, as its own routes serve it.
+            values:
+              type: object
+              propertyNames:
+                pattern: ^[a-z][a-zA-Z0-9]{0,62}$
+              additionalProperties:
+                $ref: "#/components/schemas/value"
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            signedAt:
+              type:
+                - string
+                - "null"
+              format: date-time
+            signature:
+              type: object
+              additionalProperties: false
+              required:
+                - method
+                - name
+                - statement
+                - contentDigest
+              properties:
+                method:
+                  enum:
+                    - typed
+                    - drawn
+                name:
+                  type: string
+                statement:
+                  type: string
+                contentDigest:
+                  type: string
+                  pattern: ^[0-9a-f]{64}$
+        relationships:
+          type: object
+          additionalProperties: false
+          properties:
+            signer:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: users
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+            form:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: form-definitions
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+            document:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type:
+                    - object
+                    - "null"
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: documents
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+        links:
+          type: object
+    formDefinition:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-definitions
+        id:
+          type: string
+          description: "The form document's id: what an app needs to draw that form. It never names a record path, `runAs`, `writes` or a permission."
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - label
+            - fields
+            - rules
+            - signature
+            - pages
+          properties:
+            label:
+              type: string
+            description:
+              type:
+                - string
+                - "null"
+            locale:
+              type: string
+            timeZone:
+              type: string
+            fields:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - name
+                  - label
+                  - type
+                properties:
+                  name:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/name
+                  label:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/label
+                  help:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/help
+                  type:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/type
+                  place:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/place
+                  options:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/options
+                  mode:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/mode
+                  required:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/required
+                  sensitive:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/sensitive
+                  hintLength:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/hintLength
+                  maxLength:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/maxLength
+                  pattern:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/pattern
+                  min:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/min
+                  max:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/max
+                  decimals:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/decimals
+                  format:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/format
+                  align:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/align
+                  lines:
+                    $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/field/properties/lines
+                  currency:
+                    type: string
+                    pattern: ^[A-Z]{3}$
+                    description: "`money`: the currency an answer is in."
+            rules:
+              $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/rules
+            signature:
+              $ref: ../../schemas/documents/form-template.v1.schema.json#/$defs/signature
+            pages:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - number
+                  - width
+                  - height
+                properties:
+                  number:
+                    type: integer
+                    minimum: 1
+                  width:
+                    type: number
+                    description: PDF points, as the page is displayed.
+                  height:
+                    type: number
+        links:
+          type: object
+    formReview:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-reviews
+        id:
+          type: string
+          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - contentDigest
+            - statement
+            - expiresAt
+            - pageCount
+          properties:
+            contentDigest:
+              type: string
+              pattern: ^[0-9a-f]{64}$
+            statement:
+              type: string
+            challenge:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{43}$
+              description: Only in the `201`.
+            expiresAt:
+              type: string
+              format: date-time
+            pageCount:
+              type: integer
+              minimum: 1
+        relationships:
+          type: object
+          additionalProperties: false
+          properties:
+            formDocument:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: form-documents
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+        links:
+          type: object
+    formSignature:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-signatures
+        id:
+          type: string
+          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - signedAt
+            - method
+            - contentDigest
+          properties:
+            signedAt:
+              type: string
+              format: date-time
+            method:
+              enum:
+                - typed
+                - drawn
+            contentDigest:
+              type: string
+              pattern: ^[0-9a-f]{64}$
+        relationships:
+          type: object
+          additionalProperties: false
+          properties:
+            formDocument:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: form-documents
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+            document:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type:
+                    - object
+                    - "null"
+                  required:
+                    - type
+                    - id
+                  additionalProperties: false
+                  properties:
+                    type:
+                      const: documents
+                    id:
+                      type: string
+                      pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+                      x-kn-id-prefix: from-type
+        links:
+          type: object
+    formSignatureDocument:
+      allOf:
+        - allOf:
+            - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+            - type: object
+              properties:
+                data:
+                  $ref: "#/components/schemas/formSignature"
+        - type: object
+          properties:
+            included:
+              type: array
+              description: The form document and the signed document.
+              items:
+                type: object
+            meta:
+              type: object
+              properties:
+                replayed:
+                  type: boolean
+    inspection:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-template-inspections
+        id:
+          type: string
+          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - pageCount
+            - sizes
+            - fields
+            - pages
+          properties:
+            pageCount:
+              type: integer
+              minimum: 1
+            sizes:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - number
+                  - width
+                  - height
+                properties:
+                  number:
+                    type: integer
+                    minimum: 1
+                  width:
+                    type: number
+                    description: PDF points, as the page is displayed.
+                  height:
+                    type: number
+            fields:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - name
+                  - label
+                  - kind
+                  - maxLength
+                  - required
+                  - readOnly
+                  - multiline
+                  - options
+                  - boxes
+                properties:
+                  name:
+                    type: string
+                  label:
+                    type:
+                      - string
+                      - "null"
+                    description: The PDF's own tooltip.
+                  kind:
+                    enum:
+                      - text
+                      - checkbox
+                      - radio
+                      - choice
+                      - signature
+                      - other
+                  maxLength:
+                    type:
+                      - integer
+                      - "null"
+                  required:
+                    type: boolean
+                  readOnly:
+                    type: boolean
+                  multiline:
+                    type: boolean
+                  options:
+                    type: array
+                    items:
+                      type: string
+                  boxes:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                        - page
+                        - x
+                        - y
+                        - width
+                        - height
+                        - border
+                        - onValue
+                      properties:
+                        page:
+                          type: integer
+                          minimum: 1
+                        x:
+                          type: number
+                        y:
+                          type: number
+                        width:
+                          type: number
+                        height:
+                          type: number
+                        border:
+                          enum:
+                            - none
+                            - box
+                            - comb
+                        onValue:
+                          type:
+                            - string
+                            - "null"
+            pages:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - number
+                  - width
+                  - height
+                  - image
+                properties:
+                  number:
+                    type: integer
+                    minimum: 1
+                  width:
+                    type: integer
+                    minimum: 1
+                  height:
+                    type: integer
+                    minimum: 1
+                  image:
+                    type: string
+                    pattern: ^data:image/png;base64,
+        links:
+          type: object
+    preview:
+      type: object
+      required:
+        - type
+        - id
+        - attributes
+      properties:
+        type:
+          const: form-template-previews
+        id:
+          type: string
+          pattern: ^[a-z]{3}_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+            - pageCount
+            - pages
+            - overflow
+          properties:
+            pageCount:
+              type: integer
+              minimum: 1
+            pages:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - number
+                  - width
+                  - height
+                  - image
+                properties:
+                  number:
+                    type: integer
+                    minimum: 1
+                  width:
+                    type: integer
+                    minimum: 1
+                  height:
+                    type: integer
+                    minimum: 1
+                  image:
+                    type: string
+                    pattern: ^data:image/png;base64,
+            overflow:
+              type: array
+              items:
+                type: string
+              description: The fields whose sample text does not fit.
+        links:
+          type: object

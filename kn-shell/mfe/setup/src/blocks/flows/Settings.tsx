@@ -18,72 +18,17 @@ import {
   useT,
 } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useId, useState } from 'react';
-import { FLOW_RUN_JOB_TYPE, SCHEDULED_JOBS, USERS } from '../../api.ts';
+import { type ReactNode, useState } from 'react';
+import { FLOW_RUN_JOB_TYPE, SCHEDULED_JOBS } from '../../api.ts';
 import { isObject, type JsonObject } from './document.ts';
 import { JobRunList } from './JobRuns.tsx';
 import { JsonField } from './JsonField.tsx';
 import { detailOf, objectOr, type Row, STEP_LOGGING, type TriggerType, when } from './model.ts';
 import { recordCollectionOf } from './paths.ts';
 import { attributeMessage, type Problem } from './problems.ts';
+import { RunAsInput } from './RunAsInput.tsx';
 
 const PROPERTY_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array'] as const;
-
-/** The tenant's active users' emails, for a run-as picker (C10). */
-function useUserEmails(): readonly string[] {
-  const api = useApi();
-  const users = useQuery({
-    queryKey: ['flow-designer', 'run-as-users'],
-    queryFn: async ({ signal }) =>
-      (
-        await fetchAllPages<Row<{ readonly email?: string }>>(
-          api,
-          `/api/${USERS}`,
-          { 'filter[status]': 'ACTIVE', [`fields[${USERS}]`]: 'email', sort: 'email', 'page[size]': '100' },
-          { signal },
-        )
-      ).flatMap((row) => (typeof row.attributes.email === 'string' ? [row.attributes.email] : [])),
-    staleTime: 60_000,
-  });
-  return users.data ?? [];
-}
-
-export function RunAsInput({
-  id,
-  value,
-  onChange,
-  error,
-}: {
-  readonly id: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly error?: string | undefined;
-}): ReactNode {
-  const t = useT();
-  const emails = useUserEmails();
-  const listId = `${useId()}-users`;
-  return (
-    <Field id={id} label={t('core.flows.runAs')} description={t('core.flows.runAsHint')} error={error}>
-      {(aria) => (
-        <>
-          <Input
-            {...aria}
-            list={listId}
-            type="email"
-            autoComplete="off"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          <datalist id={listId}>
-            {emails.map((email) => (
-              <option key={email} value={email} />
-            ))}
-          </datalist>
-        </>
-      )}
-    </Field>
-  );
-}
 
 interface PropertyRow {
   readonly name: string;

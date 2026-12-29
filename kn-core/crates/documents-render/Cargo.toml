@@ -7,7 +7,7 @@
 [package]
 name = "documents-render"
 description = "kn's document renderer: the world kn:render/renderer on Typst, as a WebAssembly component (kn-dev spec p6/12)."
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -32,11 +32,16 @@ fixed_decimal = { version = "=0.7.3", default-features = false }
 icu_experimental = { version = "=0.7.0", default-features = false, features = ["compiled_data"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+# The PDF reader Typst itself draws a PDF page with: the forms module reads the source and the
+# finished PDF with it (spec p6/17).
+hayro-syntax = "=0.7.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
 
 [dev-dependencies]
+# To read a page image's pixels; the version Typst renders with.
+tiny-skia = "0.12"
 proptest = { version = "1.7", default-features = false, features = ["std"] }
 
 [workspace]

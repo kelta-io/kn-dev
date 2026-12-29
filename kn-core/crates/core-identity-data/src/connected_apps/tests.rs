@@ -280,6 +280,7 @@ fn first_party_validation() {
     ok["requireDpop"] = json!(true);
     ok["browserSessionBound"] = json!(false);
     ok["realtime"] = json!(true);
+    ok["signsDocuments"] = json!(true);
     ok["rateLimitPerMinute"] = json!(600);
     assert!(codes(&record(ok)).is_empty());
 
@@ -308,6 +309,11 @@ fn first_party_validation() {
     assert_eq!(
         codes(&with(customer_app(), "realtime", json!(true))),
         pair("realtime", REALTIME_NEEDS_FIRST_PARTY)
+    );
+    // Kn-dev spec p6/17 R18: signing needs firstParty.
+    assert_eq!(
+        codes(&with(customer_app(), "signsDocuments", json!(true))),
+        pair("signsDocuments", SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY)
     );
 }
 

@@ -1905,6 +1905,63 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p6/17 R30: form documents.
+    CatalogEntry {
+        name: "form-document.started",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.opened",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.answered",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.reviewed",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.signed",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.write-refused",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "form-document.deleted",
+        category: "record",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p8/06 R14: operation plans.
     CatalogEntry {
         name: "operation-plan.created",
@@ -2203,7 +2260,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 247);
+        assert_eq!(file.len(), 254);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -2233,7 +2290,7 @@ mod tests {
             .into_iter()
             .filter(|e| e.triggerable && e.audit)
             .collect();
-        assert_eq!(triggerable.len(), 21);
+        assert_eq!(triggerable.len(), 22);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.

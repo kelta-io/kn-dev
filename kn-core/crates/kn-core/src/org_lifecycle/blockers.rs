@@ -11,6 +11,8 @@
 //! - `{kind: "config", collection, id}`: a node-bound sign-in row at a node of S (slice 09 R5,
 //!   R12): an `org-node-email-domains`, `oidc-providers` or `auth-methods` item, removed through
 //!   its API first.
+//! - `{kind: "keptDocument", id, keepUntil}`: a signed document that must still be kept (kn-dev
+//!   spec p6/17 R33).
 
 use core_model::tree::TreeScope;
 use core_model::{Collection, SystemCollectionRegistry};
@@ -28,6 +30,12 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 const DOMAINS: &str = "SELECT d.id FROM org_node_domain d JOIN org_node_closure c \
      ON c.tenant_id = d.tenant_id AND c.descendant_id = d.org_node_id AND c.ancestor_id = $2 \
      WHERE d.tenant_id = $1 ORDER BY d.id LIMIT 100";
+
+/// The documents at a node of S whose `keepUntil` is ahead, the last to go first.
+const KEPT_DOCUMENTS: &str = "SELECT d.id, (EXTRACT(EPOCH FROM d.keep_until) * 1000000)::bigint, d.time_zone \
+     FROM document d JOIN org_node_closure c \
+     ON c.tenant_id = d.tenant_id AND c.descendant_id = d.org_node_id AND c.ancestor_id = $2 \
+     WHERE d.tenant_id = $1 AND d.keep_until > now() ORDER BY d.keep_until DESC, d.id LIMIT 100";
 
 /// Slice 09's node-bound configuration at a node of S, by collection and table (R39).
 const CONFIG: [(&str, &str); 3] = [
@@ -212,6 +220,18 @@ async fn find_in(
             if found.len() < MAX {
                 found.push(json!({"kind": "config", "collection": collection, "id": id}));
             }
+        }
+    }
+    // Kn-dev spec p6/17 R33: a signed document of a record in S that must still be kept.
+    let kept: Vec<(Uuid, i64, String)> = sqlx::query_as(KEPT_DOCUMENTS)
+        .bind(tenant)
+        .bind(node)
+        .fetch_all(tx.conn())
+        .await?;
+    for (id, until, zone) in kept {
+        if found.len() < MAX {
+            let until = crate::documents::read::day(until, &zone);
+            found.push(json!({"kind": "keptDocument", "id": id, "keepUntil": until}));
         }
     }
     // Kn-dev spec p10/08 R45: an active legal hold that matches a record at a node of S.

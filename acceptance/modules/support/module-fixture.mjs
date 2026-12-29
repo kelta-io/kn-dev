@@ -450,11 +450,12 @@ class ModuleFixture {
       res.end('not found');
       return;
     }
-    const response = typeof route === 'function' ? await route(recorded) : route;
     let closed = false;
-    res.on('close', () => {
+    res.once('close', () => {
       closed = true;
+      if (!res.writableFinished) recorded.responseAbortedAt = Date.now();
     });
+    const response = typeof route === 'function' ? await route(recorded) : route;
     if (response.delayMs !== undefined) await sleep(response.delayMs);
     if (closed) return;
     const headers = { ...(response.headers ?? {}) };

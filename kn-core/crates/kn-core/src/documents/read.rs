@@ -19,9 +19,22 @@ use uuid::Uuid;
 use super::access::{self, Reader};
 use super::store::{self, Row};
 use super::{DELETE_DOCUMENTS, DOCUMENT_PAGES, DOCUMENTS, DocumentSettings, Documents, codes, events, not_found};
+use crate::form_documents::seal::{self, Sealer};
 
 /// The most documents of one list page (→ Routes).
 const MAX_PAGE: usize = 100;
+
+/// The day `row` may go, in its own time zone (kn-dev spec p6/17 R33).
+pub(crate) fn keep_until(row: &Row) -> Option<String> {
+    day(row.keep_until_micros?, &row.time_zone)
+}
+
+/// The date of `micros` in `zone`.
+pub(crate) fn day(micros: i64, zone: &str) -> Option<String> {
+    let at = jiff::Timestamp::from_microsecond(micros).ok()?;
+    let zone = core_documents::shape::time_zone(zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    Some(at.to_zoned(zone).date().to_string())
+}
 
 /// `row` as a `documents` resource.
 pub(crate) fn resource(slug: &str, row: &Row) -> Value {
@@ -38,13 +51,17 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
         "timeZone": row.time_zone,
         "pageCount": row.page_count,
         "byteSize": row.byte_size,
-        "sha256": row.sha256,
+        "kind": if row.form.is_some() { "form" } else { "generated" },
+        "keepUntil": keep_until(row),
         "viewerPages": row.viewer_pages,
         "warnings": row.warnings,
         "generatedBy": super::generated_by(row.generated_by, row.actor_via),
         "generatedVia": row.generated_via,
         "createdAt": created,
     });
+    if let Some(sha256) = &row.sha256 {
+        attributes["sha256"] = json!(sha256);
+    }
     if let Some(run) = row.flow_run {
         attributes["flowRun"] = json!(run.to_string());
     }
@@ -54,6 +71,13 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
         relationships.insert(
             "snapshot".to_owned(),
             json!({"data": {"type": "data-snapshots", "id": snapshot.to_string()}}),
+        );
+    }
+    if let Some(form) = row.form {
+        let id = core_model::prefixes::register_wire(crate::form_documents::FORM_DOCUMENTS, form);
+        relationships.insert(
+            "formDocument".to_owned(),
+            json!({"data": {"type": crate::form_documents::FORM_DOCUMENTS, "id": id}}),
         );
     }
     json!({
@@ -319,7 +343,7 @@ pub(crate) async fn list(
 }
 
 /// Whether `accept` admits `application/pdf` (C26); no header admits it.
-fn accepts_pdf(accept: Option<&str>) -> bool {
+pub(crate) fn accepts_pdf(accept: Option<&str>) -> bool {
     let Some(accept) = accept else { return true };
     accept.split(',').any(|range| {
         let media = range.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
@@ -357,6 +381,29 @@ pub(crate) fn disposition(name: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
+/// `406` to an `Accept` without `application/pdf` (C26).
+pub(crate) fn not_acceptable() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_ACCEPTABLE,
+        "NOT_ACCEPTABLE",
+        "the file is application/pdf",
+    )
+}
+
+/// `pdf` as the attachment `name`, never stored or sniffed (C26).
+pub(crate) fn pdf_answer(name: &str, pdf: Vec<u8>) -> Response {
+    let length = pdf.len();
+    let mut response = (StatusCode::OK, pdf).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if let Ok(value) = HeaderValue::from_str(&disposition(name)) {
+        headers.insert(header::CONTENT_DISPOSITION, value);
+    }
+    super::no_store(response)
+}
+
 /// `GET /{slug}/api/documents/{id}/file` (C26): the PDF, `document.downloaded` first.
 pub(crate) async fn file(
     State(state): State<Documents>,
@@ -367,11 +414,7 @@ pub(crate) async fn file(
     let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let accept = head.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok());
     if !accepts_pdf(accept) {
-        return super::no_store(ctx.error(ApiError::new(
-            StatusCode::NOT_ACCEPTABLE,
-            "NOT_ACCEPTABLE",
-            "the file is application/pdf",
-        )));
+        return super::no_store(ctx.error(not_acceptable()));
     }
     let answer = async {
         let head_only = head.method == Method::HEAD;
@@ -380,10 +423,28 @@ pub(crate) async fn file(
         if !decision.reads() {
             return Err(not_found());
         }
-        let pdf = store::content(&mut opened.tx, row.id)
-            .await
-            .map_err(|e| ApiError::internal(&e))?
-            .ok_or_else(not_found)?;
+        let pdf = if row.form.is_some() {
+            // Kn-dev spec p6/17 R31: the key is fetched with no transaction open, so the download
+            // is decided again in the one that audits it.
+            let (content, sealed) = store::sealed(&mut opened.tx, row.id)
+                .await
+                .map_err(|e| ApiError::internal(&e))?
+                .ok_or_else(not_found)?;
+            let sealer = Sealer::new(&state, opened.tx.tenant())?;
+            drop(opened);
+            let plain = sealer.open(seal::DOCUMENT, content, &sealed).await?;
+            opened = open(&state, &head, !head_only).await?;
+            let (_, decision) = readable(&state, &mut opened, &id).await?;
+            if !decision.reads() {
+                return Err(not_found());
+            }
+            plain.expose().to_vec()
+        } else {
+            store::content(&mut opened.tx, row.id)
+                .await
+                .map_err(|e| ApiError::internal(&e))?
+                .ok_or_else(not_found)?
+        };
         if !head_only {
             let actor = state
                 .records
@@ -414,18 +475,7 @@ pub(crate) async fn file(
     .await;
     match answer {
         Err(error) => super::no_store(ctx.error(error)),
-        Ok((row, pdf)) => {
-            let length = pdf.len();
-            let mut response = (StatusCode::OK, pdf).into_response();
-            let headers = response.headers_mut();
-            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-            headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-            if let Ok(value) = HeaderValue::from_str(&disposition(&row.name)) {
-                headers.insert(header::CONTENT_DISPOSITION, value);
-            }
-            super::no_store(response)
-        }
+        Ok((row, pdf)) => pdf_answer(&row.name, pdf),
     }
 }
 
@@ -546,6 +596,26 @@ pub(crate) async fn delete(
                     e
                 }
             })?;
+        // Kn-dev spec p6/17 R33, R34: a kept or held signed form stays; its form goes with it.
+        if row
+            .keep_until_micros
+            .is_some_and(|until| until > jiff::Timestamp::now().as_microsecond())
+        {
+            return Err(super::cascade::document_kept(keep_until(&row)).into());
+        }
+        let mut forms = Vec::new();
+        if row.form.is_some() {
+            let mut inner = core_metadata::store::Tx::Tenant(&mut opened.tx);
+            let settings = state.records.settings();
+            if let Some(record) = core_metadata::store::find(&mut inner, &collection, row.record, false).await?
+                && let Some(hold) = core_metadata::erasure::matching(&mut inner, &collection, &record, settings).await?
+            {
+                return Err(core_metadata::WriteError::record_on_hold(&hold.name).into());
+            }
+            forms = crate::form_documents::store::of_documents(&mut opened.tx, &[row.id])
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+        }
         let freed = store::delete(&mut opened.tx, row.id)
             .await
             .map_err(|e| ApiError::internal(&e))?
@@ -568,10 +638,25 @@ pub(crate) async fn delete(
             &details,
         )
         .await?;
+        let mut pending = vec![pending];
+        if let Some(queue) = state.emitter.audit().filter(|_| !forms.is_empty()) {
+            let correlation = crate::documents::generate::request_of(&request_id).to_string();
+            pending.extend(
+                crate::form_documents::cascade::audit(
+                    queue,
+                    &mut opened.tx,
+                    "document-deleted",
+                    Some(&correlation),
+                    forms,
+                )
+                .await
+                .map_err(|e| ApiError::internal(&e))?,
+            );
+        }
         state
             .emitter
             .outbox()
-            .commit(opened.tx, vec![pending])
+            .commit(opened.tx, pending)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         Ok(())

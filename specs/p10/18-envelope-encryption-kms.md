@@ -1,5 +1,6 @@
 # P10.18 — Envelope encryption with an external KMS: per-tenant data keys, rotation, revoke
 
+> **Amended by [p6/17](../p6/17-form-documents.md) R31 (2026-12-28):** R5, R24, R26, R30: the fixed purpose `documents` and its sealed form columns.
 > **Status:** 🟢 Built (2026-12-16): the key hierarchy, v2 envelopes, DB directory, KMS adapter,
 > cache and broadcast, jobs, operator commands, the stand-in, the HTTP admin API (`data-keys`,
 > `data-key-actions`, R27-R32), the event-type contracts, the compose overlay and the acceptance

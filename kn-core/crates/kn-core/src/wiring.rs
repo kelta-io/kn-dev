@@ -193,9 +193,10 @@ pub fn bind(
     settings: &Settings,
     grants: &Grants,
 ) -> HooksBuilder {
-    bind_authorization(builder, registry, settings, grants, None, None, None)
+    bind_authorization(builder, registry, settings, grants, None, None, None, None)
 }
 
+#[allow(clippy::too_many_arguments)] // the process's parts, each used by one binding
 fn bind_authorization(
     builder: HooksBuilder,
     registry: &SystemCollectionRegistry,
@@ -204,6 +205,7 @@ fn bind_authorization(
     authorization: Option<&Arc<core_authz::runtime::TenantAuthorization>>,
     platform: Option<Arc<dyn core_authz::views::PlatformModuleRoutes>>,
     domains: Option<&crate::domains::Domains>,
+    sources: Option<Arc<dyn core_documents::forms::hook::Sources>>,
 ) -> HooksBuilder {
     let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
         settings.clone(),
@@ -256,8 +258,11 @@ fn bind_authorization(
     let builder = core_metadata::message_templates::Rules::bind(builder);
     // Kn-dev spec p6/12 C6, C9: the template and asset save checks, and the field delete guard.
     let builder = core_documents::templates::Rules::bind(builder, settings);
+    // Kn-dev spec p6/17 R2: the form template's save check, its source read in the sandbox.
+    let sources = sources.unwrap_or_else(|| Arc::new(crate::form_documents::render::Unrendered));
+    let builder = core_documents::forms::hook::Rules::bind(builder, settings, sources);
     // Kn-dev spec p6/12 C28: a record's and a collection's documents go with them.
-    let builder = crate::documents::cascade::bind(builder);
+    let builder = crate::documents::cascade::bind(builder, settings);
     let builder = core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {
@@ -383,7 +388,12 @@ fn bind_authorization(
     // spec p3/03 C13: so does a retry of another user's run.
     let builder = match authorization {
         Some(authorization) => {
-            let collections = [core_metadata::flows::FLOWS, core_jobs::catalog::SCHEDULED_JOBS];
+            // Kn-dev spec p6/17 R23: a form's writes run as its `runAs`.
+            let collections = [
+                core_metadata::flows::FLOWS,
+                core_jobs::catalog::SCHEDULED_JOBS,
+                core_documents::forms::FORM_TEMPLATES,
+            ];
             let builder = core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections);
             let builder = core_authz::run_as::RetryCovered::bind(builder, authorization);
             // Kn-dev spec p5/01 C12: a delegated request saves flows and schedules inactive.
@@ -432,13 +442,23 @@ pub fn hooks_with_platform_module_routes(
     grants: &Grants,
     platform: Arc<dyn core_authz::views::PlatformModuleRoutes>,
 ) -> Result<Hooks, Vec<String>> {
-    bind_authorization(Hooks::builder(), registry, settings, grants, None, Some(platform), None)
-        .build(&|name| is_bindable(registry, name))
+    bind_authorization(
+        Hooks::builder(),
+        registry,
+        settings,
+        grants,
+        None,
+        Some(platform),
+        None,
+        None,
+    )
+    .build(&|name| is_bindable(registry, name))
 }
 
 /// Production hooks require the lifecycle-owned Cedar bundle for every ordinary user write.
 /// `domains` is the serving process's domains state (kn-dev spec p9/10), whose hooks reach
-/// `custom_host`; without it a held host's move or release is refused.
+/// `custom_host`; without it a held host's move or release is refused. `sources` is the sandboxed
+/// renderer (kn-dev spec p6/17 R2); without it a form template's save answers that it is busy.
 pub fn hooks_with_authorization(
     registry: &SystemCollectionRegistry,
     settings: &Settings,
@@ -446,6 +466,7 @@ pub fn hooks_with_authorization(
     authorization: &Arc<core_authz::runtime::TenantAuthorization>,
     extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
     domains: Option<&crate::domains::Domains>,
+    sources: Option<Arc<dyn core_documents::forms::hook::Sources>>,
 ) -> Result<Hooks, Vec<String>> {
     let builder = bind_authorization(
         Hooks::builder(),
@@ -455,6 +476,7 @@ pub fn hooks_with_authorization(
         Some(authorization),
         None,
         domains,
+        sources,
     );
     // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
     // bindings (stages 6b and 8, and before a delete).
@@ -696,7 +718,12 @@ mod tests {
     fn documents_permissions_are_not_service_grantable() {
         let core = core_model::package::core().unwrap();
         let permissions = &core.records_of("permissions").unwrap().records;
-        for (name, delegation) in [("GENERATE_DOCUMENTS", true), ("DELETE_DOCUMENTS", false)] {
+        for (name, delegation) in [
+            ("GENERATE_DOCUMENTS", true),
+            ("DELETE_DOCUMENTS", false),
+            // Kn-dev spec p6/17 R8.
+            ("START_FORM_DOCUMENTS", true),
+        ] {
             let row = permissions
                 .iter()
                 .find(|row| row["name"] == serde_json::json!(name))
@@ -726,6 +753,7 @@ mod tests {
                 "System Administrator"
             ]
         );
+        assert_eq!(holders("START_FORM_DOCUMENTS"), holders("GENERATE_DOCUMENTS"));
         assert_eq!(holders("DELETE_DOCUMENTS"), ["System Administrator"]);
     }
 

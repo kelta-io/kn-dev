@@ -4,7 +4,7 @@
 // line breaks), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
-import { FieldPath } from './fields.tsx';
+import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
   FORMAT_STYLES,
@@ -332,12 +332,15 @@ const shown = (value: Json | undefined): string =>
 export function ConditionEditor({
   path,
   value,
-  collection,
+  collection = '',
+  options,
 }: {
   readonly path: Path;
   readonly value: Json | undefined;
   /** The collection whose fields are offered. */
-  readonly collection: string;
+  readonly collection?: string;
+  /** What the condition reads in place of a collection's fields: a form template's own answers. */
+  readonly options?: readonly PathOption[] | undefined;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
@@ -369,12 +372,21 @@ export function ConditionEditor({
       </Labeled>
       {kind === 'compare' ? (
         <div className="flex flex-wrap gap-2">
-          <FieldPath
-            label={t('setup.documents.field')}
-            value={String(condition.path ?? '')}
-            collection={collection}
-            onChange={(next) => update([...path, 'path'], next)}
-          />
+          {options === undefined ? (
+            <FieldPath
+              label={t('setup.documents.field')}
+              value={String(condition.path ?? '')}
+              collection={collection}
+              onChange={(next) => update([...path, 'path'], next)}
+            />
+          ) : (
+            <PathSelect
+              label={t('setup.documents.field')}
+              value={String(condition.path ?? '')}
+              options={options}
+              onChange={(next) => update([...path, 'path'], next)}
+            />
+          )}
           <Labeled label={t('setup.documents.operator')}>
             <NativeSelect
               value={String(condition.op ?? 'eq')}
@@ -416,13 +428,18 @@ export function ConditionEditor({
           )}
         </div>
       ) : kind === 'not' ? (
-        <ConditionEditor path={[...path, 'not']} value={condition.not} collection={collection} />
+        <ConditionEditor path={[...path, 'not']} value={condition.not} collection={collection} options={options} />
       ) : (
         <>
           {((condition[kind] as readonly Json[] | undefined) ?? []).map((child, index) => (
             <div key={index} className="flex gap-1">
               <div className="grow">
-                <ConditionEditor path={[...path, kind, index]} value={child} collection={collection} />
+                <ConditionEditor
+                  path={[...path, kind, index]}
+                  value={child}
+                  collection={collection}
+                  options={options}
+                />
               </div>
               <Button
                 variant="ghost"
@@ -453,6 +470,71 @@ export function ConditionEditor({
         </>
       )}
       <ProblemsAt path={path} exact />
+    </div>
+  );
+}
+
+const SOURCES = ['tenant', 'generator', 'field', 'fixed'] as const;
+
+/** Where the template's locale or time zone comes from. */
+export function PlaceSource({
+  member,
+  item,
+  update,
+  collection,
+}: {
+  readonly member: 'locale' | 'timeZone';
+  readonly item: JsonObject;
+  readonly update: (path: Path, value: Json | undefined) => void;
+  /** The collection whose fields are offered. */
+  readonly collection: string;
+}): ReactNode {
+  const t = useT();
+  const value = isObject(item[member]) ? (item[member] as JsonObject) : {};
+  const source = typeof value.source === 'string' ? value.source : '';
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Labeled label={t(`setup.documents.${member}`)}>
+        <NativeSelect
+          value={source}
+          onChange={(event) => {
+            const next = event.target.value;
+            update(
+              [member],
+              next === ''
+                ? undefined
+                : next === 'field'
+                  ? { source: next, field: '' }
+                  : next === 'fixed'
+                    ? { source: next, value: '' }
+                    : { source: next },
+            );
+          }}
+        >
+          <option value="">{t('setup.documents.formatDefault')}</option>
+          {SOURCES.map((option) => (
+            <option key={option} value={option}>
+              {t(`setup.documents.source.${option}`)}
+            </option>
+          ))}
+        </NativeSelect>
+      </Labeled>
+      {source === 'field' ? (
+        <FieldPath
+          label={t('setup.documents.field')}
+          value={String(value.field ?? '')}
+          collection={collection}
+          onChange={(next) => update([member, 'field'], next)}
+        />
+      ) : null}
+      {source === 'fixed' ? (
+        <Labeled label={t('setup.documents.value')}>
+          <Input
+            value={String(value.value ?? '')}
+            onChange={(event) => update([member, 'value'], event.target.value)}
+          />
+        </Labeled>
+      ) : null}
     </div>
   );
 }

@@ -129,6 +129,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 | [`document-templates`](#document-templates) | `document_template` | core package | `config` |
 | [`document-assets`](#document-assets) | `document_asset` | core package | `config` |
+| [`form-templates`](#form-templates) | `form_template` | core package | `config` |
 | [`metrics`](#metrics) | `metric` | core package | `config` |
 
 ## `tenants`
@@ -2818,6 +2819,7 @@ Immutable: `clientType`.
 | `refreshIdleTimeoutSeconds` | `INTEGER` | `refresh_idle_timeout_seconds` |  | The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's. |
 | `refreshMaxAgeSeconds` | `INTEGER` | `refresh_max_age_seconds` |  | The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's. |
 | `realtime` | `BOOLEAN` | `realtime` | required, default `false` | The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session. |
+| `signsDocuments` | `BOOLEAN` | `signs_documents` | required, default `false` | A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session. |
 | `rateLimitPerMinute` | `INTEGER` | `rate_limit_per_minute` |  | Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default. |
 | `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |
 | `principalId` | `STRING` | `principal_id` | system-maintained, ≤ 36 chars | The app's SERVICE user, created when the app first gets client_credentials; managed only by the app. |
@@ -3197,7 +3199,7 @@ Immutable: `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
-| `key` | `STRING` | `key` | required, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `key` | `STRING` | `key` | required, unique, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
 | `label` | `STRING` | `label` | required, ≤ 100 chars | Shown in the template picker, and the default file name's first part. |
 | `description` | `STRING` | `description` | ≤ 500 chars |  |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |
@@ -3232,6 +3234,41 @@ Immutable: `key`.
 | `label` | `STRING` | `label` | required, ≤ 100 chars |  |
 | `mediaType` | `STRING` | `media_type` | required, one of image/png, image/jpeg | Must agree with the bytes' signature (documentAssetType). |
 | `content` | `TEXT` | `content` | required, ≤ 2796204 chars | The image as standard base64, at most documents.assets.max-bytes decoded. Never in a list. |
+
+## `form-templates`
+
+An official PDF a person fills, reviews and signs through the API (kn-dev spec p6/17 R1): the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer (R2). A started form keeps the version it was started with (R7).
+
+Form templates · table `form_template` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 127 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62})?$` | The natural key; a module's keys carry its <moduleId>. prefix. Immutable. |
+| `label` | `STRING` | `label` | required, ≤ 100 chars | Shown to the starter and the signer, and the default file name's first part. |
+| `description` | `STRING` | `description` | ≤ 500 chars |  |
+| `collection` | `STRING` | `collection` | required, ≤ 63 chars | The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it. |
+| `active` | `BOOLEAN` | `active` | required, default `false` | Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7). |
+| `source` | `TEXT` | `source` | required, ≤ 2796204 chars | The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list. |
+| `signer` | `STRING` | `signer` | required, ≤ 512 chars | A to-one path ending in a reference to users: who answers and signs (R9). An access attribute. |
+| `permission` | `STRING` | `permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28). |
+| `readPermission` | `STRING` | `read_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A permission a reader of a signed form other than its signer holds (R28). |
+| `availableFrom` | `DATE` | `available_from` |  | The first day the form can be started and reviewed, in the template's time zone. |
+| `availableUntil` | `DATE` | `available_until` |  | The last day the form can be started and reviewed, in the template's time zone. |
+| `keepDays` | `INTEGER` | `keep_days` | required, default `0` | Days a signed form is kept from every delete (R33); 0 keeps none. |
+| `fileName` | `JSON` | `file_name` |  | The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value. |
+| `locale` | `JSON` | `locale` |  | Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's. |
+| `timeZone` | `JSON` | `time_zone` |  | Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's. |
+| `fields` | `JSON` | `fields` | required | The form's fields, each with its place on the page (R3-R5). |
+| `rules` | `JSON` | `rules` |  | Refusals judged at review, over form field names (R6). |
+| `signature` | `JSON` | `signature` | required | The statement shown before the signature, the signature's place and the date's. |
+| `runAs` | `STRING` | `run_as` | ≤ 320 chars | The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute. |
+| `writes` | `JSON` | `writes` |  | Records created with the signature, in its transaction (R22, R23). An access attribute. |
 
 ## `metrics`
 

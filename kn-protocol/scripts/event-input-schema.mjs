@@ -16,6 +16,8 @@ export const SUBSET_KEYWORDS = new Set([
   'type', 'enum', 'const', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf',
   'minLength', 'maxLength', 'pattern', 'format', 'items', 'minItems', 'maxItems', 'uniqueItems',
   'properties', 'required', 'additionalProperties', 'title', 'description', 'examples',
+  // Every `x-kn-*` annotation passes; this is the one the payload schemas use.
+  'x-kn-internal-id',
 ])
 
 /** The formats kn-core validates a value against. */

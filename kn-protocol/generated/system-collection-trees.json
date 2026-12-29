@@ -266,6 +266,11 @@
       "treeScope": "root"
     },
     {
+      "name": "form-templates",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "fx-rates",
       "treeReads": null,
       "treeScope": "root-write"

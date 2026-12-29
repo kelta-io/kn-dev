@@ -2,7 +2,9 @@
 
 kn-core vendors the built renderer and runs every tenant's document templates on it (kn-dev spec
 p6/12 C17). So the binary must be provably this source: **one commit gives one `sha256`, on any
-machine, in any directory.** This file pins every input of that build. Change an input here, in
+Linux x86-64 machine, in any directory.** Another build machine gives other bytes (a Mac's compiler
+lays the same code out differently), so vendor from Linux, or take the `renderer` artifact that CI's
+`Wasm renderer` job keeps even when its digest step fails. This file pins every input of that build. Change an input here, in
 `kn-core/scripts/build-renderer.sh` and in the lock file together, and commit the new digest.
 
 ```bash
@@ -22,6 +24,7 @@ is that build.
 | Rust toolchain | 1.99.1, target `wasm32-unknown-unknown` (the renderer) and the build machine's (the build tool) | `rust-toolchain.toml` at the repo root |
 | Crates | every version and checksum | [`Cargo.lock`](Cargo.lock), built `--locked` |
 | Typst | `typst`, `typst-layout`, `typst-pdf`, `typst-render` 0.15.1, default features | `Cargo.toml`, exact |
+| The PDF reader | `hayro-syntax` 0.7.2, the version Typst draws a PDF page with (spec p6/17) | `Cargo.toml`, exact |
 | ICU4X | `icu` 2.4.0 and `icu_experimental` 0.7.0 (currency and percent), `compiled_data` only; `fixed_decimal` 0.7.3 | `Cargo.toml`, exact |
 | wit-bindgen | 0.57.1, `macros` and `realloc` only | `Cargo.toml`, exact |
 | The WIT | kn-protocol's `wit/kn-render/` at the same commit | read through the link `wit` |
@@ -53,7 +56,7 @@ same lock file as the renderer.
 
 ## What the component imports
 
-Nothing. The world `kn:render/renderer@1.0.0` exports one function, `render`, and imports no
+Nothing. The world `kn:render/renderer@1.1.0` exports `render`, `render-form` and `inspect`, and imports no
 interface: no WASI, no host function (C18). kn-core instantiates it through an empty linker, so an
 import would fail the instantiation, and asserts at startup that the component's type lists none.
 
@@ -63,9 +66,9 @@ The crates that could want a clock, randomness or a file:
 |---|---|
 | A clock | No `std::time` use: Typst's `today` is the `World`'s, from the request's `now`; the PDF's creation date is the request's `now` (`typst_pdf::PdfOptions::timestamp`). `typst-timing` on `wasm32` without its `wasm` feature has no timer. |
 | Randomness | No `getrandom` in the graph (`cargo tree --target wasm32-unknown-unknown -i getrandom` prints nothing). `rand` 0.8 is there for Typst's `lorem` (`lipsum`), seeded and without an OS source. |
-| A file, a package | The `World` serves the generated main file, `/assets/<key>` of the request (PNG or JPEG bytes only) and the request's fonts; every other file and every package is an error. Typst's `typst-kit` (the downloader and the system fonts) is not a dependency. |
+| A file, a package | The `World` serves the generated main file, `/assets/<key>` of the request (PNG or JPEG bytes only), a form request's source PDF and the request's fonts; every other file and every package is an error. Typst's `typst-kit` (the downloader and the system fonts) is not a dependency. |
 | Embedded fonts | `typst-assets`' `fonts` feature is off: the only fonts are the request's (C20). |
-| Plugins | `typst-library` 0.15.1 depends on `wasmi` unconditionally, so it is in the build. It is unreachable: a plugin needs a `.wasm` file, the `World` serves no file but sniffed PNG and JPEG assets, and the compiler writes no `plugin` call (`world::tests::only_png_and_jpeg_are_images`, `compile::tests::no_input_text_reaches_source`). Removing it would need a Typst fork. |
+| Plugins | `typst-library` 0.15.1 depends on `wasmi` unconditionally, so it is in the build. It is unreachable: a plugin needs a `.wasm` file, the `World` serves no file but sniffed PNG and JPEG assets and a form's source PDF, and the compiler writes no `plugin` call (`world::tests::only_png_and_jpeg_are_images`, `compile::tests::no_input_text_reaches_source`). Removing it would need a Typst fork. |
 
 ## The component's shape
 

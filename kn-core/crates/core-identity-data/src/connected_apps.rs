@@ -67,6 +67,8 @@ pub const REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH: &str = "REQUIRE_DPOP_NEEDS_PUBLIC_R
 pub const SESSION_UNBOUND_NEEDS_DPOP: &str = "SESSION_UNBOUND_NEEDS_DPOP";
 /// `realtime` without `firstParty` (R11).
 pub const REALTIME_NEEDS_FIRST_PARTY: &str = "REALTIME_NEEDS_FIRST_PARTY";
+/// `signsDocuments` without `firstParty` (kn-dev spec p6/17 R18).
+pub const SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY: &str = "SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY";
 /// The profile a `signupProfile` of null means.
 pub const DEFAULT_SIGNUP_PROFILE: &str = "Portal User";
 /// The redirect URI query members a sign-in link's redemption answers with (RFC 6749 §4.1.2,
@@ -380,6 +382,13 @@ fn app_profile_problems(record: &Record, code: bool, public: bool, grants: &BTre
             "realtime needs firstParty".to_owned(),
         ));
     }
+    if flag(record, "signsDocuments") && !first_party {
+        errors.push(FieldError::new(
+            "signsDocuments",
+            SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY,
+            "signsDocuments needs firstParty".to_owned(),
+        ));
+    }
     errors
 }
 
@@ -639,6 +648,7 @@ impl ValidatorHook for Rules {
             "requireDpop",
             "browserSessionBound",
             "realtime",
+            "signsDocuments",
         ]
         .iter()
         .map(|name| StoredRead::new(Trigger::AnyUpdate, collection.name(), name))

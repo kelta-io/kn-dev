@@ -49,6 +49,7 @@ pub struct CoreState {
     federation: crate::federation::Federation,
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
+    forms: crate::form_documents::Forms,
     snapshots: crate::data_snapshots::Snapshots,
     calculations: crate::calculations::Calculations,
     operation_plans: crate::operation_plans::OperationPlans,
@@ -90,6 +91,7 @@ impl CoreState {
         federation: crate::federation::Federation,
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
+        forms: crate::form_documents::Forms,
         snapshots: crate::data_snapshots::Snapshots,
         calculations: crate::calculations::Calculations,
         operation_plans: crate::operation_plans::OperationPlans,
@@ -121,6 +123,7 @@ impl CoreState {
             federation,
             bulk_jobs,
             documents,
+            forms,
             snapshots,
             calculations,
             operation_plans,
@@ -165,6 +168,12 @@ impl FromRef<CoreState> for crate::calculations::Calculations {
 impl FromRef<CoreState> for crate::data_snapshots::Snapshots {
     fn from_ref(state: &CoreState) -> Self {
         state.snapshots.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::form_documents::Forms {
+    fn from_ref(state: &CoreState) -> Self {
+        state.forms.clone()
     }
 }
 
@@ -334,6 +343,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::bulk_jobs::add(routes);
     // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
     let routes = crate::documents::add(routes);
+    // Kn-dev spec p6/17 → Routes: start, read, answer, review and sign a form; the setup routes.
+    let routes = crate::form_documents::add(routes);
     // Kn-dev spec p10/07 → Routes: capture, the list, one snapshot, its items, `_verify`, `_diff`.
     let routes = crate::data_snapshots::add(routes);
     // Kn-dev spec p10/11 R6, R35: a set's publish action and the resolution route.

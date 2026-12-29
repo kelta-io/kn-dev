@@ -9,10 +9,11 @@ const TOP_PAGE_ONLY: &[&str] = &["/{slug}/api/_search"];
 /// A user collection, so its collection history answers too (spec p2/30 C15).
 const COLLECTION: &str = "projects";
 
-/// The lists paged by a cursor (kn-dev spec p6/12 → Documents, p8/10 R7 → agent views, p8/19
+/// The lists paged by a cursor (kn-dev spec p6/12 → Documents, p6/17 → form documents, p8/10 R7 → agent views, p8/19
 /// R15 → launchable flows, p10/05, p10/06): `self`, and `next` while more follow; a cursor has no `last`.
 const CURSOR_PAGES: &[&str] = &[
     "/{slug}/api/documents",
+    "/{slug}/api/form-documents",
     "/{slug}/api/agent-views",
     "/{slug}/api/launchable-flows",
     // Kn-dev spec p10/05 and p10/06: snapshots and calculation runs page by `page[after]`.
@@ -29,12 +30,14 @@ const CURSOR_PAGES: &[&str] = &[
 ];
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
-/// the record, node usage names the node whose children it lists (kn-dev spec p9/11 R24).
+/// the record and so do its forms (kn-dev spec p6/17), node usage names the node whose children it lists (kn-dev spec p9/11 R24).
 fn required_query(path: &str, record: &str, root: &str) -> String {
     match path {
         "/{slug}/api/org-node-usage" => format!("&filter[parent][eq]={root}"),
         "/{slug}/api/_search" => "&filter[text]=a".to_owned(),
-        "/{slug}/api/documents" => format!("&filter[collection]={COLLECTION}&filter[record]={record}"),
+        "/{slug}/api/documents" | "/{slug}/api/form-documents" => {
+            format!("&filter[collection]={COLLECTION}&filter[record]={record}")
+        }
         _ => String::new(),
     }
 }
@@ -136,6 +139,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     for path in [
         "/{slug}/api/_search",
         "/{slug}/api/documents",
+        "/{slug}/api/form-documents",
         "/{slug}/api/agent-views",
         "/{slug}/api/admin/config/applies",
         "/{slug}/api/admin/config/audit",

@@ -6894,7 +6894,7 @@
     - "kn-dev:acceptance/automation/tests/documents.spec.ts"
   notes: |
     planned: slice p6/12
-    Mailing, quote acceptance and e-signature are later rows, each its own slice (spec p6/12 Q3, Craig, 2026-11-24).
+    Mailing and quote acceptance are later rows, each its own slice (spec p6/12 Q3, Craig, 2026-11-24); signing a form is spec p6/17.
 
 - id: documents.mailing
   name: "Mail a generated document as an attachment"
@@ -6925,18 +6925,37 @@
     Not in today's Kelta; asked for with documents (Craig, 2026-11-23). Not a slice yet.
 
 - id: documents.e-signature
-  name: "E-signature of a document"
+  name: "E-signature of a form document"
   area: documents
-  decision: later
+  decision: change
   decisionSource: reviewed
-  why: "new job, later (spec p6/12 Q3, Craig 2026-11-24): its own slice when a tenant needs it; builds on quote acceptance's public document link"
-  target: { repo: kn-core, phase: null }
+  why: "new job (Craig, 2026-12-28): the named signer reviews the exact PDF, then signs it in person with a one-time challenge; core draws the signed PDF, keeps sealed evidence and writes the answers in one transaction (spec p6/17 R15-R24). Signing a generated document (a contract), several signers and an outside provider are later seams (spec p6/17 §4)"
+  target: { repo: kn-core, phase: 6 }
   status: planned
   owns: []
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/form-documents.spec.ts"
   notes: |
-    Not in today's Kelta; asked for with documents (Craig, 2026-11-23). Not a slice yet.
+    planned: slice p6/17
+    Not in today's Kelta; asked for with documents (Craig, 2026-11-23).
+
+- id: documents.forms
+  name: "PDF form templates and form documents"
+  area: documents
+  decision: change
+  decisionSource: reviewed
+  why: "new job (Craig, 2026-12-28): map an official PDF form, prefill it from a record, fill it through the public API in the tenant's own app and keep the signed PDF; `form-templates` is a core config type with a setup editor in the shell (spec p6/17 R1-R14, R25-R39)"
+  target: { repo: kn-core, phase: 6 }
+  status: planned
+  owns: []
+  docs: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/form-documents.spec.ts"
+    - "kn-dev:acceptance/automation/tests/form-template-setup.spec.ts"
+  notes: |
+    planned: slice p6/17
+    Not in today's Kelta.
 
 - id: scim.users
   name: "SCIM 2.0 Users"

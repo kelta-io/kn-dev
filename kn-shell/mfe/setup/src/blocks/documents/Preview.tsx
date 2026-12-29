@@ -22,7 +22,7 @@ export interface Problem {
   readonly message: string;
 }
 
-interface PreviewPage {
+export interface PreviewPage {
   readonly number: number;
   readonly width: number;
   readonly height: number;
@@ -54,6 +54,74 @@ export function pngDataUri(value: string): string | undefined {
   return PNG_DATA_URI.test(value) ? value : undefined;
 }
 
+/** One page image, or nothing when it is not a PNG of the renderer's. */
+export function PageImage({
+  page,
+  testId,
+  className = 'h-auto w-full border border-border',
+}: {
+  readonly page: PreviewPage;
+  readonly testId: string;
+  readonly className?: string;
+}): ReactNode {
+  const t = useT();
+  if (pngDataUri(page.image) === undefined) return null;
+  return (
+    <img
+      src={pngDataUri(page.image)}
+      width={page.width}
+      height={page.height}
+      alt={t('setup.documents.pageImage', { number: page.number })}
+      className={className}
+      draggable={false}
+      data-testid={testId}
+    />
+  );
+}
+
+/** The sample record of a preview: a search, and a select of its hits in `collection`. */
+export function SamplePicker({
+  collection,
+  record,
+  onRecord,
+  testId,
+}: {
+  readonly collection: string;
+  readonly record: string;
+  readonly onRecord: (id: string) => void;
+  readonly testId: string;
+}): ReactNode {
+  const t = useT();
+  const api = useApi();
+  const [text, setText] = useState('');
+  const hits = useQuery({
+    queryKey: ['document-editor', 'sample', collection, text],
+    enabled: text.trim().length >= SEARCH_MIN,
+    queryFn: async ({ signal }) =>
+      (await search(api, text.trim(), { pageSize: 20, signal })).filter((hit) => hit.type === collection),
+  });
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Labeled label={t('setup.documents.sampleSearch')}>
+        <Input value={text} onChange={(event) => setText(event.target.value)} testId={`${testId}-search`} />
+      </Labeled>
+      <Labeled label={t('setup.documents.sample')}>
+        <NativeSelect value={record} onChange={(event) => onRecord(event.target.value)} testId={testId}>
+          <option value="">{t('setup.documents.choose')}</option>
+          {record !== '' && !(hits.data ?? []).some((hit) => hit.id === record) ? (
+            <option value={record}>{record}</option>
+          ) : null}
+          {(hits.data ?? []).map((hit) => (
+            <option key={hit.id} value={hit.id}>
+              {hit.meta?.label ?? hit.id}
+            </option>
+          ))}
+        </NativeSelect>
+      </Labeled>
+    </div>
+  );
+}
+
 export function Preview({
   definition,
   collection,
@@ -67,17 +135,10 @@ export function Preview({
 }): ReactNode {
   const t = useT();
   const api = useApi();
-  const [text, setText] = useState('');
   const [record, setRecord] = useState('');
   const [answer, setAnswer] = useState<PreviewAnswer | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const hits = useQuery({
-    queryKey: ['document-editor', 'sample', collection, text],
-    enabled: text.trim().length >= SEARCH_MIN,
-    queryFn: async ({ signal }) =>
-      (await search(api, text.trim(), { pageSize: 20, signal })).filter((hit) => hit.type === collection),
-  });
   const key = canonical(definition);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the definition's content.
@@ -123,32 +184,7 @@ export function Preview({
       data-testid="document-editor-preview"
     >
       <h3 className="font-semibold text-sm">{t('setup.documents.preview')}</h3>
-      <div className="flex flex-wrap gap-2">
-        <Labeled label={t('setup.documents.sampleSearch')}>
-          <Input
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            testId="document-editor-sample-search"
-          />
-        </Labeled>
-        <Labeled label={t('setup.documents.sample')}>
-          <NativeSelect
-            value={record}
-            onChange={(event) => setRecord(event.target.value)}
-            testId="document-editor-sample"
-          >
-            <option value="">{t('setup.documents.choose')}</option>
-            {record !== '' && !(hits.data ?? []).some((hit) => hit.id === record) ? (
-              <option value={record}>{record}</option>
-            ) : null}
-            {(hits.data ?? []).map((hit) => (
-              <option key={hit.id} value={hit.id}>
-                {hit.meta?.label ?? hit.id}
-              </option>
-            ))}
-          </NativeSelect>
-        </Labeled>
-      </div>
+      <SamplePicker collection={collection} record={record} onRecord={setRecord} testId="document-editor-sample" />
       {record === '' ? <p className="text-muted-fg text-sm">{t('setup.documents.pickSample')}</p> : null}
       {busy && answer === null ? <Skeleton className="h-64 w-full" /> : null}
       {refusal === null ? null : <ErrorMessage detail={refusal} />}
@@ -165,19 +201,9 @@ export function Preview({
             </ul>
           )}
           <div className={`flex flex-col gap-2 ${busy ? 'opacity-60' : ''}`}>
-            {answer.pages.map((page) =>
-              pngDataUri(page.image) === undefined ? null : (
-                <img
-                  key={page.number}
-                  src={pngDataUri(page.image)}
-                  width={page.width}
-                  height={page.height}
-                  alt={t('setup.documents.pageImage', { number: page.number })}
-                  className="h-auto w-full border border-border"
-                  data-testid="document-editor-preview-page"
-                />
-              ),
-            )}
+            {answer.pages.map((page) => (
+              <PageImage key={page.number} page={page} testId="document-editor-preview-page" />
+            ))}
           </div>
         </>
       )}

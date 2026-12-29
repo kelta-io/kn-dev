@@ -1,10 +1,13 @@
-//! The component's export: the WIT's types to the crate's and back.
+//! The component's exports: the WIT's types to the crate's and back.
 
 use crate::bindings::{
-    self, ErrorKind as WitErrorKind, Font, Guest, Output as WitOutput, OutputKind as WitOutputKind, Page, PlacedValue,
-    RenderError as WitRenderError, Request as WitRequest, Warning, WarningCode,
+    self, ErrorKind as WitErrorKind, Font, FormOutput as WitFormOutput, FormRequest as WitFormRequest, Guest,
+    Inspection as WitInspection, Output as WitOutput, OutputKind as WitOutputKind, Page, PageSize as WitPageSize,
+    PdfField as WitPdfField, PdfFieldKind as WitPdfFieldKind, PlacedValue, RenderError as WitRenderError,
+    Request as WitRequest, Warning, WarningCode, Widget as WitWidget, WidgetBorder as WitWidgetBorder,
 };
-use crate::{Asset, ErrorKind, FontFile, OutputKind, Request, render};
+use crate::forms::{Border, FieldKind, FormRequest, PdfField, Widget, inspect, render_form};
+use crate::{Asset, ErrorKind, FontFile, OutputKind, PageImage, RenderError, Request, render};
 
 struct Renderer;
 
@@ -19,11 +22,7 @@ impl Guest for Renderer {
         let request = Request {
             template: request.template,
             values: request.values,
-            fonts: request
-                .fonts
-                .into_iter()
-                .map(|Font { family, data }| FontFile { family, data })
-                .collect(),
+            fonts: fonts(request.fonts),
             assets: request
                 .assets
                 .into_iter()
@@ -36,54 +35,145 @@ impl Guest for Renderer {
             locale: request.locale,
             time_zone: request.time_zone,
             now: request.now,
-            output: match request.output {
-                WitOutputKind::Pdf(o) => OutputKind::Pdf {
-                    viewer_pages: o.viewer_pages,
-                    dpi: o.dpi,
-                },
-                WitOutputKind::Preview(o) => OutputKind::Preview {
-                    pages: o.pages,
-                    dpi: o.dpi,
-                },
-            },
+            output: output_kind(request.output),
         };
-        match render(request) {
-            Ok(output) => Ok(WitOutput {
-                pdf: output.pdf,
-                page_count: output.page_count,
-                pages: output
-                    .pages
-                    .into_iter()
-                    .map(|p| Page {
-                        number: p.number,
-                        width: p.width,
-                        height: p.height,
-                        png: p.png,
-                    })
-                    .collect(),
-                values: output
-                    .values
-                    .into_iter()
-                    .map(|(pointer, text)| PlacedValue { pointer, text })
-                    .collect(),
-                warnings: if output.missing_glyphs > 0 {
-                    vec![Warning {
-                        code: WarningCode::MissingGlyphs,
-                        count: output.missing_glyphs,
-                    }]
-                } else {
-                    Vec::new()
-                },
-            }),
-            Err(error) => Err(WitRenderError {
-                kind: match error.kind {
-                    ErrorKind::Layout => WitErrorKind::Layout,
-                    ErrorKind::Font => WitErrorKind::Font,
-                    ErrorKind::Image => WitErrorKind::Image,
-                    ErrorKind::Trap => WitErrorKind::Trap,
-                },
-                pointer: error.pointer,
-            }),
-        }
+        let output = render(request).map_err(wit_error)?;
+        Ok(WitOutput {
+            pdf: output.pdf,
+            page_count: output.page_count,
+            pages: pages(output.pages),
+            values: output
+                .values
+                .into_iter()
+                .map(|(pointer, text)| PlacedValue { pointer, text })
+                .collect(),
+            warnings: warnings(output.missing_glyphs),
+        })
+    }
+
+    fn render_form(request: WitFormRequest) -> Result<WitFormOutput, WitRenderError> {
+        let request = FormRequest {
+            source: request.source,
+            items: request.items,
+            signature: request.signature,
+            fonts: fonts(request.fonts),
+            locale: request.locale,
+            now: request.now,
+            title: request.title,
+            output: output_kind(request.output),
+        };
+        let output = render_form(request).map_err(wit_error)?;
+        Ok(WitFormOutput {
+            pdf: output.pdf,
+            page_count: output.page_count,
+            pages: pages(output.pages),
+            overflow: output.overflow,
+            warnings: warnings(output.missing_glyphs),
+        })
+    }
+
+    fn inspect(pdf: Vec<u8>) -> Result<WitInspection, WitRenderError> {
+        let inspection = inspect(pdf).map_err(wit_error)?;
+        Ok(WitInspection {
+            pages: inspection
+                .pages
+                .into_iter()
+                .map(|(width, height)| WitPageSize { width, height })
+                .collect(),
+            fields: inspection.fields.into_iter().map(field).collect(),
+        })
+    }
+}
+
+fn fonts(fonts: Vec<Font>) -> Vec<FontFile> {
+    fonts
+        .into_iter()
+        .map(|Font { family, data }| FontFile { family, data })
+        .collect()
+}
+
+fn output_kind(output: WitOutputKind) -> OutputKind {
+    match output {
+        WitOutputKind::Pdf(o) => OutputKind::Pdf {
+            viewer_pages: o.viewer_pages,
+            dpi: o.dpi,
+        },
+        WitOutputKind::Preview(o) => OutputKind::Preview {
+            pages: o.pages,
+            dpi: o.dpi,
+        },
+    }
+}
+
+fn pages(pages: Vec<PageImage>) -> Vec<Page> {
+    pages
+        .into_iter()
+        .map(|p| Page {
+            number: p.number,
+            width: p.width,
+            height: p.height,
+            png: p.png,
+        })
+        .collect()
+}
+
+fn warnings(missing_glyphs: u32) -> Vec<Warning> {
+    if missing_glyphs == 0 {
+        return Vec::new();
+    }
+    vec![Warning {
+        code: WarningCode::MissingGlyphs,
+        count: missing_glyphs,
+    }]
+}
+
+fn field(field: PdfField) -> WitPdfField {
+    WitPdfField {
+        name: field.name,
+        label: field.label,
+        kind: match field.kind {
+            FieldKind::Text => WitPdfFieldKind::Text,
+            FieldKind::Checkbox => WitPdfFieldKind::Checkbox,
+            FieldKind::Radio => WitPdfFieldKind::Radio,
+            FieldKind::Choice => WitPdfFieldKind::Choice,
+            FieldKind::Signature => WitPdfFieldKind::Signature,
+            FieldKind::Other => WitPdfFieldKind::Other,
+        },
+        max_length: field.max_length,
+        required: field.required,
+        read_only: field.read_only,
+        multiline: field.multiline,
+        options: field.options,
+        widgets: field.widgets.into_iter().map(widget).collect(),
+    }
+}
+
+fn widget(widget: Widget) -> WitWidget {
+    WitWidget {
+        page: widget.page,
+        x: widget.x,
+        y: widget.y,
+        width: widget.width,
+        height: widget.height,
+        on_value: widget.on_value,
+        border: match widget.border {
+            Border::None => WitWidgetBorder::None,
+            Border::Box => WitWidgetBorder::Box,
+            Border::Comb => WitWidgetBorder::Comb,
+        },
+    }
+}
+
+fn wit_error(error: RenderError) -> WitRenderError {
+    WitRenderError {
+        kind: match error.kind {
+            ErrorKind::Layout => WitErrorKind::Layout,
+            ErrorKind::Font => WitErrorKind::Font,
+            ErrorKind::Image => WitErrorKind::Image,
+            ErrorKind::Trap => WitErrorKind::Trap,
+            ErrorKind::Source => WitErrorKind::Source,
+            ErrorKind::Active => WitErrorKind::Active,
+        },
+        pointer: error.pointer,
     }
 }

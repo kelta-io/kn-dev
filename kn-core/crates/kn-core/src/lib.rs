@@ -47,6 +47,7 @@ pub mod federation;
 pub mod flow_events;
 pub mod flow_records;
 pub mod flow_runs;
+pub mod form_documents;
 pub mod host_data;
 pub mod internal;
 mod lifecycle;
@@ -412,6 +413,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         &authorization,
         Some(module_bindings.clone()),
         Some(&domains),
+        Some(Arc::new(form_documents::render::Sandboxed(Arc::clone(&renderers)))),
     )
     .map_err(|problems| problems.join("; "))?;
     let hooks = Arc::new(hooks);
@@ -669,6 +671,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         QuotaMeter::new(quotas.clone()),
     );
     let documents_state = documents::Documents::new(records.clone(), documents_emitter.clone(), Arc::clone(&renderers));
+    // Kn-dev spec p6/17: the form documents' routes, and the flow tool `form.start`.
+    let forms_state = form_documents::Forms::new(documents_state.clone(), app_registry.clone());
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
@@ -687,6 +691,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),
             )
+            .with_step(record_tools::forms::KEY, record_tools::forms::tool(forms_state.clone()))
             .with_step(
                 snapshot_tools::CAPTURE,
                 snapshot_tools::tool(snapshot_tools::CAPTURE, snapshots_state.clone()),
@@ -1311,6 +1316,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         federation,
         bulk_jobs_state,
         documents_state,
+        forms_state,
         snapshots_state,
         calculations_state.clone(),
         operation_plans,

@@ -1660,7 +1660,7 @@
         "kind": "view",
         "ref": "core.document-templates.new"
       },
-      "title": "New document template",
+      "title": "New template",
       "permissions": [
         "CUSTOMIZE_APPLICATION"
       ],
@@ -1677,6 +1677,41 @@
         "ref": "core.document-templates.edit"
       },
       "title": "Document template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.form-templates",
+      "path": "/form-templates",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.form-templates"
+      },
+      "title": "Form templates",
+      "description": "Official PDF forms people fill in and sign: fields, rules, the signature and the records it creates",
+      "icon": "file",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 36
+    },
+    {
+      "name": "core.form-templates.edit",
+      "path": "/form-templates/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.form-templates.edit"
+      },
+      "title": "Form template",
       "permissions": [
         "CUSTOMIZE_APPLICATION"
       ],

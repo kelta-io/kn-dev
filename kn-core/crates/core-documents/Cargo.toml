@@ -22,8 +22,11 @@ core-wasm.workspace = true
 futures.workspace = true
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
 jiff-tzdb = "=0.1.9"
+kn-db.workspace = true
 kn-rich-text.workspace = true
+kn-service.workspace = true
 kn-settings.workspace = true
+regex.workspace = true
 rust_decimal.workspace = true
 unicode-normalization.workspace = true
 serde = { workspace = true, features = ["derive"] }

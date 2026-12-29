@@ -761,6 +761,20 @@
     },
     {
       "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "form-templates",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/form-templates.json"
+    },
+    {
+      "agent": {
         "detail": "A rate moves money: an agent drafts plans a person approves.",
         "read": true,
         "write": "plan"

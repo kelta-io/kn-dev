@@ -31,6 +31,11 @@ resources:
   - { type: password-changes, prefix: pwc }
   - { type: search-reindexes, prefix: sri }
   - { type: module-versions, prefix: mvr }
+  - { type: form-documents, prefix: fdo }
+  - { type: form-reviews, prefix: frv }
+  - { type: form-signatures, prefix: fsg }
+  - { type: form-template-inspections, prefix: fti }
+  - { type: form-template-previews, prefix: ftp }
 events:
   - { name: event, prefix: evt }
   - { name: audit-entry, prefix: aud }

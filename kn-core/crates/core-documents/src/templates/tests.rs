@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::*;
 
-fn registry() -> SystemCollectionRegistry {
+pub(crate) fn registry() -> SystemCollectionRegistry {
     use core_model::package::{CORE_FILES, CORE_VERSION};
     let files: Vec<_> = CORE_FILES
         .iter()
@@ -22,7 +22,7 @@ fn registry() -> SystemCollectionRegistry {
     .unwrap()
 }
 
-fn user(registry: &SystemCollectionRegistry, spec: Value) -> Collection {
+pub(crate) fn user(registry: &SystemCollectionRegistry, spec: Value) -> Collection {
     let spec: core_model::CollectionSpec = serde_json::from_value(spec).unwrap();
     registry.resolve_user(&spec).unwrap()
 }

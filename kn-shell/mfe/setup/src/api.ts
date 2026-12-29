@@ -45,6 +45,10 @@ export const FLOW_RUN_JOB_TYPE = 'flow.run';
 export const DOCUMENT_TEMPLATES = 'document-templates';
 export const DOCUMENT_ASSETS = 'document-assets';
 export const DOCUMENT_PREVIEWS = 'document-previews';
+// Kn-dev spec p6/17: form templates, and the two setup routes that read and draw their PDF.
+export const FORM_TEMPLATES = 'form-templates';
+export const FORM_INSPECTIONS = 'form-template-inspections';
+export const FORM_PREVIEWS = 'form-template-previews';
 // The modules pages' resources (kn-dev spec p4/09; specs p4/01, p4/03, p4/04, p4/05): the two
 // version stores, a tenant's installs, the plan and apply routes, the health check, the dead-letter
 // replay, and the config item list a package's rows are read through.

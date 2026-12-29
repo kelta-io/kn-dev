@@ -254,6 +254,32 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         setting: DOCUMENTS_MAX_REQUEST_BYTES,
         derive: same,
     },
+    // Kn-dev spec p6/17 R2, R20, R27: a form template's PDF and a drawn signature travel base64.
+    RouteBodyCap {
+        path: "/api/form-templates",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
+    RouteBodyCap {
+        path: "/api/form-templates/{id}",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
+    RouteBodyCap {
+        path: "/api/form-template-inspections",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
+    RouteBodyCap {
+        path: "/api/form-template-previews",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
+    RouteBodyCap {
+        path: "/api/form-reviews/{id}/signature",
+        setting: DOCUMENTS_MAX_REQUEST_BYTES,
+        derive: same,
+    },
 ];
 
 /// `documents.max-request-bytes`, the documents POSTs' body limit (kn-dev spec p6/12 C38).

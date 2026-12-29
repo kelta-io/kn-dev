@@ -173,13 +173,13 @@ async fn audit(
 }
 
 /// The call's parameters: `{template, record, collection?}`.
-struct Parameters {
-    template: String,
-    record: String,
-    collection: Option<String>,
+pub(super) struct Parameters {
+    pub(super) template: String,
+    pub(super) record: String,
+    pub(super) collection: Option<String>,
 }
 
-fn parameters(value: &Value) -> Result<Parameters, FlowError> {
+pub(super) fn parameters(value: &Value) -> Result<Parameters, FlowError> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     let invalid = |member: &str| FlowError::new(errors::PARAMETERS_INVALID, format!("the parameters need {member}"));
     let template = text("template").ok_or_else(|| invalid("template"))?;
@@ -204,7 +204,7 @@ fn collections_of(plan: &ReadPlan) -> BTreeSet<String> {
 }
 
 /// C29: each collection the template reads needs flow access `read` or `write`.
-fn check_flow_access(model: &Model, plan: &ReadPlan) -> Result<(), FlowError> {
+pub(super) fn check_flow_access(model: &Model, plan: &ReadPlan) -> Result<(), FlowError> {
     for name in collections_of(plan) {
         if !model.get(&name).is_some_and(|c| c.spec.flow_access.reads()) {
             return Err(FlowError::new(FORBIDDEN, format!("Flows may not read {name} records")));

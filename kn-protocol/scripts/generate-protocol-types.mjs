@@ -87,6 +87,7 @@ const TYPES = [
   ['PresignedUpload', 'schemas/ui/presigned-upload.v1.schema.json', ''],
   ['PresignedUploadLink', 'schemas/ui/presigned-upload.v1.schema.json', '/$defs/upload'],
   ['DocumentTemplate', 'schemas/documents/document-template.v1.schema.json', ''],
+  ['FormTemplate', 'schemas/documents/form-template.v1.schema.json', ''],
   ['ViewRenderDocument', 'schemas/ui/view-render.v1.schema.json', ''],
   ['ViewRenderMeta', 'schemas/ui/view-render.v1.schema.json', '/$defs/meta'],
   ['ViewEffectiveLimits', 'schemas/ui/view-render.v1.schema.json', '/$defs/effectiveLimits'],

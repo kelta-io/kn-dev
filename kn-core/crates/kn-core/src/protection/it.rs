@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::http::{Method, StatusCode};
 use core_metadata::define;
 use core_metadata::loader::Loader;
 use core_metadata::store::Tx;
@@ -514,4 +515,66 @@ async fn rewrap_keys_changes_only_the_key_rows(pool: PgPoolOptions, connect: PgC
     );
     assert_eq!(f.stored(&column, id(1)).await.unwrap(), stored, "values are untouched");
     assert_eq!(f.opened(&ring, &column, id(1), &stored).await, json!("kept"));
+}
+
+/// Kn-dev spec p6/17 R31: a rotation of the `documents` key leaves every sealed form column off it;
+/// `status` counts them, `rewrap` moves them and the form still opens, and a key with a sealed
+/// form under it counts as in use.
+#[sqlx::test(migrations = false)]
+async fn documents_key_covers_every_form_column(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::authz_it::form_documents;
+    let f = form_documents::Fixture::new(pool, connect, &[]).await;
+    f.template(form_documents::template(json!({}))).await;
+    f.signed().await;
+    let draft = f.started().await;
+    f.reviewed(&draft).await;
+    let db = f.h.tdb.db();
+    let tenant = f.h.b.uuid();
+    let owner = Owner::Tenant(tenant);
+    let (keys, dir) = pod(&db, 7);
+    let slug = Some(f.h.b.slug);
+
+    let lines = documents::status_lines(&db, &keys, slug).await.unwrap();
+    assert_eq!(lines.len(), 1, "one documents key: {lines:?}");
+    assert!(lines[0].known);
+    // Two forms' answers, the open review's content and PDF (a signature deletes its own), one
+    // evidence and one document.
+    let rows = lines[0].rows;
+    assert_eq!(rows, 6, "{lines:?}");
+    let old = vault::parse_dek(&lines[0].key_id).unwrap();
+    let in_use = keys_in_use(&db, f.catalog(), &keys, tenant, &[old]).await.unwrap();
+    assert_eq!(in_use, [old]);
+
+    let new = dir.rotate(owner, core_protection::PURPOSE_DOCUMENTS).await.unwrap();
+    keys.cache().clear();
+    let found = one_tenant_row(&db, tenant).await;
+    let mut out = Vec::new();
+    let left = documents::rewrap(&db, &keys, &found, 2, &mut out).await.unwrap();
+    assert_eq!(left, 0, "{}", String::from_utf8_lossy(&out));
+    let lines = documents::status_lines(&db, &keys, slug).await.unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(vault::parse_dek(&lines[0].key_id), Some(new));
+    assert_eq!(lines[0].rows, rows);
+    assert!(
+        keys_in_use(&db, f.catalog(), &keys, tenant, &[old])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    f.forget_keys();
+    let path = format!("form-documents/{draft}");
+    let (status, body) = f.call(f.signer, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "the moved form still opens: {body}");
+    dir.revoke_purpose(owner, Some(core_protection::PURPOSE_DOCUMENTS))
+        .await
+        .unwrap();
+    f.forget_keys();
+    let (status, body) = f.call(f.signer, Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["errors"][0]["code"], "DOCUMENT_KEY_UNAVAILABLE", "{body}");
+}
+
+async fn one_tenant_row(db: &Db, tenant: Uuid) -> core_tenancy::registry::Tenant {
+    tenant_by_id(db, tenant).await.unwrap().unwrap()
 }

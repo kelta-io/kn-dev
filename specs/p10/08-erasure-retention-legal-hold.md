@@ -1,5 +1,6 @@
 # P10.08 — Erasure, retention and legal hold: anonymize or delete personal data, on schedule or on request
 
+> **Amended by [p6/17](../p6/17-form-documents.md) R33 (2026-12-28):** R11, R31, R39, R45: a kept document holds a delete erasure and a purge, and is reported with its `keepUntil`.
 > **Status:** 🟢 Built (2026-12-16, second pass), except the shell's pages beyond a read-and-edit
 > list, which are seeded data (`core.erasure` and its form and detail views) and are not yet
 > exercised by a Browser test. Built: the data model and migration `0360`, the permissions and

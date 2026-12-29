@@ -37,6 +37,7 @@ groups:
   billing-external-return: { slices: [p6/16], needs: [], why: "kn-billing: approved customer app return (requires reviewed v0.6.0+ pin)" }
 notGated:
   - { slice: p6/12, why: "documents are built (spec p6/12; acceptance/automation documents.spec.ts runs with KN_SLICES=p6/12), gated when a tenant needs it at its move (Craig, 2026-11-24)" }
+  - { slice: p6/17, why: "form documents are built (spec p6/17; acceptance/automation form-documents.spec.ts and form-template-setup.spec.ts run with KN_SLICES=p6/17), gated with p6/12" }
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
   # dispatch (the upgrade from the pinned previous version included) + 11 wins and target resolution + 7 member routes and

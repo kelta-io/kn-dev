@@ -1,5 +1,6 @@
 //! The render probe. `request.template` picks a behavior, with an argument after `:`; the tests
-//! read the answer's `pdf` bytes and `page-count`.
+//! read the answer's `pdf` bytes and `page-count`. A form request's `items` and an inspected PDF's
+//! text pick one the same way.
 
 wit_bindgen::generate!({
     world: "renderer",
@@ -25,6 +26,13 @@ fn recurse(depth: u64) -> u64 {
     if black_box(depth) == u64::MAX { 0 } else { recurse(depth + 1).wrapping_add(black_box(depth)) }
 }
 
+fn spin() -> ! {
+    let mut n = 0u64;
+    loop {
+        n = black_box(n.wrapping_add(1));
+    }
+}
+
 impl Guest for Probe {
     fn render(request: Request) -> Result<Output, RenderError> {
         let (behavior, argument) = request.template.split_once(':').unwrap_or((request.template.as_str(), ""));
@@ -42,12 +50,7 @@ impl Guest for Probe {
                 pdf.extend_from_slice(format!("|{}|{}|{}", request.locale, request.time_zone, request.now).as_bytes());
                 Ok(ok(pdf, 1))
             }
-            "spin" => {
-                let mut n = 0u64;
-                loop {
-                    n = black_box(n.wrapping_add(1));
-                }
-            }
+            "spin" => spin(),
             "grow" => {
                 let mut held = vec![0u8; usize::try_from(number << 20).unwrap_or(usize::MAX)];
                 for byte in held.iter_mut().step_by(4096) {
@@ -68,6 +71,74 @@ impl Guest for Probe {
                 warnings: vec![Warning { code: WarningCode::MissingGlyphs, count: 2 }],
             }),
             _ => panic!("no such behavior"),
+        }
+    }
+
+    fn render_form(request: FormRequest) -> Result<FormOutput, RenderError> {
+        match request.items.as_str() {
+            // The sizes of the bytes, and the texts: what crossed the boundary.
+            "echo" => Ok(FormOutput {
+                pdf: Some(
+                    format!(
+                        "{}|{:?}|{}|{}|{}|{}",
+                        request.source.len(),
+                        request.signature.map(|png| png.len()),
+                        request.fonts.len(),
+                        request.locale,
+                        request.now,
+                        request.title
+                    )
+                    .into_bytes(),
+                ),
+                page_count: 2,
+                pages: vec![Page { number: 1, width: 3, height: 4, png: vec![5] }],
+                overflow: vec!["name".to_owned(), "city".to_owned()],
+                warnings: vec![Warning { code: WarningCode::MissingGlyphs, count: 1 }],
+            }),
+            "big" => Ok(FormOutput {
+                pdf: None,
+                page_count: 1,
+                pages: Vec::new(),
+                overflow: vec!["x".repeat(2_000_000)],
+                warnings: Vec::new(),
+            }),
+            "spin" => spin(),
+            "active" => Err(RenderError { kind: ErrorKind::Active, pointer: None }),
+            _ => panic!("no such behavior"),
+        }
+    }
+
+    fn inspect(pdf: Vec<u8>) -> Result<Inspection, RenderError> {
+        match pdf.as_slice() {
+            b"echo" => Ok(Inspection {
+                pages: vec![PageSize { width: 612.0, height: 792.5 }],
+                fields: vec![PdfField {
+                    name: "form[0].status".to_owned(),
+                    label: Some("Status".to_owned()),
+                    kind: PdfFieldKind::Radio,
+                    max_length: Some(9),
+                    required: true,
+                    read_only: false,
+                    multiline: true,
+                    options: vec!["a".to_owned()],
+                    widgets: vec![Widget {
+                        page: Some(1),
+                        x: 1.0,
+                        y: 2.0,
+                        width: 3.0,
+                        height: 4.5,
+                        on_value: Some("1".to_owned()),
+                        border: WidgetBorder::Comb,
+                    }],
+                }],
+            }),
+            b"big" => Ok(Inspection { pages: vec![PageSize { width: 1.0, height: 1.0 }; 100_000], fields: Vec::new() }),
+            b"spin" => spin(),
+            b"recurse" => {
+                black_box(recurse(0));
+                Err(RenderError { kind: ErrorKind::Trap, pointer: None })
+            }
+            _ => Err(RenderError { kind: ErrorKind::Source, pointer: None }),
         }
     }
 }

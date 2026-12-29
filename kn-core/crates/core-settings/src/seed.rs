@@ -1293,6 +1293,25 @@ mod tests {
         ("documents.audit.view-window-seconds", r#"3600"#, "P", "platform", false),
         ("documents.retention.max-age-days", r#"0"#, "P T N", "admin", false),
         ("documents.retention.dry-run", r#"true"#, "P N", "admin", false),
+        // Kn-dev spec p6/17 §3: the form documents' settings.
+        (
+            "documents.forms.max-source-bytes",
+            r#"1048576"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("documents.forms.max-pages", r#"50"#, "P T N", "admin", false),
+        ("documents.forms.max-fields", r#"300"#, "P T N", "admin", false),
+        ("documents.forms.review-ttl-seconds", r#"900"#, "P T N", "admin", false),
+        (
+            "documents.forms.max-signature-bytes",
+            r#"262144"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("documents.forms.draft-max-age-days", r#"0"#, "P T N", "admin", false),
         (
             "modules.wasm.max-component-bytes",
             r#"4194304"#,
@@ -1834,6 +1853,26 @@ mod tests {
                 false,
             ),
             ("documents.audit.view-window-seconds", 60, 86_400, 3600, "P", false),
+            // Kn-dev spec p6/17 §3.
+            (
+                "documents.forms.max-source-bytes",
+                65_536,
+                2_097_152,
+                1_048_576,
+                "P T N",
+                true,
+            ),
+            ("documents.forms.max-pages", 1, 100, 50, "P T N", true),
+            ("documents.forms.max-fields", 1, 1000, 300, "P T N", true),
+            ("documents.forms.review-ttl-seconds", 60, 3600, 900, "P T N", true),
+            (
+                "documents.forms.max-signature-bytes",
+                16_384,
+                1_048_576,
+                262_144,
+                "P T N",
+                true,
+            ),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
             assert_eq!(d.default, json!(default), "{key} default");
@@ -1870,6 +1909,12 @@ mod tests {
         assert!(violations(age, json!(36_500)).is_empty());
         assert!(!violations(age, json!(36_501)).is_empty());
         assert!(!violations(age, json!(-1)).is_empty());
+        // Kn-dev spec p6/17 R34: nor the age of an unsigned form.
+        let draft = find(&defs, "documents.forms.draft-max-age-days").unwrap();
+        assert!(draft.guard);
+        assert_eq!(draft.default, json!(0));
+        assert!(violations(draft, json!(3650)).is_empty());
+        assert!(!violations(draft, json!(3651)).is_empty());
         let dry = find(&defs, "documents.retention.dry-run").unwrap();
         assert!(dry.guard);
         assert_eq!(dry.default, json!(true));

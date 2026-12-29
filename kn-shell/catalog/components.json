@@ -6657,6 +6657,10 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "On the choice of kind: chooses the other kind.",
+            "keys": "Up, Down"
+          },
+          {
             "action": "In a text field: creates the template.",
             "keys": "Enter"
           }
@@ -6668,8 +6672,8 @@
       "bundle": "setup",
       "category": "setup",
       "codeExport": null,
-      "description": "Asks for a name, a collection and a key made from the name, creates an inactive document template whose body is one paragraph holding the name, and opens its editor. Shows each refusal at its field.",
-      "displayName": "New document template",
+      "description": "Asks what to make, a document or a form over an uploaded PDF, then a name, a collection and a key made from the name, and for a form its PDF and who signs it. Creates the inactive template and opens its editor. Shows each refusal at its field. Without `formEditRoute` it makes documents only.",
+      "displayName": "New template",
       "events": [],
       "icon": "file",
       "key": "kn.document-template-new",
@@ -6680,10 +6684,34 @@
         "additionalProperties": false,
         "properties": {
           "editRoute": {
-            "description": "The editor's route (`{id}`), opened after the create.",
+            "description": "The document editor's route (`{id}`), opened after a document is created.",
             "title": "Edit route",
             "type": "string",
             "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "formEditRoute": {
+            "description": "The form editor's route (`{id}`), opened after a form is created. Without it the choice of kind is not shown.",
+            "title": "Form edit route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "formListRoute": {
+            "description": "Opened by Cancel while a form is chosen; the template list route without it.",
+            "title": "Form list route",
+            "type": "string",
+            "x-kn-order": 3,
             "x-kn-ref": {
               "by": "key",
               "onDelete": "restrict",
@@ -6717,12 +6745,20 @@
       "testIds": {
         "parts": [
           {
+            "description": "Chooses what to make: `document` or `form`.",
+            "id": "document-new-kind-{kind}"
+          },
+          {
             "description": "The template's name.",
             "id": "document-new-name"
           },
           {
-            "description": "The collection whose records it prints.",
+            "description": "The collection whose records it is filled from.",
             "id": "document-new-collection"
+          },
+          {
+            "description": "A form's PDF.",
+            "id": "form-new-pdf"
           },
           {
             "description": "The key, made from the name until it is typed.",
@@ -6735,7 +6771,7 @@
         ],
         "root": "document-new"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -8981,6 +9017,325 @@
           }
         ],
         "root": "flow-run"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the header, the field list, the page tools, the selected box and its form.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a field that is not on the form: adds it. On a field: selects its box.",
+            "keys": "Enter"
+          },
+          {
+            "action": "On a box: moves it by one point.",
+            "keys": "ArrowLeft, ArrowRight, ArrowUp, ArrowDown"
+          },
+          {
+            "action": "On a box: resizes it by one point.",
+            "keys": "Shift+Arrow"
+          }
+        ],
+        "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): a box is placed with the arrow keys or as numbers. The page is one tab stop: the selected box, else its first. The selected box's position is in a polite live region; problems are announced at their fields.",
+        "pattern": "region"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one form template in place: the official PDF's page with a box per field, moved and resized by pointer or keyboard; the field list with the PDF's fields that are not on the form yet first; each field's label, type, prefill and limits; the signature and the date; the rules, the records a signature creates, the settings and the versions; a preview against a sample record. A new edition of the PDF moves the boxes and marks the changed ones to check; a copy starts the next edition under its own key. Saves the changed members with If-Match and shows each refusal at its field.",
+      "displayName": "Form template editor",
+      "events": [],
+      "icon": "file",
+      "key": "kn.form-template-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editRoute": {
+            "description": "The editor's route (`{id}`), opened after a copy; without it there is no Copy.",
+            "title": "Edit route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "listRoute": {
+            "description": "Opened by Back.",
+            "title": "Template list route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "template": {
+            "description": "The template's id.",
+            "title": "Template",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed members with If-Match; disabled without changes.",
+            "id": "form-editor-save"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "form-editor-dirty"
+          },
+          {
+            "description": "Opens the copy dialog; disabled while the draft has changes.",
+            "id": "form-editor-copy"
+          },
+          {
+            "description": "The copy dialog.",
+            "id": "form-copy"
+          },
+          {
+            "description": "The copy's label.",
+            "id": "form-copy-name"
+          },
+          {
+            "description": "The copy's key, made from the label until it is typed.",
+            "id": "form-copy-key"
+          },
+          {
+            "description": "The copy's first available day.",
+            "id": "form-copy-from"
+          },
+          {
+            "description": "The copy's last available day.",
+            "id": "form-copy-until"
+          },
+          {
+            "description": "Creates the copy and opens its editor.",
+            "id": "form-copy-create"
+          },
+          {
+            "description": "Says a newer version was saved, with reload and overwrite.",
+            "id": "form-editor-conflict"
+          },
+          {
+            "description": "Loads the saved version, dropping the draft.",
+            "id": "form-editor-reload"
+          },
+          {
+            "description": "Saves the draft over the newer version.",
+            "id": "form-editor-overwrite"
+          },
+          {
+            "description": "The number of the save's or the preview's problems.",
+            "id": "form-editor-problem-count"
+          },
+          {
+            "description": "How many boxes a new edition left to check.",
+            "id": "form-editor-to-check"
+          },
+          {
+            "description": "The field list.",
+            "id": "form-editor-fields"
+          },
+          {
+            "description": "The fields whose PDF field the new edition no longer has.",
+            "id": "form-editor-gone"
+          },
+          {
+            "description": "The PDF's fields that are not on the form yet.",
+            "id": "form-editor-unmapped"
+          },
+          {
+            "description": "Adds one of them.",
+            "id": "form-editor-unmapped-field"
+          },
+          {
+            "description": "Adds all of them, but the checkboxes offered as one choice.",
+            "id": "form-editor-map-all"
+          },
+          {
+            "description": "Checkboxes that look like one choice, to confirm or keep separate.",
+            "id": "form-editor-choice-offer"
+          },
+          {
+            "description": "A field of the form, the signature or the date; selects its box.",
+            "id": "form-editor-field"
+          },
+          {
+            "description": "Adds a text field on the shown page and focuses its box.",
+            "id": "form-editor-add"
+          },
+          {
+            "description": "Places the date of signing.",
+            "id": "form-editor-add-date"
+          },
+          {
+            "description": "The page, with data-page.",
+            "id": "form-editor-page"
+          },
+          {
+            "description": "The page's image from core.",
+            "id": "form-editor-page-image"
+          },
+          {
+            "description": "The shown page of all pages.",
+            "id": "form-editor-page-number"
+          },
+          {
+            "description": "A box, with data-pointer, data-check and data-problem.",
+            "id": "form-editor-box"
+          },
+          {
+            "description": "The selected box's corner.",
+            "id": "form-editor-resize"
+          },
+          {
+            "description": "The box of a PDF field that is not on the form yet; adds it.",
+            "id": "form-editor-unmapped-box"
+          },
+          {
+            "description": "The selected box's page, position and size.",
+            "id": "form-editor-position"
+          },
+          {
+            "description": "The selected box's form, with data-field.",
+            "id": "form-editor-inspector"
+          },
+          {
+            "description": "Clears the selected field's check marks.",
+            "id": "form-editor-checked"
+          },
+          {
+            "description": "Removes the selected field.",
+            "id": "form-editor-remove"
+          },
+          {
+            "description": "The field's label.",
+            "id": "form-editor-label"
+          },
+          {
+            "description": "The field's name; a rename follows into the rules and the records.",
+            "id": "form-editor-name"
+          },
+          {
+            "description": "The field's type.",
+            "id": "form-editor-type"
+          },
+          {
+            "description": "The record field that fills it in, or the signer.",
+            "id": "form-editor-prefill"
+          },
+          {
+            "description": "Warns that a sensitive field needs a read permission.",
+            "id": "form-editor-unguarded"
+          },
+          {
+            "description": "A choice's options.",
+            "id": "form-editor-options"
+          },
+          {
+            "description": "A box as numbers.",
+            "id": "form-editor-place"
+          },
+          {
+            "description": "A box's distance from the left.",
+            "id": "form-editor-x"
+          },
+          {
+            "description": "The statement shown before the signature.",
+            "id": "form-editor-statement"
+          },
+          {
+            "description": "Uploads another PDF for this form.",
+            "id": "form-editor-new-edition"
+          },
+          {
+            "description": "The preview.",
+            "id": "form-editor-preview"
+          },
+          {
+            "description": "Searches the sample record.",
+            "id": "form-editor-sample-search"
+          },
+          {
+            "description": "The sample record.",
+            "id": "form-editor-sample"
+          },
+          {
+            "description": "Asks for the preview.",
+            "id": "form-editor-preview-run"
+          },
+          {
+            "description": "One previewed page image.",
+            "id": "form-editor-preview-page"
+          },
+          {
+            "description": "The fields whose sample text does not fit.",
+            "id": "form-editor-overflow"
+          },
+          {
+            "description": "The Rules tab.",
+            "id": "form-editor-rules"
+          },
+          {
+            "description": "Adds a rule.",
+            "id": "form-editor-add-rule"
+          },
+          {
+            "description": "The Records tab.",
+            "id": "form-editor-writes"
+          },
+          {
+            "description": "One record a signature creates.",
+            "id": "form-editor-write"
+          },
+          {
+            "description": "Adds a record.",
+            "id": "form-editor-add-write"
+          },
+          {
+            "description": "Sets another field of the record.",
+            "id": "form-editor-add-target"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "form-editor-settings"
+          },
+          {
+            "description": "The signer's path.",
+            "id": "form-editor-signer"
+          },
+          {
+            "description": "The fields whose writers choose who signs.",
+            "id": "form-editor-signer-fields"
+          }
+        ],
+        "root": "form-editor"
       },
       "version": "1.0.0"
     },

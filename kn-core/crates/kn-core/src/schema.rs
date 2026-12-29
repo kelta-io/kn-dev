@@ -13,7 +13,7 @@ pub fn migrations() -> Migrations {
 
 /// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32, p10/17).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 24] = [
+const NODE_SYSTEM_TABLES: [&str; 25] = [
     // Kn-dev spec p10/17: a declaration's applied contract, change log and hash key sit at the root.
     "analytics_key",
     "analytics_schema_applied",
@@ -36,6 +36,7 @@ const NODE_SYSTEM_TABLES: [&str; 24] = [
     "flow_run",
     "flow_run_step",
     "flow_signal",
+    "form_document",
     "llm_call",
     "record_entry",
     "record_transition",
@@ -719,6 +720,11 @@ mod tests {
             "flow_signal",
             "fx_rate",
             "flow_tool",
+            "form_document",
+            "form_evidence",
+            "form_review",
+            "form_template",
+            "form_template_revision",
             "global_picklist",
             "idempotency_key",
             "identity_creation_receipt",
@@ -1072,6 +1078,11 @@ mod tests {
             "flow_signal",
             "fx_rate",
             "flow_tool",
+            "form_document",
+            "form_evidence",
+            "form_review",
+            "form_template",
+            "form_template_revision",
             "global_picklist",
             "idempotency_key",
             "identity_creation_receipt",

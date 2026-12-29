@@ -290,6 +290,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "erasure-rules",
                     "field-types",
                     "fields",
+                    "form-templates",
                     "global-picklists",
                     "lifecycles",
                     "list-views",

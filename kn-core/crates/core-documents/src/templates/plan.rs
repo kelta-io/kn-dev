@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
-use super::{End, Model, Start, Use, Walked, resolve};
+use super::{End, Model, PathUse, Start, Use, Walked, resolve};
 
 /// One path of the template, from the root record.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,8 +57,14 @@ fn node_of(pointer: &str) -> String {
 /// caller runs the save check first and answers `DOCUMENT_TEMPLATE_STALE` (Generate step 3).
 pub fn read_plan(model: &Model, item: &Map<String, Value>) -> Option<ReadPlan> {
     let root_name = item.get("collection").and_then(Value::as_str)?;
+    let display = item.get("fileName").is_none_or(Value::is_null);
+    plan_of(model, root_name, &Walked::of(item).paths, display)
+}
+
+/// [`read_plan`] of `walked`, the paths something reads from a record of `root_name`; with
+/// `display`, the root's display field too (C15's default name).
+pub(crate) fn plan_of(model: &Model, root_name: &str, walked: &[PathUse], display: bool) -> Option<ReadPlan> {
     let root = model.get(root_name)?;
-    let walked = Walked::of(item);
     let mut plan = ReadPlan {
         root: root_name.to_owned(),
         ..ReadPlan::default()
@@ -72,8 +78,8 @@ pub fn read_plan(model: &Model, item: &Map<String, Value>) -> Option<ReadPlan> {
     };
     // Each table's source: its segments and its row collection.
     let mut rows: BTreeMap<String, (Vec<String>, &core_model::Collection)> = BTreeMap::new();
-    let mut ordered: Vec<_> = walked.paths.iter().filter(|p| p.used == Use::Source).collect();
-    ordered.extend(walked.paths.iter().filter(|p| p.used != Use::Source));
+    let mut ordered: Vec<_> = walked.iter().filter(|p| p.used == Use::Source).collect();
+    ordered.extend(walked.iter().filter(|p| p.used != Use::Source));
     for used in ordered {
         let (start, prefix) = match &used.start {
             Start::Root => (root, Vec::new()),
@@ -127,7 +133,7 @@ pub fn read_plan(model: &Model, item: &Map<String, Value>) -> Option<ReadPlan> {
         }
     }
     // C15: the default name shows the root's display field.
-    if item.get("fileName").is_none_or(Value::is_null)
+    if display
         && let Some(display) = root.spec.display_field.as_deref()
         && root.own_field(display).is_some()
     {

@@ -381,6 +381,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:documents/preview", ROUTE),
     ("kn-core:data_snapshots/retention", BACKGROUND),
     ("kn-core:documents/retention", BACKGROUND),
+    ("kn-core:form-documents/signer", ROUTE),
     ("kn-core:org_lifecycle/export", BACKGROUND),
     ("kn-core:erasure_jobs", BACKGROUND),
     ("kn-core:erasure_reapply", OPERATOR),
@@ -782,4 +783,21 @@ fn no_ad_hoc_id_parsing() {
             "{path} no longer parses an id: drop it from ID_PARSES"
         );
     }
+}
+
+/// Kn-dev spec p6/17 R27: only the sandboxed renderer (its own workspace) links a PDF reader; a
+/// tenant's PDF is never parsed in this process.
+#[test]
+fn no_crate_links_a_pdf_reader() {
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.lock");
+    let lock = std::fs::read_to_string(lock).unwrap();
+    let readers: Vec<&str> = lock
+        .lines()
+        .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
+        .filter(|name| name.contains("pdf") || name.starts_with("hayro"))
+        .collect();
+    assert!(
+        readers.is_empty(),
+        "a PDF is read only in documents-render: {readers:?}"
+    );
 }

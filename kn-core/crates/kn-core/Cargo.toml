@@ -90,6 +90,8 @@ serde.workspace = true
 serde_json.workspace = true
 flate2 = "1"
 sha2.workspace = true
+aws-lc-rs.workspace = true
+zeroize.workspace = true
 sea-query.workspace = true
 sea-query-sqlx.workspace = true
 sqlx.workspace = true
@@ -108,7 +110,6 @@ zip.workspace = true
 [dev-dependencies]
 core-vault = { workspace = true, features = ["testing"] }
 bcrypt.workspace = true
-zeroize.workspace = true
 wit-component = { version = "0.261.0", default-features = false }
 core-config-git = { workspace = true, features = ["testing"] }
 bytes.workspace = true
