@@ -172,7 +172,10 @@ pub(crate) async fn sign(
             if replayed {
                 response
             } else {
-                super::located(response, &format!("/{slug}/api/documents/{stored}"))
+                super::located(
+                    response,
+                    &format!("/{slug}/api/documents/{}", crate::documents::wire(stored)),
+                )
             }
         }
         Err(error) => ctx.error(error),
@@ -637,6 +640,8 @@ async fn answered(request: &Request<'_>, who: &Who, evidence: &EvidenceRow, repl
         .ok_or_else(not_found)?;
     let stored = row.document.ok_or_else(not_found)?;
     let document = crate::documents::store::by_id(&mut tx, stored).await.map_err(db)?;
+    let state = &request.state.documents;
+    let record = crate::documents::record_wire(&state.records, &mut tx, &row.collection, row.record).await?;
     drop(tx);
     let shown = read::show(request, who, &row, false).await?;
     let id = super::wire(FORM_SIGNATURES, evidence.id);
@@ -651,13 +656,18 @@ async fn answered(request: &Request<'_>, who: &Who, evidence: &EvidenceRow, repl
             },
             "relationships": {
                 "formDocument": {"data": {"type": FORM_DOCUMENTS, "id": super::wire(FORM_DOCUMENTS, row.id)}},
-                "document": {"data": {"type": "documents", "id": stored.to_string()}},
+                "document": {"data": {"type": "documents", "id": crate::documents::wire(stored)}},
             },
         },
         "included": [shown.resource],
     });
     if let (Some(document), Some(included)) = (document, answer["included"].as_array_mut()) {
-        included.push(crate::documents::read::resource(&request.slug, &document));
+        included.push(crate::documents::read::resource(
+            state.prefixes(),
+            &request.slug,
+            &document,
+            &record,
+        ));
     }
     if replayed {
         answer["meta"] = json!({"replayed": true});

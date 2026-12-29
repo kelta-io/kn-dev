@@ -292,3 +292,25 @@ Still UUIDs, each its own contract: `module-tasks`, their heartbeats and `module
 `Uuid` in the module SDK), a dead letter's `eventId` and a replay's `deliveryId` (the module reads
 the same ids in the delivery), and the ids of the unstored `tenant-module-health-checks` and
 `tenant-module-dead-letter-replays` (no route takes them). Internal contracts keep UUIDs (R40).
+
+### Wire ids in the documents API (2026-12-29)
+
+The documents routes (spec p6/12) were left out of the surfaces above, though `documents.yaml` already asked for wire ids.
+Two register prefixes are new: `documents` `gdo` and `document-previews` `dpv` (R11). Not `doc`: the
+setup editor suggests a collection's first three letters (R7), so a tenant's own collection is likely to hold it.
+
+- **Output** (R14, R15). A document's `id`, links and `Location`, a page's `<document id>:<n>`, `record`,
+  `generatedBy`, `flowRun`, the `snapshot` linkage, the list's `next` link, a form document's `document`
+  linkage (spec p6/17), the output of `document.generate` (R37), a kept document in an erasure's
+  `surfaces` and an offboarding's blockers, and the documents of an org export with their file names.
+- **Input** (R21-R23, R26). A path id or `page[after]` that is no `gdo_` id is `404 NOT_FOUND`. A body's
+  `record` is `400 INVALID_ID` at its pointer, for documents, previews and forms; the `expectedPrefix`
+  is there once the collection is known, so a text of no wire form is refused without it.
+  `filter[record]` is `400 INVALID_QUERY`. A form document's own ids no longer take a UUID either. A
+  flow step's bad `record` is `Document.NotFound` (`Form.NotFound` for `form.start`).
+- **Unchanged.** The audit rows of `document.*` and `form-document.*` keep the stored ids (R31).
+- **Known limit.** A flow an event starts gets the audit payload as `$.input` (spec p3/09), whose ids are
+  the stored UUIDs (R35 is not built for it). `document.generate` and `form.start` refuse them, as the
+  record tools already do (R37). A record trigger gives a wire id.
+- **Tests.** `authz_it::documents::documents_speak_wire_ids` reads the raw bytes;
+  `acceptance/automation/tests/documents.spec.ts` compares `record` with the record's own id.

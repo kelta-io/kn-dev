@@ -14,7 +14,6 @@ use core_settings::api::RequestHead;
 use kn_db::TenantTx;
 use kn_service::RequestId;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::access::{self, Reader};
 use super::store::{self, Row};
@@ -36,8 +35,10 @@ pub(crate) fn day(micros: i64, zone: &str) -> Option<String> {
     Some(at.to_zoned(zone).date().to_string())
 }
 
-/// `row` as a `documents` resource.
-pub(crate) fn resource(slug: &str, row: &Row) -> Value {
+/// `row` as a `documents` resource, every id a wire id (kn-dev spec p10/09 R14, R15): `prefixes`
+/// is the registry's table, `record` the record's ([`super::record_wire`]).
+pub(crate) fn resource(prefixes: &core_model::Prefixes, slug: &str, row: &Row, record: &str) -> Value {
+    let id = super::wire(row.id);
     let created = jiff::Timestamp::from_microsecond(row.created_micros)
         .map(|t| t.to_string())
         .unwrap_or_default();
@@ -46,7 +47,7 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
         "template": row.template,
         "templateVersion": row.template_version,
         "collection": row.collection,
-        "record": row.record.to_string(),
+        "record": record,
         "locale": row.locale,
         "timeZone": row.time_zone,
         "pageCount": row.page_count,
@@ -55,7 +56,7 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
         "keepUntil": keep_until(row),
         "viewerPages": row.viewer_pages,
         "warnings": row.warnings,
-        "generatedBy": super::generated_by(row.generated_by, row.actor_via),
+        "generatedBy": super::generated_by(prefixes, row.generated_by, row.actor_via),
         "generatedVia": row.generated_via,
         "createdAt": created,
     });
@@ -63,14 +64,17 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
         attributes["sha256"] = json!(sha256);
     }
     if let Some(run) = row.flow_run {
-        attributes["flowRun"] = json!(run.to_string());
+        attributes["flowRun"] = json!(prefixes.wire("flow-runs", &run.to_string()));
     }
     let mut relationships = serde_json::Map::new();
     if let Some((snapshot, digest)) = &row.snapshot {
         attributes["snapshotDigest"] = json!(digest);
         relationships.insert(
             "snapshot".to_owned(),
-            json!({"data": {"type": "data-snapshots", "id": snapshot.to_string()}}),
+            json!({"data": {
+                "type": crate::data_snapshots::DATA_SNAPSHOTS,
+                "id": prefixes.wire(crate::data_snapshots::DATA_SNAPSHOTS, &snapshot.to_string()),
+            }}),
         );
     }
     if let Some(form) = row.form {
@@ -82,16 +86,16 @@ pub(crate) fn resource(slug: &str, row: &Row) -> Value {
     }
     json!({
         "type": DOCUMENTS,
-        "id": row.id.to_string(),
+        "id": id,
         "attributes": attributes,
         "relationships": relationships,
-        "links": {"self": format!("/{slug}/api/documents/{}", row.id)},
+        "links": {"self": format!("/{slug}/api/documents/{id}")},
     })
 }
 
 /// A single-document JSON:API document.
-pub(crate) fn document(slug: &str, row: &Row) -> Value {
-    let data = resource(slug, row);
+pub(crate) fn document(prefixes: &core_model::Prefixes, slug: &str, row: &Row, record: &str) -> Value {
+    let data = resource(prefixes, slug, row, record);
     json!({"links": {"self": data["links"]["self"].clone()}, "data": data})
 }
 
@@ -161,11 +165,8 @@ pub(crate) async fn open<'db>(state: &'db Documents, head: &RequestHead, write: 
 
 /// The document `id` as the reader reads it: `404` for one that does not exist or fails C24.
 async fn readable(state: &Documents, opened: &mut Opened<'_>, id: &str) -> Result<(Row, access::Decision), ApiError> {
-    let id = state
-        .records
-        .stored_id(super::DOCUMENTS, id)
-        .or_else(|| Uuid::try_parse(id).ok())
-        .ok_or_else(not_found)?;
+    // Kn-dev spec p10/09 R21, R26: anything but a document's wire id is an unknown document.
+    let id = state.records.stored_id(DOCUMENTS, id).ok_or_else(not_found)?;
     let row = store::by_id(&mut opened.tx, id)
         .await
         .map_err(|e| ApiError::internal(&e))?
@@ -197,7 +198,8 @@ pub(crate) async fn get(
         if !decision.reads() {
             return Err(not_found());
         }
-        Ok(document(&slug, &row))
+        let record = super::record_wire(&state.records, &mut opened.tx, &row.collection, row.record).await?;
+        Ok(document(state.prefixes(), &slug, &row, &record))
     }
     .await;
     super::no_store(match answer {
@@ -211,7 +213,7 @@ struct ListQuery {
     collection: String,
     record: String,
     size: usize,
-    after: Option<Uuid>,
+    after: Option<String>,
 }
 
 fn list_query(raw: Option<&str>) -> Result<ListQuery, ApiError> {
@@ -230,7 +232,7 @@ fn list_query(raw: Option<&str>) -> Result<ListQuery, ApiError> {
                     .filter(|s| (1..=MAX_PAGE).contains(s))
                     .ok_or_else(|| ApiError::required_parameter("page[size]", "page[size] is 1 to 100"))?;
             }
-            "page[after]" => after = Some(value.parse::<Uuid>().map_err(|_| not_found())?),
+            "page[after]" => after = Some(value.into_owned()),
             _ => {}
         }
     }
@@ -270,8 +272,10 @@ pub(crate) async fn list(
         let Some((collection, scope)) = scopes.get(&mut opened.tx, &query.collection).await?.cloned() else {
             return Err(not_found());
         };
-        let record = super::generate::record_uuid(&collection.prefixes, &query.collection, &query.record)
-            .ok_or_else(not_found)?;
+        let record = collection
+            .prefixes
+            .stored(&query.collection, &query.record)
+            .map_err(|problem| super::generate::invalid_record_filter(&problem))?;
         if !reader
             .engine
             .readable(&mut opened.tx, &collection, &scope, record)
@@ -281,14 +285,17 @@ pub(crate) async fn list(
             return Err(not_found());
         }
         let internal = |e: sqlx::Error| ApiError::internal(&e);
-        let mut cursor = match query.after {
-            Some(id) => Some(
-                store::by_id(&mut opened.tx, id)
-                    .await
-                    .map_err(internal)?
-                    .map(|row| (row.created_micros, row.id))
-                    .ok_or_else(not_found)?,
-            ),
+        let mut cursor = match &query.after {
+            Some(after) => {
+                let id = state.records.stored_id(DOCUMENTS, after).ok_or_else(not_found)?;
+                Some(
+                    store::by_id(&mut opened.tx, id)
+                        .await
+                        .map_err(internal)?
+                        .map(|row| (row.created_micros, row.id))
+                        .ok_or_else(not_found)?,
+                )
+            }
             None => None,
         };
         let mut page: Vec<Row> = Vec::new();
@@ -324,15 +331,19 @@ pub(crate) async fn list(
         let base = format!(
             "/{slug}/api/documents?filter%5Bcollection%5D={}&filter%5Brecord%5D={}&page%5Bsize%5D={}",
             url::form_urlencoded::byte_serialize(query.collection.as_bytes()).collect::<String>(),
-            record,
+            query.record,
             query.size
         );
         let mut links =
             json!({"self": raw.as_deref().map_or_else(|| base.clone(), |q| format!("/{slug}/api/documents?{q}"))});
         if more && let Some(last) = page.last() {
-            links["next"] = json!(format!("{base}&page%5Bafter%5D={}", last.id));
+            links["next"] = json!(format!("{base}&page%5Bafter%5D={}", super::wire(last.id)));
         }
-        let data: Vec<Value> = page.iter().map(|row| resource(&slug, row)).collect();
+        // The filter's record is the page's, and a record has one wire id (p10/09 R3).
+        let data: Vec<Value> = page
+            .iter()
+            .map(|row| resource(state.prefixes(), &slug, row, &query.record))
+            .collect();
         Ok(json!({"links": links, "data": data}))
     }
     .await;
@@ -543,12 +554,13 @@ pub(crate) async fn page(
             "data:image/png;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&png)
         );
-        let self_link = format!("/{slug}/api/documents/{}/pages/{number}", row.id);
+        let id = super::wire(row.id);
+        let self_link = format!("/{slug}/api/documents/{id}/pages/{number}");
         Ok(json!({
             "links": {"self": self_link},
             "data": {
                 "type": DOCUMENT_PAGES,
-                "id": format!("{}:{number}", row.id),
+                "id": format!("{id}:{number}"),
                 "attributes": {"number": number, "width": width, "height": height, "image": image},
                 "links": {"self": self_link},
             },
@@ -719,7 +731,7 @@ mod tests {
 
     #[test]
     fn the_list_needs_both_filters() {
-        let record = Uuid::now_v7();
+        let record = uuid::Uuid::now_v7();
         assert!(list_query(Some(&format!("filter[record]={record}"))).is_err());
         assert!(list_query(Some("filter[collection]=invoices")).is_err());
         let ok = list_query(Some(&format!(

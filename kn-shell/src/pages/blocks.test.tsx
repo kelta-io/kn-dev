@@ -346,4 +346,75 @@ describe('RecordFormPage', () => {
     await user.type(quantity, '5');
     await waitFor(() => expect(screen.getByTestId('field-total')).toHaveValue('15'));
   });
+
+  it.each([
+    ['create', '/x/new', '/x/new', {}, ''],
+    ['edit', '/x/:id/edit', '/x/e1/edit', { id: { $route: 'id' } }, 'EUR'],
+  ])(
+    'a form with a derived field lists every currency on %s (kn-dev spec p10/03 R35)',
+    async (_mode, path, at, id, start) => {
+      const formRow = {
+        ...row('x.form', path, {}),
+        target: {
+          kind: 'component' as const,
+          ref: 'kn.record-form',
+          params: { collection: 'events', routes: ROUTES, ...id },
+        },
+      };
+      const allowed = { canCreate: true, canRead: true, canEdit: true, canDelete: true };
+      const type = (key: string, renderer: string, storageType: string) => ({
+        type: 'field-types',
+        id: key,
+        attributes: { key, renderer, storageType, companions: [] },
+        links: { self: `/${SLUG}/api/field-types/${key}` },
+      });
+      const currency = (code: string, exponent: number) => ({
+        type: 'currencies',
+        id: code,
+        attributes: { code, exponent, name: code, symbol: code, active: true },
+        links: { self: `/${SLUG}/api/currencies/${code}` },
+      });
+      renderShell(at, {
+        rows: [formRow],
+        objectPermissions: { events: allowed },
+        api: {
+          ...API,
+          'GET /api/currencies': () => list([currency('EUR', 2), currency('JPY', 0)], '/api/currencies'),
+          'GET /api/field-types': () =>
+            list([type('DOUBLE', 'number', 'float'), type('MONEY', 'money', 'money')], '/api/field-types'),
+          'GET /api/collection-definitions/events': () =>
+            jsonApi(200, {
+              data: {
+                type: 'collection-definitions',
+                id: 'events',
+                attributes: {
+                  ...SCHEMA,
+                  formulaTimeZone: 'UTC',
+                  fields: [
+                    ...SCHEMA.fields,
+                    { name: 'price', type: 'MONEY', money: { currency: { mode: 'variable' } } },
+                    { name: 'quantity', type: 'DOUBLE' },
+                    { name: 'total', type: 'DOUBLE', readOnly: true, derive: { expression: 'quantity * 3' } },
+                  ],
+                },
+                links: { self: `/${SLUG}/api/collection-definitions/events` },
+              },
+            }),
+          'GET /api/events/e1': () =>
+            jsonApi(200, {
+              data: {
+                type: 'events',
+                id: 'e1',
+                attributes: { kind: 'one', price: { amount: '5.00', currency: 'EUR' }, quantity: 2, total: 6 },
+              },
+            }),
+        },
+      });
+      const picker = await screen.findByTestId('field-price-currency');
+      expect(picker).toHaveValue(start);
+      await waitFor(() => expect(picker.querySelector('option[value="JPY"]')).not.toBeNull());
+      await userEvent.setup().selectOptions(picker, 'JPY');
+      expect(screen.getByTestId('field-price-currency')).toHaveValue('JPY');
+    },
+  );
 });

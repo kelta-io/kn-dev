@@ -397,13 +397,6 @@ interface Part {
   readonly inputClassName?: string;
 }
 
-/** The core's `money` member of a control (spec p10/03 R33): the picker's rows and the amount's digits. */
-interface ModelMoneyMember {
-  readonly fixed?: boolean;
-  readonly code?: string;
-  readonly currencies?: readonly { readonly code: string; readonly exponent?: number }[];
-}
-
 /** A money control from the core's model: the amount and the currency picker, bound to one object. */
 function ModelMoney({
   aria,
@@ -416,12 +409,12 @@ function ModelMoney({
   readonly value: ControlValue;
   readonly onChange: (value: ControlValue) => void;
 }): ReactNode {
-  const money = (control as { readonly money?: ModelMoneyMember }).money ?? {};
+  const money = control.money;
   const parts: ControlParts = isControlParts(value) ? value : { [AMOUNT]: '', [CURRENCY]: '' };
-  const choices: CurrencyRow[] = (money.currencies ?? []).flatMap((row) =>
-    row.exponent === undefined ? [] : [{ code: row.code, exponent: row.exponent }],
+  const choices: CurrencyRow[] = (money?.currencies ?? []).flatMap((row) =>
+    row.exponent == null ? [] : [{ code: row.code, exponent: row.exponent }],
   );
-  const fixed = money.fixed === true ? (money.code ?? money.currencies?.[0]?.code ?? null) : null;
+  const fixed = money?.fixed === true ? (money.code ?? money.currencies[0]?.code ?? null) : null;
   return (
     <MoneyInputs
       aria={aria}

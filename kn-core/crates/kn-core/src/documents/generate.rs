@@ -54,37 +54,51 @@ fn key_ok(key: &str) -> bool {
     (1..=200).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
 }
 
+/// `400 INVALID_ID` at `pointer` (kn-dev spec p10/09 R22, R29).
+fn invalid_id(pointer: &str, reason: &str, expected: Option<kn_wire_id::Prefix>) -> ApiError {
+    let mut m = meta(&[("reason", json!(reason))]);
+    if let Some(expected) = expected {
+        m.insert("expectedPrefix".to_owned(), json!(expected.to_string()));
+    }
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_ID", "Invalid id")
+        .with_source(kn_jsonapi::Source::Pointer(pointer.to_owned()))
+        .with_meta(m)
+}
+
+/// `400 INVALID_QUERY` at `filter[record]` (kn-dev spec p10/09 R23, R26).
+pub(crate) fn invalid_record_filter(problem: &core_model::IdProblem) -> ApiError {
+    core_query::QueryError::new("filter[record]", "filter[record] is a record id")
+        .bad_id(problem.reason(), problem.expected().map(|p| p.to_string()))
+        .into()
+}
+
+/// Step 1: `record` has the form of a wire id (kn-dev spec p10/09 R26 refuses a bare UUID);
+/// [`resolve_record`] checks its prefix once the collection is known.
 pub(crate) fn record_text(text: &str) -> Result<String, ApiError> {
-    if Uuid::try_parse(text).is_ok() || kn_wire_id::decode(text).is_ok() {
-        Ok(text.to_owned())
-    } else {
-        Err(invalid("record", "format", "record is a record id"))
+    match kn_wire_id::decode(text) {
+        Ok(_) => Ok(text.to_owned()),
+        Err(error) => Err(invalid_id("/data/attributes/record", error.reason(), None)),
     }
 }
 
-pub(crate) fn record_uuid(prefixes: &core_model::Prefixes, collection: &str, text: &str) -> Option<Uuid> {
-    Uuid::try_parse(text)
-        .ok()
-        .or_else(|| prefixes.stored(collection, text).ok())
-}
-
+/// The stored id of the wire id `text`, a record of `collection`.
 pub(crate) async fn resolve_record(
     state: &Documents,
     tx: &mut kn_db::TenantTx<'_>,
     collection: &str,
     text: &str,
 ) -> Result<Uuid, ApiError> {
-    if let Ok(id) = Uuid::try_parse(text) {
-        return Ok(id);
-    }
     let resolved = state
         .records
         .engine()
         .resolve(tx, collection, core_query::Fresh::Registry)
         .await
         .map_err(ApiError::from)?;
-    record_uuid(&resolved.collection.prefixes, collection, text)
-        .ok_or_else(|| invalid("record", "format", "record is a record id"))
+    resolved
+        .collection
+        .prefixes
+        .stored(collection, text)
+        .map_err(|problem| invalid_id("/data/attributes/record", problem.reason(), problem.expected()))
 }
 
 /// Step 1: the body's members, a missing or ill-typed one `400` at its pointer.
@@ -131,10 +145,7 @@ pub(crate) fn body(bytes: &[u8], stored_snapshot: impl FnOnce(&str) -> Option<Uu
     let snapshot = match document.pointer("/data/relationships/snapshot/data") {
         None | Some(Value::Null) => None,
         Some(data) => {
-            let id = data
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| stored_snapshot(id).or_else(|| Uuid::try_parse(id).ok()));
+            let id = data.get("id").and_then(Value::as_str).and_then(stored_snapshot);
             match (data.get("type").and_then(Value::as_str), id) {
                 (Some("data-snapshots"), Some(id)) => Some(id),
                 _ => {
@@ -608,8 +619,8 @@ pub(crate) async fn generate(
     let answer = match prepared {
         Err(_) => Err(timeout()),
         Ok(Err(error)) => Err(error),
-        Ok(Ok((Prepared::Replay(row), _))) => Ok((StatusCode::OK, *row, true)),
-        Ok(Ok((Prepared::Rendered(rendered), actor))) => {
+        Ok(Ok((Prepared::Replay(row), _, record))) => Ok((StatusCode::OK, *row, true, record)),
+        Ok(Ok((Prepared::Rendered(rendered), actor, record))) => {
             if Instant::now() >= deadline {
                 Err(timeout())
             } else {
@@ -626,9 +637,9 @@ pub(crate) async fn generate(
                 .await
                 .map(|(row, replayed)| {
                     if replayed {
-                        (StatusCode::OK, row, true)
+                        (StatusCode::OK, row, true, record)
                     } else {
-                        (StatusCode::CREATED, row, false)
+                        (StatusCode::CREATED, row, false, record)
                     }
                 })
             }
@@ -636,14 +647,14 @@ pub(crate) async fn generate(
     };
     match answer {
         Err(error) => super::no_store(ctx.error(error)),
-        Ok((status, row, replayed)) => {
-            let mut document = super::read::document(&slug, &row);
+        Ok((status, row, replayed, record)) => {
+            let mut document = super::read::document(state.prefixes(), &slug, &row, &record);
             if replayed {
                 document["meta"] = json!({"replayed": true});
             }
             let mut response = ctx.document(status, &document);
             if status == StatusCode::CREATED
-                && let Ok(location) = HeaderValue::from_str(&format!("/{slug}/api/documents/{}", row.id))
+                && let Ok(location) = HeaderValue::from_str(&format!("/{slug}/api/documents/{}", super::wire(row.id)))
             {
                 response.headers_mut().insert(header::LOCATION, location);
             }
@@ -661,7 +672,8 @@ pub(crate) fn timeout() -> ApiError {
     )
 }
 
-/// Steps 1–8.
+/// Steps 1–8: what they made, the generator, and the record's wire id as the body named it (a
+/// record has one, kn-dev spec p10/09 R3).
 #[allow(clippy::too_many_arguments)]
 async fn prepare(
     state: &Documents,
@@ -672,7 +684,7 @@ async fn prepare(
     limits: &DocumentSettings,
     view: &View,
     deadline: Instant,
-) -> Result<(Prepared, core_metadata::Actor), ApiError> {
+) -> Result<(Prepared, core_metadata::Actor, String), ApiError> {
     let records = &state.records;
     let gate = records.gate();
     // A caller with no subject is refused before the body is parsed, like every record route.
@@ -749,7 +761,7 @@ async fn prepare(
         }
         let decision = access::decide(&reader, &mut tx, std::slice::from_ref(&row)).await?;
         return if decision.first().is_some_and(|d| d.reads()) {
-            Ok((Prepared::Replay(Box::new(row)), actor))
+            Ok((Prepared::Replay(Box::new(row)), actor, body.record))
         } else {
             Err(not_found())
         };
@@ -805,7 +817,7 @@ async fn prepare(
         built,
     )
     .await?;
-    Ok((Prepared::Rendered(Box::new(rendered)), actor))
+    Ok((Prepared::Rendered(Box::new(rendered)), actor, body.record))
 }
 
 /// The tenant's slug: the request path's first segment.
@@ -1351,7 +1363,8 @@ mod tests {
 
     #[test]
     fn the_body_is_checked_at_its_pointers() {
-        let id = Uuid::now_v7();
+        let bare = Uuid::now_v7();
+        let id = kn_wire_id::encode(kn_wire_id::Prefix::parse("inv").unwrap(), bare);
         let ok = body(&bytes(
             json!({"template": "invoice", "collection": "invoices", "record": id.to_string(), "idempotencyKey": "a:1"}),
         ))
@@ -1365,8 +1378,16 @@ mod tests {
         );
         assert_eq!(
             code(json!({"template": "t", "collection": "c", "record": "x"})),
-            Some(json!("format"))
+            Some(json!("INVALID_ID"))
         );
+        // Kn-dev spec p10/09 R26: a bare UUID is no record id.
+        let refused = body(&bytes(
+            json!({"template": "t", "collection": "c", "record": bare.to_string()}),
+        ))
+        .unwrap_err();
+        assert_eq!(refused.errors()[0]["code"], "INVALID_ID");
+        assert_eq!(refused.errors()[0]["meta"]["reason"], "bareUuid");
+        assert_eq!(refused.errors()[0]["source"]["pointer"], "/data/attributes/record");
         assert_eq!(
             code(json!({"template": "t", "collection": "c", "record": id.to_string(), "idempotencyKey": "a b"})),
             Some(json!("pattern"))

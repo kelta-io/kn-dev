@@ -104,10 +104,11 @@ paths:
         - name: filter[record]
           in: query
           required: false
+          description: The record's id, with the prefix of `filter[collection]`; anything else is `400 INVALID_QUERY` (kn-dev spec p10/09 R26).
           schema:
             type: string
-            minLength: 1
-            maxLength: 64
+            pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+            x-kn-id-prefix: from-type
         - name: filter[status]
           in: query
           required: false
@@ -721,8 +722,9 @@ components:
                   maxLength: 63
                 record:
                   type: string
-                  minLength: 1
-                  maxLength: 64
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
+                  description: The record's id, with the prefix of `collection`; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26).
     answers:
       type: object
       additionalProperties: false
@@ -915,9 +917,9 @@ components:
                   $ref: ../../schemas/documents/form-template.v1.schema.json
                 record:
                   type: string
-                  minLength: 1
-                  maxLength: 64
-                  description: A record of the template's collection.
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
+                  description: A record of the template's collection; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26).
                 pages:
                   type: array
                   minItems: 1
@@ -1023,6 +1025,8 @@ components:
               type: string
             record:
               type: string
+              pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: from-type
               description: The record's id, as its own routes serve it.
             values:
               type: object

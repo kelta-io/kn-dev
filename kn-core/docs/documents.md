@@ -93,6 +93,10 @@ Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Route
 | DELETE | `/{slug}/api/documents/{id}` | `DELETE_DOCUMENTS` and update of the record; usage lowered, `document.deleted` |
 | PATCH | `/{slug}/api/documents/{id}` | `403 DOCUMENT_IMMUTABLE`, after the access check |
 
+- **Ids** (kn-dev spec p10/09). Every id is a wire id, in and out: a document `gdo_…` (`documents::wire`), a preview `dpv_…`,
+  the record's as its own routes serve it (`documents::record_wire`), users, the flow run and the snapshot. A bare UUID is refused:
+  an unknown document in a path, `400 INVALID_ID` for a body's `record`, `400 INVALID_QUERY` for `filter[record]`,
+  `Document.NotFound` in a flow step. The audit rows keep the stored ids.
 - **Who.** Only a user (`INTERNAL` or `PORTAL`, or a delegated caller acting for one):
   `documents::access::user_of`. A service principal is `403`.
 - **Generate** runs spec Generate steps 1–8 under one deadline (`documents::deadline_of`: the
@@ -154,7 +158,7 @@ Module `crates/kn-core/src/documents.rs` and `documents/` (security path). Route
 
 `record_tools/documents.rs` (security path), a `flow-tools` core row (category `documents`,
 `timeoutSeconds` and `maxTimeoutSeconds` 30, default `retry` on `Document.Busy`: 10 tries, 5 s,
-backoff 1.5). Input `{template, record, collection?}`, output `{id, name, pageCount, byteSize,
+backoff 1.5). Input `{template, record, collection?}` (`record` a wire id), output `{id, name, pageCount, byteSize,
 template, templateVersion}`.
 
 - **Identity.** `record_tools::run_identity_for_documents`, the record tools' run identity (spec

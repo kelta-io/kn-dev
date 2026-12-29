@@ -1,6 +1,7 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
 > **Amended by [p6/17](17-form-documents.md) (2026-12-28):** C6 and C24 (a form's encrypted prefill), C18 (two more guest exports), C22 (`kind`, `keepUntil`), C28 (kept documents).
+> **Amended by [p10/09](../p10/09-wire-ids.md) (2026-12-29):** every id of the documents API and of `document.generate` is a wire id, a document's `gdo_…`; a bare UUID is refused (p10/09, "Wire ids in the documents API"). The suite's `CURRENCY` field is `MONEY` (p10/03); it has 40 cases, which passed twice on a local test stack on 2026-12-29.
 > **Status:** 🟢 Built, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built, and the 39 cases of `acceptance/automation/tests/documents.spec.ts` pass on a local test stack (§10, E); not gated until a tenant needs it at its move. Amended 2026-12-28 by spec p6/17 R36: the New page is the block `kn.document-template-new` (§10, D3). Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
 > extractor's; a different session builds it. **Security slice:** generation reads records as its
@@ -173,12 +174,12 @@ only, never the records API (C22).
 |---|---|---|
 | `name` | string | The template's `fileName`, cleaned as spec p6/04 cleans names (NFC, no path, no control or bidi characters), 1–200 characters, `.pdf` appended. |
 | `template`, `templateVersion` | string, integer | The template's key and its config history version at generation. |
-| `collection`, `record` | string | The root record. Immutable. |
+| `collection`, `record` | string | The root record, its id as its own routes serve it (spec p10/09 R14). Immutable. |
 | `locale`, `timeZone` | string | What the render used (C14). |
 | `pageCount`, `byteSize`, `sha256` | integer, integer, string | Of the PDF. |
 | `viewerPages` | integer | How many page images were kept (C27). |
 | `warnings` | array | `[{code, count}]`, for example `missingGlyphs` (C20). Never a value. |
-| `generatedBy` | object | `{type: user, id}` (only users generate, C10); `actorVia` when a delegated caller acted for the user (spec p5/01). |
+| `generatedBy` | object | `{type: user, id}` (only users generate, C10); `actorVia`, that caller's service user, when a delegated caller acted for the user (spec p5/01). |
 | `generatedVia` | enum | `api` or `flow` (with `flowRun`, the run's id). |
 | `createdAt` | timestamp | — |
 

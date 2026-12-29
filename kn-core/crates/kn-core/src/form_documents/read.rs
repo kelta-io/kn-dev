@@ -63,19 +63,8 @@ impl Shown {
     }
 }
 
-/// The id every route serves for `row`'s record (kn-dev spec p10/09 R2). A collection that is gone
-/// has no prefix, so its record keeps the stored id.
-async fn record_id(state: &Forms, tx: &mut kn_db::TenantTx<'_>, row: &FormRow) -> Result<String, ApiError> {
-    let engine = state.documents.records.engine();
-    let stored = row.record.to_string();
-    match engine.resolve(tx, &row.collection, core_query::Fresh::Registry).await {
-        Ok(resolved) => Ok(resolved.collection.prefixes.wire(&row.collection, &stored)),
-        Err(core_query::EngineError::CollectionNotFound(_)) => Ok(stored),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// `row` as a `form-documents` resource, without `values`; `record` is its [`record_id`].
+/// `row` as a `form-documents` resource, without `values`; `record` is its wire id
+/// ([`crate::documents::record_wire`]).
 fn resource(state: &Forms, slug: &str, row: &FormRow, record: &str) -> Value {
     let id = super::wire(FORM_DOCUMENTS, row.id);
     json!({
@@ -95,7 +84,7 @@ fn resource(state: &Forms, slug: &str, row: &FormRow, record: &str) -> Value {
         "relationships": {
             "signer": {"data": {"type": "users", "id": state.documents.records.wire_id("users", row.signer)}},
             "form": {"data": {"type": FORM_DEFINITIONS, "id": id}},
-            "document": {"data": row.document.map(|d| json!({"type": "documents", "id": d.to_string()}))},
+            "document": {"data": row.document.map(|d| json!({"type": "documents", "id": crate::documents::wire(d)}))},
         },
         "links": {"self": format!("/{slug}/api/form-documents/{id}")},
     })
@@ -197,7 +186,7 @@ pub(crate) async fn show(
 ) -> Result<Shown, ApiError> {
     let state = request.state;
     let mut tx = request.tx(false).await?;
-    let record = record_id(state, &mut tx, row).await?;
+    let record = crate::documents::record_wire(&state.documents.records, &mut tx, &row.collection, row.record).await?;
     let mut shown = Shown {
         resource: resource(state, &request.slug, row, &record),
         definition: None,
@@ -411,10 +400,22 @@ pub(crate) async fn list(
         let query = list_query(raw.as_deref())?;
         let record = match (&query.collection, &query.record) {
             (Some(collection), Some(record)) => {
-                let record = crate::documents::generate::record_text(record).map_err(|_| not_found())?;
-                let id = crate::documents::generate::resolve_record(&state.documents, &mut tx, collection, &record)
+                let resolved = match state
+                    .documents
+                    .records
+                    .engine()
+                    .resolve(&mut tx, collection, core_query::Fresh::Registry)
                     .await
-                    .map_err(|_| not_found())?;
+                {
+                    Ok(resolved) => resolved,
+                    Err(core_query::EngineError::CollectionNotFound(_)) => return Err(not_found()),
+                    Err(error) => return Err(error.into()),
+                };
+                let id = resolved
+                    .collection
+                    .prefixes
+                    .stored(collection, record)
+                    .map_err(|problem| crate::documents::generate::invalid_record_filter(&problem))?;
                 Some((collection.as_str(), id))
             }
             _ => None,
@@ -467,7 +468,8 @@ pub(crate) async fn list(
         }
         let mut data = Vec::with_capacity(page.len());
         for row in &page {
-            let record = record_id(&state, &mut tx, row).await?;
+            let record =
+                crate::documents::record_wire(&state.documents.records, &mut tx, &row.collection, row.record).await?;
             data.push(resource(&state, &slug, row, &record));
         }
         Ok(json!({"links": links, "data": data}))

@@ -72,9 +72,12 @@
             },
             "reference": {
               "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/reference"
+            },
+            "money": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-form.v1.schema.json#/$defs/control/properties/money"
             }
           },
-          "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them."
+          "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) a reference's `reference` (its search: the renderer sends `search {field, text}`) and a money's `money` (its currencies and digits, kn-dev spec p10/03 R33), as a form's control has them."
         },
         "peek": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json#/$defs/peek",

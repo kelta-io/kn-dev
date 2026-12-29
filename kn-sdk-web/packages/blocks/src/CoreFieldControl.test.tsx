@@ -37,8 +37,8 @@ describe('CoreFieldControl', () => {
             renderer: 'money',
             value: { [AMOUNT]: '10', [CURRENCY]: 'EUR' },
             affix: { start: '€' },
-            money: { fixed: true, code: 'EUR', currencies: [{ code: 'EUR', exponent: 2 }] },
-          } as unknown as Partial<RenderModelRecordFormControl>)}
+            money: { fixed: true, editable: false, code: 'EUR', currencies: [{ code: 'EUR', exponent: 2 }] },
+          })}
           dispatch={dispatch}
         />
         <CoreFieldControl control={control({ field: 'plain', label: 'Plain', renderer: 'text' })} dispatch={dispatch} />

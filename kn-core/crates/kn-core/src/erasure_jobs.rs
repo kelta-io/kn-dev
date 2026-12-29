@@ -635,7 +635,7 @@ impl Erasure {
             surfaces["generatedDocuments"]["kept"] = kept
                 .into_iter()
                 .map(|(document, until, zone)| {
-                    json!({"id": document, "keepUntil": crate::documents::read::day(until, &zone)})
+                    json!({"id": crate::documents::wire(document), "keepUntil": crate::documents::read::day(until, &zone)})
                 })
                 .collect();
         }

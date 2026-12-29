@@ -197,6 +197,11 @@ impl Documents {
             previews: Arc::default(),
         }
     }
+
+    /// The wire id prefixes of the system collections and the register (kn-dev spec p10/09 R9, R11).
+    pub(crate) fn prefixes(&self) -> &core_model::Prefixes {
+        self.records.engine().pipeline().registry().prefixes()
+    }
 }
 
 /// `GET /documents`: the two filters and cursor pages (newest first is a stable key).
@@ -254,11 +259,37 @@ pub(crate) fn no_store(mut response: Response) -> Response {
     response
 }
 
+/// The wire id of a document (kn-dev spec p10/09 R11, R14).
+pub(crate) fn wire(id: uuid::Uuid) -> String {
+    core_model::prefixes::register_wire(DOCUMENTS, id)
+}
+
+/// The wire id every route serves for `record` of `collection` (kn-dev spec p10/09 R14). A
+/// collection that is gone has no prefix, so its record keeps the stored id.
+pub(crate) async fn record_wire(
+    records: &RecordsState<RecordGate>,
+    tx: &mut kn_db::TenantTx<'_>,
+    collection: &str,
+    record: uuid::Uuid,
+) -> Result<String, ApiError> {
+    let stored = record.to_string();
+    match records
+        .engine()
+        .resolve(tx, collection, core_query::Fresh::Registry)
+        .await
+    {
+        Ok(resolved) => Ok(resolved.collection.prefixes.wire(collection, &stored)),
+        Err(core_query::EngineError::CollectionNotFound(_)) => Ok(stored),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// A `generatedBy` member (→ The document).
-pub(crate) fn generated_by(user: uuid::Uuid, via: Option<uuid::Uuid>) -> Value {
-    let mut by = json!({"type": "user", "id": user.to_string()});
+pub(crate) fn generated_by(prefixes: &core_model::Prefixes, user: uuid::Uuid, via: Option<uuid::Uuid>) -> Value {
+    let wire = |id: uuid::Uuid| prefixes.wire("users", &id.to_string());
+    let mut by = json!({"type": "user", "id": wire(user)});
     if let Some(via) = via {
-        by["actorVia"] = json!(via.to_string());
+        by["actorVia"] = json!(wire(via));
     }
     by
 }

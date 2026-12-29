@@ -1320,7 +1320,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+            "description": "The root record's id, a wire id; a record trigger passes `record.$: \"$.record.id\"`."
           },
           "collection": {
             "type": "string",
@@ -1417,7 +1417,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+            "description": "The root record's id, a wire id; a record trigger passes `record.$: \"$.record.id\"`."
           },
           "collection": {
             "type": "string",
@@ -1442,7 +1442,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "The document's id, a UUID."
+            "description": "The document's id, a wire id."
           },
           "name": {
             "type": "string",

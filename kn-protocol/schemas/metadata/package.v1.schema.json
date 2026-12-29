@@ -84717,7 +84717,7 @@
                 "type": "string"
               },
               "record": {
-                "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`.",
+                "description": "The root record's id, a wire id; a record trigger passes `record.$: \"$.record.id\"`.",
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
@@ -84820,7 +84820,7 @@
                 "type": "string"
               },
               "record": {
-                "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`.",
+                "description": "The root record's id, a wire id; a record trigger passes `record.$: \"$.record.id\"`.",
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
@@ -84855,7 +84855,7 @@
                 "type": "integer"
               },
               "id": {
-                "description": "The document's id, a UUID.",
+                "description": "The document's id, a wire id.",
                 "type": "string"
               },
               "name": {
