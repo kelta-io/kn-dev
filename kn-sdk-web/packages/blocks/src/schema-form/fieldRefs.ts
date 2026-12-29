@@ -2,6 +2,7 @@
  * Which values of a generated form name fields, and whose (kn-dev spec p8/40 R2, R4): a prop's
  * `x-kn-field`, or a config type's `x-kn-ref` to `fields` with `within`. Pure, for JsonSchemaForm.
  */
+import type { FieldAria } from '@kn/ui';
 import { type FieldRef, fieldRefOf, resolveScope, type Scope, type ScopeLevel } from '../field-binder/scope.ts';
 import type { FormSchema } from '../JsonSchemaForm.tsx';
 
@@ -161,4 +162,14 @@ export function branchStart(branch: FormSchema): unknown {
       member.const === undefined ? [] : [[name, member.const]],
     ),
   );
+}
+
+/** A group of controls labelled by its `Field`'s label. */
+export function groupAria(aria: FieldAria): Readonly<Record<string, string | true>> {
+  return {
+    id: aria.id,
+    'aria-labelledby': `${aria.id}-label`,
+    ...(aria['aria-describedby'] === undefined ? {} : { 'aria-describedby': aria['aria-describedby'] }),
+    ...(aria['aria-invalid'] === undefined ? {} : { 'aria-invalid': true }),
+  };
 }

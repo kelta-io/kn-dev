@@ -291,6 +291,9 @@ describe('JsonSchemaForm', () => {
     await user.click(screen.getByRole('button', { name: /^Done from the record, Choose a field/ }));
     await user.click(await screen.findByTestId('field-binder-row-done'));
     expect(onValue).toHaveBeenLastCalledWith({ set: { title: { $record: 'details' }, done: { $record: 'done' } } });
+    // The picker keeps its place, so focus stays on it when the value becomes a field of the record.
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Done from the record, Done/ })).toHaveFocus());
+    expect(screen.getAllByText('From the record')).toHaveLength(2);
   });
 
   it('x-kn-collection-from lists the fields of the collection its sibling names', async () => {

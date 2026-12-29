@@ -681,6 +681,7 @@
   "blocks.schemaForm.chooseTemplate": "Choose a template…",
   "blocks.schemaForm.descending": "Descending",
   "blocks.schemaForm.fieldsUnavailable": "The fields of {collection} could not be read: enter the value as JSON.",
+  "blocks.schemaForm.fromRecord": "From the record",
   "blocks.schemaForm.invalidJson": "Enter valid JSON",
   "blocks.schemaForm.moveDown": "Move {label} down",
   "blocks.schemaForm.moveUp": "Move {label} up",
