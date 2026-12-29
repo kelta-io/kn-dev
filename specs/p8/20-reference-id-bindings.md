@@ -1,8 +1,8 @@
 # P8.20 — Reference ids in source bindings
 
-> **Status:** ⚪ Draft (spec by the extractor, 2026-12-09). Not a security slice: it changes the
-> two view checkers (kn-core `core-views`, `@kn/blocks`' `view-runtime/check.ts`), neither of
-> which is a listed security path, and no runtime reader. Q1 needs Craig's call.
+> **Status:** ✅ Built (2026-12-29; spec by the extractor, 2026-12-09). It changes the two view
+> checkers (kn-core `core-views`, `@kn/blocks`' `view-runtime/check.ts`) and no runtime reader. Q1
+> needed no call: the runtime already does what it recommends (§5). Differences from the draft: §10.
 > **Repos (directories of the kn-dev monorepo):** `kn-core/` (`core-views`), `kn-sdk-web/`
 > (`@kn/blocks` `view-runtime/check.ts`), `kn-protocol/` (`schemas/ui/view-corpus.v1.json`, a
 > render fixture), `kn-mcp/` (`docs/agents/views.md`), `acceptance/` · **Extractor session:** the
@@ -64,11 +64,11 @@ label in a `$source` binding (§4).
 | # | Rule | Source |
 |---|---|---|
 | R1 | **The admitted shape.** In a `$source` path of a `record` or `query` source, `relationships` is admitted at the resource-member position only: segment 1 after `data` for `record`, segment 2 after `data, <index>` for `query` (p8/11 R1's positions). The segments after it must be a prefix of `<field>, "data", "id"` or `<field>, "data", "type"`. A path that stops early (`["data", "relationships", "account"]`) is valid, as p8/11 R1 allows for every path. | p8/11 R1; records.yaml `to-one-relationship` |
-| R2 | **The field.** When the catalog knows the source's collection, `<field>` must be a field whose catalog entry has `references` (core-views `CollectionField.references`), else `VIEW_SOURCE_UNRESOLVED` at `…/path/<index of field>` (a reference, so p8/11 K1 applies: a draft saves, publishing refuses). A to-many relationship has no `data` to bind. | catalog.rs:95 |
+| R2 | **The field.** When the catalog knows the source's collection, `<field>` must be a field whose catalog entry has `references` (core-views `CollectionField.references`), else `VIEW_SOURCE_UNRESOLVED` at `…/path/<index of field>` (a reference, so p8/11 K1 applies: a draft saves, publishing refuses). When the source's `select` names fields, `<field>` is one of them, else `VIEW_SOURCE_PATH_INVALID` there: the read would not answer the reference and the binding would never find an id. A to-many relationship has no `data` to bind. | catalog.rs:95 |
 | R3 | **Everything else stays refused.** `relationships` at any other position, in a path of an `aggregate`, `metric` or `module-route` source, or followed by anything R1 does not list (`meta`, `links`, a second field) is `VIEW_SOURCE_PATH_INVALID` at that segment, detail `A reference id is ["data", "relationships", <field>, "data", "id"]` (`query`: `["data", 0, "relationships", …]`). `links` stays refused everywhere (`VIEW_BINDING_UNKNOWN`, as today). `__proto__`, `prototype` and `constructor` stay refused in every segment, the field's included. | p2/29 §3 |
 | R4 | **One rule in both checkers.** `forbidden()` keeps its three prototype names and `links` for every name and path; `relationships` leaves it and is decided by R1–R3 in `binding::result_shape` (core-views) and the `$source` branch of `check.ts`. `is_name` (state, source, action and input names) still refuses `relationships` and `links`, so p2/29's names rule is unchanged. kn-mcp's `show_view` and `plan_config` get the change through core-views, with no kn-mcp code. | p8/11 R1, p8/17 |
 | R5 | **Typing.** A bound reference id is text (`binding::input_type` already types a path ending in `id` as `TEXT`, nullable), so a `$formula` input over it compiles. | binding.rs `input_type` |
-| R6 | **At runtime** the binding resolves to the id string, or `null` when the reference is unset (`data: null`). In `fieldControls.<field>.value`, `null` is a starting value of empty (the field's default does not apply, as for any explicit `null`, p2/29 §3: "Defaults apply only to absent props, never override explicit null"). In `fieldControls.<field>.filter.<f>`, see Q1. | p2/29 §3, p8/16 R26 |
+| R6 | **At runtime** the binding resolves to the id string, or finds nothing when the reference is unset (`data: null` has no `id`), as any path into missing data does. In `fieldControls.<field>.value` the field then starts at its default (p8/18 R7), or empty. In `fieldControls.<field>.filter.<f>` that entry is left out of the search, so the picker offers every record the other entries admit (Q1). | p2/46 R24, p8/18 R7 |
 
 ## 3. Deliberate changes
 
@@ -89,30 +89,30 @@ label in a `$source` binding (§4).
 ## 5. Open questions
 
 - **Q1. A filter bound to an unset reference.** When the quote has no price book, `filter.price_book`
-  resolves to `null`, which `kn.record-form`'s filter schema (a string per field) does not take, so
-  today the node would draw an error. Options: (a) drop that filter entry, so the picker offers every
+  finds nothing. Options: (a) drop that filter entry, so the picker offers every
   entry; (b) match records whose field is empty; (c) keep the node-local error. **Recommended: (a)**
   — the picker stays usable, a narrowing that has nothing to narrow by is no narrowing, and the
-  server's validation rules still decide what a save accepts. The schema's `filter` values become
-  `string | null` and kn-ui-core's `search` (`record_form.rs`) and `@kn/blocks`' `RecordForm` skip a
-  `null` entry.
+  server's validation rules still decide what a save accepts. **Settled 2026-12-29: (a) is what the
+  runtime does already.** `project::resolve_value` leaves a member whose binding finds nothing out of
+  its map, so the schema, kn-ui-core and `RecordForm` do not change. The draft's claim that the node
+  would draw an error was wrong; R6's fixture holds the behavior.
 
 ## 6. Test map
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `core_views::tests::a_source_binding_reads_a_reference_id` (record and query, early stops, `type`); corpus cases `source-path-reference-id`, `source-path-reference-id-query` | kn-core unit; `view-corpus.v1.json` (core-views, `check.ts` and kn-ui-core admission run it) |
-| R2 | `… a_reference_id_needs_a_reference_field`; corpus case `source-path-reference-not-a-reference` | kn-core unit; corpus |
-| R3 | `… relationships_stays_refused_elsewhere` (wrong position, `meta`, an aggregate source, a module-route source, `links`, `__proto__` as the field); the existing `tests.rs:2195` case changes to a `meta.label` path that stays refused; corpus case `source-path-relationships-misplaced` | kn-core unit; corpus |
-| R4 | `check.test.ts › a reference id path is admitted, links stays refused`; `core_views::tests::names_still_refuse_reserved_words` | `@kn/blocks` unit; kn-core unit |
+| R1 | Corpus cases `source-path-reference-id` (early stops and `type` too), `source-path-reference-id-query` | `view-corpus.v1.json` (core-views, `check.ts` and kn-ui-core admission run it) |
+| R2 | `core_views::tests::a_reference_id_needs_a_selected_reference_field`; corpus cases `source-path-reference-not-a-reference`, `source-path-reference-not-selected` | kn-core unit; corpus |
+| R3 | Corpus cases `source-path-relationships-misplaced` (wrong position, `meta`, an aggregate source, a module-route source) and `source-path-links-stays-refused`; `core_views::tests::label_path_needs_include` (a `meta.label` path stays refused); `__proto__` as the field in R2's test | corpus; kn-core unit |
+| R4 | The corpus cases above, which both checkers run (`corpus.test.ts`); `core_views::tests::names_still_refuse_reserved_words` | corpus; kn-core unit |
 | R5 | `… a_formula_input_over_a_reference_id_is_text` | kn-core unit |
-| R6 | `kn-protocol/ui/conformance/render/models/kn.record-form.bound-reference.json` (a create starting from a parent's reference; an unset reference; a bound filter narrowing the search request, and Q1's null entry left out); `acceptance/ui/tests/end-user/derived-values.spec.ts › a new line offers only its quote's price book entries` | conformance (WASM and native); black-box |
+| R6 | `kn-protocol/ui/conformance/render/models/kn.record-form.bound-reference.json` (a create starting from a parent's reference; an unset reference; a bound filter narrowing the search request, and Q1's unset entry left out) | conformance (kn-ui-core) |
 
 ## 7. Contracts touched
 
 - `kn-protocol/schemas/ui/view-corpus.v1.json`: the cases above.
-- `kn-sdk-web/packages/blocks/catalog.json` (`kn.record-form`, built from its descriptor): with Q1
-  (a), `fieldControls.<field>.filter`'s values take `null`; a minor version bump.
+- `kn-protocol/schemas/ui/view.v1.schema.json`: a `$source` path segment may be `relationships`;
+  the generated `packages/protocol/src/index.ts` follows.
 - `kn-protocol/ui/conformance/render/models/kn.record-form.bound-reference.json` (new).
 
 ## 8. Docs to update
@@ -122,9 +122,18 @@ label in a `$source` binding (§4).
   amended to point here.
 - `kn-mcp/docs/agents/views.md` §2 (`$source` paths): the reference-id path, with the "new
   record from its parent" example.
-- `kn-core/CLAUDE.md` (core-views) and `kn-ui-core/CLAUDE.md` if the filter's null handling lands.
+- `kn-core/CLAUDE.md` (core-views).
 - `inventory/features.yaml` `core.ui-meta.page-render`: a `built: slice p8/20` line.
 
 ## 9. PRs
 
-One PR: both checkers, the corpus, the Q1 change and its fixture, the docs.
+One PR: both checkers, the corpus, the schema, the fixture and the docs, with the metric plan check
+of p8/17 R10 (p8/09 R5).
+
+## 10. Built, and what differs from the draft
+
+- **Q1 needed no code** (§5), so `kn.record-form` keeps its schema and version.
+- **R2 also checks `select`.** A source that names its fields and leaves the reference out would save
+  and never prefill, with nothing to say why.
+- **No new black-box case.** The checks are pure functions over the corpus, which both checkers run,
+  and the fixture replays the form's reads and search.

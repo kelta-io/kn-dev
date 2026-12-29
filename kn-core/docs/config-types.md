@@ -410,8 +410,9 @@ the item's history; a started form keeps the version it began with.
 
 `metrics` is a config type of the core package (`readPermission` `VIEW_SETUP`, `writePermission`
 `CUSTOMIZE_APPLICATION`); its JSON members are `metric-definition.v1`'s. `core_authz::metrics` checks
-an item against the tenant's metadata as it is now (R2–R5) as a stage hook, and
-`config_plan::compute_plan` runs the same check (with the view and field checks, Plan and apply) on every changed `metrics` item:
+an item against the tenant's metadata as the write finds it (R2–R5) as a stage hook, and
+`config_plan::compute_plan` runs the same check on every changed `metrics` item against the plan's
+end state (Plan and apply), so one plan may create a collection and a metric over it:
 `422 METRIC_INVALID` with `meta.problems` (items form: `/data/attributes/items/<i>/content/<member>`;
 files form: `/data/attributes/files`, the item named in the detail). The references (`collection`,
 `timeField` and every field name in `measure`, `filter` and `dimensions`) are `x-kn-ref`s, so deleting

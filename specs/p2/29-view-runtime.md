@@ -137,8 +137,10 @@ Literal values are JSON. Binding tags are exactly one of `{ "$route":"param" }`,
 `{"$formula":"<existing formula grammar>","inputs":{<local name>:<nonformula binding>}}`
 (`inputs` may be absent for constant expressions). Paths are bounded own-property segments,
 never prototype/constructor access. No property named `links`/`relationships` is accepted
-inside an attribute subtree (JSON:API11); binding a relationship uses SDK-normalized data, not
-embedding reserved member names inside definition. Unknown binding tags fail validation.
+inside an attribute subtree (JSON:API11): a rule about the definition's own member names, since the
+definition is itself an attribute. A path segment is a value, so it breaks no such rule; a path
+still names `relationships` at one place only, to read a record's to-one reference id
+([p8/20](../p8/20-reference-id-bindings.md) R1), and never `links`. Unknown binding tags fail validation.
 
 Only descriptor props marked `x-kn-bindable` accept bindings; literal-only props stay literal.
 Binding's resolved value must validate against the original prop schema at runtime. Defaults

@@ -161,7 +161,8 @@ loaded an `aggregate` source's).
   filter parameters of its `_aggregate` request changed.
 - **R5.** `kn://docs/view-app`'s first example (a chart by month) had no range, so it did not
   pass: it gains literal bounds. The doc names the three refusals.
-- **R1's paths.** `links` and `relationships` stay refused as path segments (p2/29's rule), so
+- **R1's paths.** `links` and `relationships` stay refused as path segments (p2/29's rule; amended
+  by [p8/20](20-reference-id-bindings.md): a path may read a record's reference id), so
   R1's `links` member is never reached. An `aggregate` or `metric` source's attributes are its
   answer's and are never checked against the collection.
 - **Test names.** `core_views::tests::corpus` is the existing

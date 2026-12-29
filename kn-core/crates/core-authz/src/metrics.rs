@@ -1,5 +1,6 @@
 //! The write check of `metrics` (kn-dev spec p8/09 R2–R5): a metric holds only what its
-//! collection can answer through `_aggregate`, checked against the tenant's metadata as it is now.
+//! collection can answer through `_aggregate`, checked against the tenant's metadata as the write
+//! finds it.
 //!
 //! kn-protocol's `metric-definition.v1` states the shapes and annotates every reference with
 //! `x-kn-ref` (R6), so the reference guards keep the edges. These rules check what a schema
@@ -12,19 +13,21 @@
 //! `422 METRIC_INVALID` at its pointer into the item.
 //!
 //! The same rules run in a config plan ([`plan_problems`], called by `config_plan`'s
-//! computation), so `plan_config` shows them before any apply. A missing `format` is filled at
+//! computation) against the plan's end state, so `plan_config` shows them before any apply. A missing `format` is filled at
 //! stage 6 ([`FormatDefault`]): `percent` for a ratio, else `number`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
-use core_catalogs::StorageType;
+use core_catalogs::{FieldTypeCatalog, StorageType};
 use core_metadata::hooks::{HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
+use core_metadata::plan_checks::EndState;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use core_model::{Collection, SystemCollectionRegistry};
 use core_query::Operator;
 use core_query::grammar::query_field;
+use core_storage::definition::UserCollection;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_settings::Settings;
@@ -416,7 +419,7 @@ async fn user_collection(
         .map_err(|errors| WriteError::Internal(errors.join("; ")))
 }
 
-/// Every problem of `row` in the write's (or the plan's) transaction.
+/// Every problem of `row` in the write's transaction.
 async fn check(
     registry: &SystemCollectionRegistry,
     tx: &mut Tx<'_, '_>,
@@ -431,7 +434,9 @@ async fn check(
 }
 
 /// R5 in a config plan (spec p2/31): the problems of each `metrics` item the plan writes, as
-/// `(item, problems)`. `items` are the desired item forms that differ from the tenant's.
+/// `(item, problems)`, against the plan's end state `end` (kn-dev spec p8/17 R10): a metric may
+/// name a collection or a field the same plan adds, and not one it removes. `items` are the desired
+/// item forms that differ from the tenant's.
 ///
 /// # Errors
 /// A read of the tenant's metadata failed.
@@ -439,25 +444,63 @@ pub async fn plan_problems(
     registry: &SystemCollectionRegistry,
     settings: &Settings,
     tx: &mut kn_db::TenantTx<'_>,
+    end: &EndState<'_>,
     items: Vec<(String, Map<String, Value>)>,
 ) -> Result<Vec<(String, Vec<FieldError>)>, WriteError> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
     let view = settings
         .tenant(tx.tenant())
         .await
         .map_err(|e| WriteError::Internal(e.to_string()))?;
     let limits = Limits::of(&view);
+    let stored: BTreeMap<String, UserCollection> = core_storage::definition::load_all(tx)
+        .await?
+        .into_iter()
+        .map(|collection| (collection.name.clone(), collection))
+        .collect();
+    let catalog = core_metadata::fields::tenant_catalog(registry, &mut Tx::Tenant(tx)).await?;
     let mut found = Vec::new();
-    let mut tx = Tx::Tenant(tx);
     for (key, mut row) in items {
         if row.get("format").is_none_or(Value::is_null) {
             row.insert("format".into(), default_format(row.get("measure")));
         }
-        let errors = check(registry, &mut tx, &row, &limits).await?;
+        let errors = end_problems(registry, &catalog, &stored, end, &row, &limits);
         if !errors.is_empty() {
             found.push((key, errors));
         }
     }
     Ok(found)
+}
+
+/// Every problem of `row` against its collection at the plan's end state. A metric of a collection
+/// that has a field of a type the plan itself writes, or whose planned definition does not resolve,
+/// is judged at apply, as a validation rule is (`rules::plan_problems`): the first is not known yet,
+/// the second is the field's own problem.
+fn end_problems(
+    registry: &SystemCollectionRegistry,
+    catalog: &FieldTypeCatalog,
+    stored: &BTreeMap<String, UserCollection>,
+    end: &EndState<'_>,
+    row: &Map<String, Value>,
+    limits: &Limits,
+) -> Vec<FieldError> {
+    let Some(mut user) = text(row, "collection").and_then(|name| end.collection(name, stored)) else {
+        return problems(None, row, limits);
+    };
+    if user
+        .fields
+        .iter()
+        .any(|field| end.writes("field-types", &field.type_key))
+    {
+        return Vec::new();
+    }
+    user.field_types = catalog.entries().cloned().collect();
+    match user.resolve(registry) {
+        Ok(collection) => problems(Some(&collection), row, limits),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The `metrics` write check, bound before the reference guards.

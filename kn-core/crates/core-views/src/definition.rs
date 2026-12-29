@@ -50,6 +50,8 @@ pub(crate) struct SourceFacts<'a> {
     /// The source's `kind`, which fixes the shape of its result (kn-dev spec p8/11 R1).
     pub(crate) kind: &'a str,
     pub(crate) collection: &'a str,
+    /// Its `select`. Empty when it names no field, so the read answers every field.
+    pub(crate) select: &'a [Value],
     /// A query source's `include` (kn-dev spec p8/15 R28): the relationships whose
     /// `meta.label` its result carries (R32). Empty for every other source.
     pub(crate) include: &'a [Value],
@@ -246,6 +248,10 @@ fn declare_sources<'a>(sources: &'a Map<String, Value>, walk: &mut Walk<'a>) {
                 control: source.get("activation").and_then(Value::as_str) == Some("control"),
                 kind: source.get("kind").and_then(Value::as_str).unwrap_or_default(),
                 collection: source.get("collection").and_then(Value::as_str).unwrap_or_default(),
+                select: source
+                    .get("select")
+                    .and_then(Value::as_array)
+                    .map_or(&[], Vec::as_slice),
                 include: match source.get("kind").and_then(Value::as_str) {
                     Some("query") => source
                         .get("include")
@@ -1435,9 +1441,8 @@ fn included(source: SourceFacts<'_>, field: &str) -> bool {
 /// source. A `reference` column names a relationship, `["relationships", <f>]`, and a column may
 /// read `["relationships", <f>, "meta", "label"]`; the runtime sets that label only for a field
 /// of a query source's `include`, so either needs `<f>` there (`VIEW_SOURCE_PATH_INVALID` at
-/// `<f>`; a reference column with another path, at the path). A `$source` binding never reaches
-/// a relationship (`relationships` is a refused path segment, p2/29), so this is R32's whole
-/// reach. A `module-route` source's rows are the module's and stay unchecked; an undeclared
+/// `<f>`; a reference column with another path, at the path). A `$source` binding reaches a
+/// reference's id only, never its label (kn-dev spec p8/20 R1, R3), so this is R32's whole reach. A `module-route` source's rows are the module's and stay unchecked; an undeclared
 /// source is the `source` prop's own finding.
 fn table_columns(props: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
     const CODE: &str = "VIEW_SOURCE_PATH_INVALID";

@@ -41,6 +41,11 @@ JSON:API document: `["data", 0, "attributes", "amount"]` for a query's first row
 `["data", "attributes", "amount"]` for a record, `["meta", "page", "total"]` for a count. Each
 attribute a path reads must be in the source's `select`.
 
+A record's reference is a relationship, not an attribute. A `record` or `query` source's path reads
+the linked record's id with `["data", "relationships", "<field>", "data", "id"]` (a query's with the
+index after `data`), and the `select` names the field. Nothing else of a relationship can be bound:
+for the linked record's own fields, add a `record` source whose `id` is that binding.
+
 A source's `filter` writes `in`, `containsAny` and `containsAll` with an array
 (`{"stage": {"in": ["open", "won"]}}`, 1 to 500 strings, numbers or booleans; an `in` item holds
 no comma); any other operator takes one value or a binding.
@@ -242,6 +247,19 @@ with the action `"backToQuote": {"kind": "navigate", "routeId": "core.app.record
 {"collection": "quotes", "id": {"$route": "id"}}}`. To open the new line instead, set
 `"savedState": "newLine"` (declared in `state` as a string) and navigate with
 `{"id": {"$state": "newLine"}}`.
+
+A form can start from, and narrow a picker by, what a parent record links to. With the source
+`"quote": {"kind": "record", "collection": "quotes", "id": {"$route": "id"}, "select": ["account",
+"price_book"]}`, the form's `fieldControls`:
+
+```json
+{"account": {"value": {"$source": "quote", "path": ["data", "relationships", "account", "data", "id"]}},
+ "price_book_entry": {"filter": {
+   "price_book": {"$source": "quote", "path": ["data", "relationships", "price_book", "data", "id"]}}}}
+```
+
+When the parent leaves the reference empty, the field starts at its default and that filter entry is
+left out.
 
 ## 7. The loop
 

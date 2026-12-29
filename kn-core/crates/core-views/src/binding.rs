@@ -103,7 +103,8 @@ fn source(members: &Map<String, Value>, pointer: &str, root: &str, position: Pos
     let mut all_safe = true;
     for (index, segment) in path.iter().enumerate() {
         let safe = match segment {
-            Value::String(text) => !text.is_empty() && !forbidden(text),
+            // `relationships` is `result_shape`'s to admit or refuse, by its place (p8/20 R4).
+            Value::String(text) => !text.is_empty() && (text == RELATIONSHIPS || !forbidden(text)),
             Value::Number(number) => number.as_u64().is_some(),
             Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => false,
         };
@@ -150,11 +151,74 @@ const TOP_LEVEL: [&str; 5] = ["data", "included", "links", "meta", "error"];
 /// A resource object's members (JSON:API 1.1 §7.2).
 const RESOURCE: [&str; 6] = ["type", "id", "attributes", "relationships", "links", "meta"];
 
+const RELATIONSHIPS: &str = "relationships";
+
+/// Kn-dev spec p8/20 R1–R3: the one place a path may name `relationships`, a to-one reference's id
+/// (or type) in a `record` or `query` source's record. `true` when the path is refused or the
+/// check is done; `false` when the path names no relationship.
+fn reference_id(path: &[Value], source: SourceFacts<'_>, pointer: &str, walk: &mut Walk<'_>) -> bool {
+    let Some(at) = path.iter().position(|segment| segment.as_str() == Some(RELATIONSHIPS)) else {
+        return false;
+    };
+    let mut refuse = |index: usize, message: &str| {
+        walk.report
+            .error("VIEW_SOURCE_PATH_INVALID", format!("{pointer}/path/{index}"), message);
+        true
+    };
+    let (placed, shape) = match source.kind {
+        "record" => (
+            at == 1,
+            "A reference's id is [\"data\", \"relationships\", <field>, \"data\", \"id\"]",
+        ),
+        "query" => (
+            at == 2 && path[1].is_number(),
+            "A reference's id is [\"data\", 0, \"relationships\", <field>, \"data\", \"id\"]",
+        ),
+        _ => (false, "Only a record or query source's path reads a reference"),
+    };
+    if !placed || path[0].as_str() != Some("data") {
+        return refuse(at, shape);
+    }
+    let field = at + 1;
+    let Some(segment) = path.get(field) else { return true };
+    let Some(name) = segment.as_str().filter(|name| *name != RELATIONSHIPS) else {
+        return refuse(field, shape);
+    };
+    for (index, segment) in path.iter().enumerate().skip(field + 1) {
+        let fits = match index - field {
+            1 => segment.as_str() == Some("data"),
+            2 => matches!(segment.as_str(), Some("id" | "type")),
+            _ => false,
+        };
+        if !fits {
+            return refuse(index, shape);
+        }
+    }
+    if !source.select.is_empty() && !source.select.iter().any(|item| item.as_str() == Some(name)) {
+        return refuse(
+            field,
+            "The source's select does not name this reference, so its result has no id",
+        );
+    }
+    let known = walk.input.catalog.collection_fields(source.collection);
+    if known.is_some_and(|fields| !fields.iter().any(|item| item.name == name && item.references.is_some())) {
+        walk.reference(
+            "VIEW_SOURCE_UNRESOLVED",
+            &format!("{pointer}/path/{field}"),
+            "This is not a reference field of the source's collection",
+        );
+    }
+    true
+}
+
 /// Kn-dev spec p8/11 R1: a source binding's path starts at the source's whole result, whose shape
 /// a `record`, `query`, `aggregate` or `metric` source fixes. A `module-route` source's answer is
 /// the module's and stays unchecked. A path that stops early is valid.
 fn result_shape(path: &[Value], source: SourceFacts<'_>, pointer: &str, walk: &mut Walk<'_>) {
     const CODE: &str = "VIEW_SOURCE_PATH_INVALID";
+    if reference_id(path, source, pointer, walk) {
+        return;
+    }
     let (start, list) = match source.kind {
         "record" => (
             "A record source's result starts with data, meta or error: use [\"data\", \"attributes\", …]",

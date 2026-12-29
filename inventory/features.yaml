@@ -3524,6 +3524,7 @@
     Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
     slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases, `check.ts`. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
     slice p8/35 (spec specs/p8/35-view-composition-gaps.md): a view source's `collection` is a collection name, hyphens included, no longer a field name.
+    slice p8/20 (spec specs/p8/20-reference-id-bindings.md): a `$source` path may read a to-one reference's id; kn-core `core-views` (`binding::reference_id`), `check.ts`, the corpus cases `source-path-reference-*`.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
