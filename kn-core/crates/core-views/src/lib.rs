@@ -17,6 +17,7 @@ pub mod icons;
 mod interval_tree;
 mod metadata;
 mod params;
+mod paths;
 pub mod pattern;
 pub mod portability;
 mod props;
@@ -33,7 +34,8 @@ pub use definition::{
     module_route_sources, validate,
 };
 pub use params::route_params;
-pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections, related_record_fields};
+pub use paths::{PathLimits, missing_targets};
+pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections, record_paths};
 
 use serde::Serialize;
 

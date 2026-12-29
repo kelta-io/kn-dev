@@ -151,6 +151,11 @@ pub struct Metric {
 
 /// The tenant facts a definition refers to, read by the caller under its fences.
 pub trait Catalog {
+    /// The settings a page's paths are checked against (kn-dev spec p8/40 R25, R26).
+    fn path_limits(&self) -> crate::PathLimits {
+        crate::PathLimits::default()
+    }
+
     /// The descriptor of `key`.
     fn component(&self, key: &str) -> Option<&Descriptor>;
     /// Whether a `ui-routes` row `name` exists.

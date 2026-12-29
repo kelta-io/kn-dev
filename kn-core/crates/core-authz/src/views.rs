@@ -24,8 +24,8 @@ use core_model::canonical::{sha256_hex, to_canonical_string};
 use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
 use core_views::{
-    Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, Report, Severity,
-    record_collections, related_record_fields,
+    Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, PathLimits, Report, Severity,
+    missing_targets, record_collections, record_paths,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -1236,6 +1236,7 @@ impl Views {
             catalog: &catalog,
             limits: bounds.limits,
             required_renderers: &required_renderers,
+            existing: false,
         });
         self.still_holds(subject, &ticket)?;
         tx.commit().await.map_err(|e| ApiError::busy(&e))?;
@@ -1421,6 +1422,8 @@ struct TenantCatalog<'a> {
     /// The metrics the definition's `metric` sources name that exist, active or not, with their
     /// dimensions (kn-dev spec p8/09 R18); `None` when the caller may not learn them.
     metrics: Option<BTreeMap<String, Metric>>,
+    /// The settings a page's paths are checked against (kn-dev spec p8/40 R25, R26).
+    path_limits: PathLimits,
     registry: &'a SystemCollectionRegistry,
 }
 
@@ -1438,22 +1441,6 @@ struct Known<'k> {
     /// The routes distribution platform modules serve every tenant (kn-dev spec p4/16), when
     /// wired.
     platform: Option<&'k dyn PlatformModuleRoutes>,
-}
-
-/// Kn-dev spec p8/29 R3: the collections each `kn.related-record` field of `definition` references,
-/// read from the loaded `collections`, so the check can read the names its `fields` take.
-fn related_targets(definition: &Value, collections: &BTreeMap<String, Vec<CollectionField>>) -> BTreeSet<String> {
-    related_record_fields(definition)
-        .into_iter()
-        .filter_map(|(collection, field)| {
-            collections
-                .get(&collection)?
-                .iter()
-                .find(|item| item.name == field)?
-                .references
-                .clone()
-        })
-        .collect()
 }
 
 /// The module a package apply installs, with its version's direct actions and readable routes
@@ -1485,6 +1472,31 @@ fn module_of(operation: &str) -> Option<&str> {
         .split_once('.')
         .filter(|(module, key)| !module.is_empty() && !key.is_empty())
         .map(|(module, _)| module)
+}
+
+/// Kn-dev spec p8/40 R26: the platform's include and formula path settings, on the check's own
+/// transaction. A tenant may set the formula depth.
+async fn path_limits(tx: &mut Tx<'_, '_>, tenant: TenantId) -> Result<PathLimits, WriteError> {
+    let query = sqlx::query_as::<_, (String, Value)>(
+        "SELECT d.key, COALESCE(t.value, p.value, d.default_value) FROM setting_definition d \
+         LEFT JOIN setting_platform_value p ON p.key = d.key AND p.scope = 'platform' \
+         LEFT JOIN setting_value t ON t.key = d.key AND t.scope = 'tenant' AND t.tenant_id = $1 \
+         WHERE d.key IN ('query.include.max-paths', 'query.include.max-depth', 'formulas.related.max-depth')",
+    )
+    .bind(tenant.as_uuid());
+    let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+    let mut limits = PathLimits::default();
+    for (key, value) in rows {
+        let Some(value) = value.as_u64().and_then(|value| usize::try_from(value).ok()) else {
+            continue;
+        };
+        match key.as_str() {
+            "query.include.max-paths" => limits.paths = value,
+            "query.include.max-depth" => limits.depth = value,
+            _ => limits.formula_depth = value,
+        }
+    }
+    Ok(limits)
 }
 
 impl<'a> TenantCatalog<'a> {
@@ -1526,11 +1538,14 @@ impl<'a> TenantCatalog<'a> {
         let routes = laid_over(end, "ui-routes", routes.into_iter().collect());
         let mut collections = BTreeMap::new();
         let mut fixed = BTreeMap::new();
-        // Round two loads the reference target of each `kn.related-record` field (kn-dev spec p8/29 R3).
+        // Each further round loads the next target on a record block's path (kn-dev specs p8/29 R3,
+        // p8/40 R25). A name is asked for once, so the rounds end.
+        let paths = record_paths(definition);
+        let mut asked = BTreeSet::new();
         let mut names = record_collections(definition);
-        for round in 0..2 {
+        while !names.is_empty() {
             for name in std::mem::take(&mut names) {
-                if collections.contains_key(&name) {
+                if !asked.insert(name.clone()) {
                     continue;
                 }
                 if let Some(end) = end {
@@ -1547,9 +1562,10 @@ impl<'a> TenantCatalog<'a> {
                     fixed.insert(name, fixed_fields(&schema));
                 }
             }
-            if round == 0 {
-                names = related_targets(definition, &collections);
-            }
+            names = missing_targets(&paths, &collections)
+                .into_iter()
+                .filter(|name| !asked.contains(name))
+                .collect();
         }
         let named: Vec<String> = core_views::flow_launches(definition)
             .into_iter()
@@ -1600,6 +1616,7 @@ impl<'a> TenantCatalog<'a> {
             routes,
             collections,
             fixed,
+            path_limits: path_limits(tx, tenant).await?,
             flows,
             operations,
             module_routes,
@@ -1990,6 +2007,10 @@ impl Catalog for TenantCatalog<'_> {
         self.collections.get(collection).map(Vec::as_slice)
     }
 
+    fn path_limits(&self) -> PathLimits {
+        self.path_limits
+    }
+
     fn derived_fixed(&self, collection: &str, field: &str) -> bool {
         self.fixed.get(collection).is_some_and(|fixed| fixed.contains(field))
     }
@@ -2061,7 +2082,7 @@ impl ValidatorHook for ViewDefinition {
         &'a self,
         context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
-        _before: Option<&'a Record>,
+        before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
@@ -2108,7 +2129,7 @@ impl ValidatorHook for ViewDefinition {
             let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, &known, None).await?;
             // Kn-dev spec ops/ui-portability R8, R10: every write runs the full check.
             let required_renderers = crate::portability::required(tx).await?;
-            judge_view(after, &bounds, &catalog, &required_renderers).map(|()| Vec::new())
+            judge_view(after, before.is_some(), &bounds, &catalog, &required_renderers).map(|()| Vec::new())
         }
         .boxed()
     }
@@ -2137,6 +2158,7 @@ impl ValidatorHook for ViewDefinition {
 /// and the outlet's rules, against `catalog`.
 fn judge_view(
     after: &Record,
+    existing: bool,
     bounds: &Effective,
     catalog: &TenantCatalog<'_>,
     required_renderers: &[String],
@@ -2165,6 +2187,7 @@ fn judge_view(
         catalog,
         limits: bounds.limits,
         required_renderers: &required_renderers,
+        existing,
     });
     if !report.valid() {
         return Err(WriteError::View {
@@ -2229,7 +2252,7 @@ pub(crate) async fn plan_problems(
     let definition = after.get("definition").unwrap_or(&null);
     let catalog = TenantCatalog::load(tx, registry, &bounds, definition, &known, Some(end)).await?;
     let required_renderers = crate::portability::required(tx).await?;
-    judge_view(after, &bounds, &catalog, &required_renderers)?;
+    judge_view(after, before.is_some(), &bounds, &catalog, &required_renderers)?;
     // `assigned-view`: the end state's active slot assignments that name this view.
     let slots: Vec<Record> = end.state.items("ui-slot-assignments").into_values().cloned().collect();
     match crate::slots::assigned_problems(&slots, before, after) {
@@ -2618,30 +2641,66 @@ mod tests {
         assert!(effective(&rows, &json!({"ui.views.max-nodes": 0})).is_err());
     }
 
-    /// Kn-dev spec p8/29 R3: the check's catalog also loads the target of each `kn.related-record`
-    /// field of a loaded collection, and nothing for a field that is not a reference or unknown.
+    /// Kn-dev specs p8/29 R3, p8/40 R25: the check's catalog also loads each target a record
+    /// block's path follows, one hop at a time, and nothing for a name that is not a reference.
     #[test]
-    fn related_record_target_is_loaded() {
+    fn path_targets_are_loaded() {
         let field = |name: &str, references: Option<&str>| CollectionField {
             name: name.to_owned(),
             references: references.map(str::to_owned),
             ..CollectionField::default()
         };
-        let collections = BTreeMap::from([(
+        let mut collections = BTreeMap::from([(
             "shifts".to_owned(),
             vec![field("person", Some("people")), field("notes", None)],
         )]);
-        let record = |field: &str| json!({"kind": "component", "type": "kn.related-record", "props": {"field": field}});
-        let definition = |fields: &[&str]| {
+        let definition = |kind: &str, props: Value| {
             json!({"nodes": [{"kind": "component", "type": "kn.record-detail",
                 "props": {"collection": "shifts"},
-                "slots": {"body": fields.iter().map(|name| record(name)).collect::<Vec<_>>()}}]})
+                "slots": {"body": [{"kind": "component", "type": kind, "props": props}]}}]})
         };
-        assert_eq!(
-            related_targets(&definition(&["person"]), &collections),
-            BTreeSet::from(["people".to_owned()])
-        );
-        assert!(related_targets(&definition(&["notes", "gone"]), &collections).is_empty());
+        let missing = |definition: &Value, collections: &BTreeMap<String, Vec<CollectionField>>| {
+            missing_targets(&record_paths(definition), collections)
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        let person = definition("kn.related-record", json!({"field": "person"}));
+        assert_eq!(missing(&person, &collections), ["people"]);
+        for name in ["notes", "gone"] {
+            let other = definition("kn.related-record", json!({"field": name}));
+            assert!(missing(&other, &collections).is_empty(), "{name}");
+        }
+
+        let deep = [
+            definition("kn.record-header", json!({"metaFields": ["person.team.name"]})),
+            definition(
+                "kn.record-header",
+                json!({"metaFields": [{"path": "person.team.name"}]}),
+            ),
+            definition(
+                "kn.record-header",
+                json!({"metaFields": [{"label": "Team", "formula": "UPPER(person.team.name)"}]}),
+            ),
+            definition("kn.related-record", json!({"field": "person", "fields": ["team.name"]})),
+        ];
+        for definition in &deep {
+            assert_eq!(missing(definition, &collections), ["people"], "{definition}");
+        }
+        collections.insert("people".to_owned(), vec![field("team", Some("teams"))]);
+        for definition in &deep {
+            assert_eq!(missing(definition, &collections), ["teams"], "{definition}");
+        }
+        collections.insert("teams".to_owned(), vec![field("name", None)]);
+        for definition in &deep {
+            assert!(missing(definition, &collections).is_empty(), "{definition}");
+        }
+        // A list's own collection is loaded only for its paths.
+        let list = |columns: Value| {
+            json!({"nodes": [{"kind": "component", "type": "kn.record-list",
+                "props": {"collection": "visits", "columns": columns}}]})
+        };
+        assert_eq!(missing(&list(json!(["person.name"])), &collections), ["visits"]);
+        assert!(missing(&list(json!(["name"])), &collections).is_empty());
     }
 
     #[test]

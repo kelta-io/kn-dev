@@ -834,6 +834,7 @@ fn check_with(view_catalog: ViewCatalog, definition: &Value, written: Written) -
         catalog: &view_catalog,
         limits: core_views::Limits::default(),
         required_renderers: &renderers,
+        existing: false,
     });
     let mut problems: Vec<Problem> = report
         .diagnostics
