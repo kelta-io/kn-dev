@@ -41,33 +41,39 @@ auto-merges.
 - Docker's target cache is `sharing=locked`; refresh copied source/manifests inside that same
   locked RUN before building/copying the binary. Source labels cannot prove a stale binary.
 
-## Browser Web Push foundation (P6.14)
+## Browser push (P6.14, security path)
 
-`GET /{slug}/api/notify/web-push-keys/{appId}` (app client id `kca_…`) has no private key
-response. It requires an active caller whose signed connected-app claim exactly names the
-requested app, and `notify.push.enabled`. The core capability returns only public metadata
-for current-key lookup. Native APNs/FCM registration, dispatch and settings remain as before.
-The new `web-push-vapid` tenant credential type is versioned; old active retiring versions
-remain eligible for exact-version internal delivery reads. Migration `0014_web_push_devices.sql`
-stages the distinct encrypted browser rows in the existing RLS registry. Core's `vault::web_push_store`
-checks the current key and active member, shares the 20-device member cap, and binds ciphertext to
-the fresh enrollment revision. Tenant vault status/rewrap and key-destruction checks include these
-rows. Native dispatch excludes browser rows. The `platform: web` registration shape is closed and
-undergoes signed caller/app, subscription-format and guarded provider admission. It refuses all
-writes with `PUSH_DISABLED` while provider origins are empty and the protected enrollment call
-remains unwired. The device list and revoke routes expose only the exact signed active member's
-app-bound browser metadata, even when push is disabled; native token and Web Push subscription
-material are never returned. The cross-service signed enrollment trust boundary, transactional
-key-use auditing and Web Push receipt worker remain pending.
-No app should prompt for enrollment until those components and the provider stand-in gate pass.
+[Spec p6/14](../specs/p6/14-browser-push-alerting.md) R1–R16 and its
+[enrollment amendment](../specs/p6/14-browser-enrollment-authority.md) A1–A8.
 
-`push::web_push` is the staged provider security boundary: closed UUID/title/body/root-relative
-route document, existing AWS-LC P-256 ECDH/HKDF/AES-128-GCM RFC 8291 and fixed ES256 VAPID
-RFC 8292, bounded TTL/body/retry and stable Topic. Egress preflight and fresh send resolve and
-check every address under mandatory plus platform denied ranges (no allowed-host exemptions),
-TLS verification and no redirects. Production provider origins are empty pending approval.
-RFC vector, independent decrypt/signature, DNS/rebind and local TLS guard tests accompany the
-transport. The delivery worker and protected enrollment transaction remain unwired.
+- **The push services** are core's `core_vault::web_push::provider::PROVIDERS`, three exact origins
+  that enrollment, core's check and the worker share. No setting or request adds to it. Any other
+  origin is `422 PUSH_PROVIDER_UNSUPPORTED` with no address in the answer. `KN_WEB_PUSH_STANDIN`
+  (`<https origin>,<CA PEM path>`, test stacks only) replaces the whole list with the stand-in of
+  `compose/push-stand-in.yaml`; startup exits `78` when the host of `KELTA_AUTH_ISSUER_URI` is not
+  local. The stand-in's CA is trusted by its own egress client and by nothing else.
+- **The key**: `GET /{slug}/api/notify/web-push-keys/{appId}` answers the current public VAPID key to
+  a member whose signed connected-app claim names that app, with `notify.push.enabled` on.
+- **Enrollment** (`push::api`, `platform: web`): a closed body; kn-notify checks the caller and the
+  app, checks that the push service resolves to public addresses only, then forwards the caller's original
+  assertion and the exact body to core's enrollment handler, which is the authority (A1–A8). kn-notify
+  writes no browser row. `409 PUSH_KEY_STALE`: the app reads the key again and subscribes again.
+  The list and delete routes answer only the signed member's browsers of the signed app, also while
+  push is off, and never subscription material.
+- **Sending** (`push::worker`, the `web` arm, beside APNs and FCM under one lease and tally): core
+  opens one named enrollment revision per attempt (`core_client`, capability
+  `notify.web-push-delivery`); its `404` is `CREDENTIAL_UNAVAILABLE` for that browser. `404` and `410` from the
+  service delete only the revision that was sent to (`push::store::prune_web`). `429`, `5xx` and a
+  service at a refused address are retried. A title and body over the transport's limit fail once.
+- **What counts as a device**: `push::store::reachable` counts browser rows while the provider list is
+  usable; a user with none is `SKIPPED` `NO_DESTINATION`.
+- **The path** (R14): the template's `channels.push.webPath`, stored on the message (migration
+  `0016_push_web_path.sql`). An empty, missing or refused result is `/`. Native devices ignore it.
+- **The time to live** is `notify.push.web.ttl-seconds` (0–86400, default 3600).
+- **The transport** (`push::web_push`): RFC 8291 encryption and RFC 8292 VAPID on AWS-LC, a stable
+  `Topic`, bounded body and `Retry-After`, every resolved address checked, no redirects.
+- **Tests**: `push::web_push::tests`, `push::worker::tests`, `push::store::tests`, `api::tests`,
+  `channels::render::tests`; black-box `acceptance/api/tests/web-push.spec.ts`.
 
 ## The task-assigned notice (kn-dev spec p8/25 R19)
 

@@ -283,6 +283,7 @@ fn guest_admission_never_applies() {
         credential: None,
         client_ip: None,
         host_node: None,
+        web_enrollment: None,
         resource: None,
         app: None,
         binding: None,
@@ -596,6 +597,10 @@ fn no_raw_profile_read_for_delegated() {
         // Kn-dev spec p10/14 R50: `GET /me` on an impersonation token names the staff actor by
         // display name; the read is the actor's own row, never a permission decision.
         "core-authz/src/api.rs",
+        // Kn-dev spec p6/14 A3: a browser enrollment's member, read under the member lock. The
+        // signed enrollment proof is accepted only with `amr` `app`, so a delegated or
+        // impersonated request is refused before this read (DB test `authz_it::web_push`).
+        "kn-core/src/vault/web_enrollment.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",

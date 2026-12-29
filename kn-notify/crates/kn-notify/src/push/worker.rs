@@ -3,7 +3,10 @@
 //! attempt reads the recipient's devices, the app's key per app id and sends one APNs request per
 //! device. It is `SENT` when a device accepted it or the recipient has none, retried when APNs or
 //! the vault failed for every device, else `FAILED`. A device APNs calls gone is deleted.
-use super::{apns, fcm, payload, store};
+//!
+//! Browsers are sent to beside native devices in the same attempt (kn-dev spec p6/14 R11): core
+//! opens each one (R13), and a push service's `404` or `410` deletes only the enrollment sent to.
+use super::{apns, fcm, payload, store, web_push};
 use crate::{core_client, queue, settings::NotifySettings};
 use async_nats::jetstream::{self, AckKind, Message};
 use futures::StreamExt as _;
@@ -45,6 +48,20 @@ pub struct Worker {
     apns: Option<apns::Client>,
     /// `None` when no TLS configuration can be made: every Android attempt fails temporarily.
     fcm: Option<fcm::Client>,
+    web: web_push::Channel,
+}
+
+/// The devices of one attempt.
+struct Targets {
+    native: Vec<store::Target>,
+    web: Vec<store::WebTarget>,
+}
+
+/// The devices of one attempt that are gone.
+#[derive(Default)]
+struct Gone {
+    native: Vec<(uuid::Uuid, Secret<String>)>,
+    web: Vec<store::WebTarget>,
 }
 
 /// What the devices of one attempt did.
@@ -54,7 +71,7 @@ pub struct Tally {
     pub delivered: i32,
     /// Retried later.
     pub temporary: u32,
-    /// The longest FCM Retry-After delay observed on a retryable response.
+    /// The longest Retry-After delay of FCM or a browser's push service observed on a retryable response.
     retry_after: Duration,
     /// Refused for good.
     pub rejected: u32,
@@ -62,6 +79,12 @@ pub struct Tally {
     pub credential_refused: u32,
     /// The vault did not answer.
     pub credential_unavailable: u32,
+    /// Browsers whose push service failed for now.
+    pub web_temporary: u32,
+    /// Browsers whose push service refused for good.
+    pub web_rejected: u32,
+    /// Browsers the title and body do not fit (kn-dev spec p6/14 R15).
+    pub web_payload: u32,
 }
 
 impl Tally {
@@ -76,24 +99,34 @@ impl Tally {
         if self.temporary > 0 {
             return Err(store::Failure::Temporary);
         }
+        if self.web_temporary > 0 {
+            return Err(store::Failure::WebTemporary);
+        }
         if self.credential_refused > 0 {
             return Err(store::Failure::CredentialRefused);
         }
         if self.rejected > 0 {
             return Err(store::Failure::Rejected);
         }
+        if self.web_payload > 0 {
+            return Err(store::Failure::WebPayload);
+        }
+        if self.web_rejected > 0 {
+            return Err(store::Failure::WebRejected);
+        }
         Ok(0)
     }
 }
 
 impl Worker {
-    /// The worker; `roots` is the APNs TLS trust.
+    /// The worker; `roots` is the APNs TLS trust, `web` the browsers' push services.
     pub fn new(
         db: Db,
         js: jetstream::Context,
         settings: NotifySettings,
         core: core_client::Client,
         roots: &kn_egress::Roots,
+        web: web_push::Channel,
     ) -> Self {
         Self {
             db,
@@ -102,6 +135,7 @@ impl Worker {
             core,
             apns: apns::Client::new(roots),
             fcm: fcm::Client::new(roots),
+            web,
         }
     }
 
@@ -233,9 +267,14 @@ impl Worker {
         .map_err(|_| Error::Storage)?;
         let attempt = match claim {
             store::Claim::Send(attempt) => {
-                let targets = store::targets(&mut tx, attempt.recipient)
-                    .await
-                    .map_err(|_| Error::Storage)?;
+                let targets = Targets {
+                    native: store::targets(&mut tx, attempt.recipient)
+                        .await
+                        .map_err(|_| Error::Storage)?,
+                    web: store::web_targets(&mut tx, attempt.recipient)
+                        .await
+                        .map_err(|_| Error::Storage)?,
+                };
                 tx.commit().await.map_err(|_| Error::Storage)?;
                 (attempt, targets)
             }
@@ -248,16 +287,36 @@ impl Worker {
             }
         };
         let (attempt, targets) = attempt;
-        let (tally, gone) = self
-            .attempt(tenant.as_uuid(), &attempt, &targets, &values)
-            .await;
+        let mut tally = Tally::default();
+        let mut gone = Gone::default();
+        self.browsers(
+            tenant.as_uuid(),
+            &attempt,
+            &targets.web,
+            &values,
+            (&mut tally, &mut gone.web),
+        )
+        .await;
+        self.native(
+            tenant.as_uuid(),
+            &attempt,
+            &targets.native,
+            &values,
+            (&mut tally, &mut gone.native),
+        )
+        .await;
         let mut tx = self
             .db
             .begin_tenant(&scope, kn_db::NodeBinding::root("kn-notify:push/worker"))
             .await
             .map_err(|_| Error::Storage)?;
-        for (id, token) in &gone {
+        for (id, token) in &gone.native {
             store::prune(&mut tx, *id, token)
+                .await
+                .map_err(|_| Error::Storage)?;
+        }
+        for target in &gone.web {
+            store::prune_web(&mut tx, attempt.recipient, target)
                 .await
                 .map_err(|_| Error::Storage)?;
         }
@@ -287,29 +346,108 @@ impl Worker {
         }
     }
 
-    /// Sends to every target; answers the tally and the devices to delete.
-    async fn attempt(
+    /// Sends to every browser (kn-dev spec p6/14 R11). Core opens each one by the enrollment read
+    /// with the claim; the subscription and the key live for this send only.
+    async fn browsers(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        targets: &[store::WebTarget],
+        values: &crate::settings::Values,
+        (tally, gone): (&mut Tally, &mut Vec<store::WebTarget>),
+    ) {
+        if targets.is_empty() {
+            return;
+        }
+        let Ok(payload) = web_payload(attempt) else {
+            tally.web_payload += 1;
+            return;
+        };
+        let denied = self.settings.platform().web_push_denied_cidrs();
+        let Some((egress, policy)) = self.web.guard(denied) else {
+            tally.web_temporary += 1;
+            return;
+        };
+        for target in targets {
+            let opened = self
+                .core
+                .web_push_delivery(
+                    &core_client::WebDevice {
+                        tenant,
+                        member: attempt.recipient,
+                        device: target.id,
+                        revision: target.web_revision,
+                        app_id: &target.app_id,
+                    },
+                    self.web.origins(),
+                    values.core_timeout(),
+                )
+                .await;
+            let opened = match opened {
+                Ok(opened) => opened,
+                Err(core_client::VaultError::Unavailable) => {
+                    tally.credential_unavailable += 1;
+                    continue;
+                }
+                Err(core_client::VaultError::Refused(_)) => {
+                    tally.credential_refused += 1;
+                    continue;
+                }
+            };
+            let sent = web_push::send(
+                egress,
+                &policy,
+                web_push::Delivery {
+                    subscription: &opened.subscription,
+                    key: &opened.key,
+                    private_key: &opened.private_key,
+                    payload: &payload,
+                    ttl: values.web_push_ttl(),
+                },
+                std::time::SystemTime::now(),
+            )
+            .await;
+            match sent {
+                Ok(web_push::Outcome::Accepted) => tally.delivered += 1,
+                Ok(web_push::Outcome::Gone) => gone.push(target.clone()),
+                Ok(web_push::Outcome::Retry(delay)) => {
+                    tally.web_temporary += 1;
+                    tally.retry_after = tally.retry_after.max(delay);
+                }
+                Ok(web_push::Outcome::Rejected) => tally.web_rejected += 1,
+                // A listed service whose name resolved to a refused address: never sent to, and
+                // tried again, since the service itself is on the list.
+                Err(web_push::Error::Destination | web_push::Error::Unavailable) => {
+                    tally.web_temporary += 1;
+                }
+                Err(web_push::Error::Payload) => tally.web_payload += 1,
+                Err(web_push::Error::Crypto) => tally.credential_refused += 1,
+            }
+        }
+    }
+
+    /// Sends to every native device: the tally, and the devices to delete.
+    async fn native(
         &self,
         tenant: uuid::Uuid,
         attempt: &store::Attempt,
         targets: &[store::Target],
         values: &crate::settings::Values,
-    ) -> (Tally, Vec<(uuid::Uuid, Secret<String>)>) {
-        let mut tally = Tally::default();
-        let mut gone = Vec::new();
+        (tally, gone): (&mut Tally, &mut Vec<(uuid::Uuid, Secret<String>)>),
+    ) {
         if targets.is_empty() {
-            return (tally, gone);
+            return;
         }
         let workspace = match self.core.tenant(tenant, values.core_timeout()).await {
             Ok(Some(found)) => values.tenant_app_url(&found.slug),
             _ => {
                 tally.temporary += 1;
-                return (tally, gone);
+                return;
             }
         };
         if workspace.is_empty() {
             tally.rejected += 1;
-            return (tally, gone);
+            return;
         }
         let body = payload::build(&payload::Parts {
             title: attempt.title.expose(),
@@ -336,7 +474,7 @@ impl Worker {
                     &workspace,
                     values,
                     &mut accounts,
-                    (&mut tally, &mut gone),
+                    (&mut *tally, &mut *gone),
                 )
                 .await;
                 continue;
@@ -429,7 +567,6 @@ impl Worker {
                 Some(Err(_)) => tally.credential_refused += 1,
             }
         }
-        (tally, gone)
     }
 }
 
@@ -531,6 +668,16 @@ impl Worker {
     }
 }
 
+/// The document every browser of the attempt gets: the message's id, its text and its path (R14).
+fn web_payload(attempt: &store::Attempt) -> Result<web_push::Payload<'_>, web_push::Error> {
+    web_push::Payload::new(
+        attempt.id,
+        attempt.title.expose(),
+        attempt.body.expose(),
+        &attempt.web_path,
+    )
+}
+
 async fn broker_down(cancel: &CancellationToken) -> bool {
     crate::metrics::broker_unavailable("fetch");
     tokio::select! {
@@ -560,6 +707,7 @@ async fn nak(message: &Message, delay: Duration) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -583,5 +731,56 @@ mod tests {
             ..Tally::default()
         };
         assert_eq!(refused.result(), Err(store::Failure::CredentialRefused));
+        // A browser that fails for good fails nothing for the others.
+        let mixed = Tally {
+            delivered: 1,
+            web_rejected: 1,
+            web_payload: 1,
+            ..Tally::default()
+        };
+        assert_eq!(mixed.result(), Ok(1));
+        let browser = Tally {
+            web_temporary: 1,
+            web_rejected: 1,
+            ..Tally::default()
+        };
+        assert_eq!(browser.result(), Err(store::Failure::WebTemporary));
+    }
+
+    fn attempt(body: String) -> store::Attempt {
+        store::Attempt {
+            id: uuid::Uuid::from_u128(42),
+            fence: 1,
+            recipient: uuid::Uuid::from_u128(1),
+            template_key: "alert.opened".into(),
+            title: Secret::new("Available".into()),
+            body: Secret::new(body),
+            route: "core.app.inbox".into(),
+            params: serde_json::json!({}),
+            web_path: "/items/42".into(),
+            inbox_id: None,
+            collapse_key: None,
+        }
+    }
+
+    /// Kn-dev spec p6/14 R15: what does not fit, once escaped, fails for good and is not retried.
+    #[test]
+    fn an_oversized_browser_message_fails_once() {
+        assert!(web_payload(&attempt("A slot has opened".into())).is_ok());
+        // 2000 quotes fit unescaped and are 4000 bytes in the document.
+        for body in ["x".repeat(4000), "\"".repeat(2000)] {
+            assert_eq!(
+                web_payload(&attempt(body)).err(),
+                Some(web_push::Error::Payload)
+            );
+        }
+        let tally = Tally {
+            web_payload: 1,
+            ..Tally::default()
+        };
+        let failure = tally.result().unwrap_err();
+        assert_eq!(failure, store::Failure::WebPayload);
+        assert!(!failure.retryable());
+        assert_eq!(failure.code(), "WEB_PUSH_PAYLOAD");
     }
 }

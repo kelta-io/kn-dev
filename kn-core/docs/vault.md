@@ -156,8 +156,23 @@ nonregistered origins, disabled push, absent/duplicate keys, mismatched EC pairs
 secrets fail closed. Each key read uses the tenant vault scope and coalesced `vault-credential.read`
 audit window. The separately verified external app-key read receives only `appId`, `keyVersion`
 and `publicKey`. The internal protected device registry uses the same tenant vault DEK with a
-revision-bound slot. Its data and rotation are staged; public device enrollment and Web Push
-transport still require the approved provider and client path.
+revision-bound slot.
+
+`notify.web-push-delivery` (kn-dev spec p6/14 R13, `vault::web_push_delivery`) opens one browser
+subscription for one send. `POST /internal/vault/capabilities/notify.web-push-delivery/reads`
+(internal token) takes exactly `{tenantId, memberId, deviceId, revision}` and answers, `no-store`, the
+subscription, the key's public properties and its private scalar. The device, revision, member, app
+and key are all checked again; a retiring key still answers. Every refusal is the same
+`404 NOT_FOUND`. A read counts in the credential's read window. Tests: `authz_it::web_push`.
+
+**Browser enrollment** (kn-dev spec p6/14 amendment A1–A8, `vault::web_enrollment`): one internal
+`POST` that takes the caller's original edge assertion beside the internal token. Core verifies the
+assertion for kn-notify's exact route and body digest, reads the member, assignment, app and key
+again under their locks, and commits the device, the used nonce's receipt and the audit row in one
+transaction. A replay is refused. Receipts are deleted once they expire, a tenant's whole backlog per
+tick (`CLEANUP_BATCH` rows a statement); enrollment stops when the oldest expired receipt is more
+than ten minutes old. The push services are `core_vault::web_push::provider::PROVIDERS`;
+`KN_WEB_PUSH_STANDIN` replaces them on a local test stack only (exit `78` elsewhere).
 
 `identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
 Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;

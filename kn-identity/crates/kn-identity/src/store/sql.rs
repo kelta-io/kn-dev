@@ -9,7 +9,6 @@ use sqlx::Row as _;
 use uuid::Uuid;
 
 pub use crate::assignments::Bound;
-use crate::util::sha256;
 
 pub mod apps;
 pub mod consent;
@@ -81,13 +80,7 @@ impl UserLock {
 
 /// The 64-bit key of the user lock: the first 8 bytes of SHA-256(tenant ‖ user).
 pub fn user_lock_key(tenant: Uuid, user: Uuid) -> i64 {
-    let mut input = [0_u8; 32];
-    input[..16].copy_from_slice(tenant.as_bytes());
-    input[16..].copy_from_slice(user.as_bytes());
-    let digest = sha256(&input);
-    let mut key = [0_u8; 8];
-    key.copy_from_slice(&digest[..8]);
-    i64::from_be_bytes(key)
+    core_identity_data::browser_enrollment::user_lock_key(tenant, user)
 }
 
 /// Takes the user lock first in `tx` (`pg_advisory_xact_lock`), before any row lock.

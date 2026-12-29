@@ -283,6 +283,29 @@ async fn linger(session: &mut Session, budget: Duration) {
     while let Ok(Ok(Some(_))) = tokio::time::timeout_at(deadline, session.read_request_body()).await {}
 }
 
+/// Pre-read only an already admitted, replay-capacity-bounded enrollment candidate. The same
+/// buffer is read by Pingora's H1/H2 upstream send path on the first attempt. Never sign on an
+/// incomplete read, size error or truncated buffer.
+async fn read_web_enrollment_body(session: &mut Session, limit: u64, budget: Duration) -> Result<Bytes> {
+    session.enable_retry_buffering();
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut count = 0_u64;
+    while let Some(chunk) = tokio::time::timeout_at(deadline, session.read_request_body())
+        .await
+        .map_err(|_| Error::new_down(ErrorType::ReadTimedout))??
+    {
+        count = count.saturating_add(chunk.len() as u64);
+        if count > limit || session.retry_buffer_truncated() {
+            return Err(ended("web enrollment body exceeds replay limit"));
+        }
+    }
+    let body = session.get_retry_buffer().unwrap_or_default();
+    if !session.is_body_done() || session.retry_buffer_truncated() || body.len() as u64 != count {
+        return Err(ended("web enrollment body could not be replayed"));
+    }
+    Ok(body)
+}
+
 /// What Pingora refused before any other hook ran. `error` is `None` only for `CONNECT` (the
 /// fork's `early_error_response` contract). A head over the fork's cap (patch (b)) is the one
 /// `InvalidHTTPHeader` told apart by its message, Pingora's `"Request header larger than …"`;
@@ -405,7 +428,7 @@ impl ProxyHttp for EdgeProxy {
                 write_reply(session, &reply, ctx.head_request, ctx.linger).await?;
                 Ok(true)
             }
-            Decision::Forward(plan) => {
+            Decision::Forward(mut plan) => {
                 let span = entry();
                 span.record("upstream", plan.service.as_str());
                 if let Some(amr) = plan.amr {
@@ -425,6 +448,27 @@ impl ProxyHttp for EdgeProxy {
                     session.set_read_timeout(plan.timeouts.idle);
                 }
                 ctx.span = Some(span);
+                if let Some(limit) = plan.web_enrollment_read_limit() {
+                    let budget = self.edge.listener_settings().body_read_idle;
+                    match read_web_enrollment_body(session, limit, budget).await {
+                        Ok(body) if head.content_length.is_none_or(|length| length == body.len() as u64) => {
+                            self.edge.complete_web_enrollment(&mut plan, &body);
+                        }
+                        Ok(_) => {
+                            session.set_keepalive(None);
+                            ctx.plan = Some(plan);
+                            return Err(ended("web enrollment body length mismatch"));
+                        }
+                        Err(error) => {
+                            if session.retry_buffer_truncated() {
+                                ctx.failure = Some(Failure::BodyTooLarge);
+                            }
+                            session.set_keepalive(None);
+                            ctx.plan = Some(plan);
+                            return Err(error);
+                        }
+                    }
+                }
                 ctx.plan = Some(plan);
                 Ok(false)
             }

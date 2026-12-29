@@ -1,6 +1,6 @@
 # P6.14 amendment — Signed browser enrollment authority (security)
 
-> **Status:** Narrowly scoped security amendment approved by Craig on 2026-12-26. Independent security-spec review completed with the transaction, cutoff, app/key fence and mixed-version corrections below. No provider origin approval, public route enablement or gate status follows from this amendment.
+> **Status:** 🟡 Built (A1–A8), with its cases in `kn_core::authz_it::web_push` and `acceptance/api/tests/web-push.spec.ts`; gate evidence remains. Narrowly scoped security amendment approved by Craig on 2026-12-26, after an independent security-spec review with the transaction, cutoff, app/key fence and mixed-version corrections below.
 > **Parent:** [P6.14 R1–R3/R5/R7](14-browser-push-alerting.md), [p1/10](../p1/10-edge.md) assertion forwarding, p5/08 public connected-app code flow, p9/02 bound assignments.
 
 ## Existing contracts and gap

@@ -986,6 +986,26 @@ codes:
     source: pointer
     since: p8/02
     description: "kn-notify's device registration (`openapi/notify/push.yaml`): `appId` is not in the platform setting `native.apple.app-ids` (kn-dev spec p8/02 R52). Pointer `/data/attributes/appId`. Nothing is stored."
+  - code: PUSH_PROVIDER_UNSUPPORTED
+    status: 422
+    title: Unprocessable Entity
+    detail: Push is not available in this browser
+    source: pointer
+    since: p6/14
+    description: "kn-notify's browser registration (`openapi/notify/push.yaml`): the subscription is at a push service that is not one of the platform's three (kn-dev spec p6/14 R12). Pointer `/data/attributes/subscription`. The answer names no address and nothing is stored; the app says push is not available in this browser."
+  - code: PUSH_KEY_STALE
+    status: 409
+    title: Conflict
+    detail: "The app's push key has changed; subscribe again with the current key"
+    source: pointer
+    since: p6/14
+    description: "kn-notify's browser registration (`openapi/notify/push.yaml`): `keyVersion` is not the app's current push key (kn-dev spec p6/14 R2). Pointer `/data/attributes/keyVersion`. Nothing is stored; the browser reads `web-push-keys` and subscribes again."
+  - code: PUSH_ENROLLMENT_REPLAY
+    status: 409
+    title: Conflict
+    detail: The browser registration must use a fresh request
+    since: p6/14
+    description: "A one-shot signed browser enrollment nonce was already committed. No new revision, credential-use audit or replay validity is created. The browser must send a fresh externally authenticated request."
   - code: PUSH_DISABLED
     status: 409
     title: Conflict

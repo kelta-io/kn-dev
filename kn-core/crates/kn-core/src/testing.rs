@@ -688,6 +688,7 @@ pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::
             egress_roots: Arc::new(roots),
             native_modules: native,
             principal_tokens: None,
+            web_push: core_vault::web_push::provider::Providers::reviewed(),
         },
         Err(e) => panic!("the test CA: {e}"),
     }

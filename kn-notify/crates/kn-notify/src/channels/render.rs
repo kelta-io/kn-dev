@@ -68,12 +68,27 @@ pub fn sources_of(
         found.insert("title".into(), email_subject.to_owned());
         found.insert("body".into(), text.to_owned());
     }
-    // Every part of the catalog row is required except `route` (R1).
+    // Every part of the catalog row is required except `route` (R1) and `webPath` (kn-dev spec
+    // p6/14 R14).
     let complete = channel
         .parts
         .iter()
-        .all(|part| part == "route" || found.contains_key(part));
+        .all(|part| matches!(part.as_str(), "route" | WEB_PATH) || found.contains_key(part));
     (complete && !found.is_empty()).then_some(found)
+}
+
+/// The optional part of `push` that names where a tap goes in the tenant's own web app (kn-dev
+/// spec p6/14 R14).
+pub const WEB_PATH: &str = "webPath";
+
+/// A rendered `webPath`, or `/` when it is missing, empty or no path of the app: a bad path never
+/// stops a message.
+pub fn web_path(rendered: Option<&str>) -> String {
+    rendered
+        .map(str::trim)
+        .filter(|path| crate::push::web_push::is_path(path))
+        .unwrap_or("/")
+        .to_owned()
 }
 
 /// Renders `sources` for `channel`: part name to text.
@@ -86,6 +101,14 @@ pub fn render(
 ) -> Result<BTreeMap<String, String>, Error> {
     let mut out = BTreeMap::new();
     for (part, source) in sources {
+        if part == WEB_PATH {
+            let rendered = template::render_channel_part(source, context, limits).ok();
+            out.insert(
+                part.clone(),
+                web_path(rendered.as_ref().map(|text| text.expose().as_str())),
+            );
+            continue;
+        }
         let fail = || Error::Part {
             channel: channel.to_owned(),
             part: part.clone(),
@@ -104,6 +127,11 @@ pub fn render(
         out.insert(part.clone(), text);
     }
     Ok(out)
+}
+
+/// The path a push's browsers open: its rendered `webPath` part, else `/`.
+pub fn web_path_of(parts: &BTreeMap<String, String>) -> String {
+    web_path(parts.get(WEB_PATH).map(String::as_str))
 }
 
 /// Whether a channel has a route part to render (`in-app`'s optional one, R9).
@@ -153,6 +181,53 @@ mod tests {
             "T"
         );
         assert!(sources_of(&sms, Some(&channels), "Hi", Some("x")).is_none());
+    }
+
+    /// Kn-dev spec p6/14 R14: a path of the app is kept; anything else opens the app's root, and
+    /// the title and body still go.
+    #[test]
+    fn a_bad_web_path_becomes_root() {
+        let push = channel("push", &["title", "body", "webPath"]);
+        let brand = Brand::default();
+        let variables = json!({"id": "42", "evil": "//evil.test", "none": ""});
+        let context = PartContext {
+            tenant_name: "Acme",
+            tenant_slug: "acme",
+            tenant_brand: &brand,
+            tenant_app_url: "",
+            variables: &variables,
+        };
+        let sent = |web_path: Option<&str>| {
+            let mut own = json!({"title": "T", "body": "B"});
+            if let Some(source) = web_path {
+                own["webPath"] = json!(source);
+            }
+            let channels = json!({ "push": own });
+            let sources = sources_of(&push, Some(&channels), "", None).unwrap();
+            let parts = render("push", &sources, &context, limits(), 10).unwrap();
+            assert_eq!(
+                (parts["title"].as_str(), parts["body"].as_str()),
+                ("T", "B")
+            );
+            web_path_of(&parts)
+        };
+        assert_eq!(sent(Some("/items/{{ id }}")), "/items/42");
+        for bad in [
+            None,
+            Some(""),
+            Some("{{ none }}"),
+            Some("{{ evil }}"),
+            Some("https://evil.test/"),
+            Some("items/42"),
+            Some("/items/../42"),
+            Some("/items?id=42"),
+            Some("/items#42"),
+            Some("/a%2fb"),
+            Some("/a\nb"),
+            Some("{{ "),
+        ] {
+            assert_eq!(sent(bad), "/", "{bad:?}");
+        }
     }
 
     /// R12: a channel with no logo uses the brand name only.

@@ -19,12 +19,12 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use aws_lc_rs::digest::{SHA256, digest};
-use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use kn_config::Secret;
-use kn_service::assertion::Binding;
+use kn_service::assertion::{Binding, web_enrollment};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -207,6 +207,34 @@ impl Signer {
     /// A fresh assertion. `None` if the signing primitive fails, or for a subject without a
     /// binding (or a binding without a subject), which the caller answers with `503`.
     pub fn sign(&self, claims: &Claims<'_>) -> Option<String> {
+        self.sign_with_web_proof(claims, None)
+    }
+
+    /// Sign only the exact web-discriminated native app POST. The transport must supply the
+    /// complete bounded identity-encoded body it will replay verbatim to notify.
+    pub(crate) fn sign_web_enrollment(&self, claims: &Claims<'_>, body: &[u8]) -> Option<String> {
+        if claims.audience != web_enrollment::AUDIENCE
+            || claims.method != "POST"
+            || web_enrollment::target_slug(claims.target).is_none()
+            || claims.amr != AMR_APP
+            || claims.subject.is_none()
+            || claims.binding.is_none()
+            || claims.actor.is_some()
+            || claims.read_only
+            || claims.resource.is_some()
+            || claims.ws_app
+            || !matches!(claims.credential, Some(Credential::AccessToken { expires_at, .. }) if expires_at > claims.now)
+            || !web_enrollment::parse_body(body).is_some_and(|parsed| claims.app == Some(parsed.app_id.as_str()))
+        {
+            return None;
+        }
+        let mut nonce = [0_u8; 16];
+        self.rng.fill(&mut nonce).ok()?;
+        let proof = web_enrollment::Proof::bind(nonce, body);
+        self.sign_with_web_proof(claims, Some(&proof))
+    }
+
+    fn sign_with_web_proof(&self, claims: &Claims<'_>, proof: Option<&web_enrollment::Proof>) -> Option<String> {
         if claims.subject.is_some() != claims.binding.is_some() {
             return None;
         }
@@ -257,6 +285,9 @@ impl Signer {
             {
                 body["rk"] = json!("ws");
             }
+        }
+        if let Some(proof) = proof {
+            body["webEnrollment"] = json!(proof);
         }
         self.compact(&self.header, &body)
     }

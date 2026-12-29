@@ -174,6 +174,14 @@ const PHASE_SIX_TWINS: [(&str, &str); 3] = [
 ];
 const FILES_TWIN: (&str, &str) = ("kn-files-conformance", "KN_FILES_IMAGE");
 const MINIO_FILE: &str = "compose/minio.yaml";
+/// The browser push service stand-in (spec p6/14 R16), and the value that makes it the whole
+/// provider list of the services that enroll and send, each with the topology's overlay.
+const PUSH_FILE: &str = "compose/push-stand-in.yaml";
+const PUSH_STANDIN: &str = "https://push.stand-in.test,/etc/kn/web-push-stand-in.pem";
+const PUSH_OVERLAYS: [(&str, &[&str]); 2] = [
+    ("compose/overlays/p6.test.yaml", &["kn"]),
+    ("compose/overlays/split.p6.test.yaml", &["kn-core", "kn-notify"]),
+];
 /// The kit's base URL the twins declare (`compose/modules.yaml`'s `x-kit-base`).
 const KIT_BASE: &str = "https://module.conformance.test";
 /// Spec p4/15 C6: kn-notify's conformance replica and what it alone runs on, in the split gate
@@ -1248,7 +1256,7 @@ fn the_split_stack_serves_kn_files_by_image() {
     }
     for name in PHASE_SIX_TEST_OVERLAYS {
         let file = load(name);
-        assert_eq!(file["include"], serde_json::json!(["compose/minio.yaml"]), "{name}");
+        assert_eq!(file["include"], serde_json::json!([MINIO_FILE, PUSH_FILE]), "{name}");
         // Spec p6/10 C20: the echo API's names resolve to the GitHub stand-in.
         assert_eq!(
             file["services"]["github-stand-in"]["networks"]["default"]["aliases"],
@@ -1379,6 +1387,78 @@ fn phase_ten_llm_and_replica_fixtures_are_test_only() {
             assert!(service_settings(&file, "KN_ANALYTICS_REPLICA_URL").is_empty(), "{name}");
         }
     }
+}
+
+/// Kn-dev spec p6/14 R16: the push stand-in runs only on the Phase 6 test stacks and the gate stacks
+/// over them, by digest, with no public port. Both services that hold a provider list there have
+/// it as their whole list, on a stack whose issuer is a test host, and no other file sets
+/// `KN_WEB_PUSH_STANDIN`. The gate hands its files over by content.
+#[test]
+fn the_push_stand_in_is_test_only() {
+    let stand_in = load(PUSH_FILE);
+    let service = &stand_in["services"]["push-stand-in"];
+    assert!(service["image"].as_str().unwrap().contains("@sha256:"));
+    assert_eq!(
+        service["networks"]["default"]["aliases"],
+        serde_json::json!(["push.stand-in.test"])
+    );
+    let ports = service["ports"].as_array().unwrap();
+    assert_eq!(ports.len(), 1, "only the admin API is published");
+    assert!(ports[0].as_str().unwrap().starts_with("127.0.0.1:"));
+    assert!(ports[0].as_str().unwrap().ends_with(":8080"));
+    for name in compose_files() {
+        let file = load(&name);
+        let overlay = PUSH_OVERLAYS.iter().find(|(overlay, _)| *overlay == name);
+        assert_eq!(
+            includes(&file).contains(&PUSH_FILE.to_owned()),
+            overlay.is_some(),
+            "{name}: only the Phase 6 test overlays include {PUSH_FILE}"
+        );
+        if name != PUSH_FILE {
+            assert!(
+                file["services"]["push-stand-in"].get("image").is_none(),
+                "{name} runs the push stand-in: {PUSH_FILE} is its one definition"
+            );
+        }
+        let set = service_settings(&file, "KN_WEB_PUSH_STANDIN");
+        let Some((_, services)) = overlay else {
+            assert!(set.is_empty(), "{name} sets KN_WEB_PUSH_STANDIN: {set:?}");
+            continue;
+        };
+        assert_eq!(set_on(&set), *services, "{name}");
+        for service in *services {
+            assert_eq!(env(&file, service, "KN_WEB_PUSH_STANDIN"), PUSH_STANDIN, "{name}");
+            assert_eq!(
+                file["services"][service]["configs"],
+                serde_json::json!([{
+                    "source": "push-stand-in-root",
+                    "target": "/etc/kn/web-push-stand-in.pem",
+                    "mode": 444.0
+                }]),
+                "{name}: {service}"
+            );
+        }
+    }
+    let gate = |name: &str| format!("KN_GATE_PUSH_STAND_IN_{name}");
+    for (gate_name, _) in PHASE_SIX_GATE_OVERLAYS {
+        let file = load(gate_name);
+        for part in ["SERVER", "CERT", "KEY", "ROOT"] {
+            assert_eq!(
+                file["configs"][format!("push-stand-in-{}", part.to_lowercase())],
+                serde_json::json!({ "environment": gate(part) }),
+                "{gate_name}"
+            );
+        }
+    }
+    let script = std::fs::read_to_string(root().join("scripts/gate.sh")).unwrap();
+    for part in ["SERVER", "CERT", "KEY", "ROOT"] {
+        assert!(
+            script.contains(&format!("{}=compose/push-stand-in/", gate(part))),
+            "{part}"
+        );
+    }
+    let root_pem = std::fs::read_to_string(root().join("compose/push-stand-in/certs/root.test-only.pem")).unwrap();
+    assert!(!root_pem.contains("PRIVATE KEY"), "no root key is committed");
 }
 
 /// Every in-tree image builds with the repo root as its context and names its Dockerfile (spec
@@ -3035,16 +3115,18 @@ fn split_module_environment() -> Value {
 /// one, `distribution.py stack-files`) publishes no port of what the Phase 6 test overlays add
 /// (MinIO, its one-shot, the tenant modules), builds nothing (every module service of the phase
 /// and every twin has `build: null`, and the build secrets are reset), and hands over by content,
-/// from `KN_GATE_TEST_CA_BUNDLE`, the one file-sourced config the phase adds: kn-support's copy of
-/// the test CA bundle. A CI runner's daemon cannot see the checkout a file source names. It
+/// the file-sourced configs the phase adds: kn-support's copy of the test CA bundle
+/// (`KN_GATE_TEST_CA_BUNDLE`) and the push stand-in's files. A CI runner's daemon cannot see the checkout a file source names. It
 /// includes nothing and changes no volume or network.
 #[test]
 fn the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by_content() {
     let modules = load(MODULES_FILE);
     let minio = load(MINIO_FILE);
-    // The file-sourced configs the Phase 6 stacks read: kn-support's bundle, and nothing of MinIO.
+    let push = load(PUSH_FILE);
+    // The file-sourced configs the Phase 6 stacks read: kn-support's bundle, the push stand-in's
+    // files, and nothing of MinIO.
     let mut file_configs = Vec::new();
-    for file in [&modules, &minio] {
+    for file in [&modules, &minio, &push] {
         if let Some(configs) = file["configs"].as_object() {
             for (name, definition) in configs {
                 if definition.get("file").is_some() {
@@ -3053,12 +3135,22 @@ fn the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by
             }
         }
     }
-    assert_eq!(file_configs, ["support-test-ca-bundle"]);
+    file_configs.sort();
+    assert_eq!(
+        file_configs,
+        [
+            "push-stand-in-cert",
+            "push-stand-in-key",
+            "push-stand-in-root",
+            "push-stand-in-server",
+            "support-test-ca-bundle"
+        ]
+    );
     for (gate_name, _) in PHASE_SIX_GATE_OVERLAYS {
         let gate = load(gate_name);
         assert_eq!(gate["x-kn-phase"], serde_json::json!(6), "{gate_name}");
         assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
-        for service in services(&minio) {
+        for service in services(&minio).into_iter().chain(services(&push)) {
             assert_eq!(
                 gate["services"][&service]["ports"],
                 serde_json::json!([]),
@@ -3095,10 +3187,11 @@ fn the_phase_six_gate_overlays_publish_no_port_build_nothing_and_read_configs_by
         }
         let mut by_content = serde_json::Map::new();
         for name in &file_configs {
-            by_content.insert(
-                name.clone(),
-                serde_json::json!({ "environment": TEST_CA_BUNDLE_CONTENT }),
-            );
+            let variable = match name.strip_prefix("push-stand-in-") {
+                Some(part) => format!("KN_GATE_PUSH_STAND_IN_{}", part.to_uppercase()),
+                None => TEST_CA_BUNDLE_CONTENT.to_owned(),
+            };
+            by_content.insert(name.clone(), serde_json::json!({ "environment": variable }));
         }
         assert_eq!(
             gate["configs"],

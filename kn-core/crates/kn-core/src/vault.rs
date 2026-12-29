@@ -37,7 +37,9 @@ pub mod oidc_client;
 pub mod platform;
 pub mod relay;
 pub(crate) mod store;
+pub mod web_enrollment;
 pub mod web_push;
+pub mod web_push_delivery;
 pub mod web_push_store;
 pub mod webhook;
 
@@ -47,7 +49,8 @@ use core_api::error::ApiError;
 use core_api::extension::{Computed, RecordExtension};
 use core_metadata::audit;
 use core_metadata::hooks::{
-    Access, AccessHook, DeleteGuard, EffectHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook,
+    Access, AccessHook, DeleteGuard, EffectHook, HookContext, HooksBuilder, PreLockHook, PreLocked, StoredRead,
+    Trigger, ValidatorHook,
 };
 use core_metadata::store::{self as records, Record, Tx};
 use core_metadata::{FieldError, WriteError};
@@ -117,6 +120,7 @@ pub struct VaultState {
     pub(crate) settings: Settings,
     pub(crate) emitter: core_outbox::Emitter,
     pub(crate) keys: Arc<core_protection::FieldKeys>,
+    pub(crate) enrollment: Arc<web_enrollment::Authority>,
     pub(crate) runner: credential_test::Runner,
     pub(crate) token: kn_config::Secret<String>,
     pub(crate) metrics: capability::Metrics,
@@ -139,6 +143,7 @@ pub(crate) struct VaultParts {
     pub(crate) settings: Settings,
     pub(crate) emitter: core_outbox::Emitter,
     pub(crate) keys: Arc<core_protection::FieldKeys>,
+    pub(crate) enrollment_keys: kn_service::assertion::AssertionKeys,
     pub(crate) outbound: crate::config::Outbound,
     pub(crate) token: kn_config::Secret<String>,
     /// The native call client (kn-dev spec p4/07 C23): a module-owned type's test.
@@ -157,6 +162,7 @@ impl VaultState {
             settings,
             emitter,
             keys,
+            enrollment_keys,
             outbound,
             token,
             native,
@@ -166,11 +172,23 @@ impl VaultState {
             kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
         );
         let owners = native::Owners::new(native, db.clone(), tenants.clone(), settings.clone());
+        let enrollment = Arc::new(web_enrollment::Authority {
+            db: db.clone(),
+            tenants: tenants.clone(),
+            keys: keys.clone(),
+            emitter: emitter.clone(),
+            token: token.clone(),
+            assertion_keys: enrollment_keys,
+            egress: egress.clone(),
+            providers: outbound.web_push,
+            metrics: web_enrollment::Metrics::new(),
+        });
         Ok(Self {
             records,
             authz,
             db,
-            runner: credential_test::Runner::new(egress, owners, settings.clone()),
+            runner: credential_test::Runner::new(egress.clone(), owners, settings.clone()),
+            enrollment,
             settings,
             emitter,
             keys,
@@ -224,6 +242,7 @@ where
 {
     routes
         .post(capability::PATH, capability::read)
+        .post(web_enrollment::PATH, web_enrollment::enroll)
         .post_api(
             module_read::PATH,
             &kn_jsonapi::Policy::NONE,
@@ -346,6 +365,7 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
     builder
         .validator(CREDENTIAL_TYPES, TYPE_RULES_HOOK, Arc::new(TypeRules))
         .access(CREDENTIALS, CONSENT_HOOK, Arc::new(Consent(settings.clone())))
+        .pre_lock(CREDENTIALS, "web-push-app-fence", Arc::new(WebPushAppFence))
         .validator(CREDENTIALS, RULES_HOOK, Arc::new(Rules(settings.clone())))
         .effect(CREDENTIALS, STORE_HOOK, Arc::new(Store(settings.clone())))
         .delete_guard(CREDENTIALS, CONNECTED_HOOK, Arc::new(Connected(settings.clone())))
@@ -547,6 +567,39 @@ impl std::fmt::Debug for Rules {
     }
 }
 
+/// The current key reader locks the connected app before locking candidate credential rows.
+/// Key updates/deletions use the same row exclusively, including activation and retirement.
+/// `PreLocked` checks the observed properties after the credential row is locked.
+struct WebPushAppFence;
+
+impl PreLockHook for WebPushAppFence {
+    fn lock<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<PreLocked>, WriteError>> {
+        Box::pin(async move {
+            let Some(before) = records::find(tx, context.collection, id, false).await? else {
+                return Ok(None);
+            };
+            if text(&before, "credentialType") != Some(core_vault::web_push::TYPE) {
+                return Ok(None);
+            }
+            let Some(raw) = before.get("properties") else {
+                return Ok(None);
+            };
+            if let Some(app_id) = raw.get("appId").and_then(Value::as_str) {
+                web_push::lock_app_for_key_write(tx, app_id).await?;
+            }
+            Ok(Some(PreLocked {
+                attribute: "properties",
+                value: raw.clone(),
+            }))
+        })
+    }
+}
+
 impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
@@ -587,13 +640,14 @@ impl ValidatorHook for Rules {
                         {
                             errors.push(FieldError::new("properties/appId", "reference", "The app must be an active public connected app of this tenant with the registered HTTPS origin"));
                         }
-                        if let Some(previous) =
-                            before.and_then(|old| core_vault::web_push::Properties::parse(&properties(Some(old))))
-                            && (previous.app_id != proposed.app_id
-                                || previous.origin != proposed.origin
-                                || previous.key_version != proposed.key_version
-                                || previous.public_key != proposed.public_key)
-                        {
+                        if before.is_some_and(|old| {
+                            core_vault::web_push::Properties::parse(&properties(Some(old))).is_none_or(|previous| {
+                                previous.app_id != proposed.app_id
+                                    || previous.origin != proposed.origin
+                                    || previous.key_version != proposed.key_version
+                                    || previous.public_key != proposed.public_key
+                            })
+                        }) {
                             errors.push(FieldError::new(
                                 "properties",
                                 "immutable",

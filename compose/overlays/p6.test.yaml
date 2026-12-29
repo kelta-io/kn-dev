@@ -15,15 +15,26 @@
 # net.egress.allowed-hosts); `api-private.stand-in.test` is in neither, so its private address stays
 # blocked.
 #
+# Browser push (kn-dev spec p6/14 R16): compose/push-stand-in.yaml is the whole provider list of
+# `kn` here, so no test stack can reach a real push service.
+#
 # TEST ONLY. Only the Phase 6 test overlays include compose/minio.yaml. Slice p6/11 adds the gate
 # overlays.
 x-kn-phase: 6
-include: [compose/minio.yaml]
+include: [compose/minio.yaml, compose/push-stand-in.yaml]
 services:
   kn:
+    environment:
+      KN_WEB_PUSH_STANDIN: https://push.stand-in.test,/etc/kn/web-push-stand-in.pem
+    configs:
+      - source: push-stand-in-root
+        target: /etc/kn/web-push-stand-in.pem
+        mode: 0444
     depends_on:
       minio-init:
         condition: service_completed_successfully
+      push-stand-in:
+        condition: service_healthy
   github-stand-in:
     networks:
       default:

@@ -5004,6 +5004,7 @@
     - "status-row:browser-web-push"
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/6-web-push.md"
+    - "kn-dev:specs/p6/14-browser-push-alerting.md"
   tests:
     - "harness:PushDeviceScenarioTest#*"
     - "kn-acc:api/tests/endpoints/admin-notifications.spec.ts › Endpoint index: admin notifications › POST /api/admin/notifications"
@@ -5012,10 +5013,12 @@
     - "kn-acc:api/tests/endpoints/apps-devices.spec.ts › Endpoint index: push devices › POST /api/devices"
     - "kn-acc:api/tests/harness/push-device.spec.ts"
     - "kn-dev:acceptance/api/tests/push-devices.spec.ts"
+    - "kn-dev:acceptance/api/tests/web-push.spec.ts"
   notes: |
     finding: no per-tenant VAPID keys; key rotation invalidates every subscription.
     Spec p8/02 R52 builds the APNs channel and a JSON:API device registry (`push-devices`) in kn-notify for the Apple app; Web Push and FCM wait for the web and Android renderers.
     partial (p8/02 PR 3, 2026-11-30): kn-notify's APNs channel (`kn-notify/crates/kn-notify/src/push/`, migration `0009_push.sql`): the device registry `/{slug}/api/notify/push-devices` (the caller's own devices, a token moves to its new caller, at most 20 per user), the send `POST /{slug}/api/notify/push-messages` (`SEND_PUSH`, a stored template, through the outbox, `notify.push.enabled`), the durable `kn-notify-push` worker over HTTP/2 with an ES256 provider token, pruning on `410`/`BadDeviceToken`, and core's vault capability `notify.apns` (the `apns` platform credential bound to the app id). Tests: kn-notify `push::*::tests`, `api::tests::tenant_setting_off_sends_nothing`, kn-core `vault::apns::tests`, `acceptance/api/tests/push-devices.spec.ts` (`forSlice('p8/02')`, not yet run on a stack). Web Push, FCM and mark-read on tap (with the in-app list) are still to come.
+    partial (p6/14, 2026-12-28): browsers. One VAPID key per connected app and version (`web-push-vapid`), so a rotation keeps enrolled browsers. Enrollment through `POST /{slug}/api/notify/push-devices` (`platform: web`), decided and written by core behind the edge's own assertion; delivery by the `web` arm of `kn-notify-push` to three fixed push services; `webPath` and `notify.push.web.ttl-seconds`. Tests: kn-core `authz_it::web_push`, kn-notify `push::*::tests`, `acceptance/api/tests/web-push.spec.ts` against `compose/push-stand-in.yaml`. Alerting as a sender (R17-R19) is still to come.
 
 - id: files.attachments
   name: "Record attachments (presigned upload, finalize, delete)"

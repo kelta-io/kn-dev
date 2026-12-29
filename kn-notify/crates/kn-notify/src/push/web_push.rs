@@ -1,13 +1,15 @@
-//! P6.14 R2/R4/R5: closed browser payload and provider transport boundary. No public enrollment
-//! or delivery worker is wired to this module until the full provider/application review passes.
+//! P6.14 R2/R4/R5: the closed browser payload and the push-service transport. [`Channel`] holds
+//! the process's push services (R12, R16) with the egress client that reaches them; enrollment
+//! (`push::api`) and the delivery worker (`push::worker`) share it.
 mod crypto;
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use core_vault::web_push::{Properties, Subscription};
+use core_vault::web_push::{Properties, Subscription, provider::Providers};
 use kn_config::Secret;
-use kn_egress::{Egress, EgressError, Policy, Request};
+use kn_egress::{Egress, EgressError, Request};
 use reqwest::{
     Method, StatusCode,
     header::{self, HeaderMap, HeaderValue},
@@ -16,35 +18,6 @@ use serde::Serialize;
 use url::Url;
 use uuid::Uuid;
 
-// The approved production provider set is intentionally empty pending independent review.
-// An exact origin will be added here only after approval and provider evidence. Never accept a
-// provider list from a tenant, an enrollment request or net.egress.allowed-hosts.
-const PROVIDERS: &[&str] = &[];
-const DENIED: &[&str] = &[
-    "0.0.0.0/8",
-    "10.0.0.0/8",
-    "100.64.0.0/10",
-    "127.0.0.0/8",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.0.0.0/24",
-    "192.0.2.0/24",
-    "192.168.0.0/16",
-    "192.88.99.0/24",
-    "198.18.0.0/15",
-    "198.51.100.0/24",
-    "203.0.113.0/24",
-    "224.0.0.0/4",
-    "240.0.0.0/4",
-    "::/128",
-    "::1/128",
-    "100::/64",
-    "2001:db8::/32",
-    "fc00::/7",
-    "fe80::/10",
-    "fec0::/10",
-    "ff00::/8",
-];
 const MAX_PLAINTEXT: usize = 3993;
 const MAX_TTL: u32 = 86_400;
 const MAX_RETRY: Duration = Duration::from_secs(3600);
@@ -54,7 +27,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// Static refusal codes. No endpoint, subscription, token, response or key enters an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
-    /// Unapproved provider or forbidden DNS result.
+    /// A push service that is not on the list, or a forbidden DNS result.
     #[error("Web Push destination refused")]
     Destination,
     /// Current provider policy or guarded network lookup unavailable.
@@ -68,73 +41,50 @@ pub enum Error {
     Crypto,
 }
 
-/// Transport's immutable approved origin set and fail-closed address policy. The mandatory
-/// reserved/private range set cannot be overridden by configuration; platform ranges can only
-/// enlarge it. No allowed-host exemption is ever supplied to kn-egress.
-pub struct ProviderPolicy {
-    origins: Vec<String>,
-    addresses: Policy,
+pub(crate) use core_vault::web_push::provider::ProviderPolicy;
+
+impl From<core_vault::web_push::provider::Error> for Error {
+    fn from(error: core_vault::web_push::provider::Error) -> Self {
+        match error {
+            core_vault::web_push::provider::Error::Destination
+            | core_vault::web_push::provider::Error::Unsupported => Self::Destination,
+            core_vault::web_push::provider::Error::Unavailable => Self::Unavailable,
+        }
+    }
 }
 
-impl ProviderPolicy {
-    /// Construct the platform-owned policy. Until providers are reviewed this rejects all enrollment.
-    pub fn production(platform_denied: &[String]) -> Result<Self, Error> {
-        Self::new(PROVIDERS, platform_denied)
+/// The push services of this process and the client that reaches them. A stand-in (R16) has its
+/// own client, which trusts its CA only; no other call of the service does.
+#[derive(Clone)]
+pub struct Channel {
+    providers: Providers,
+    egress: Option<Arc<Egress>>,
+}
+
+impl Channel {
+    /// The channel over `providers`; `roots` is the service's own TLS trust.
+    pub fn new(providers: Providers, roots: &kn_egress::Roots) -> Self {
+        let egress = Egress::new(providers.roots(roots)).ok().map(Arc::new);
+        Self { providers, egress }
     }
 
-    fn new(origins: &[&str], platform_denied: &[String]) -> Result<Self, Error> {
-        if !origins
-            .iter()
-            .all(|value| core_vault::web_push::origin(value))
-        {
-            return Err(Error::Destination);
-        }
-        let denied: Vec<&str> = DENIED
-            .iter()
-            .copied()
-            .chain(platform_denied.iter().map(String::as_str))
-            .collect();
-        let addresses =
-            Policy::new(&[443], &[] as &[&str], &denied).map_err(|_| Error::Unavailable)?;
-        Ok(Self {
-            origins: origins.iter().map(|s| (*s).to_owned()).collect(),
-            addresses,
-        })
-    }
-
-    /// The exact list to revalidate a protected subscription while opening its stored envelope.
+    /// The exact origins a subscription may name.
     pub fn origins(&self) -> &[String] {
-        &self.origins
+        self.providers.origins()
     }
 
-    fn endpoint(&self, subscription: &Subscription) -> Result<Url, Error> {
-        let url = Url::parse(subscription.endpoint().expose()).map_err(|_| Error::Destination)?;
-        if !self.origins.contains(&url.origin().ascii_serialization()) {
-            return Err(Error::Destination);
-        }
-        Ok(url)
+    /// Whether browsers can be reached at all (R10).
+    pub fn usable(&self) -> bool {
+        !self.origins().is_empty()
     }
 
-    /// Validate the complete browser subscription and its DNS addresses before enrollment.
-    /// No HTTP call is made. Delivery must repeat the guarded lookup and pin its own addresses.
-    pub async fn enrollment(
-        &self,
-        egress: &Egress,
-        endpoint: String,
-        p256dh: String,
-        auth: String,
-    ) -> Result<Subscription, Error> {
-        let subscription = Subscription::checked(endpoint, p256dh, auth, &self.origins)
-            .ok_or(Error::Destination)?;
-        let url = self.endpoint(&subscription)?;
-        egress
-            .validate_destination(&self.addresses, &url, CONNECT_TIMEOUT)
-            .await
-            .map_err(|error| match error {
-                EgressError::Blocked(_) => Error::Destination,
-                _ => Error::Unavailable,
-            })?;
-        Ok(subscription)
+    /// The client and the guard of one enrollment or delivery under the platform's current denied
+    /// ranges; `None` while either cannot be made, which fails closed.
+    pub(crate) fn guard(&self, denied: Option<Vec<String>>) -> Option<(&Egress, ProviderPolicy)> {
+        Some((
+            self.egress.as_deref()?,
+            self.providers.policy(&denied?).ok()?,
+        ))
     }
 }
 
@@ -157,7 +107,7 @@ impl<'a> Payload<'a> {
         route: &'a str,
     ) -> Result<Self, Error> {
         if message_id.is_nil()
-            || !safe_route(route)
+            || !is_path(route)
             || title.is_empty()
             || title.contains(['\r', '\n'])
             || body.is_empty()
@@ -165,12 +115,15 @@ impl<'a> Payload<'a> {
         {
             return Err(Error::Payload);
         }
-        Ok(Self {
+        let payload = Self {
             message_id,
             title,
             body,
             route,
-        })
+        };
+        // The escaped document is what must fit, so an oversized one is known before any key is read.
+        payload.encoded()?;
+        Ok(payload)
     }
 
     fn encoded(&self) -> Result<Vec<u8>, Error> {
@@ -196,7 +149,9 @@ impl<'a> Payload<'a> {
     }
 }
 
-fn safe_route(route: &str) -> bool {
+/// Whether `route` is a path a tap may open (R4, R14): root-relative, with no scheme, host, query,
+/// fragment, dot segment or encoded character.
+pub fn is_path(route: &str) -> bool {
     route.len() <= 1024
         && route.starts_with('/')
         && !route.starts_with("//")
@@ -245,7 +200,7 @@ fn classify(status: StatusCode, headers: &HeaderMap, now: SystemTime) -> Outcome
 }
 
 /// The exact delivery inputs returned by the audited stored device/key path and the
-/// logical notification. Only the eventual internal worker constructs this value.
+/// logical notification. Only the delivery worker constructs this value.
 pub struct Delivery<'a> {
     /// Validated and opened revision subscription.
     pub subscription: &'a Subscription,
@@ -259,9 +214,8 @@ pub struct Delivery<'a> {
     pub ttl: u32,
 }
 
-/// Delivery after exact stored key binding and subscription have been verified by Core. This
-/// does not itself open a stored row or pick a VAPID credential from caller input. Dispatch
-/// remains unwired pending reviewed provider origins, audited opening and worker delivery fencing.
+/// One send, after core has opened the stored subscription and its exact key (R13). This opens no
+/// stored row and picks no credential from caller input.
 pub async fn send(
     egress: &Egress,
     policy: &ProviderPolicy,
@@ -271,7 +225,7 @@ pub async fn send(
     let url = policy.endpoint(delivery.subscription)?;
     let request = prepare(url, delivery, now)?;
     match egress
-        .send_head(&policy.addresses, request, CONNECT_TIMEOUT, CALL_TIMEOUT)
+        .send_head(policy.addresses(), request, CONNECT_TIMEOUT, CALL_TIMEOUT)
         .await
     {
         Ok(answer) => Ok(classify(answer.status, &answer.headers, now)),

@@ -51,6 +51,28 @@ const fn refused(reason: &'static str) -> Refusal {
 /// Check an active public authorization-code connected app of this tenant. An HTTPS redirect
 /// must register the exact origin selected by the credential's administrator.
 const APP_SQL: &str = "SELECT redirect_uris FROM connected_app WHERE tenant_id=$1 AND client_id=$2 AND active AND client_type='public' AND grant_types ? 'authorization_code' FOR SHARE";
+const APP_WRITE_SQL: &str = "SELECT redirect_uris FROM connected_app WHERE tenant_id=$1 AND client_id=$2 AND active AND client_type='public' AND grant_types ? 'authorization_code' FOR UPDATE";
+
+/// Key lifecycle creates/updates/deletes share the connected-app row as the app-level fence.
+/// Even an inactive app may have a key retired or deleted. The lock precedes the credential row.
+pub(crate) async fn lock_app_for_key_write(tx: &mut Tx<'_, '_>, app_id: &str) -> Result<(), sqlx::Error> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| sqlx::Error::Protocol("web push key write needs tenant scope".into()))?;
+    let query = sqlx::query("SELECT id FROM connected_app WHERE tenant_id=$1 AND client_id=$2 FOR UPDATE")
+        .bind(tenant.as_uuid())
+        .bind(app_id);
+    match tx {
+        Tx::Tenant(tx) => {
+            query.fetch_optional(tx.conn()).await?;
+        }
+        Tx::PlatformFor(tx, _) => {
+            query.fetch_optional(tx.conn()).await?;
+        }
+        Tx::Platform(_) => return Err(sqlx::Error::Protocol("web push key write needs tenant scope".into())),
+    }
+    Ok(())
+}
 
 async fn redirect_uris(tx: &mut TenantTx<'_>, app_id: &str) -> Result<Option<Value>, sqlx::Error> {
     sqlx::query_scalar(APP_SQL)
@@ -74,7 +96,7 @@ pub(crate) async fn app_registered(tx: &mut Tx<'_, '_>, properties: &Properties)
     let Some(tenant) = tx.tenant() else {
         return Ok(false);
     };
-    let query = sqlx::query_scalar::<_, Value>(APP_SQL)
+    let query = sqlx::query_scalar::<_, Value>(APP_WRITE_SQL)
         .bind(tenant.as_uuid())
         .bind(&properties.app_id);
     let redirects = match tx {
@@ -87,10 +109,10 @@ pub(crate) async fn app_registered(tx: &mut Tx<'_, '_>, properties: &Properties)
         .is_some_and(|value| matches_origin(value, &properties.origin)))
 }
 
-struct Row {
-    id: Uuid,
-    name: String,
-    properties: Value,
+pub(super) struct Row {
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) properties: Value,
 }
 fn choose<'a>(
     rows: &'a [Row],
@@ -133,11 +155,12 @@ fn choose<'a>(
 
 /// Validate a current or versioned VAPID binding under the caller's tenant transaction and
 /// hold the app/credential locks through the registration or audited capability read.
-async fn checked_key(
+pub(super) async fn checked_key(
     tx: &mut TenantTx<'_>,
     keys: &core_protection::FieldKeys,
     app_id: &str,
     version: Option<&str>,
+    cached: bool,
 ) -> Result<Result<(Row, Properties, core_vault::SecretValue), Refusal>, kn_service::BoxError> {
     let tenant = tx.tenant().as_uuid();
     let Some(redirects) = redirect_uris(tx, app_id).await? else {
@@ -169,7 +192,12 @@ async fn checked_key(
         credential_type: web_push::TYPE,
         binding,
     };
-    let Ok(secret) = core_vault::open(keys, &slot, &envelope).await else {
+    let opened = if cached {
+        core_vault::open_cached(keys, &slot, &envelope)
+    } else {
+        core_vault::open(keys, &slot, &envelope).await
+    };
+    let Ok(secret) = opened else {
         return Ok(Err(refused("the credential envelope does not open")));
     };
     if !properties.matches_key(secret.expose()) {
@@ -191,12 +219,35 @@ pub(super) async fn current_key(
     tx: &mut TenantTx<'_>,
     keys: &core_protection::FieldKeys,
     app_id: &str,
-) -> Result<Properties, super::web_push_store::Error> {
-    let (_, properties, _) = checked_key(tx, keys, app_id, None)
+    cached: bool,
+) -> Result<(Uuid, Properties), super::web_push_store::Error> {
+    let (row, properties, _) = checked_key(tx, keys, app_id, None, cached)
         .await
         .map_err(|_| super::web_push_store::Error::Unavailable)?
         .map_err(|_| super::web_push_store::Error::Refused)?;
-    Ok(properties)
+    Ok((row.id, properties))
+}
+
+/// Observe candidate key envelopes without locks or trust for the cache warm-up. The final
+/// guarded current-key read checks all rows again, and cache misses under locks refuse enrollment.
+pub(super) async fn candidate_deks(
+    tx: &mut TenantTx<'_>,
+    app_id: &str,
+) -> Result<Vec<core_protection::DekId>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM credential WHERE tenant_id=$1 AND credential_type=$2 AND active AND properties->>'appId'=$3 ORDER BY name LIMIT 32")
+        .bind(tenant).bind(web_push::TYPE).bind(app_id).fetch_all(tx.conn()).await?;
+    let mut owner = Tx::Tenant(tx);
+    let mut result = Vec::new();
+    for id in ids {
+        if let Some(envelope) = store::envelope(&mut owner, id).await?
+            && let Some(dek) = core_vault::claimed_dek(&envelope)
+            && !result.contains(&dek)
+        {
+            result.push(dek);
+        }
+    }
+    Ok(result)
 }
 
 /// The internal capability checks the tenant, app, configured origin, key id/version, secret
@@ -224,11 +275,34 @@ pub(crate) async fn read(
         .db
         .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:vault/web-push"))
         .await?;
-    let (row, _, secret) =
-        match checked_key(&mut tx, &state.keys, &request.app_id, request.key_version.as_deref()).await? {
-            Ok(key) => key,
-            Err(reason) => return Ok(Err(reason)),
-        };
+    let (row, _, secret) = match checked_key(
+        &mut tx,
+        &state.keys,
+        &request.app_id,
+        request.key_version.as_deref(),
+        false,
+    )
+    .await?
+    {
+        Ok(key) => key,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    record_use(state, tx, &row, NOTIFY_WEB_PUSH).await?;
+    // The existing vault capability answer has a secret object. A current-key read intentionally
+    // has an empty object; only an exact versioned delivery read contains the private scalar.
+    Ok(Ok(
+        json!({"credential":row.name,"credentialType":web_push::TYPE,"properties":row.properties,"secret":if request.key_version.is_some(){secret.expose().clone()}else{json!({})}}),
+    ))
+}
+
+/// Counts one read of `row` by kn-notify through `capability` and commits `tx`: `lastUsedAt` and
+/// the coalescing audit window (spec p3/05 C19).
+pub(super) async fn record_use(
+    state: &VaultState,
+    mut tx: TenantTx<'_>,
+    row: &Row,
+    capability: &str,
+) -> Result<(), kn_service::BoxError> {
     let mut owner = Tx::Tenant(&mut tx);
     store::mark_used(&mut owner, row.id).await?;
     let seconds = state
@@ -237,7 +311,7 @@ pub(crate) async fn read(
         .u64_or(READ_AUDIT_WINDOW, 3600)
         .clamp(60, 86400);
     let (closed, read) =
-        store::tenant_read_window(&mut tx, row.id, &row.name, NOTIFY_WEB_PUSH, NOTIFY, PRINCIPAL, seconds).await?;
+        store::tenant_read_window(&mut tx, row.id, &row.name, capability, NOTIFY, PRINCIPAL, seconds).await?;
     let mut pending = Vec::new();
     if let Some(closed) = closed {
         pending.push(close(&state.emitter, &mut tx, &closed, PRINCIPAL).await?);
@@ -246,11 +320,7 @@ pub(crate) async fn read(
         pending.push(open_event(&state.emitter, &mut tx, &opened, PRINCIPAL).await?);
     }
     state.emitter.outbox().commit(tx, pending).await?;
-    // The existing vault capability answer has a secret object. A current-key read intentionally
-    // has an empty object; only an exact versioned delivery read contains the private scalar.
-    Ok(Ok(
-        json!({"credential":row.name,"credentialType":web_push::TYPE,"properties":row.properties,"secret":if request.key_version.is_some(){secret.expose().clone()}else{json!({})}}),
-    ))
+    Ok(())
 }
 
 #[cfg(test)]

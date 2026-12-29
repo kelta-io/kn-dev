@@ -305,6 +305,14 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `vault-credential.web-enrolled` (kn-dev spec p6/14 A8): one browser enrolled with the app's
+    /// push key. `result` is `created`, `updated` or `moved`.
+    "vault-credential.web-enrolled" => VaultCredentialWebEnrolled {
+        app_id: String,
+        key_version: String,
+        device_id: Uuid,
+        result: String,
+    }
     /// `config-git.push-requested` (kn-dev spec p3/15 C14): the target is the push; `via` is
     /// `session` or `pat`; the copied connection's credential name, repository and environment.
     "config-git.push-requested" => ConfigGitPushRequested { via: String, credential: String, repository: String, environment: String }

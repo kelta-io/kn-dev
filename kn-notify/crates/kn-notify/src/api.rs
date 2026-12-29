@@ -140,6 +140,8 @@ pub struct Api {
     pub(crate) keys: Arc<core_protection::FieldKeys>,
     /// The SNS verifier and its certificate cache of this replica (C17, kn-sns).
     pub(crate) sns: kn_sns::Verifier,
+    /// The push services browsers enroll at (kn-dev spec p6/14 R12, R16).
+    pub(crate) web_push: crate::push::web_push::Channel,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
@@ -153,6 +155,7 @@ impl Api {
         calls: Arc<module_calls::Calls>,
         roots: tls::Roots,
         keys: Arc<core_protection::FieldKeys>,
+        web_push: crate::push::web_push::Channel,
     ) -> Arc<Self> {
         Self::new_gated(
             db,
@@ -164,6 +167,7 @@ impl Api {
             Live::from_fn(|| true),
             roots,
             keys,
+            web_push,
         )
     }
     /// The process keeps admission closed until every startup check has succeeded.
@@ -178,6 +182,7 @@ impl Api {
         admission: Live<bool>,
         roots: tls::Roots,
         keys: Arc<core_protection::FieldKeys>,
+        web_push: crate::push::web_push::Channel,
     ) -> Arc<Self> {
         let egress = kn_egress::Egress::new(&roots).ok().map(Arc::new);
         let sns = crate::feedback::verifier(&roots, egress.clone(), settings.clone());
@@ -193,6 +198,7 @@ impl Api {
             egress,
             keys,
             sns,
+            web_push,
         })
     }
     /// Whether every startup check passed.
@@ -349,6 +355,7 @@ impl Api {
 
             org_node,
             app: assertion.app,
+            web_enrollment: assertion.web_enrollment,
             values,
         })
     }
@@ -532,6 +539,8 @@ pub(crate) struct Caller {
     pub(crate) org_node: Option<Uuid>,
     /// Client id from the verified connected-app assertion, when one is present.
     pub(crate) app: Option<String>,
+    /// Only the exact app-authenticated browser POST carries this signed proof.
+    pub(crate) web_enrollment: Option<kn_service::assertion::web_enrollment::Proof>,
     pub(crate) values: Values,
 }
 pub(crate) fn unavailable() -> ApiError {

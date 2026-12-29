@@ -40,6 +40,8 @@ services:
     ports: !reset []
   minio-init:
     ports: !reset []
+  push-stand-in:
+    ports: !reset []
 
   kn-alerting:
     image: ${KN_ALERTING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
@@ -141,6 +143,14 @@ services:
 configs:
   support-test-ca-bundle: !override
     environment: KN_GATE_TEST_CA_BUNDLE
+  push-stand-in-server: !override
+    environment: KN_GATE_PUSH_STAND_IN_SERVER
+  push-stand-in-cert: !override
+    environment: KN_GATE_PUSH_STAND_IN_CERT
+  push-stand-in-key: !override
+    environment: KN_GATE_PUSH_STAND_IN_KEY
+  push-stand-in-root: !override
+    environment: KN_GATE_PUSH_STAND_IN_ROOT
 
 secrets:
   # The module services' builds read these; the gate builds nothing.

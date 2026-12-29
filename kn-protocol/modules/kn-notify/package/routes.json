@@ -105,6 +105,33 @@
       "permission": "VIEW_NOTIFICATION_LOG"
     },
     {
+      "id": "notify.push-devices.list",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/notify/push-devices",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "required"
+    },
+    {
+      "id": "notify.push-devices.register",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/notify/push-devices",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-notify"
+      },
+      "auth": "required"
+    },
+    {
       "id": "notify.api",
       "base": "root",
       "tenant": true,

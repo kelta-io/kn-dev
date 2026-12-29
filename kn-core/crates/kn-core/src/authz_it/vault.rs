@@ -2868,7 +2868,7 @@ async fn verify_web_push_registry(h: &Harness, app: &str, point: &str) {
     );
     assert_eq!(
         registry::register(&mut tx, &keys, input(h.a.admin, app, app, "wrong")).await,
-        Err(Error::Refused)
+        Err(Error::Stale)
     );
     assert_eq!(
         registry::register(&mut tx, &keys, input(h.b.admin, app, app, "v1")).await,
@@ -3060,4 +3060,300 @@ async fn verify_web_push_registry(h: &Harness, app: &str, point: &str) {
         .await
         .unwrap();
     assert_eq!(count(&lines, next_key), count(&before, old));
+}
+
+/// P6.14 signed browser enrollment on the actual migrated identity/notify tables and exact
+/// enrollment transaction. The synthetic provider resolver supplies a public fixture address;
+/// enrollment performs DNS preflight only, and no HTTP request or live provider is used.
+#[sqlx::test(migrations = false)]
+async fn signed_web_enrollment_is_one_shot_and_uses_the_live_durable_grant(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use crate::vault::web_enrollment::{self as enrollment, Authority, Metrics};
+    use axum::http::{HeaderMap, HeaderValue};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use kn_service::assertion::{self, web_enrollment as proof};
+    use std::net::IpAddr;
+    const POINT: &str = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
+    const ORIGIN: &str = "https://push.example.test";
+    struct FixtureDns;
+    impl kn_egress::Lookup for FixtureDns {
+        fn lookup(&self, host: String, port: u16) -> futures::future::BoxFuture<'static, std::io::Result<Vec<IpAddr>>> {
+            assert_eq!((host.as_str(), port), ("push.example.test", 443));
+            Box::pin(async { Ok(vec!["8.8.8.8".parse().unwrap()]) })
+        }
+    }
+    let h = Harness::new(pool, connect).await;
+    kn_db::migrate::run(
+        &h.tdb.database(),
+        &[
+            kn_db::migrate::Migrations::new(
+                "identity",
+                sqlx::migrate!("../../../kn-identity/crates/kn-identity/migrations"),
+            ),
+            kn_db::migrate::Migrations::new(
+                "notify",
+                sqlx::migrate!("../../../kn-notify/crates/kn-notify/migrations"),
+            ),
+        ],
+        &[],
+        &kn_db::DbOptions::default(),
+    )
+    .await
+    .unwrap();
+    let (status, app) = h.call(Method::POST, &api_path(&h.a,"connected-apps"), &h.a, Some(h.a.admin),
+        Some(json!({"data":{"type":"connected-apps","attributes":{"name":"signed-browser-fixture","clientType":"public","grantTypes":["authorization_code"],"scopes":["openid"],"redirectUris":["https://app.example.test/cb"]}}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{app}");
+    let app = app["data"]["attributes"]["clientId"].as_str().unwrap();
+    let mut private = [0_u8; 32];
+    private[31] = 1;
+    let (status, key) = h.call(Method::POST, &collection_path(&h.a), &h.a, Some(h.a.admin),
+        Some(json!({"data":{"type":"credentials","attributes":{"name":"signed-web-key","credentialType":"web-push-vapid","properties":{"appId":app,"origin":"https://app.example.test","keyVersion":"v1","publicKey":POINT,"contact":"mailto:push@example.test","state":"current"},"secret":{"privateKey":URL_SAFE_NO_PAD.encode(private)}}}}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{}", code(&key));
+    let key_id = resource_id(&key);
+    let key_uuid = crate::testing::parse_any(&key_id).unwrap();
+    let scope = h.scope(&h.a).await;
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let assignment: Uuid =
+        sqlx::query_scalar("SELECT id FROM org_assignment WHERE tenant_id=$1 AND user_id=$2 AND org_node_id=$1")
+            .bind(h.a.uuid())
+            .bind(h.a.admin)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    let grant = Uuid::now_v7();
+    let jti = Uuid::now_v7();
+    sqlx::query("INSERT INTO identity.grant(id,tenant_id,user_id,client_id,scope,auth_time,expires_at,updated_at,grant_type,org_assignment_id,org_node_id) VALUES ($1,$2,$3,$4,ARRAY['openid'],clock_timestamp(),clock_timestamp()+interval '10 minutes',clock_timestamp(),'authorization_code',$5,$2)")
+        .bind(grant).bind(h.a.uuid()).bind(h.a.admin).bind(app).bind(assignment).execute(tx.conn()).await.unwrap();
+    let cexp: i64 = sqlx::query_scalar("INSERT INTO identity.grant_token(id,tenant_id,grant_id,generation,access_jti,access_expires_at) VALUES ($1,$2,$3,0,$4,clock_timestamp()+interval '5 minutes') RETURNING floor(extract(epoch FROM access_expires_at))::bigint")
+        .bind(Uuid::now_v7()).bind(h.a.uuid()).bind(grant).bind(jti).fetch_one(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    let tenants = TenantRegistry::new(h.db.clone());
+    tenants.load().await.unwrap();
+    let egress = Arc::new(
+        kn_egress::Egress::new(&kn_egress::Roots::webpki())
+            .unwrap()
+            .with_lookup(FixtureDns),
+    );
+    let authority = Authority {
+        db: h.db.clone(),
+        tenants,
+        keys: crate::testing::test_field_keys_on(&h.db),
+        emitter: h.emitter.clone(),
+        token: kn_config::Secret::new(TOKEN.into()),
+        assertion_keys: h.running.signer.keys(),
+        egress: egress.clone(),
+        providers: core_vault::web_push::provider::Providers::reviewed(),
+        metrics: Metrics::new(),
+    };
+    let endpoint = format!("{ORIGIN}/private-capability");
+    let body = serde_json::to_vec(&json!({"data":{"type":"push-devices","attributes":{"platform":"web","appId":app,"keyVersion":"v1","locale":"en-US","subscription":{"endpoint":endpoint,"p256dh":POINT,"auth":URL_SAFE_NO_PAD.encode([9_u8;16])}}}})).unwrap();
+    let signed = |tenant: Uuid, slug: &str, audience: &str, nonce: [u8; 16], raw: &[u8], expiry: i64| {
+        let now = jiff::Timestamp::now().as_second();
+        h.running.signer.sign_claims(&json!({"iss":assertion::ISSUER,"aud":audience,"iat":now,"exp":now+30,"tid":tenant,"sub":h.a.admin,"amr":"app","nid":h.a.uuid(),"aid":assignment,"capp":app,"cexp":expiry,"cjti":jti,"htm":"POST","htu":format!("/{slug}/api/notify/push-devices"),"webEnrollment":proof::Proof::bind(nonce,raw)}))
+    };
+    let headers = |token: String| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "authorization",
+            HeaderValue::from_str(&format!("Bearer {TOKEN}")).unwrap(),
+        );
+        headers.insert("content-type", HeaderValue::from_static("application/vnd.api+json"));
+        headers.insert(proof::FORWARDED_HEADER, HeaderValue::from_str(&token).unwrap());
+        headers
+    };
+    let http_headers = headers(signed(h.a.uuid(), h.a.slug, proof::AUDIENCE, [1; 16], &body, cexp));
+    // The running service knows the three reviewed push services only: an otherwise valid signed
+    // request for another one is refused before any DNS lookup (R12).
+    let response = h
+        .http
+        .post(h.running.url(enrollment::PATH))
+        .headers(http_headers.clone())
+        .body(body.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let refusal: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    assert_eq!(code(&refusal), "PUSH_PROVIDER_UNSUPPORTED");
+    let invalid = headers(signed(h.a.uuid(), h.a.slug, "kn-core", [2; 16], &body, cexp));
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-invalid",
+            &invalid,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let mut duplicate = http_headers.clone();
+    duplicate.append(proof::FORWARDED_HEADER, http_headers[proof::FORWARDED_HEADER].clone());
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-duplicate",
+            &duplicate,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let foreign = headers(signed(h.b.uuid(), h.a.slug, proof::AUDIENCE, [2; 16], &body, cexp));
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-foreign",
+            &foreign,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let mut mutated = body.clone();
+    mutated.push(b' ');
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-mutated",
+            &http_headers,
+            &mutated,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Failure after registry mutation and receipt reservation: the exact same live proof remains
+    // usable after rollback, including its nonce and the credential use update.
+    let mut failing = authority.clone();
+    failing.emitter = Emitter::new(kn_outbox::Outbox::connect(&h.db).await.unwrap(), || None);
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &failing,
+            "fixture-rollback",
+            &http_headers,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let count: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM notify.push_device), (SELECT count(*) FROM notify.web_push_enrollment_receipt)",
+    )
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(count, (0, 0));
+    tx.commit().await.unwrap();
+    let first = enrollment::enroll_synthetic(
+        &authority,
+        "fixture-created",
+        &http_headers,
+        &body,
+        &[ORIGIN],
+        egress.as_ref(),
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first: enrollment::DeviceReceipt =
+        serde_json::from_slice(&axum::body::to_bytes(first.into_body(), 8192).await.unwrap()).unwrap();
+    assert!(first.created);
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-replay",
+            &http_headers,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    let changed_nonce_replay = headers(signed(h.a.uuid(), h.a.slug, proof::AUDIENCE, [1; 16], &mutated, cexp));
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-replay-new-sig",
+            &changed_nonce_replay,
+            &mutated,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    let fresh = headers(signed(h.a.uuid(), h.a.slug, proof::AUDIENCE, [3; 16], &body, cexp));
+    let second =
+        enrollment::enroll_synthetic(&authority, "fixture-renewed", &fresh, &body, &[ORIGIN], egress.as_ref()).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    let second: enrollment::DeviceReceipt =
+        serde_json::from_slice(&axum::body::to_bytes(second.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(second.id, first.id);
+    assert!(!second.created);
+    let mut tx =
+        h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let count: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM notify.push_device), (SELECT count(*) FROM notify.web_push_enrollment_receipt WHERE device_id IS NOT NULL)").fetch_one(tx.conn()).await.unwrap();
+    assert_eq!(count, (1, 2));
+    let used: bool = sqlx::query_scalar(
+        "SELECT last_used_at IS NOT NULL FROM credential_state WHERE tenant_id=$1 AND credential_id=$2",
+    )
+    .bind(h.a.uuid())
+    .bind(key_uuid)
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert!(used);
+    sqlx::query("UPDATE identity.grant_token SET revoked_at=clock_timestamp(), revoke_reason='assignment-switch' WHERE tenant_id=$1 AND access_jti=$2")
+        .bind(h.a.uuid()).bind(jti).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    let revoked = headers(signed(h.a.uuid(), h.a.slug, proof::AUDIENCE, [4; 16], &body, cexp));
+    assert_eq!(
+        enrollment::enroll_synthetic(
+            &authority,
+            "fixture-revoked",
+            &revoked,
+            &body,
+            &[ORIGIN],
+            egress.as_ref()
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let rows = audited(&h, &h.a, &key_uuid.to_string(), 4).await;
+    let enrollment_events: Vec<_> = rows
+        .iter()
+        .filter(|(kind, _)| kind == "vault-credential.web-enrolled")
+        .collect();
+    assert_eq!(enrollment_events.len(), 2, "{rows:?}");
+    assert_eq!(enrollment_events[0].1["deviceId"], first.id.to_string());
+    assert!(!format!("{rows:?}").contains("private-capability"));
 }

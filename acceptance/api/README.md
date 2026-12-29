@@ -139,6 +139,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/audit-chain.spec.ts` | `core.audit.tamper-evidence`, `core.audit.verifiable-export` |
 | `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/push-devices.spec.ts` | `notify.push` |
+| `tests/web-push.spec.ts` | `notify.push` (browsers, spec p6/14) |
 
 ## Cases
 
@@ -232,6 +233,7 @@ token is refused.
 | `OIDC_ISSUER_BASE` | the stack's `KELTA_AUTH_ISSUER_URI`, as the runner reaches it | the first admin's claim link (slice 09a), minted and opened under the tenant issuer; the reserved-slug case (the first segment of its path, if it has one, is an edge segment) |
 | `ALLOW_MUTATION` | `1` on a throwaway stack | the cases that create tenants or grants |
 | `KN_PHASE`, `KN_SLICES` | what the stack has built (default: every Phase 1 slice) | "runs when … lands" |
+| `PUSH_STAND_IN_URL` | the push service stand-in's base (`http://127.0.0.1:8034`; spec p6/14 R16) | `tests/web-push.spec.ts`, which fails without it |
 | `SETTLE_MS` | how long a change may take to reach every replica and the edge (default 2000, spec C11) | reads after a write |
 
 Never use a tenant A admin as `PLATFORM_TOKEN`: several cases check that `API_TOKEN` is not a

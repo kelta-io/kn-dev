@@ -927,6 +927,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["capability", "consumer"], "properties": {"capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$", "maxLength": 100}, "consumer": {"type": "string", "pattern": "^(kn-[a-z0-9-]+|module:[a-z][a-z0-9-]{1,62})$", "maxLength": 70}, "tenantModule": {"type": "string", "format": "uuid"}, "moduleId": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63}, "purpose": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p3/05
     examples: [examples/audit.vault-credential.read.json, examples/audit.vault-credential.read.module.json]
+  - eventType: vault-credential.web-enrolled
+    displayName: "Browser push enrolled"
+    description: "A live connected-app member committed a one-shot signed browser enrollment with the exact current tenant VAPID credential. No subscription or credential proof is stored in the audit event."
+    category: vault
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.vault-credential.web-enrolled
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "keyVersion", "deviceId", "result"], "properties": {"appId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "keyVersion": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}, "deviceId": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "result": {"type": "string", "enum": ["created", "updated", "moved"]}}}
+    since: p6/14
+    examples: [examples/audit.vault-credential.web-enrolled.json]
   - eventType: config-git.push-requested
     displayName: "Save to git requested"
     description: "A user asked to save the tenant's configuration to git (kn-dev spec p3/15 C4): the push's copied connection and whether the request came by session or personal access token. The target is the push."

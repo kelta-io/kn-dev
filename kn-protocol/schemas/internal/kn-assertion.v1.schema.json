@@ -72,13 +72,13 @@
     "cexp": {
       "type": "integer",
       "minimum": 0,
-      "description": "(spec p2/02 E10) The verified credential's expiry, seconds since the epoch. With `cjti` and `amr` `oidc`: the access token's `exp`, on a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes) or an acting module route (kn-dev spec p5/01 C13). With `cpid` and `amr` `pat`: the PAT's `expiresAt`, only on an acting module route or a `credential-source` route (kn-dev spec p6/09 C2). The service closes the socket with 4001, or ends the event stream, at this time."
+      "description": "(spec p2/02 E10) The verified credential's expiry, seconds since the epoch. With `cjti` and `amr` `oidc`: the access token's `exp`, on a route of kind `ws` or `sse` (kn-dev spec p4/06 C10 extends it to `sse` routes) or an acting module route (kn-dev spec p5/01 C13). With `cpid` and `amr` `pat`: the PAT's `expiresAt`, only on an acting module route or a `credential-source` route (kn-dev spec p6/09 C2). The service closes the socket with 4001, or ends the event stream, at this time. P6.14 permits the app access token expiry only on the exact browser enrollment proof in addition to existing app resource and ws contexts."
     },
     "cjti": {
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp` and `amr` `oidc`, or `amr` `app` on a resource route (kn-dev spec p8/07 C6): the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
+      "description": "(spec p2/02 E10) The verified access token's `jti`. Only with `cexp` and `amr` `oidc`, or `amr` `app` on a resource route, ws route or exact browser enrollment proof (P6.14 A4): the service closes the socket with 4001, or ends the event stream, when the revocation view holds `j.<cjti>`."
     },
     "rsrc": {
       "type": "string",
@@ -94,6 +94,18 @@
       "pattern": "^[\\x21-\\x7e]+$",
       "description": "(kn-dev spec p6/09 C2) The client id of the connected app whose user token (`amr` `app`) the edge verified. Only with `amr` `app`, and only on a route tagged `credential-source`: core records it as the creating credential and checks, before each later batch, that the app still exists and is active."
     },
+    "rk": { "const": "ws", "description": "The existing app websocket credential context." },
+    "webEnrollment": {
+      "description": "P6.14 A4. Proof for the exact app-authenticated native browser enrollment POST only. The nonce is 128 random bits and digest is SHA-256 of the exact forwarded body, in canonical unpadded base64url. No native Apple/Android enrollment carries this proof.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "nonce", "digest"],
+      "properties": {
+        "kind": { "const": "web-push-enrollment" },
+        "nonce": { "type": "string", "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$" },
+        "digest": { "type": "string", "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$" }
+      }
+    },
     "cpid": {
       "type": "string",
       "format": "uuid",
@@ -105,7 +117,14 @@
     { "if": { "required": ["amr"], "properties": { "amr": { "enum": ["delegated", "impersonation"] } } }, "then": { "required": ["act"] } },
     { "if": { "required": ["ro"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "impersonation" } } } },
     { "if": { "required": ["rsrc"] }, "then": { "required": ["amr", "cjti"], "properties": { "amr": { "const": "app" } } } },
-    { "if": { "required": ["capp"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "app" } } } }
+    { "if": { "required": ["capp"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "app" } } } },
+    { "if": { "required": ["rk"] }, "then": { "required": ["amr", "cjti"], "properties": { "amr": { "const": "app" } } } },
+    { "if": { "required": ["amr", "cjti"], "properties": { "amr": { "const": "app" } } }, "then": { "anyOf": [{ "required": ["rsrc"] }, { "required": ["rk"] }, { "required": ["webEnrollment"] }] } },
+    { "if": { "required": ["webEnrollment"] }, "then": {
+      "required": ["sub", "amr", "nid", "aid", "capp", "cexp", "cjti"],
+      "properties": { "amr": { "const": "app" }, "aud": { "const": "kn-notify" }, "htm": { "const": "POST" }, "htu": { "pattern": "^/[a-z][a-z0-9-]{1,61}[a-z0-9]/api/notify/push-devices$" } },
+      "not": { "anyOf": [{ "required": ["rsrc"] }, { "required": ["rk"] }, { "required": ["cpid"] }, { "required": ["act"] }, { "required": ["ro"] }] }
+    } }
   ],
   "dependentRequired": {
     "sub": ["amr", "nid", "aid"],

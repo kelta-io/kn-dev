@@ -504,7 +504,9 @@ here. It is the first list with **gate groups** (C2):
 
 - `groups:` maps a name to `{slices, needs, why}`; every entry names its `group`. `alerting`
   (p6/01, p6/02), `sandboxes` (p6/03), `files` (p6/04), `support` (p6/05–p6/07, needs `files`),
-  `api-calls` (p6/10), and, since C9's PR (2026-12-08), `campaigns` (p6/08) and `bulk-jobs` (p6/09).
+  `api-calls` (p6/10), and, since C9's PR (2026-12-08), `campaigns` (p6/08) and `bulk-jobs` (p6/09);
+  `browser-push` (p6/14, against `compose/push-stand-in.yaml`, whose admin API `gate.sh` gives the
+  runner as `PUSH_STAND_IN_URL`).
 - `notGated:` lists the slices with no group yet, with their reasons (p6/12, gated at a tenant's
   move). Their
   cases are marked `notGated` in `cases.json`, counted apart (`counts.notGated`) and never decide a

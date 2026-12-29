@@ -260,6 +260,10 @@ pub fn main() -> ExitCode {
                 Ok(roots) => std::sync::Arc::new(roots),
                 Err(errors) => return config_errors(&errors),
             };
+            let web_push = match crate::config::web_push_from_env() {
+                Ok(providers) => providers,
+                Err(errors) => return config_errors(&errors),
+            };
             let native_modules = match crate::config::native_modules_from_env() {
                 Ok(addresses) => addresses,
                 Err(errors) => return config_errors(&errors),
@@ -290,6 +294,7 @@ pub fn main() -> ExitCode {
                 acme_roots,
                 native_modules,
                 principal_tokens: Some(principal_tokens),
+                web_push,
             };
             let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
             kn_service::serve(crate::BUILD, &bootstrap, |b| {

@@ -627,7 +627,6 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
         };
         let user_id = user.as_ref().map(|(id, _)| *id);
         let mut address: Option<String> = None;
-        let mut device_count = 0_usize;
         let reachable = match key {
             channels::EMAIL | channels::IN_APP => true,
             channels::SMS => match user_id {
@@ -645,8 +644,13 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
             },
             channels::PUSH => match user_id {
                 Some(id) => {
-                    device_count = push::store::devices(&mut tx, id).await?.len();
-                    device_count > 0
+                    // Kn-dev spec p6/14 R10: a browser counts while Web Push is usable.
+                    push::store::reachable(
+                        &mut tx,
+                        id,
+                        values.push_enabled() && api.web_push.usable(),
+                    )
+                    .await?
                 }
                 None => false,
             },
@@ -661,7 +665,6 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                 _ => false,
             },
         };
-        let _ = device_count;
         if suppressed.is_none() && !reachable {
             store::insert(
                 &mut tx,
@@ -859,6 +862,8 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                         body: &body,
                         route: &route,
                         params: &route_params(&route, record, &input.params),
+                        web_path: &parts
+                            .map_or_else(|| "/".to_owned(), channels::render::web_path_of),
                     },
                     &context,
                 )
