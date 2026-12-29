@@ -331,8 +331,11 @@ in its install's space and reads what arrived with `deliveriesOf`; deliveries ar
 find their deliveries by it (`deliveriesLabelled`); a case that says something was not delivered
 writes a marker record afterwards, waits for its delivery, then waits `SETTLE_MS` more. The
 dead-letter cases answer `422`, which is dead-lettered at once (spec C13), so they need no short
-backoff; the two retry cases wait for the first step of the default `modules.events.backoff-seconds`
-(5 s). `deadLettersOf`, `replayDeadLetter` and `discardDeadLetter` are the admin's dead-letter
+backoff. The retry cases use the default `modules.events.backoff-seconds` (5 s, then 30 s and
+later steps). The slow-module case records when the client abandons the delayed HTTP response and
+checks that a later broker attempt delivers the same event and idempotency key. Credential or
+admission failures before an HTTP call can spend an attempt (C13). `deadLettersOf`, `replayDeadLetter`
+and `discardDeadLetter` are the admin's dead-letter
 routes. The publish cases call `POST /api/module-events` with the token of the `installed` notice
 (`publishEvent`) and read the runs of an event flow (`createEventFlow`, `awaitRuns`). They typecheck
 and list; none has run, since slice p4/05 is not built. Besides p4/05 they need slices p4/01–p4/04.

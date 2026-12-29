@@ -181,6 +181,41 @@ describe('the fixture', () => {
     assert.ok(res.at - started >= 300, `answered after ${res.at - started} ms`);
   });
 
+  test('records a client abort before a response and leaves a completed response unmarked', async () => {
+    const space = fixture.space('abort');
+    let received;
+    const arrived = new Promise((resolve) => { received = resolve; });
+    let answer;
+    const response = new Promise((resolve) => { answer = resolve; });
+    space.serve('slow', () => {
+      received();
+      return response;
+    });
+    try {
+      const aborted = new Promise((resolve, reject) => {
+        const req = request(
+          { host: '127.0.0.1', port: fixture.port, path: `${space.prefix}slow`, servername: 'module-fixture', ca: fixture.caPem },
+          (res) => { res.resume(); reject(new Error('the delayed response arrived')); },
+        );
+        req.on('error', resolve);
+        req.end();
+        arrived.then(() => req.destroy());
+      });
+      await aborted;
+      const [record] = space.requests();
+      const deadline = Date.now() + 2000;
+      while (record.responseAbortedAt === undefined && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(record.responseAbortedAt >= record.at, 'the fixture saw the response abandoned by the client');
+    } finally {
+      answer({ body: 'late' });
+    }
+    space.serve('complete', { body: 'ok' });
+    assert.equal((await get(`${space.prefix}complete`)).status, 200);
+    assert.equal(space.requests()[1].responseAbortedAt, undefined);
+  });
+
   test('runs a handler per request, with the request it received', async () => {
     const space = fixture.space('handler');
     let calls = 0;
