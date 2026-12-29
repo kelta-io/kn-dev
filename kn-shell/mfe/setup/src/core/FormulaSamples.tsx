@@ -53,7 +53,11 @@ export function FormulaSamples({ schema, computed, onChange, disabled = false }:
         const values: unknown = parseSamples(next);
         if (values === null || typeof values !== 'object' || Array.isArray(values)) throw new Error('object required');
         for (const [name, value] of Object.entries(values)) {
-          if (!Object.hasOwn(schema, name) || computed.includes(name)) throw new Error('unknown or computed sample');
+          // A related field's sample is keyed by its path (kn-dev spec p8/40 R53).
+          const related = name.includes('.');
+          const own = related ? (name.split('.', 1)[0] ?? '') : name;
+          if (!Object.hasOwn(schema, own) || (!related && computed.includes(name)))
+            throw new Error('unknown or computed sample');
           // Never round an exact decimal via JavaScript's JSON number parser.
           if (schema[name]?.type === 'NUMBER' && value !== null && typeof value !== 'string')
             throw new Error('quoted decimal required');

@@ -413,7 +413,10 @@ pub(crate) async fn when_problem(
     let formulas =
         CollectionFormulas::compile_user_with(&user, context.registry, crate::rules::stored_limits(), host.as_ref())
             .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
-    let program = match crate::rules::compile_validation_rule(&formulas, expression, options.limits) {
+    let program = match crate::rules::compile_validation_rule(&formulas, expression, options.limits)
+        // Kn-dev spec p8/40 R41: the client judges it over the record alone.
+        .and_then(|program| formulas.without_paths(program, expression))
+    {
         Ok(program) => program,
         Err(diagnostic) => return Ok(Some(("The formula is invalid", json!([diagnostic])))),
     };

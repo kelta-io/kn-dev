@@ -76,8 +76,9 @@ export function PeekCard({
       )}
       {rows.length === 0 ? null : (
         <dl data-testid={`${testId}-rows`} className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-          {rows.map((row) => (
-            <div key={row.field} className="contents">
+          {rows.map((row, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: one field may be listed twice (kn-dev spec p8/40 R23)
+            <div key={`${index}:${row.field}`} className="contents">
               <dt className="text-muted-fg text-xs">{row.label}</dt>
               <dd className="m-0 min-w-0 text-fg">
                 <ModelValue value={row.value} />

@@ -1,7 +1,7 @@
 import type { FormulaDefinition, FormulaEnvironmentFieldSchema } from '@kn/sdk';
 import type { Story, StoryDefault } from '@ladle/react';
 import { useState } from 'react';
-import { FormulaEditor } from './formula/FormulaEditor.tsx';
+import { FormulaEditor } from './formula/LazyFormulaEditor.tsx';
 import { createFakeServer, errorResponse, jsonResponse } from './testing/fakeServer.ts';
 import { FakeBlocks } from './testing/harness.tsx';
 

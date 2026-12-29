@@ -35,6 +35,7 @@ export const relatedListDescriptor: ComponentDescriptor = {
         title: 'Reference field',
         description: "The child's reference to this record's collection.",
         'x-kn-order': 1,
+        'x-kn-field': { of: { prop: 'collection' }, reference: true },
       },
       columns: {
         type: 'array',
@@ -42,6 +43,7 @@ export const relatedListDescriptor: ComponentDescriptor = {
         description: 'Field names; default the display field and up to seven others.',
         items: {
           type: 'string',
+          'x-kn-field': { of: { prop: 'collection' } },
         },
         uniqueItems: true,
         'x-kn-order': 2,
@@ -50,6 +52,7 @@ export const relatedListDescriptor: ComponentDescriptor = {
         type: 'string',
         title: 'Sort field',
         'x-kn-order': 3,
+        'x-kn-field': { of: { prop: 'collection' } },
       },
       sortDirection: {
         type: 'string',
@@ -101,12 +104,14 @@ export const relatedListDescriptor: ComponentDescriptor = {
         description:
           "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
         'x-kn-order': 10,
+        'x-kn-field': { of: { prop: 'collection' }, types: ['INTEGER', 'LONG', 'DOUBLE', 'RATE', 'PERCENT'] },
       },
       parentField: {
         type: 'string',
         title: 'Parent field',
         description: "The child collection's self lookup: rows nest under their parent row.",
         'x-kn-order': 11,
+        'x-kn-field': { of: { prop: 'collection' }, reference: true },
       },
       maxDepth: {
         type: 'integer',
@@ -128,7 +133,11 @@ export const relatedListDescriptor: ComponentDescriptor = {
           additionalProperties: false,
           properties: {
             measure: { type: 'string', enum: ['sum', 'avg', 'min', 'max', 'count'] },
-            field: { type: 'string', description: 'The measured field; none for count.' },
+            field: {
+              type: 'string',
+              description: 'The measured field; none for count.',
+              'x-kn-field': { of: { prop: 'collection' } },
+            },
           },
         },
         'x-kn-order': 13,

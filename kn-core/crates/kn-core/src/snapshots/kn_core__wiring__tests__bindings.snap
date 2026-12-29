@@ -171,6 +171,7 @@ fields validator lifecycle-options
 fields validator lookup-refs
 fields validator conditions
 fields validator derive
+fields validator related-fields
 fields validator value-display
 fields validator rollups
 fields validator auto-number
@@ -191,6 +192,7 @@ fields delete-guard owner-rules
 fields delete-guard user-definitions
 fields delete-guard lookup-refs
 fields delete-guard derive
+fields delete-guard related-fields
 fields delete-guard rollups
 fields delete-guard defined-field-in-use
 fields delete-guard connected-app-grant-prune

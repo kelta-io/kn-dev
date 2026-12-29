@@ -38,6 +38,7 @@ use crate::error::{DerivedError, FieldError, VALIDATION_FAILED, WriteError};
 use crate::formulas::{CollectionFormulas, FormulaOptions};
 use crate::hooks::{DeleteGuard, DeriveHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::pipeline::Request;
+use crate::related::is_path;
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -236,6 +237,13 @@ fn lookups(collection: &Collection, spec: &DeriveSpec, targets: &Targets) -> Res
                 "A derivation cannot read a protected field",
             )));
         }
+        // Kn-dev spec p8/40 R49: a lookup reads one row, never what that row's formula reads.
+        if field.spec.formula.is_some() && reads_related(collection, field.name()) {
+            return Err(Problem::Invalid(diagnostic(
+                core_formula::RELATED_UNAVAILABLE,
+                "A lookup cannot read a formula field that reads a related record",
+            )));
+        }
         found.push(Lookup {
             name: name.clone(),
             reference: lookup.reference.clone(),
@@ -255,6 +263,18 @@ fn reads_encrypted(collection: &Collection, name: &str) -> bool {
         .closure_of(name)
         .iter()
         .any(|read| collection.field(read).is_some_and(|f| f.spec.encrypted))
+}
+
+/// Whether formula field `name` of `collection` reads a path, directly or through others.
+pub fn reads_related(collection: &Collection, name: &str) -> bool {
+    CollectionFormulas::compile(collection, crate::rules::stored_limits())
+        .is_ok_and(|formulas| formulas.path_readers().contains(name))
+}
+
+/// The own field a name an expression reads stands for: itself, or a path's first reference
+/// (kn-dev spec p8/40 R49), which is a source of the derivation as a lookup's reference is.
+fn source_of(read: &str) -> &str {
+    read.split('.').next().unwrap_or(read)
 }
 
 /// `formulas` with one input per lookup, typed as its target field.
@@ -283,7 +303,7 @@ fn compiled(
     let scoped = with_lookups(formulas, &lookups, targets);
     // A derivation is a server surface (kn-dev spec p10/05 R8): it may read reference data.
     let program = scoped
-        .compile_expression_hosted(&spec.expression, limits)
+        .compile_derive_expression(&spec.expression, limits)
         .map_err(Problem::Invalid)?;
     if !coerces(program.inferred_type(), field) {
         return Err(Problem::Invalid(diagnostic(
@@ -297,7 +317,7 @@ fn compiled(
         .into_iter()
         .filter(|read| !names.contains(read.as_str()))
         .collect();
-    if reads.contains(field.name()) || lookups.iter().any(|l| l.reference == field.name()) {
+    if reads.iter().any(|read| source_of(read) == field.name()) || lookups.iter().any(|l| l.reference == field.name()) {
         return Err(Problem::Invalid(diagnostic(
             SELF_REFERENCE,
             "A derivation cannot read its own field",
@@ -333,20 +353,20 @@ fn edges(
             edges
                 .entry(name.to_owned())
                 .or_default()
-                .extend(program.field_refs().iter().cloned());
+                .extend(program.field_refs().iter().map(|read| source_of(read).to_owned()));
         }
         let Some(spec) = &field.derive else { continue };
         let found = lookups(collection, spec, targets).unwrap_or_default();
         let scoped = with_lookups(formulas, &found, targets);
         let entry = edges.entry(name.to_owned()).or_default();
         entry.extend(spec.lookups.values().map(|l| l.reference.clone()));
-        if let Ok(program) = scoped.compile_expression_hosted(&spec.expression, limits) {
+        if let Ok(program) = scoped.compile_derive_expression(&spec.expression, limits) {
             entry.extend(
                 program
                     .field_refs()
                     .iter()
                     .filter(|read| !spec.lookups.contains_key(*read))
-                    .cloned(),
+                    .map(|read| source_of(read).to_owned()),
             );
         }
     }
@@ -429,6 +449,16 @@ pub fn reads(collection: &Collection, targets: &Targets) -> BTreeMap<String, Opt
                 let (_, lookups, mut own) = compiled(collection, formulas, field, spec, targets, limits).ok()?;
                 own.extend(spec.lookups.values().map(|l| l.reference.clone()));
                 let mut foreign: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                // Kn-dev spec p8/40 R49: a path's first reference is the collection's own source,
+                // the rest of it is read where it stands.
+                let paths: Vec<String> = own.iter().filter(|read| is_path(read)).cloned().collect();
+                for path in paths {
+                    own.remove(&path);
+                    own.insert(source_of(&path).to_owned());
+                    for (target, read) in formulas.related().steps(&path)?.into_iter().skip(1) {
+                        foreign.entry(target).or_default().insert(read);
+                    }
+                }
                 for lookup in lookups {
                     foreign.entry(lookup.target).or_default().insert(lookup.field);
                 }
@@ -511,6 +541,8 @@ struct Derivation {
     references: BTreeSet<String>,
     /// The lookups its expression names.
     lookups: Vec<Lookup>,
+    /// The paths it reads, through formula sources (kn-dev spec p8/40 R49).
+    paths: BTreeSet<String>,
 }
 
 impl Derivation {
@@ -586,6 +618,13 @@ impl Plan {
                 root.push('_');
             }
             let inferred = program.inferred_type();
+            let (paths, reads): (BTreeSet<String>, BTreeSet<String>) = reads.into_iter().partition(|r| is_path(r));
+            let references = spec
+                .lookups
+                .values()
+                .map(|l| l.reference.clone())
+                .chain(paths.iter().map(|path| source_of(path).to_owned()))
+                .collect();
             roots.push((root.clone(), program, inferred));
             found.push(Derivation {
                 field: field.name().to_owned(),
@@ -593,8 +632,9 @@ impl Plan {
                 editable: spec.editable,
                 immutable: collection.is_immutable(field.name()),
                 reads,
-                references: spec.lookups.values().map(|l| l.reference.clone()).collect(),
+                references,
                 lookups,
+                paths,
             });
         }
         let derivations = order(found).map_err(|field| (field, "a cycle".to_owned()))?;
@@ -709,8 +749,8 @@ pub struct Stage {
     plans: Mutex<HashMap<PlanKey, Arc<Plan>>>,
 }
 
-/// A plan's version: its collection's and its targets'.
-type PlanKey = ((Uuid, i32), Vec<(String, Option<(Uuid, i32)>)>);
+/// A plan's version: its collection's, its lookups' targets' and its paths'.
+type PlanKey = ((Uuid, i32), Vec<(String, Option<(Uuid, i32)>)>, crate::related::Stamps);
 
 impl std::fmt::Debug for Stage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -728,7 +768,12 @@ impl Stage {
     }
 
     /// The compiled derivations of `collection`, compiled once per version of it and its targets.
-    fn plan(&self, collection: &Collection, targets: &Targets) -> Result<Arc<Plan>, WriteError> {
+    fn plan(
+        &self,
+        collection: &Collection,
+        targets: &Targets,
+        related: crate::related::Stamps,
+    ) -> Result<Arc<Plan>, WriteError> {
         let compile = || {
             Plan::compile(collection, targets)
                 .map(Arc::new)
@@ -750,6 +795,7 @@ impl Stage {
                 .iter()
                 .map(|(name, target)| (name.clone(), target.definition_stamp))
                 .collect(),
+            related,
         );
         if let Some(plan) = self.plans.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
             return Ok(plan.clone());
@@ -778,7 +824,17 @@ impl Stage {
             return Ok(());
         }
         let targets = targets(tx, registry, collection).await?;
-        let plan = self.plan(collection, &targets)?;
+        // Kn-dev spec p8/40 R49, R51: a path's targets, as this transaction defines them.
+        let related = crate::related::targets(tx, registry, collection, &[]).await?;
+        let stamps = crate::related::stamps(&related);
+        let with_targets;
+        let collection = if related.is_empty() {
+            collection
+        } else {
+            with_targets = crate::related::with_targets(collection, related);
+            &with_targets
+        };
+        let plan = self.plan(collection, &targets, stamps)?;
         let running = running(&plan, before.is_none(), body);
         if running.is_empty() {
             return Ok(());
@@ -836,9 +892,28 @@ impl Stage {
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
         // R12: one read per (reference, id) per write.
         let mut read: BTreeMap<(String, String), Option<Record>> = BTreeMap::new();
+        let limits = crate::lookups::HostData::of(collection)
+            .map(|data| data.related_limits)
+            .unwrap_or_default();
+        if scoped && reader.is_none() && running.iter().any(|derivation| !derivation.paths.is_empty()) {
+            return Err(WriteError::Internal(format!(
+                "a write of {} derives through a path with no reader",
+                collection.name()
+            )));
+        }
+        let mut reads = crate::related::WriteReads::new(reader.filter(|_| scoped), limits.timeout);
         for derivation in running {
             let field_hidden = hidden_here(&derivation.field);
-            let mut inputs = Map::new();
+            let mut inputs = match reads
+                .values(tx, plan.formulas.related(), &derivation.paths, &after)
+                .await?
+            {
+                Ok(values) => values,
+                Err(crate::related::Unread::Hidden) => return Err(source_hidden(&derivation.field, field_hidden)),
+                Err(crate::related::Unread::Timeout) => {
+                    return Err(failure(&derivation.field, field_hidden, crate::related::TIMEOUT));
+                }
+            };
             for lookup in &derivation.lookups {
                 let id = after
                     .get(&lookup.reference)
@@ -1027,7 +1102,7 @@ async fn readers(tx: &mut Tx<'_, '_>, owner: &str, name: &str) -> Result<Vec<(St
                 && (spec.lookups.values().any(|l| l.reference == name)
                     || engine
                         .extract_field_refs(&spec.expression, limits)
-                        .is_ok_and(|refs| refs.iter().any(|r| r == name)));
+                        .is_ok_and(|refs| refs.iter().any(|r| source_of(r) == name)));
             let looked_up = spec.lookups.values().any(|lookup| {
                 lookup.field == name
                     && user
@@ -1117,16 +1192,45 @@ impl ValidatorHook for Rules {
             };
             let mut prospective = Self::prospective(&user, after)?;
             prospective.field_types = catalog.entries().cloned().collect();
-            let Ok(collection) = prospective.resolve(context.registry) else {
+            let Ok(mut collection) = prospective.resolve(context.registry) else {
                 // The field's own rules report a definition that does not resolve.
                 return Ok(Vec::new());
             };
+            // Kn-dev spec p8/40 R43: a path's targets are this transaction's definitions.
+            let host = match tx.tenant() {
+                Some(tenant) => context.pipeline.host_data(tenant).await,
+                None => None,
+            };
+            let host = crate::related::for_save(tx, context.registry, host, &prospective, &[]).await?;
+            let depth = host
+                .as_ref()
+                .map(|host| host.related_limits)
+                .unwrap_or_default()
+                .max_depth;
+            if let Some(host) = host {
+                collection.host_data = host.slot();
+            }
             let limits = FormulaOptions::resolve(&self.settings, tx.tenant()).await?.limits;
             let Ok(formulas) = CollectionFormulas::compile(&collection, crate::rules::stored_limits()) else {
                 // The formula validator reports a formula that does not compile.
                 return Ok(Vec::new());
             };
             let targets = targets(tx, context.registry, &collection).await?;
+            // R43, R44 of p8/40, on an expression this write sets.
+            let expression = |record: &Record| attribute(record).map(|spec| spec.expression);
+            if let Some(draft) = expression(after)
+                .filter(|draft| before.and_then(expression).as_ref() != Some(draft))
+                .filter(|draft| crate::related::reads_path(draft))
+            {
+                let readable = |collection: &str, field: &str| {
+                    context
+                        .admissions
+                        .is_none_or(|admissions| admissions.can_author_over(collection, field))
+                };
+                if let Some(problem) = formulas.related().draft_problem(&draft, depth, limits, &readable) {
+                    return Ok(vec![refusal(Problem::Invalid(problem))]);
+                }
+            }
             let mut errors = Vec::new();
             let mut others = Vec::new();
             for field in collection.fields.iter().filter(|f| f.derive.is_some()) {

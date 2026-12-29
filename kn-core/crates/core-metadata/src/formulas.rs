@@ -8,6 +8,8 @@ use core_catalogs::{Codec, StorageType};
 use core_formula::{CompiledFormula, Diagnostic, Engine, Environment, FieldSchema, FieldType, Limits, ValueType};
 use core_model::{Classification, Collection, FormulaReturnType};
 
+use crate::related::{Paths, is_path};
+
 /// One static problem on a field, without any record values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FormulaProblem {
@@ -35,9 +37,77 @@ pub struct CollectionFormulas {
     /// Whether the collection's host data can read a calendar (kn-dev spec p10/20 R25): a
     /// validation rule and a seal rule's condition may then call the calendar functions.
     calendar: bool,
+    /// The paths through this collection's references (kn-dev spec p8/40 §2 H).
+    related: Arc<Paths>,
 }
 
 impl CollectionFormulas {
+    /// The paths through this collection's references.
+    pub fn related(&self) -> &Paths {
+        &self.related
+    }
+
+    /// R42 for a draft `expression` on a surface that reads no related record: the formula field
+    /// it reads that does. `None` for one that does not parse, which its own compile reports.
+    pub fn refused_path(&self, expression: &str, limits: Limits) -> Option<Diagnostic> {
+        let refs = Engine::default().extract_field_refs(expression, limits).ok()?;
+        let name = refs
+            .iter()
+            .find(|name| is_path(name) || !self.paths_of(name).is_empty())?;
+        Some(Diagnostic {
+            code: core_formula::RELATED_UNAVAILABLE.to_owned(),
+            message: format!("'{name}' reads a related record, which is not available here"),
+            position: core_formula::position_of(expression, name),
+        })
+    }
+
+    /// Every name the formula fields read directly.
+    pub fn references(&self) -> impl Iterator<Item = &String> {
+        self.compiled.values().flat_map(|program| program.field_refs())
+    }
+
+    /// The paths `name`, a formula field, reads, through every formula on the way.
+    pub fn paths_of(&self, name: &str) -> BTreeSet<String> {
+        self.closure_of(name).into_iter().filter(|name| is_path(name)).collect()
+    }
+
+    /// The formula fields that read a path, directly or through other formula fields.
+    pub fn path_readers(&self) -> BTreeSet<String> {
+        self.compiled
+            .keys()
+            .filter(|name| !self.paths_of(name).is_empty())
+            .cloned()
+            .collect()
+    }
+
+    /// `program` on a surface that reads no related record (R41, R42): a formula field that reads
+    /// one is refused too, at the name that leads there.
+    pub(crate) fn without_paths(
+        &self,
+        program: CompiledFormula,
+        expression: &str,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        let through = program
+            .field_refs()
+            .iter()
+            .find(|name| is_path(name) || !self.paths_of(name).is_empty());
+        match through {
+            None => Ok(program),
+            Some(name) => Err(Diagnostic {
+                code: core_formula::RELATED_UNAVAILABLE.to_owned(),
+                message: format!("'{name}' reads a related record, which is not available here"),
+                position: core_formula::position_of(expression, name),
+            }),
+        }
+    }
+
+    /// The engine of a surface that reads related records first (R41).
+    pub fn related_engine(&self) -> Engine {
+        let mut capabilities = self.capabilities.clone();
+        capabilities.related = Some(self.related.clone());
+        Engine::with_capabilities(capabilities)
+    }
+
     /// The engine a surface that may read reference data compiles with (R8).
     fn hosted_engine(&self) -> Engine {
         Engine::with_capabilities(self.capabilities.clone())
@@ -48,6 +118,7 @@ impl CollectionFormulas {
     fn rule_engine(&self) -> Engine {
         let mut capabilities = self.capabilities.clone();
         capabilities.calendar = self.calendar;
+        capabilities.related = Some(self.related.clone());
         Engine::with_capabilities(capabilities)
     }
 
@@ -143,7 +214,10 @@ impl CollectionFormulas {
                 .collect::<Vec<_>>()
         })?;
         if let Some(host) = host {
-            collection.host_data = host.clone().slot();
+            let mut host = host.clone();
+            // A path that comes back to this collection meets its prospective definition.
+            host.related = host.related.map(|related| related.over(&collection));
+            collection.host_data = host.slot();
         }
         Self::compile(&collection, limits)
     }
@@ -157,7 +231,17 @@ impl CollectionFormulas {
         let capabilities = crate::lookups::HostData::of(collection)
             .map(crate::lookups::HostData::capabilities)
             .unwrap_or_default();
-        let engine = Engine::with_capabilities(capabilities.clone());
+        // A formula field reads related records too (kn-dev spec p8/40 R41); a stored path that no
+        // longer resolves reads as null, so one definition never takes the others down.
+        let related = Arc::new(Paths::of(
+            collection,
+            schema.clone(),
+            crate::lookups::HostData::of(collection).and_then(|host| host.related.clone()),
+        ));
+        let engine = Engine::with_capabilities(core_formula::Capabilities {
+            related: Some(related.clone()),
+            ..capabilities.clone()
+        });
         let mut compiled = BTreeMap::new();
         let mut problems = Vec::new();
         for field in &collection.fields {
@@ -225,19 +309,9 @@ impl CollectionFormulas {
                         .as_ref()
                         .is_some_and(|formula| formula.return_type == FormulaReturnType::Money)
             });
-            let currencies = holds_money.then(|| {
-                let table = collection
-                    .fields
-                    .iter()
-                    .find_map(|field| field.currencies.clone())
-                    .unwrap_or_else(core_catalogs::money::CurrencyTable::current);
-                Arc::new(
-                    table
-                        .iter()
-                        .map(|(code, info)| (code.clone(), info.exponent))
-                        .collect::<BTreeMap<_, _>>(),
-                )
-            });
+            let holds_money = holds_money || compiled.values().any(|program| reads_money(&related, program));
+            let currencies =
+                holds_money.then(|| exponents(collection.fields.iter().find_map(|f| f.currencies.clone())));
             Ok(Self {
                 schema,
                 compiled,
@@ -245,6 +319,7 @@ impl CollectionFormulas {
                 currencies,
                 capabilities,
                 calendar: crate::lookups::HostData::of(collection).is_some_and(|data| data.calendars.is_some()),
+                related,
             })
         } else {
             Err(problems)
@@ -253,14 +328,34 @@ impl CollectionFormulas {
 
     /// `expression` compiled against this collection's schema, as a formula field is.
     pub fn compile_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
-        Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)
+        let program = Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)?;
+        self.without_paths(program, expression)
+    }
+
+    /// [`Self::compile_expression`] on a surface whose reader reads the related records first
+    /// (kn-dev spec p8/40 R41): a page's calculated value, `visibleWhen` of a record detail.
+    pub fn compile_related_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        Engine::with_capabilities(core_formula::Capabilities {
+            related: Some(self.related.clone()),
+            ..core_formula::Capabilities::default()
+        })
+        .compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression_hosted`] for a derivation, which reads related records as its
+    /// lookups do (kn-dev spec p8/40 R49).
+    pub fn compile_derive_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        self.related_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)
     }
 
     /// [`Self::compile_expression`] on a surface that may read reference data (kn-dev spec p10/05
-    /// R8): a validation rule, an approval condition, a derive expression.
+    /// R8): an approval condition.
     pub fn compile_expression_hosted(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
-        self.hosted_engine()
-            .compile_shared(expression, Some(self.schema.clone()), limits)
+        let program = self
+            .hosted_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)?;
+        self.without_paths(program, expression)
     }
 
     /// [`Self::compile_rule_expression`] for a validation rule, which may read reference data (R8).
@@ -276,14 +371,17 @@ impl CollectionFormulas {
     /// [`Self::compile_expression`] for a seal rule's condition: the calendar functions compile
     /// here (kn-dev spec p10/20 R26, R27).
     pub fn compile_seal_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
-        self.seal_engine()
-            .compile_shared(expression, Some(self.schema.clone()), limits)
+        let program = self
+            .seal_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)?;
+        self.without_paths(program, expression)
     }
 
     /// [`Self::compile_expression`] for a validation rule's formula (kn-dev spec p2/47 R16): the
     /// prior-value functions compile here and nowhere else.
     pub fn compile_rule_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
-        Engine::default().compile_rule_shared(expression, Some(self.schema.clone()), limits)
+        let program = Engine::default().compile_rule_shared(expression, Some(self.schema.clone()), limits)?;
+        self.without_paths(program, expression)
     }
 
     /// This plan with `roots` as extra computed names: [`CollectionFormulas::evaluate`] answers
@@ -293,6 +391,7 @@ impl CollectionFormulas {
     pub fn with_roots(mut self, roots: Vec<(String, CompiledFormula)>) -> Self {
         let mut schema = (*self.schema).clone();
         for (name, compiled) in roots {
+            self.price(&compiled);
             schema.insert(
                 name.clone(),
                 FieldType {
@@ -327,6 +426,7 @@ impl CollectionFormulas {
     pub fn with_typed_roots(mut self, roots: Vec<(String, CompiledFormula, ValueType)>) -> Self {
         let mut schema = (*self.schema).clone();
         for (name, compiled, value_type) in roots {
+            self.price(&compiled);
             schema.insert(
                 name.clone(),
                 FieldType {
@@ -338,6 +438,13 @@ impl CollectionFormulas {
         }
         self.schema = Arc::new(schema);
         self
+    }
+
+    /// Takes the currency exponents if `program` reads money through a path and nothing else did.
+    fn price(&mut self, program: &CompiledFormula) {
+        if self.currencies.is_none() && reads_money(&self.related, program) {
+            self.currencies = Some(exponents(None));
+        }
     }
 
     /// Every field `formula` reads, through computed sources, unused lazy branches included.
@@ -388,7 +495,10 @@ impl CollectionFormulas {
             if !visited.insert(field) {
                 continue;
             }
-            if !self.schema.contains_key(field) || !can_read(field) {
+            // A path is read through its own first reference. Its targets are core-authz's walk
+            // (kn-dev spec p8/40 R46), decided before any formula reaches a caller.
+            let own = field.split_once('.').map_or(field, |(first, _)| first);
+            if !self.schema.contains_key(own) || !can_read(own) {
                 return false;
             }
             if let Some(formula) = self.compiled.get(field) {
@@ -397,6 +507,21 @@ impl CollectionFormulas {
         }
         true
     }
+}
+
+/// Whether `program` reads a path that ends on money.
+fn reads_money(related: &Paths, program: &CompiledFormula) -> bool {
+    program
+        .field_refs()
+        .iter()
+        .filter(|name| is_path(name))
+        .any(|path| related.end_type(path) == Some(ValueType::Money))
+}
+
+/// The currency exponents of `table`, the process's current one when a field carries none.
+fn exponents(table: Option<Arc<core_catalogs::money::CurrencyTable>>) -> Arc<BTreeMap<String, u8>> {
+    let table = table.unwrap_or_else(core_catalogs::money::CurrencyTable::current);
+    Arc::new(table.iter().map(|(code, info)| (code.clone(), info.exponent)).collect())
 }
 
 /// The formulas whose dependency closure reaches a secret field.
@@ -800,7 +925,9 @@ pub fn reference_edges(
         edges.extend(
             refs.iter()
                 .filter(|field| !lookups.is_some_and(|lookups| lookups.contains_key(field.as_str())))
-                .map(|field| edge(field, path)),
+                // Kn-dev spec p8/40 R51: a path keeps its own first reference; the fields of its
+                // targets are `config::related_edges`' and the `related` guard's.
+                .map(|field| edge(field.split_once('.').map_or(field.as_str(), |(first, _)| first), path)),
         );
     }
     edges
@@ -833,6 +960,54 @@ mod reference_tests {
         assert!(edges.iter().all(|edge| edge.from == from
             && edge.on_delete == core_model::OnDelete::Restrict
             && edge.path == "/formula/expression"));
+    }
+
+    /// Kn-dev spec p8/40 R41: a surface that reads no related record refuses a path; a formula
+    /// field, a validation rule, a derivation and a page's value take it.
+    #[test]
+    fn refusing_surfaces() {
+        let limits = crate::rules::stored_limits();
+        let deals = crate::related::tests::deals(None, true);
+        let plan = CollectionFormulas::compile(&deals, limits).expect("compiles");
+        let expression = "account.region = 'North'";
+        let refused = |found: Result<CompiledFormula, Diagnostic>| found.err().map(|found| found.code);
+        for (surface, found) in [
+            // `applicableWhen`, display rules, lifecycle guards, flow and document conditions,
+            // `autoNumber.assignWhen`, `visibleWhen` of a form.
+            ("condition", crate::rules::compile(&plan, expression, limits)),
+            ("client rule", crate::rules::compile_rule(&plan, expression, limits)),
+            ("seal", crate::rules::compile_seal(&plan, expression, limits)),
+            ("approval", crate::rules::compile_condition(&plan, expression, limits)),
+        ] {
+            assert_eq!(refused(found).as_deref(), Some("RELATED_UNAVAILABLE"), "{surface}");
+        }
+        for (surface, found) in [
+            (
+                "validation rule",
+                crate::rules::compile_validation_rule(&plan, expression, limits),
+            ),
+            ("derivation", plan.compile_derive_expression(expression, limits)),
+            ("page value", plan.compile_related_expression(expression, limits)),
+        ] {
+            assert_eq!(refused(found), None, "{surface}");
+        }
+    }
+
+    /// R42: nor through a formula field that reads one.
+    #[test]
+    fn no_path_through_a_formula_field() {
+        let limits = crate::rules::stored_limits();
+        let deals = crate::related::tests::deals(Some("account.region"), true);
+        let plan = CollectionFormulas::compile(&deals, limits).expect("compiles");
+        let found = crate::rules::compile(&plan, "stage = region", limits).expect_err("refused");
+        assert_eq!(
+            (found.code.as_str(), found.position),
+            ("RELATED_UNAVAILABLE", Some(8)),
+            "{}",
+            found.message
+        );
+        assert!(crate::rules::compile_validation_rule(&plan, "stage = region", limits).is_ok());
+        assert_eq!(plan.path_readers(), BTreeSet::from(["region".to_owned()]));
     }
 
     /// Kn-dev spec p8/13 R4: a condition's reads are restrict-delete edges of its field.

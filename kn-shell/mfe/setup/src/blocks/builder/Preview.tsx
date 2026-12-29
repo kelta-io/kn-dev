@@ -5,7 +5,7 @@
 // show (R16), from the first records the author may read, and binds its id as the route's. The
 // stage is never blank (R26): a route value or a record the author has not given stays missing, as
 // the runtime treats it, and the page draws; what the author gives is kept for the tab (R27).
-import { displayValue } from '@kn/blocks';
+import { displayValue, type FieldSample } from '@kn/blocks';
 import { CoreView } from '@kn/blocks/view-runtime';
 import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
@@ -79,6 +79,7 @@ const RECORD_CHOICES = 25;
 async function recordChoices(api: ApiClient, collection: string, schema: CollectionSchema | null, signal: AbortSignal) {
   const found = await records(api, collection).list({ page: { number: 1, size: RECORD_CHOICES } }, { signal });
   return found.data.map((record) => ({
+    record: record as FieldSample['record'],
     id: record.id,
     label: schema === null ? record.id : displayValue(record as Parameters<typeof displayValue>[0], schema),
   }));
@@ -86,6 +87,7 @@ async function recordChoices(api: ApiClient, collection: string, schema: Collect
 
 /** A record a record page can preview. */
 interface Choice {
+  readonly record: FieldSample['record'];
   readonly id: string;
   readonly label: string;
 }
@@ -194,6 +196,10 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
     queryFn: ({ signal }) => recordChoices(api, collection ?? '', schema, signal),
     enabled: collection !== null,
   });
+  const shown = choices.data?.find((choice) => choice.id === record)?.record;
+  useEffect(() => {
+    store.setPreviewRecord(collection === null || shown === undefined ? null : { collection, record: shown });
+  }, [store, collection, shown]);
   const catalog = useBuilder((state) => state.messages);
   const copy = useBuilder((state) => state.copy);
   const messages = useMemo(() => draftMessages(catalog, copy), [catalog, copy]);

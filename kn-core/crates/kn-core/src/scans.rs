@@ -727,6 +727,11 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
         9,
         "stored ids: the written record, the actor, a locked row; never the request's",
     ),
+    (
+        "core-api/src/related.rs",
+        1,
+        "a stored reference id of a resolved record",
+    ),
     ("core-query/src/cascade.rs", 1, "a stored id of a row the cascade read"),
     ("core-query/src/cursor.rs", 1, "the cursor's own stored key"),
     (

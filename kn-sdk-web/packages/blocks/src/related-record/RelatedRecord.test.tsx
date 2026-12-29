@@ -56,6 +56,20 @@ describe('kn.related-record', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('a card draws one field twice, each with its own label (p8/40 R24)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rows = [
+      { field: 'region', label: 'Region', value: { text: 'North' } },
+      { field: 'region', label: 'Where', value: { text: 'North' } },
+      { field: 'formula:2', label: 'Both', value: { text: 'Grace / North' } },
+    ];
+    renderBlock(node({ ...CHIP, variant: 'card', peek: { ...PEEK, rows } }, vi.fn()));
+    const terms = within(screen.getByTestId('related-record-card-rows')).getAllByRole('term');
+    expect(terms.map((term) => term.textContent)).toEqual(['Region', 'Where', 'Both']);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it('a card draws the title, the value with its icon, each row and Open', () => {
     const dispatch = vi.fn();
     renderBlock(node({ ...CHIP, variant: 'card' }, dispatch));

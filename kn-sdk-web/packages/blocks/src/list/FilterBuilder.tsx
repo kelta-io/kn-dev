@@ -6,6 +6,7 @@ import { useBlocks } from '../context.tsx';
 import { fieldLabel, isQueryable, readableFields } from '../fields.ts';
 import { useRenderers } from '../hooks.ts';
 import { daysOf, fieldKind, isTagged, parse, type RelativeValue, takesRelative, todayPlus } from '../relative.ts';
+import { FieldSelect } from './FieldSelect.tsx';
 import { isComplete, operatorsOf, takesList } from './query.ts';
 import type { Condition } from './state.ts';
 
@@ -16,6 +17,8 @@ export interface FilterBuilderProps {
   readonly value?: readonly Condition[] | undefined;
   /** The complete conditions after a change; a row still being written is left out. */
   readonly onChange?: ((value: Condition[]) => void) | undefined;
+  /** Shows the fields' stored names too, for setup (kn-dev spec p8/40 R35); default false. */
+  readonly names?: boolean | undefined;
   readonly testId?: string | undefined;
 }
 
@@ -26,6 +29,8 @@ interface Row {
   readonly text: string;
   /** A relative value in place of `text` (kn-dev spec p8/18 Q1). */
   readonly relative?: RelativeValue | undefined;
+  /** The stored condition until the person changes the row: one the builder cannot write stays (p8/40 R8). */
+  readonly stored?: Condition | undefined;
 }
 
 const NUMERIC = new Set(['integer', 'number', 'percent']);
@@ -35,7 +40,21 @@ function textOf(condition: Condition): string {
   if (isTagged(condition.value)) {
     return '';
   }
-  return Array.isArray(condition.value) ? condition.value.join(', ') : String(condition.value);
+  if (typeof condition.value === 'object' && condition.value !== null && !Array.isArray(condition.value)) {
+    // Setup's stored filters may hold a binding.
+    return JSON.stringify(condition.value);
+  }
+  return Array.isArray(condition.value) ? condition.value.join(', ') : String(condition.value ?? '');
+}
+
+/** Setup may write a binding, `{"$state": …}`, for a value: a view's data source reads it. */
+function bindingOf(text: string): object | undefined {
+  if (!text.startsWith('{')) return undefined;
+  try {
+    return JSON.parse(text) as object;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The relative value a field takes besides a literal, if any (kn-dev spec p8/18 R11, Q1). */
@@ -84,6 +103,7 @@ export function FilterBuilder({
   collection,
   value = NO_CONDITIONS,
   onChange,
+  names,
   testId = 'filter-builder',
 }: FilterBuilderProps): ReactNode {
   const t = useT();
@@ -104,6 +124,7 @@ export function FilterBuilder({
         op: condition.op,
         text: textOf(condition),
         relative: isTagged(condition.value) ? (condition.value as RelativeValue) : undefined,
+        stored: condition,
       };
     });
   const [rows, setRows] = useState<Row[]>(() => toRows(value));
@@ -127,6 +148,7 @@ export function FilterBuilder({
   }, [value]);
 
   function conditionOf(row: Row): Condition | null {
+    if (row.stored !== undefined) return row.stored;
     const field = fields.find((candidate) => candidate.name === row.field);
     if (field === undefined || row.op === '') {
       return null;
@@ -136,7 +158,10 @@ export function FilterBuilder({
     }
     const text = row.text.trim();
     let operand: Condition['value'] = text;
-    if (takesList(field, row.op)) {
+    const bound = names === true ? bindingOf(text) : undefined;
+    if (bound !== undefined) {
+      operand = bound as Condition['value'];
+    } else if (takesList(field, row.op)) {
       operand = text
         .split(',')
         .map((item) => item.trim())
@@ -171,6 +196,7 @@ export function FilterBuilder({
   const panelFields: FilterFieldOption[] = fields.map((field) => ({
     value: field.name,
     label: fieldLabel(field),
+    type: field.type,
     operators: operatorsOf(field).map((op) => ({ value: op, label: t(`blocks.filterBuilder.op.${op}`) })),
     boolean: rendererOf(field) === 'checkbox',
     options: (field.picklist?.values ?? [])
@@ -179,7 +205,7 @@ export function FilterBuilder({
     relative: relativeOf(field),
   }));
   const set = (key: number, change: (row: Row) => Row): void =>
-    update(rows.map((item) => (item.key === key ? change(item) : item)));
+    update(rows.map((item) => (item.key === key ? { ...change(item), stored: undefined } : item)));
 
   return (
     <FilterBuilderPanel
@@ -187,6 +213,7 @@ export function FilterBuilder({
       label={t('blocks.filterBuilder.label')}
       fields={panelFields}
       rows={rows}
+      names={names}
       onAdd={() => {
         next.current += 1;
         update([...rows, { key: next.current, field: '', op: '', text: '' }]);
@@ -213,6 +240,8 @@ export function FilterBuilder({
 export interface FilterFieldOption {
   readonly value: string;
   readonly label: string;
+  /** Its `field-types` key, where the caller knows it. */
+  readonly type?: string | undefined;
   readonly operators: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   /** A checkbox: the value is Yes or No. */
   readonly boolean: boolean;
@@ -246,6 +275,7 @@ export interface FilterBuilderPanelProps {
   readonly onText: (key: number, text: string) => void;
   /** A relative value for the row, or null to go back to its text (kn-dev spec p8/18 Q1). */
   readonly onRelative?: ((key: number, value: RelativeValue | null) => void) | undefined;
+  readonly names?: boolean | undefined;
   readonly testId?: string | undefined;
 }
 
@@ -260,6 +290,7 @@ export function FilterBuilderPanel({
   onOperator,
   onText,
   onRelative,
+  names,
   testId = 'filter-builder',
 }: FilterBuilderPanelProps): ReactNode {
   const t = useT();
@@ -274,6 +305,7 @@ export function FilterBuilderPanel({
             index={index}
             row={row}
             fields={fields}
+            names={names}
             booleanValue={row.op === 'isnull' || field?.boolean === true}
             onField={(name) => onField(row.key, name)}
             onOperator={(op) => onOperator(row.key, op)}
@@ -297,6 +329,7 @@ interface FilterRowProps {
   readonly index: number;
   readonly row: FilterRowState;
   readonly fields: readonly FilterFieldOption[];
+  readonly names?: boolean | undefined;
   readonly booleanValue: boolean;
   readonly onField: (name: string) => void;
   readonly onOperator: (op: string) => void;
@@ -309,6 +342,7 @@ function FilterRow({
   index,
   row,
   fields,
+  names,
   booleanValue,
   onField,
   onOperator,
@@ -327,14 +361,15 @@ function FilterRow({
     <div data-testid={`filter-row-${index}`} role="group" className="flex flex-wrap items-end gap-2">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-field`}>{t('blocks.filterBuilder.field')}</Label>
-        <NativeSelect id={`${id}-field`} value={row.field} onChange={(event) => onField(event.target.value)}>
-          <option value="">{t('blocks.filterBuilder.chooseField')}</option>
-          {fields.map((candidate) => (
-            <option key={candidate.value} value={candidate.value}>
-              {candidate.label}
-            </option>
-          ))}
-        </NativeSelect>
+        <FieldSelect
+          id={`${id}-field`}
+          label={t('blocks.filterBuilder.field')}
+          options={fields}
+          value={row.field}
+          onChange={onField}
+          names={names}
+          testId={`filter-field-${index}`}
+        />
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-op`}>{t('blocks.filterBuilder.operator')}</Label>
@@ -344,7 +379,7 @@ function FilterRow({
           disabled={field === undefined}
           onChange={(event) => onOperator(event.target.value)}
         >
-          {field === undefined ? <option value="" /> : null}
+          {field === undefined ? <option value={row.op}>{row.op}</option> : null}
           {(field?.operators ?? []).map((op) => (
             <option key={op.value} value={op.value}>
               {op.label}

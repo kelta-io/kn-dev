@@ -133,6 +133,7 @@ fn hook_and_plan_share_each_judge() {
         before: None,
         after: &after,
         host: None,
+        readable: &|_, _| true,
     });
     assert_eq!(found, judged);
 

@@ -42,6 +42,9 @@ const STATE_SCHEMA = (t: (key: string) => string): FormSchema => ({
   },
 });
 
+/** A value that names a field of the entry's own collection (kn-dev spec p8/40 R2). */
+const OF_COLLECTION = { 'x-kn-field': { of: { prop: 'collection' } } } as const;
+
 const SOURCES_SCHEMA = (t: (key: string) => string): FormSchema => ({
   type: 'object',
   properties: {
@@ -59,10 +62,29 @@ const SOURCES_SCHEMA = (t: (key: string) => string): FormSchema => ({
             'x-kn-ref': { type: COLLECTIONS },
             'x-kn-order': 2,
           },
-          select: { type: 'array', title: t('core.builder.fields'), items: { type: 'string' }, 'x-kn-order': 3 },
+          select: {
+            type: 'array',
+            title: t('core.builder.fields'),
+            uniqueItems: true,
+            items: { type: 'string', ...OF_COLLECTION },
+            'x-kn-order': 3,
+          },
           id: { type: 'string', title: t('core.builder.recordId'), 'x-kn-order': 4 },
-          filter: { title: t('core.builder.filter'), 'x-kn-order': 5 },
-          sort: { type: 'array', title: t('core.builder.sort'), items: { type: 'string' }, 'x-kn-order': 6 },
+          filter: {
+            type: 'object',
+            title: t('core.builder.filter'),
+            propertyNames: OF_COLLECTION,
+            additionalProperties: { type: 'object' },
+            'x-kn-order': 5,
+          },
+          sort: {
+            type: 'array',
+            title: t('core.builder.sort'),
+            maxItems: 8,
+            items: { type: 'string', ...OF_COLLECTION },
+            'x-kn-widget': 'sort-keys',
+            'x-kn-order': 6,
+          },
           pageSize: { type: 'integer', title: t('core.builder.pageSize'), 'x-kn-order': 7 },
           activation: { enum: ['consumer', 'control'], title: t('core.builder.activation'), 'x-kn-order': 8 },
         },

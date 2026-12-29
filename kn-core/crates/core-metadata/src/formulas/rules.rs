@@ -154,6 +154,23 @@ impl ValidatorHook for Rules {
                 Some(tenant) => context.pipeline.host_data(tenant).await,
                 None => None,
             };
+            // Kn-dev spec p8/40 R43: a path's targets are this transaction's definitions.
+            let mut prospective = user.clone();
+            if let Ok(field) = formula(after)
+                .map_err(|_| ())
+                .and_then(|f| self::prospective(after, f).map_err(|_| ()))
+            {
+                prospective.fields.retain(|old| old.id != field.id);
+                prospective.fields.push(field);
+            }
+            prospective.field_types = catalog.entries().cloned().collect();
+            prospective.rules.clone_from(&stored_rules);
+            let host = crate::related::for_save(tx, context.registry, host, &prospective, &[]).await?;
+            let readable = |collection: &str, field: &str| {
+                context
+                    .admissions
+                    .is_none_or(|admissions| admissions.can_author_over(collection, field))
+            };
             Ok(judge(&Judged {
                 user,
                 rules: &stored_rules,
@@ -163,6 +180,7 @@ impl ValidatorHook for Rules {
                 before,
                 after,
                 host: host.as_ref(),
+                readable: &readable,
             }))
         }
         .boxed()
@@ -238,6 +256,50 @@ pub(crate) struct Judged<'a> {
     pub after: &'a Record,
     /// The reference data the tenant's formulas may read (kn-dev spec p10/05 R8, R11 c).
     pub host: Option<&'a crate::lookups::HostData>,
+    /// Whether the author may read a field of a collection (kn-dev spec p8/40 R43): a path through
+    /// one they may not reads as unknown.
+    pub readable: &'a dyn Fn(&str, &str) -> bool,
+}
+
+/// Kn-dev spec p8/40 R43, R44, on a formula this write sets: what the author may not read, and
+/// the depth of its paths. A formula the write leaves as it is keeps what it was admitted with.
+fn draft_problem(judged: &Judged<'_>, user: &core_storage::definition::UserCollection) -> Option<Diagnostic> {
+    let expression = judged.after.get("formula")?.get("expression")?.as_str()?;
+    let before = judged
+        .before
+        .and_then(|b| b.get("formula")?.get("expression")?.as_str());
+    if before == Some(expression) || !crate::related::reads_path(expression) {
+        return None;
+    }
+    let host = judged.host?;
+    let collection = user.resolve(judged.registry).ok()?;
+    let paths = crate::related::Paths::of(
+        &collection,
+        Arc::new(CollectionFormulas::logical_schema(&collection)),
+        host.related.as_ref().map(|related| related.over(&collection)),
+    );
+    paths.draft_problem(
+        expression,
+        host.related_limits.max_depth,
+        judged.limits,
+        judged.readable,
+    )
+}
+
+/// R44 across the collection's formula fields, when this write sets a formula that reads a path.
+fn too_many_paths(judged: &Judged<'_>, plan: &CollectionFormulas) -> Option<Diagnostic> {
+    let after = judged.after.get("formula")?;
+    if judged.before.and_then(|b| b.get("formula")) == Some(after)
+        || !crate::related::reads_path(after.get("expression")?.as_str()?)
+    {
+        return None;
+    }
+    let max = judged.host?.related_limits.max_paths;
+    (crate::related::count(plan.references()) > max).then(|| Diagnostic {
+        code: crate::related::LIMIT.to_owned(),
+        message: format!("The formula fields of one collection follow at most {max} relationship paths"),
+        position: None,
+    })
 }
 
 /// The formula check of one `fields` write (kn-dev spec p8/17 C3: the save's hook and the plan
@@ -269,6 +331,9 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
     user.fields.push(field);
     user.field_types = judged.catalog.entries().cloned().collect();
     let (registry, limits) = (judged.registry, judged.limits);
+    if let Some(problem) = draft_problem(judged, &user) {
+        return vec![invalid(vec![problem])];
+    }
     // Validate the actual prospective active graph first: deactivating a computed
     // source must not leave an active dependant referring to an absent field.
     let checked = CollectionFormulas::compile_user_with(&user, registry, limits, judged.host).and_then(|plan| {
@@ -289,6 +354,9 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
         }
     });
     match checked {
+        Ok(Ok(plan)) if too_many_paths(judged, &plan).is_some() => {
+            vec![invalid(too_many_paths(judged, &plan).into_iter().collect())]
+        }
         Ok(Ok(plan)) => assign_when
             .and_then(|expression| {
                 // Kn-dev spec p10/04 R26: a BOOLEAN over the record; PRIORVALUE, LOOKUP and DECIDE

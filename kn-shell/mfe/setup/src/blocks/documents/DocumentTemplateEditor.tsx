@@ -56,11 +56,12 @@ import { type Loaded, loadTemplate, useTemplateDraft } from './useTemplateDraft.
 function Settings({
   item,
   update,
-  fields,
+  collection,
 }: {
   readonly item: JsonObject;
   readonly update: (path: Path, value: Json | undefined) => void;
-  readonly fields: readonly { readonly path: string; readonly label: string }[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const optional = (member: string, value: string) => update([member], value === '' ? null : value);
@@ -97,8 +98,8 @@ function Settings({
           onChange={(event) => optional('theme', event.target.value)}
         />
       </Labeled>
-      <PlaceSource member="locale" item={item} update={update} fields={fields} />
-      <PlaceSource member="timeZone" item={item} update={update} fields={fields} />
+      <PlaceSource member="locale" item={item} update={update} collection={collection} />
+      <PlaceSource member="timeZone" item={item} update={update} collection={collection} />
       {['label', 'description', 'active', 'permission', 'theme', 'locale', 'timeZone'].map((member) => (
         <ProblemsAt key={member} path={[member]} />
       ))}
@@ -249,19 +250,19 @@ function Editor({
                     <BlockInspector
                       block={block}
                       path={selected}
-                      fields={paths.values}
+                      collection={collection}
                       many={paths.many}
                       childOf={paths.childOf}
                     />
                   </>
                 ) : (
-                  <PageSetup item={draft} fields={paths.values} />
+                  <PageSetup item={draft} collection={collection} />
                 )}
               </div>
             </div>
           </TabsPanel>
           <TabsPanel value="settings">
-            <Settings item={draft} update={update} fields={paths.values} />
+            <Settings item={draft} update={update} collection={collection} />
           </TabsPanel>
           <TabsPanel value="history">
             <ConfigHistory

@@ -12,6 +12,7 @@ use core_catalogs::money::CurrencyTable;
 use core_events::{ConfigDelivery, ConfigDispatcher, ConfigRegistry};
 use core_metadata::decisions::{self, DECISION_TABLES, DecisionTables};
 use core_metadata::lookups::{HostData, HostSource, LookupLimits, LookupTables};
+use core_metadata::related::{Definitions, Related, RelatedLimits};
 use core_model::SystemCollectionRegistry;
 use core_storage::UserCollections;
 use core_tenancy::TenantRegistry;
@@ -37,6 +38,8 @@ struct Inner {
     users: OnceLock<UserCollections>,
     /// The lookup tables last derived, with the identity of the collection snapshot they came from.
     lookups: Mutex<HashMap<TenantId, (usize, Arc<LookupTables>)>>,
+    /// The collections a formula's path reaches (kn-dev spec p8/40), by the same identity.
+    definitions: Mutex<HashMap<TenantId, (usize, Arc<Definitions>)>>,
 }
 
 impl std::fmt::Debug for HostRegistry {
@@ -57,6 +60,7 @@ impl HostRegistry {
                 system,
                 users: OnceLock::new(),
                 lookups: Mutex::new(HashMap::new()),
+                definitions: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -94,6 +98,24 @@ impl HostRegistry {
         let tables = Arc::new(LookupTables::of(system.chain(resolved.iter())));
         memo.insert(tenant, (identity, tables.clone()));
         tables
+    }
+
+    /// The tenant's collections as the collection registry holds them now, for formula paths.
+    fn definitions(&self, tenant: TenantId) -> Option<Arc<Definitions>> {
+        let snapshot = self.inner.users.get()?.snapshot();
+        let identity = Arc::as_ptr(&snapshot) as usize;
+        let mut memo = self.inner.definitions.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((seen, definitions)) = memo.get(&tenant)
+            && *seen == identity
+        {
+            return Some(definitions.clone());
+        }
+        let definitions = Arc::new(Definitions::new(
+            snapshot.of(tenant).cloned(),
+            self.inner.system.clone(),
+        ));
+        memo.insert(tenant, (identity, definitions.clone()));
+        Some(definitions)
     }
 
     async fn read(&self, scope: &TenantScope) -> Result<Arc<DecisionTables>, kn_service::BoxError> {
@@ -163,9 +185,9 @@ impl HostRegistry {
 impl HostSource for HostRegistry {
     fn data(&self, tenant: TenantId) -> BoxFuture<'_, HostData> {
         async move {
-            let limits = match self.inner.settings.tenant(tenant).await {
-                Ok(view) => LookupLimits::of(&view),
-                Err(_) => LookupLimits::default(),
+            let (limits, related_limits) = match self.inner.settings.tenant(tenant).await {
+                Ok(view) => (LookupLimits::of(&view), RelatedLimits::of(&view)),
+                Err(_) => (LookupLimits::default(), RelatedLimits::default()),
             };
             HostData {
                 lookups: self.lookups(tenant),
@@ -174,6 +196,8 @@ impl HostSource for HostRegistry {
                 calendars: Some(Arc::new(core_calendars::formula::FormulaCalendars::new(
                     self.inner.settings.clone(),
                 ))),
+                related: self.definitions(tenant).map(|definitions| Related::stored(definitions)),
+                related_limits,
             }
         }
         .boxed()

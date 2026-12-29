@@ -25,6 +25,7 @@ export const recordFieldDescriptor: ComponentDescriptor = {
         title: 'Field',
         description: "The field's name in the record's collection.",
         'x-kn-order': 0,
+        'x-kn-field': { of: 'record' },
       },
       label: {
         type: 'string',

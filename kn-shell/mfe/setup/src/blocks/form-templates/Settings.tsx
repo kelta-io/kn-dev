@@ -88,17 +88,16 @@ function SigningZone(): ReactNode {
 
 export function Settings({
   item,
-  paths,
   signers,
   signerFields,
 }: {
   readonly item: JsonObject;
-  readonly paths: readonly PathOption[];
   readonly signers: readonly PathOption[];
   readonly signerFields: readonly string[];
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
+  const collection = textOf(item.collection);
   return (
     <div className="flex max-w-xl flex-col gap-3" data-testid="form-editor-settings">
       <Labeled label={t('setup.documents.label')}>
@@ -163,9 +162,14 @@ export function Settings({
         step={1}
         onChange={(next) => update(['keepDays'], next ?? 0)}
       />
-      <InlinesEditor label={t('setup.documents.fileName')} path={['fileName']} value={item.fileName} fields={paths} />
-      <PlaceSource member="locale" item={item} update={update} fields={paths} />
-      <PlaceSource member="timeZone" item={item} update={update} fields={paths} />
+      <InlinesEditor
+        label={t('setup.documents.fileName')}
+        path={['fileName']}
+        value={item.fileName}
+        collection={collection}
+      />
+      <PlaceSource member="locale" item={item} update={update} collection={collection} />
+      <PlaceSource member="timeZone" item={item} update={update} collection={collection} />
       {!isObject(item.timeZone) || item.timeZone.source === 'tenant' ? <SigningZone /> : null}
       {MEMBERS.map((member) => (
         <ProblemsAt key={member} path={[member]} />

@@ -246,8 +246,9 @@ export function RecordHeaderNode({ model, dispatch }: ViewComponentProps<RenderM
         />
         {highlights.length === 0 ? null : (
           <Highlights>
-            {highlights.map((entry) => (
-              <Highlight key={entry.field} label={entry.label}>
+            {highlights.map((entry, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: one field may be listed twice (kn-dev spec p8/40 R23)
+              <Highlight key={`${index}:${entry.field}`} label={entry.label}>
                 <ModelValue value={entry.value} />
               </Highlight>
             ))}
@@ -255,8 +256,9 @@ export function RecordHeaderNode({ model, dispatch }: ViewComponentProps<RenderM
         )}
         {model.meta.length === 0 ? null : (
           <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-muted-fg text-sm">
-            {model.meta.map((entry) => (
-              <li key={entry.field}>
+            {model.meta.map((entry, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: one field may be listed twice (kn-dev spec p8/40 R23)
+              <li key={`${index}:${entry.field}`}>
                 <ModelValue value={entry.value} />
               </li>
             ))}

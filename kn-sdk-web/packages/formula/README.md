@@ -22,7 +22,7 @@ Compiled handles belong to one engine instance and cannot be serialized or reuse
 
 The browser requires the approved shell CSP `script-src 'self' 'wasm-unsafe-eval'`, with Trusted Types retained. JavaScript `unsafe-eval` is not required. Bundlers must preserve the adjacent WASM asset. Node uses the committed JavaScript entry and adjacent exact WASM bytes; its public declarations compile without DOM or React types.
 
-`runFormulaDiagnostics()` is an explicitly callable, bounded diagnostic over 463 fixed embedded vectors on independent runtime state. It accepts no user program, AST, bytecode, function registration or compiled handles. It is not a security-private export.
+`runFormulaDiagnostics()` is an explicitly callable, bounded diagnostic over 474 fixed embedded vectors on independent runtime state. It accepts no user program, AST, bytecode, function registration or compiled handles. It is not a security-private export.
 
 `wasm/manifest.json` records the exact Core source, toolchain, engine/tzdb versions and asset hashes; `conformance.json` records that artifact's Core workflow WASM proof. The external candidate verifier compares these Git blobs to the trusted Core main-push artifact. SDK tests independently run the shipped bytes through Node and the browser under CSP. Do not regenerate or strip assets after proving them.
 

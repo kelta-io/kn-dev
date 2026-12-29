@@ -16,7 +16,7 @@ export const intervalTreeDescriptor: ComponentDescriptor = {
     "A source's rows as nested bars on one time axis, a waterfall or a Gantt: each row has an id, a parent, a start and a duration. Choosing a row writes its id to a state entry.",
   category: 'data',
   icon: 'gantt-chart',
-  version: '1.3.0',
+  version: '1.3.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -78,14 +78,27 @@ export const intervalTreeDescriptor: ComponentDescriptor = {
         required: ['startField'],
         additionalProperties: false,
         properties: {
-          startField: { type: 'string', title: 'Start field', minLength: 1, maxLength: 64 },
-          endField: { type: 'string', title: 'End field', minLength: 1, maxLength: 64 },
+          startField: {
+            type: 'string',
+            title: 'Start field',
+            minLength: 1,
+            maxLength: 64,
+            'x-kn-field': { of: { prop: 'source' }, types: ['DATE', 'DATETIME'] },
+          },
+          endField: {
+            type: 'string',
+            title: 'End field',
+            minLength: 1,
+            maxLength: 64,
+            'x-kn-field': { of: { prop: 'source' }, types: ['DATE', 'DATETIME'] },
+          },
           laneField: {
             type: 'string',
             title: 'Lane field',
             description: 'A reference or picklist field: one lane per value.',
             minLength: 1,
             maxLength: 64,
+            'x-kn-field': { of: { prop: 'source' }, types: ['PICKLIST', 'LOOKUP', 'MASTER_DETAIL'] },
           },
           snapMinutes: { type: 'integer', title: 'Snap, in minutes', minimum: 1, maximum: 1440, default: 15 },
           lanes: {

@@ -1,5 +1,5 @@
 {
-  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four, `team` and the reference `assignee` to `users` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`; kn-dev spec p8/15 R28: a query source's `include`). Its `tasks`, a ticket's lines, has `ticket` (a reference to `tickets`) and `title`, which a create must supply, the stored numbers `position` and `hours`, the self lookup `parent`, the formula `total`, the auto-number `number` and the date `dueOn` (kn-dev spec p8/15 R1, R2: a line grid's props are judged against these facts, which only the server holds, so those refusals are `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. For `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14) `tickets` types `openedAt` date-time, `dueOn` date, `amount` integer, `status` text, `team` picklist and `assignee` lookup; a client's check knows none, so the refusals that need them are `serverOnly`. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31). A prop marked `x-kn-icon` takes only an icon of kn-protocol `ui/icons/icon-names.json`: a name, an alias or a listed `flag:<code>` (kn-dev spec p8/14 R5).",
+  "description": "Golden corpus of the view validator (kn-dev spec p2/29 §5). `published: true` checks. Each case's `definition` runs through kn-core's validator against `catalog`; `errors` must all be reported. `schemaValid` says whether `view.v1` alone accepts it: the rest needs the validator. A case runs as a view of area `area` (default `app`) with `ui.portability.required-renderers` at `requiredRenderers` (default `[\"web\"]`; kn-dev spec ops/ui-portability R6–R9). `onlyErrors: true`: the errors are all the validator reports. `serverOnly: true`: the client's mirror (`check.ts`) does not hold the rule, since its compiled table has no record actions (R12). The validator's tenant serves one module, `kn-sample`, whose route `items` takes `GET` at `/items` (kn-dev spec p4/16 G1). The validator's catalog knows the field types of `tickets` (`status` text, `amount` number, `openedAt` date-time, `dueOn` date; kn-dev spec p2/43 R11), and its fields as those four, `team` and the reference `assignee` to `users` (kn-dev spec p8/11 R1: a record or query source path's attribute; a client's check knows no field, so that case is `serverOnly`; kn-dev spec p8/15 R28: a query source's `include`). Its `tasks`, a ticket's lines, has `ticket` (a reference to `tickets`) and `title`, which a create must supply, the stored numbers `position` and `hours`, the self lookup `parent`, the formula `total`, the auto-number `number` and the date `dueOn` (kn-dev spec p8/15 R1, R2: a line grid's props are judged against these facts, which only the server holds, so those refusals are `serverOnly`). The validator's tenant has one metric, `open-tickets`, whose dimensions are `status` and `team` (kn-dev spec p8/09 R18); a client's check knows no metric and answers every well-formed name as one with any dimensions. For `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14) `tickets` types `openedAt` date-time, `dueOn` date, `amount` integer, `status` text, `team` picklist and `assignee` lookup; a client's check knows none, so the refusals that need them are `serverOnly`. A catalog entry's `stateInit` names its state initializer: two `date-range` nodes never write one entry (kn-dev spec p2/43 R31). A prop marked `x-kn-icon` takes only an icon of kn-protocol `ui/icons/icon-names.json`: a name, an alias or a listed `flag:<code>` (kn-dev spec p8/14 R5). The `field path *` cases (kn-dev spec p8/40 R25) follow `tasks.ticket` to `tickets` and `tickets.assignee` to `users`, whose fields the validator's catalog does not hold, so a name there is not checked.",
   "catalog": [
     {
       "key": "kn.page-header",
@@ -1380,7 +1380,113 @@
           "titleFields": {
             "type": "array",
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "properties": {
+                    "formula": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                }
+              ],
+              "x-kn-field": {
+                "of": "record",
+                "hops": 2,
+                "value": true
+              }
+            }
+          },
+          "metaFields": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "properties": {
+                    "formula": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                }
+              ],
+              "x-kn-field": {
+                "of": "record",
+                "hops": 2,
+                "value": true
+              }
             }
           }
         }
@@ -1612,7 +1718,59 @@
           "fields": {
             "type": "array",
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "properties": {
+                    "formula": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                }
+              ],
+              "x-kn-field": {
+                "of": {
+                  "target": "field"
+                },
+                "hops": 1,
+                "value": true
+              }
             },
             "maxItems": 6,
             "uniqueItems": true
@@ -1657,6 +1815,19 @@
           "selectState": {
             "type": "string",
             "x-kn-state": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kn-field": {
+                "of": {
+                  "prop": "collection"
+                },
+                "hops": 1
+              }
+            },
+            "uniqueItems": true
           }
         }
       },
@@ -10392,6 +10563,625 @@
       ],
       "schemaValid": false,
       "onlyErrors": true
+    },
+    {
+      "name": "field path, label and formula in a header",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      "title",
+                      "ticket.status",
+                      {
+                        "path": "ticket.team",
+                        "label": "Team"
+                      },
+                      {
+                        "formula": "ticket.amount * 2",
+                        "label": "Double"
+                      }
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "field path names an unknown field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      "ticket.gone"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path crosses a field that is no reference",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      "title.status"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path ends on a reference",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      "ticket.assignee"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path follows too many relationships",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      "ticket.assignee.manager.name"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path formula does not compile",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      {
+                        "formula": "ticket.gone",
+                        "label": "Gone"
+                      }
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FORMULA_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0/formula"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path value of no shape",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "head",
+                  "type": "kn.record-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "metaFields": [
+                      {
+                        "label": "Nothing"
+                      }
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/metaFields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "field path under a related record",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "status",
+                      "assignee.name"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "field path under a related record goes one relationship",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "assignee.manager.name"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/fields/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "field path as a list column",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "columns": [
+                "title",
+                "ticket.status"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "field path as a list column ends on a reference",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "columns": [
+                "ticket.assignee"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/props/columns/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "visibleWhen path on a record page",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "sec",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {},
+                  "visibleWhen": "ticket.status == 'Open'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "visibleWhen path on a form",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "sections": [
+                {
+                  "kind": "component",
+                  "id": "sec",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {},
+                  "visibleWhen": "assignee.name == 'x'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_INVALID",
+          "pointer": "/nodes/0/slots/sections/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
     }
   ]
 }

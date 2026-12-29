@@ -15,7 +15,7 @@ import {
   type ViewDefinition,
 } from '@kn/sdk';
 import { PROFILES, SLOT_ASSIGNMENTS, VIEWS } from '../../api.ts';
-import { type BuilderNode, type ComponentNode, walk } from './model.ts';
+import { type BuilderNode, type ComponentNode, locate, walk } from './model.ts';
 
 export const RECORD_DETAIL = 'kn.record-detail';
 export const RECORD_FORM = 'kn.record-form';
@@ -57,6 +57,23 @@ const isComponent = (node: unknown): node is ComponentNode =>
 
 const routedId = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && (value as Readonly<Record<string, unknown>>).$route === 'id';
+
+/** The record block around `id` (or `id` itself) with a literal collection: whose fields it names. */
+export function recordAround(
+  definition: ViewDefinition,
+  id: string,
+): { readonly collection: string; readonly block: string; readonly own: boolean } | null {
+  for (let at = locate(definition, id); at !== undefined; at = locate(definition, at.parent ?? '')) {
+    const { node } = at;
+    if (isComponent(node) && (node.type === RECORD_DETAIL || node.type === RECORD_FORM)) {
+      const { collection } = node.props;
+      return typeof collection === 'string' && collection !== ''
+        ? { collection, block: node.type, own: node.id === id }
+        : null;
+    }
+  }
+  return null;
+}
 
 /** A record view: its collection and kind. */
 export interface RecordPage {

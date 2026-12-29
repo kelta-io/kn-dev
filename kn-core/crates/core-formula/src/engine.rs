@@ -185,6 +185,23 @@ fn refuse_prior(ast: &Ast) -> crate::error::Result<()> {
     Ok(())
 }
 
+/// One name of the grammar: `[A-Za-z_][A-Za-z0-9_]*`.
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Gives an error about a name the place where the expression names it (kn-dev spec p8/40 R19).
+fn placed(mut error: FormulaError, expression: &str) -> FormulaError {
+    if error.position.is_none()
+        && let Some(name) = error.name.as_deref()
+    {
+        error.position = crate::parser::position_of(expression, name);
+    }
+    error
+}
+
 /// In a rule: `PRIORVALUE(x)` becomes a read of the private name `__prior__x`, and `ISCHANGED(x)`
 /// the comparison of `x` with it. The argument is a literal field name. Returns the new tree, the
 /// fields read as prior values and the schema extended with them (the stored value has the
@@ -213,11 +230,18 @@ fn rewrite_prior(
                 let Node::Field(field) = &ast.nodes[*argument as usize] else {
                     return Err(FormulaError::type_err(format!("{upper} takes a literal field name")));
                 };
+                // Kn-dev spec p8/40 R43: only the record itself has a stored value to compare with.
+                if field.contains('.') {
+                    return Err(FormulaError::coded(
+                        crate::host::RELATED_UNAVAILABLE,
+                        format!("{upper} takes a field of this record, not of a related one"),
+                    )
+                    .about(field));
+                }
                 if schema.is_some_and(|schema| !schema.contains_key(field.as_ref())) {
-                    return Err(FormulaError::new(
-                        ErrorKind::UnknownField,
-                        format!("Unknown field: {field}"),
-                    ));
+                    return Err(
+                        FormulaError::new(ErrorKind::UnknownField, format!("Unknown field: {field}")).about(field),
+                    );
                 }
                 priors.insert(field.to_string());
                 nodes.push(Node::Field(Arc::from(format!("{PRIOR_PREFIX}{field}"))));
@@ -404,10 +428,7 @@ impl Engine {
             }
             if let Some(schema) = schema.as_deref() {
                 for (name, field) in schema {
-                    let mut chars = name.chars();
-                    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-                        || matches!(field.value_type, ValueType::Null | ValueType::Unknown)
+                    if !name.split('.').all(is_name) || matches!(field.value_type, ValueType::Null | ValueType::Unknown)
                     {
                         return Err(FormulaError::type_err("Invalid field schema"));
                     }
@@ -417,14 +438,15 @@ impl Engine {
             // The references of the expression as written: naming a field in a prior-value
             // function counts as a read of it (kn-dev spec p2/47 R17).
             let refs: Arc<[String]> = ast.field_refs().into();
+            let schema = self.with_paths(expression, &refs, schema)?;
             let (ast, priors, schema) = if rule {
-                rewrite_prior(&ast, schema.as_ref())?
+                rewrite_prior(&ast, schema.as_ref()).map_err(|error| placed(error, expression))?
             } else {
                 refuse_prior(&ast)?;
                 (ast, Vec::new(), schema)
             };
             let ast = crate::host::prepare(&ast, &self.capabilities)?;
-            let inferred = analyze(&ast, schema.as_deref(), rule)?;
+            let inferred = analyze(&ast, schema.as_deref(), rule).map_err(|error| placed(error, expression))?;
             let program = if rule {
                 Arc::new(Program::compile(&ast, &RuleBuiltins)?)
             } else {
@@ -439,6 +461,44 @@ impl Engine {
             })
         };
         compile().map_err(|error| Diagnostic::from_error(error, false))
+    }
+
+    /// Kn-dev spec p8/40 R40–R43: every path of `refs` the schema does not hold already is
+    /// resolved by the host's catalog and joins the schema; a host without one refuses it. An
+    /// expression compiled without a schema is not checked, as its own names are not.
+    fn with_paths(
+        &self,
+        expression: &str,
+        refs: &[String],
+        schema: Option<Arc<FieldSchema>>,
+    ) -> crate::error::Result<Option<Arc<FieldSchema>>> {
+        let Some(schema) = schema else { return Ok(None) };
+        let mut paths = refs
+            .iter()
+            .filter(|name| name.contains('.') && !schema.contains_key(name.as_str()))
+            .peekable();
+        if paths.peek().is_none() {
+            return Ok(Some(schema));
+        }
+        let mut extended = (*schema).clone();
+        for path in paths {
+            let resolved = match &self.capabilities.related {
+                Some(catalog) => catalog.resolve(path),
+                None => Err(crate::host::Refusal::new(
+                    crate::host::RELATED_UNAVAILABLE,
+                    "A field of a related record cannot be read here",
+                )),
+            };
+            let kind = resolved.map_err(|refusal| {
+                placed(
+                    FormulaError::coded(refusal.code, refusal.message).about(path),
+                    expression,
+                )
+            })?;
+            // The reference may be empty and the related record gone: never non-null (R43).
+            extended.insert(path.clone(), crate::FieldType { nullable: true, ..kind });
+        }
+        Ok(Some(Arc::new(extended)))
     }
 
     /// Check without exposing or persisting compilation internals.

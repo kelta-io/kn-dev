@@ -211,10 +211,17 @@ describe('kn.document-template-editor', () => {
     await waitFor(() => expect(screen.getAllByTestId('document-editor-block')).toHaveLength(13));
     await selectBlock('/body/0');
     const path = await screen.findByTestId('document-editor-field-path');
-    await waitFor(() => expect(optionsOf(path)).toContain('customer.name'));
-    expect(optionsOf(path)).toEqual(['name', 'total', 'notes', 'customer', 'customer.name']);
-    expect(optionsOf(path)).not.toContain('secret');
-    expect(optionsOf(path)).not.toContain('customer.email');
+    // The binder's tree (kn-dev spec p8/40 R33): the collection's fields, then a reference's on expand.
+    await userEvent.click(within(path).getByTestId('document-editor-field-path-chip'));
+    const rows = () =>
+      screen.getAllByRole('treeitem').map((row) => row.dataset.testid?.replace('field-binder-row-', ''));
+    await userEvent.click(await screen.findByTestId('field-binder-toggle-customer'));
+    await screen.findByTestId('field-binder-row-customer.name');
+    expect(rows()).toEqual(expect.arrayContaining(['name', 'total', 'notes', 'customer', 'customer.name']));
+    expect(rows()).not.toContain('secret');
+    expect(rows()).not.toContain('customer.email');
+    await userEvent.click(screen.getByTestId('field-binder-row-customer.name'));
+    expect(await within(path).findByText(/customer.*name/i)).toBeInTheDocument();
     await selectBlock('/body/4');
     const source = await screen.findByTestId('document-editor-table-source');
     await waitFor(() => expect(optionsOf(source)).toEqual(['lines']));

@@ -50,6 +50,13 @@ const CODES: Record<FormulaDiagnostic['code'], true> = {
   MONEY_ROUNDING_MODE: true,
   MONEY_ROUNDING_REQUIRED: true,
   MONEY_SCALE: true,
+  RELATED_UNAVAILABLE: true,
+  RELATED_REFERENCE: true,
+  RELATED_FIELD: true,
+  RELATED_LIMIT: true,
+  RELATED_NOT_READABLE: true,
+  RELATED_TIMEOUT: true,
+  PROTECTED_FIELD: true,
 };
 const INFERRED: Record<FormulaEnvironmentInferredType, true> = {
   TEXT: true,

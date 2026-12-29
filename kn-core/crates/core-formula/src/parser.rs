@@ -8,8 +8,12 @@
 //! add     := mul   (('+' | '-') mul)*
 //! mul     := unary (('*' | '/') unary)*
 //! unary   := ('-' | '!' | NOT) primary | primary                 -- operand is a PRIMARY: `--x` is an error
-//! primary := '(' or ')' | string | number | TRUE | FALSE | NULL | ident '(' args? ')' | ident
+//! primary := '(' or ')' | string | number | TRUE | FALSE | NULL | ident '(' args? ')' | path
+//! path    := ident ('.' ident)*                                 -- no spaces around a dot
 //! ```
+//!
+//! A path (`account.region`, kn-dev spec p8/40 R40) is one field name to everything after the
+//! tokenizer: [`crate::engine`] decides whether the surface can read it.
 //!
 //! Keywords AND/OR/NOT/TRUE/FALSE/NULL are case-insensitive and whole-word (`orderTotal`,
 //! `notes`, `andrew` are fields). In operand position `AND`/`OR` are plain field names, and
@@ -133,7 +137,9 @@ fn tokenize(src: &str) -> Result<Vec<Token>> {
             let start = at;
             let mut end = at;
             while let Some(&(i, ch)) = it.peek() {
-                if is_ident_char(ch) {
+                // A dot goes on with the name only before another name: `a.b`, never `a.`, `a. b`
+                // or `a.5`.
+                if is_ident_char(ch) || (ch == '.' && src[i + 1..].chars().next().is_some_and(is_ident_start)) {
                     end = i + 1;
                     it.next();
                 } else {
@@ -267,6 +273,15 @@ fn precedence(op: BinOp) -> u8 {
     }
 }
 
+/// The UTF-16 offset where the field or path `name` first stands in `src`, for a diagnostic that
+/// is about a name.
+pub fn position_of(src: &str, name: &str) -> Option<u32> {
+    let toks = tokenize(src).ok()?;
+    toks.iter()
+        .find(|token| matches!(&token.tok, Tok::Ident(found) if found.as_ref() == name))
+        .map(|token| utf16_offset(src, token.at))
+}
+
 #[cfg(any(test, feature = "conformance"))]
 pub(crate) fn parse(src: &str) -> Result<Ast> {
     parse_with_limit(src, MAX_DEPTH)
@@ -309,7 +324,7 @@ pub(crate) fn parse_with_limit(src: &str, max_depth: u32) -> Result<Ast> {
                 Tok::Ident(name) if name.eq_ignore_ascii_case("true") => Some(Node::Literal(Value::Bool(true))),
                 Tok::Ident(name) if name.eq_ignore_ascii_case("false") => Some(Node::Literal(Value::Bool(false))),
                 Tok::Ident(name) if name.eq_ignore_ascii_case("null") => Some(Node::Literal(Value::Null)),
-                Tok::Ident(name) if toks.get(i + 1).is_some_and(|t| t.tok == Tok::LParen) => {
+                Tok::Ident(name) if !name.contains('.') && toks.get(i + 1).is_some_and(|t| t.tok == Tok::LParen) => {
                     open = Some(Some(name.clone()));
                     i += 1;
                     None

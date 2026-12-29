@@ -5,11 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use core_formula::{Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
 use serde_json::Value;
 
 use crate::catalog::{Catalog, CollectionField};
 use crate::definition::Walk;
+use crate::paths::{self, Fault};
 use crate::{Severity, child};
 
 /// The record page block.
@@ -26,6 +26,16 @@ const LINES: &str = "lines";
 /// A form's slot beside its fields (kn-dev spec p8/36 R42).
 const RAIL: &str = "rail";
 const RELATED_RECORD: &str = "kn.related-record";
+const RECORD_LIST: &str = "kn.record-list";
+
+/// The header's lists of values (kn-dev spec p8/40 R23).
+const HEADER_LISTS: [&str; 3] = ["titleFields", "metaFields", "highlightFields"];
+/// How many relationships a header value follows (R23).
+const HEADER_HOPS: usize = 2;
+/// How many a related record's value follows, from the related record (R24).
+const RELATED_HOPS: usize = 1;
+/// How many a list column follows (R36).
+const COLUMN_HOPS: usize = 1;
 // The value inputs that are a form's field controls when they name a `field` (kn-dev spec p2/45 R5).
 const TOGGLE_INPUT: &str = "kn.toggle-input";
 const SLIDER_INPUT: &str = "kn.slider-input";
@@ -38,7 +48,8 @@ const MISSING: &str = "VIEW_FORM_REQUIRED_FIELD_MISSING";
 const WHEN_SCOPE: &str = "VIEW_WHEN_SCOPE";
 const WHEN_INVALID: &str = "VIEW_WHEN_INVALID";
 const WHEN_REQUIRED_HIDDEN: &str = "VIEW_WHEN_REQUIRED_HIDDEN";
-const PROTECTED_FIELD: &str = "PROTECTED_FIELD";
+const FORMULA_INVALID: &str = "VIEW_FORMULA_INVALID";
+const PROP_INVALID: &str = "VIEW_PROP_INVALID";
 
 fn component(node: &Value) -> Option<&str> {
     (node.get("kind")?.as_str()? == "component")
@@ -136,20 +147,54 @@ pub fn record_collections(definition: &Value) -> BTreeSet<String> {
     out
 }
 
-/// Kn-dev spec p8/29 R3: each `kn.related-record` of `definition` with the literal `collection` of
-/// its enclosing `kn.record-detail` and its literal `field`. A caller loads the reference target of
-/// each such field into its [`Catalog`] too (the block's `fields` are names of that target).
-pub fn related_record_fields(definition: &Value) -> Vec<(String, String)> {
+/// Kn-dev spec p8/29 R3, p8/40 R25: each path the record blocks of `definition` read, with the
+/// literal collection it starts from. A `kn.related-record`'s `fields` start with its `field`
+/// (`person.` alone when it names none). A caller loads the targets on the way into its
+/// [`Catalog`] ([`crate::missing_targets`]).
+pub fn record_paths(definition: &Value) -> Vec<(String, String)> {
     fn walk(node: &Value, detail: Option<&str>, out: &mut Vec<(String, String)>) {
-        let detail = if component(node) == Some(RECORD_DETAIL) {
+        let key = component(node);
+        // The node's own `visibleWhen` reads the block around it.
+        let mut read: Vec<String> = node
+            .get("visibleWhen")
+            .and_then(Value::as_str)
+            .map(paths::formula_paths)
+            .unwrap_or_default();
+        let detail = if matches!(key, Some(RECORD_DETAIL | RECORD_FORM)) {
             literal(node, "collection")
         } else {
             detail
         };
-        if component(node) == Some(RELATED_RECORD)
-            && let (Some(collection), Some(field)) = (detail, literal(node, "field"))
-        {
-            out.push((collection.to_owned(), field.to_owned()));
+        match key {
+            Some(RECORD_HEADER) => {
+                for list in HEADER_LISTS {
+                    read.extend(entry_paths(node, list));
+                }
+            }
+            Some(RELATED_RECORD) => {
+                if let Some(field) = literal(node, "field") {
+                    read.push(format!("{field}."));
+                    read.extend(
+                        entry_paths(node, "fields")
+                            .into_iter()
+                            .map(|path| format!("{field}.{path}")),
+                    );
+                }
+            }
+            Some(RECORD_LIST) => {
+                if let Some(collection) = literal(node, "collection") {
+                    out.extend(
+                        entry_paths(node, "columns")
+                            .into_iter()
+                            .filter(|path| paths::is_path(path))
+                            .map(|path| (collection.to_owned(), path)),
+                    );
+                }
+            }
+            _ => {}
+        }
+        if let Some(collection) = detail {
+            out.extend(read.into_iter().map(|path| (collection.to_owned(), path)));
         }
         for (inner, _) in children(node, "") {
             walk(inner, detail, out);
@@ -159,6 +204,20 @@ pub fn related_record_fields(definition: &Value) -> Vec<(String, String)> {
     for node in definition.get("nodes").and_then(Value::as_array).into_iter().flatten() {
         walk(node, None, &mut out);
     }
+    out.retain(|(_, path)| paths::is_path(path));
+    out
+}
+
+/// The names, paths and formulas' paths of a list prop.
+fn entry_paths(node: &Value, list: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in prop(node, list).and_then(Value::as_array).into_iter().flatten() {
+        if let Some(path) = entry.as_str().or_else(|| entry.get("path")?.as_str()) {
+            out.push(path.to_owned());
+        } else if let Some(formula) = entry.get("formula").and_then(Value::as_str) {
+            out.extend(paths::formula_paths(formula));
+        }
+    }
     out
 }
 
@@ -167,6 +226,9 @@ struct Page<'a, 'c> {
     fields: BTreeMap<&'c str, &'c CollectionField>,
     catalog: &'c dyn Catalog,
     placed: BTreeSet<&'a str>,
+    /// The page's collection, and the pointer of its `kn.record-detail` (a form reads no path).
+    collection: &'a str,
+    detail: Option<String>,
 }
 
 impl<'a> Page<'_, 'a> {
@@ -194,23 +256,183 @@ fn header<'a>(node: &'a Value, at: &str, page: &Page<'a, '_>, walk: &mut Walk<'_
             page.known(name, &child(&props, single), walk);
         }
     }
-    for list in ["titleFields", "metaFields", "highlightFields"] {
-        for (index, name) in prop(node, list)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            if let Some(name) = name.as_str() {
-                page.known(name, &format!("{}/{index}", child(&props, list)), walk);
+    for list in HEADER_LISTS {
+        values(
+            node,
+            list,
+            &props,
+            &Start {
+                collection: page.collection,
+                prefix: "",
+                hops: HEADER_HOPS,
+                missing: "This field is not part of the collection",
+            },
+            page,
+            walk,
+        );
+    }
+}
+
+/// Where a list of values starts: the collection, the page's own path to it, and how many
+/// relationships a value follows from there.
+struct Start<'s> {
+    collection: &'s str,
+    prefix: &'s str,
+    hops: usize,
+    missing: &'s str,
+}
+
+/// Kn-dev spec p8/40 R16, R25, R26: each value of `list` is a name, a path, or a formula, over
+/// the records of `start.collection`. Each shape is the props schema's finding.
+fn values(node: &Value, list: &str, props: &str, start: &Start<'_>, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
+    let at = child(props, list);
+    for (index, entry) in prop(node, list)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let at = format!("{at}/{index}");
+        let named = match entry {
+            Value::String(name) => Some((name.as_str(), at.clone())),
+            entry => entry
+                .get("path")
+                .and_then(Value::as_str)
+                .map(|path| (path, child(&at, "path"))),
+        };
+        if let Some((path, pointer)) = named {
+            if field_path(start.collection, path, start.hops, &pointer, start.missing, false, walk) {
+                reads(page, walk, &at, &[format!("{}{path}", start.prefix)]);
+            }
+        } else if let Some(expression) = entry.get("formula").and_then(Value::as_str) {
+            formula(
+                &Reader {
+                    collection: start.collection,
+                    related: true,
+                    boolean: false,
+                },
+                expression,
+                &child(&at, "formula"),
+                walk,
+            );
+            let read: Vec<String> = paths::formula_paths(expression)
+                .into_iter()
+                .map(|path| format!("{}{path}", start.prefix))
+                .collect();
+            reads(page, walk, &at, &read);
+        }
+    }
+}
+
+/// R25: every name of `path` but the last is a reference to one collection, and a path ends on a
+/// field that is none. True when it holds. `lenient` reports a warning whatever the view's state.
+fn field_path(
+    collection: &str,
+    path: &str,
+    hops: usize,
+    at: &str,
+    missing: &str,
+    lenient: bool,
+    walk: &mut Walk<'_>,
+) -> bool {
+    let catalog = walk.input.catalog;
+    let count = paths::relationships(path).count();
+    let hops = hops.min(catalog.path_limits().depth);
+    let invalid = |message: &str, walk: &mut Walk<'_>| {
+        let severity = if lenient { Severity::Warning } else { Severity::Error };
+        walk.report.push(severity, PROP_INVALID, at, message);
+        false
+    };
+    if count > hops {
+        return invalid(&format!("A path here follows at most {hops} relationships"), walk);
+    }
+    match paths::follow(catalog, collection, path) {
+        Ok(Some(end)) if count > 0 && end.references.is_some() => {
+            invalid("A path ends on a field of the related record, not on a reference", walk)
+        }
+        Ok(_) => true,
+        Err(Fault::Unknown) if lenient => {
+            walk.report.push(Severity::Warning, UNKNOWN, at, missing);
+            false
+        }
+        Err(Fault::Unknown) => {
+            walk.reference(UNKNOWN, at, missing);
+            false
+        }
+        Err(Fault::NotAReference) => invalid("A path follows only references to one collection", walk),
+    }
+}
+
+/// R26: the relationship paths one record page reads, prefixes counted, stay within
+/// `query.include.max-paths`; the entry that passes it is refused.
+fn reads(page: &Page<'_, '_>, walk: &mut Walk<'_>, at: &str, read: &[String]) {
+    if let Some(detail) = &page.detail {
+        count(detail, walk, at, read);
+    }
+}
+
+fn count(detail: &str, walk: &mut Walk<'_>, at: &str, read: &[String]) {
+    let most = walk.input.catalog.path_limits().paths;
+    let page = walk.includes.entry(detail.to_owned()).or_default();
+    let before = page.len();
+    page.extend(
+        read.iter()
+            .flat_map(|path| paths::relationships(path))
+            .map(str::to_owned),
+    );
+    let after = page.len();
+    if after > most && after > before {
+        walk.report.error(
+            PROP_INVALID,
+            at,
+            &format!("A record page reads at most {most} relationship paths"),
+        );
+    }
+}
+
+/// Kn-dev spec p8/40 R36: a `kn.record-list` column that is a path, against the list's literal
+/// collection. In a view that exists already it is a warning.
+fn list_columns(node: &Value, at: &str, walk: &mut Walk<'_>) {
+    let Some(collection) = literal(node, "collection") else {
+        return;
+    };
+    if walk.input.catalog.collection_fields(collection).is_none() {
+        return;
+    }
+    let columns = child(&child(at, "props"), "columns");
+    let mut read = BTreeSet::new();
+    let most = walk.input.catalog.path_limits().paths;
+    let lenient = walk.input.existing;
+    for (index, name) in prop(node, "columns")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let Some(path) = name.as_str().filter(|name| paths::is_path(name)) else {
+            continue;
+        };
+        let pointer = format!("{columns}/{index}");
+        let missing = "This field is not part of the collection";
+        if field_path(collection, path, COLUMN_HOPS, &pointer, missing, lenient, walk) {
+            let before = read.len();
+            read.extend(paths::relationships(path));
+            if read.len() > most && read.len() > before {
+                let severity = if lenient { Severity::Warning } else { Severity::Error };
+                walk.report.push(
+                    severity,
+                    PROP_INVALID,
+                    &pointer,
+                    &format!("A list reads at most {most} relationship paths"),
+                );
             }
         }
     }
 }
 
 /// Kn-dev spec p8/29 R3: `field` is a field of the record's collection that references one
-/// collection (`VIEW_PROP_INVALID` otherwise), and each of `fields` is a field of that target. A
-/// target the catalog does not hold has no names to check.
+/// collection (`VIEW_PROP_INVALID` otherwise), and each of `fields` is a value of that target
+/// (kn-dev spec p8/40 R24). A target the catalog does not hold has no names to check.
 fn related_record(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
     let props = child(at, "props");
     let Some(name) = literal(node, "field") else {
@@ -229,25 +451,25 @@ fn related_record(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'
         );
         return;
     };
-    let Some(fields) = page.catalog.collection_fields(target) else {
+    if page.catalog.collection_fields(target).is_none() {
         return;
-    };
-    for (index, name) in prop(node, "fields")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        if let Some(name) = name.as_str()
-            && !fields.iter().any(|field| field.name == name)
-        {
-            walk.reference(
-                UNKNOWN,
-                &format!("{}/{index}", child(&props, "fields")),
-                "This field is not part of the referenced collection",
-            );
-        }
     }
+    // R26: the block reads its own reference too.
+    let prefix = format!("{name}.");
+    reads(page, walk, &pointer, std::slice::from_ref(&prefix));
+    values(
+        node,
+        "fields",
+        &props,
+        &Start {
+            collection: target,
+            prefix: &prefix,
+            hops: RELATED_HOPS,
+            missing: "This field is not part of the referenced collection",
+        },
+        page,
+        walk,
+    );
 }
 
 /// A related list's `field` references `owner`, the collection of its nearest record page or
@@ -409,7 +631,9 @@ fn tree<'a>(
 ) {
     let mut columns = columns;
     let mut owner = owner;
+    let outer = page.detail.clone();
     match component(node) {
+        Some(RECORD_DETAIL) => page.detail = Some(at.to_owned()),
         Some(RECORD_FIELD | RECORD_CONTROL | TOGGLE_INPUT | SLIDER_INPUT | TAG_INPUT | SCAN_INPUT) => {
             if let Some(name) = literal(node, "field") {
                 place(name, &child(&child(at, "props"), "field"), page, walk);
@@ -431,13 +655,17 @@ fn tree<'a>(
         Some(RECORD_HEADER) => header(node, at, page, walk),
         Some(RELATED_LIST) => related(node, at, owner, page, walk),
         // A form inside a page (a drawer's create): its lines reference the form's records.
-        Some(RECORD_FORM) => owner = literal(node, "collection"),
+        Some(RECORD_FORM) => {
+            owner = literal(node, "collection");
+            page.detail = None;
+        }
         Some(RELATED_RECORD) => related_record(node, at, page, walk),
         _ => {}
     }
     for (inner, pointer) in children(node, at) {
         tree(inner, &pointer, columns, owner, page, walk);
     }
+    page.detail = outer;
 }
 
 fn block<'a>(node: &'a Value, at: &str, form: bool, walk: &mut Walk<'a>) {
@@ -457,6 +685,8 @@ fn block<'a>(node: &'a Value, at: &str, form: bool, walk: &mut Walk<'a>) {
         fields: fields.iter().map(|field| (field.name.as_str(), field)).collect(),
         catalog,
         placed: BTreeSet::new(),
+        collection,
+        detail: (!form).then(|| at.to_owned()),
     };
     let inner = children(node, at);
     // A form with no layout renders the generated one, which holds every field (spec p2/41: the
@@ -495,15 +725,27 @@ pub(crate) fn check<'a>(nodes: &'a [Value], at: &str, walk: &mut Walk<'a>) {
         visit(node, &pointer, walk);
         placement(node, &pointer, false, false, walk);
         conditions(node, &pointer, None, false, walk);
+        lists(node, &pointer, walk);
+    }
+}
+
+/// Every `kn.record-list` of the view, wherever it stands.
+fn lists(node: &Value, at: &str, walk: &mut Walk<'_>) {
+    if component(node) == Some(RECORD_LIST) {
+        list_columns(node, at, walk);
+    }
+    for (inner, pointer) in children(node, at) {
+        lists(inner, &pointer, walk);
     }
 }
 
 /// The record block a node's `visibleWhen` reads (kn-dev spec p8/24 R2): its literal collection
-/// (`None` for a binding) and whether it is a form.
-#[derive(Clone, Copy)]
+/// (`None` for a binding), whether it is a form, and its pointer.
+#[derive(Clone)]
 struct Block<'a> {
     collection: Option<&'a str>,
     form: bool,
+    at: String,
 }
 
 /// Kn-dev spec p8/24 R3, R4, R17: every `visibleWhen`, against the nearest enclosing record
@@ -514,11 +756,20 @@ fn conditions<'a>(node: &'a Value, at: &str, block: Option<Block<'a>>, hidden: b
     let mut hidden = hidden;
     if let Some(when) = when {
         let pointer = child(at, "visibleWhen");
-        match block.and_then(|block| block.collection) {
-            Some(collection) => {
+        match block.as_ref().and_then(|block| Some((block, block.collection?))) {
+            Some((block, collection)) => {
                 hidden = true;
                 if let Some(when) = when.as_str().filter(|when| !when.trim().is_empty()) {
-                    formula(collection, when, &pointer, walk);
+                    // R41: a page reads the related records; a form reads none.
+                    let reader = Reader {
+                        collection,
+                        related: !block.form,
+                        boolean: true,
+                    };
+                    formula(&reader, when, &pointer, walk);
+                    if !block.form {
+                        count(&block.at, walk, &pointer, &paths::formula_paths(when));
+                    }
                 }
             }
             None => walk.reference(
@@ -529,7 +780,7 @@ fn conditions<'a>(node: &'a Value, at: &str, block: Option<Block<'a>>, hidden: b
         }
     }
     if hidden
-        && let Some(block) = block.filter(|block| block.form)
+        && let Some(block) = block.as_ref().filter(|block| block.form)
         && let Some(collection) = block.collection
         && matches!(
             key,
@@ -552,58 +803,49 @@ fn conditions<'a>(node: &'a Value, at: &str, block: Option<Block<'a>>, hidden: b
         Some(kind @ (RECORD_DETAIL | RECORD_FORM)) => Some(Block {
             collection: literal(node, "collection"),
             form: kind == RECORD_FORM,
+            at: at.to_owned(),
         }),
         _ => block,
     };
     // A block's own condition hides the whole block, not fields of a form that is shown.
     let hidden = hidden && !matches!(key, Some(RECORD_DETAIL | RECORD_FORM));
     for (inner, pointer) in children(node, at) {
-        conditions(inner, &pointer, inside, hidden, walk);
+        conditions(inner, &pointer, inside.clone(), hidden, walk);
     }
 }
 
-fn diagnostic(code: &str, message: &str) -> Diagnostic {
-    Diagnostic {
-        code: code.to_owned(),
-        message: message.to_owned(),
-        position: None,
-    }
+/// Who reads a formula: over which collection, whether its surface reads related records (kn-dev
+/// spec p8/40 R41), and whether it is a condition.
+struct Reader<'r> {
+    collection: &'r str,
+    related: bool,
+    boolean: bool,
 }
 
-/// R4: `when` is a BOOLEAN formula over `collection`'s fields that reads no protected one. A
-/// catalog that does not know the collection checks nothing.
-fn formula(collection: &str, when: &str, at: &str, walk: &mut Walk<'_>) {
-    let Some(fields) = walk.input.catalog.collection_fields(collection) else {
+/// Kn-dev spec p8/24 R4, p8/40 R25: `expression` compiles over `reader.collection` and reads no
+/// protected field; a condition is BOOLEAN. A catalog that does not know the collection checks
+/// nothing.
+fn formula(reader: &Reader<'_>, expression: &str, at: &str, walk: &mut Walk<'_>) {
+    let catalog = walk.input.catalog;
+    let Some(fields) = catalog.collection_fields(reader.collection) else {
         return;
     };
-    let schema: FieldSchema = fields
-        .iter()
-        .map(|field| {
-            (
-                field.name.clone(),
-                FieldType {
-                    value_type: field.value_type.unwrap_or(ValueType::Text),
-                    nullable: true,
-                },
-            )
-        })
-        .collect();
-    let problem = match Engine::default().compile(when, Some(&schema), Limits::default()) {
-        Err(problem) => Some(vec![problem]),
-        Ok(compiled) if compiled.inferred_type() != ValueType::Boolean => {
-            Some(vec![diagnostic("TYPE", "visibleWhen must be a BOOLEAN formula")])
-        }
-        Ok(compiled) => compiled
-            .field_refs()
-            .iter()
-            .any(|name| fields.iter().any(|field| &field.name == name && field.protected))
-            .then(|| vec![diagnostic(PROTECTED_FIELD, "A condition cannot read a protected field")]),
-    };
-    let Some(problem) = problem else {
+    let Some(problem) = paths::compile(
+        catalog,
+        reader.collection,
+        fields,
+        expression,
+        reader.related,
+        reader.boolean,
+    ) else {
         return;
     };
     let before = walk.report.diagnostics.len();
-    walk.reference(WHEN_INVALID, at, "visibleWhen is not a BOOLEAN formula over the record");
+    if reader.boolean {
+        walk.reference(WHEN_INVALID, at, "visibleWhen is not a BOOLEAN formula over the record");
+    } else {
+        walk.reference(FORMULA_INVALID, at, "This is not a formula over the record");
+    }
     if let Some(added) = walk.report.diagnostics.get_mut(before) {
         added.formula = problem;
     }
@@ -754,6 +996,47 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p8/40 R3, R5: every prop these rules check as a field says so in its schema, with
+    /// the relationships the check follows, so the picker offers what a save takes.
+    #[test]
+    fn every_checked_field_prop_is_annotated() {
+        use super::{COLUMN_HOPS, HEADER_HOPS, RELATED_HOPS};
+        let checked = [
+            ("kn.record-field", "/field", 0),
+            ("kn.record-control", "/field", 0),
+            ("kn.toggle-input", "/field", 0),
+            ("kn.slider-input", "/field", 0),
+            ("kn.tag-input", "/field", 0),
+            ("kn.scan-input", "/field", 0),
+            ("kn.record-header", "/avatarField", 0),
+            ("kn.record-header", "/statusField", 0),
+            ("kn.record-header", "/titleFields/items", HEADER_HOPS),
+            ("kn.record-header", "/metaFields/items", HEADER_HOPS),
+            ("kn.record-header", "/highlightFields/items", HEADER_HOPS),
+            ("kn.related-record", "/field", 0),
+            ("kn.related-record", "/fields/items", RELATED_HOPS),
+            ("kn.related-list", "/field", 0),
+            ("kn.related-list", "/orderField", 0),
+            ("kn.related-list", "/parentField", 0),
+            ("kn.related-list", "/sortField", 0),
+            ("kn.related-list", "/columns/items", 0),
+            ("kn.related-list", "/totals/items/properties/field", 0),
+            ("kn.record-list", "/columns/items", COLUMN_HOPS),
+        ];
+        let catalog = jobs();
+        for (key, prop, hops) in checked {
+            let schema = &catalog.components[key].props_schema["properties"];
+            let annotation = schema
+                .pointer(&format!("{prop}/x-kn-field"))
+                .unwrap_or_else(|| panic!("{key}{prop} has no x-kn-field"));
+            assert_eq!(
+                annotation.get("hops").and_then(Value::as_u64).unwrap_or(0),
+                hops as u64,
+                "{key}{prop}"
+            );
+        }
+    }
+
     fn check(node: &Value) -> Report {
         let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node]});
         let catalog = jobs();
@@ -764,6 +1047,7 @@ mod tests {
             catalog: &catalog,
             limits: Limits::default(),
             required_renderers: &[],
+            existing: false,
         })
     }
 
@@ -895,6 +1179,7 @@ mod tests {
                 catalog: &catalog,
                 limits: Limits::default(),
                 required_renderers: &[],
+                existing: false,
             })
         };
         let form = |slots: Value| node(&catalog, "f", "kn.record-form", &json!({"collection": "jobs"}), &slots);

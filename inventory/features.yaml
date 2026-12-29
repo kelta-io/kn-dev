@@ -194,6 +194,7 @@
     - "kn-dev:acceptance/api/tests/field-types.spec.ts"
     - "kn-dev:acceptance/api/tests/picklists.spec.ts"
     - "kn-dev:acceptance/api/tests/formulas.spec.ts"
+    - "kn-dev:acceptance/api/tests/formulas/related.spec.ts"
     - "kn-dev:acceptance/api/tests/auto-number.spec.ts"
     - "kn-dev:acceptance/api/tests/rollups.spec.ts"
   notes: |
@@ -1193,6 +1194,7 @@
     finding: zero e2e coverage of formula fields (ROADMAP acceptance-oracle gap list).
     planned: platform/ — formula field values against the `@kelta/formula` vectors
     planned: slice p2/16
+    Slice p8/40: formula fields, validation rules and derivations read through to-one references with the caller's own access.
 
 - id: core.formula.rollup-summary
   name: "Rollup summary fields"
@@ -3446,7 +3448,7 @@
   why: "page builder generalizes to the view builder over the component catalog (descriptors drive palette, inspector, validation); 33-widget registry → `components` catalog"
   target: { repo: kn-core, phase: 2 }
   status: partial
-  notes: "View templates (kn-dev spec p8/33): New view and the Record page step start from `ui-view-templates` rows filled into an ordinary view (a template draws each title once inside a page, p8/35)."
+  notes: "View templates (kn-dev spec p8/33): New view and the Record page step start from `ui-view-templates` rows filled into an ordinary view (a template draws each title once inside a page, p8/35). Fields are picked, never typed: the field binder (p8/40)."
   owns:
     - "system-collection:ui-pages"
     - "table:ui_page"
@@ -3483,6 +3485,7 @@
     - "kn-acc:ui/tests/admin/building/page-builder.spec.ts"
     - "kn-acc:ui/tests/page-builder-v2.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/field-binder.spec.ts"
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
     Slice p2/09 built: the 33-widget registry's job is the `components` catalog (`GET /api/components`, descriptors with JSON Schema props), checked at package build and browsed on setup's component catalog page.
@@ -7521,6 +7524,7 @@
     - "kn-dev:acceptance/ui/tests/end-user/record-crud.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/record-list.spec.ts"
     - "kn-dev:acceptance/ui/tests/shell/errors.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/field-binder.spec.ts"
     - "kn-dev:acceptance/ui/tests/list-view.spec.ts"
     - "kn-dev:acceptance/ui/tests/record-page.spec.ts"
   notes: |

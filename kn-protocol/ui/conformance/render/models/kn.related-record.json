@@ -797,7 +797,7 @@
             "query": [
               [
                 "include",
-                "owner,manager,assistant,reviewer,team,colleague"
+                "owner,manager,assistant,colleague,reviewer,team"
               ]
             ],
             "timeoutMs": 30000

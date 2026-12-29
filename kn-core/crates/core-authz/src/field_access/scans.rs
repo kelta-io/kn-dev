@@ -383,6 +383,12 @@ fn direct_store_reads_are_the_checked_list() {
             // it clears again; it prints counts only.
             "kn-core/src/erasure_cli.rs",
             "core-api/src/formula_checks.rs",
+            // Kn-dev spec p8/40 R42, R51: the definition rows a change to a field would break; it
+            // names them by key and serves no record.
+            "core-metadata/src/related/guard.rs",
+            // Kn-dev spec p8/40 R48, R49: the related rows a rule or a derivation of a write reads,
+            // each after the writer's own access to it was asked; only the judgement leaves.
+            "core-metadata/src/related/read.rs",
             // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
             // its process's users and the references a pin holds; it serves none of them (§2).
             "core-approvals/src/decide.rs",

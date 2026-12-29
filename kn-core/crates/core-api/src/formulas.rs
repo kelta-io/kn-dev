@@ -73,6 +73,8 @@ pub struct Projection<'a> {
     withhold: bool,
     /// The request's environment with the host that answered the rows' lookups ([`Projection::warm`]).
     hosted: Option<core_formula::Environment>,
+    /// The related values each record's paths read, by record id ([`Projection::relate`]).
+    related: BTreeMap<String, crate::related::Row>,
 }
 impl<'a> Projection<'a> {
     /// Compile metadata once before rendering rows, after the access stage admitted the read.
@@ -89,11 +91,7 @@ impl<'a> Projection<'a> {
             let plan = CollectionFormulas::compile(collection, hard)
                 .map_err(|_| ApiError::internal(&"invalid served formula definition"))?;
             let schema = Arc::new(plan.schema().clone());
-            let engine = core_formula::Engine::with_capabilities(
-                core_metadata::lookups::HostData::of(collection)
-                    .map(core_metadata::lookups::HostData::capabilities)
-                    .unwrap_or_default(),
-            );
+            let engine = plan.related_engine();
             for field in &collection.fields {
                 if let Some(formula) = &field.spec.formula
                     && let Err(error) =
@@ -117,7 +115,94 @@ impl<'a> Projection<'a> {
             keys: None,
             withhold: false,
             hosted: None,
+            related: BTreeMap::new(),
         })
+    }
+
+    /// The paths (kn-dev spec p8/40 R45) of the formula fields this response serves: within the
+    /// fieldset and the caller's scope, whatever the formula fields on the way are.
+    fn served_paths(&self, fields: Option<&BTreeSet<String>>, scope: &ReadScope) -> BTreeSet<String> {
+        let Some(plan) = &self.plan else {
+            return BTreeSet::new();
+        };
+        let served = |name: &str| {
+            scope.admits_field(name)
+                && core_query::engine::keep(fields, name)
+                && self.collection.field(name).is_some_and(|field| !field.spec.server_only)
+        };
+        self.collection
+            .fields
+            .iter()
+            .map(core_model::Field::name)
+            .filter(|name| plan.get(name).is_some() && served(name))
+            .filter(|name| plan.is_readable(name, |read| scope.admits_field(read)))
+            .flat_map(|name| plan.paths_of(name))
+            .collect()
+    }
+
+    /// Reads the related records `records`' served formulas reach (kn-dev spec p8/40 R45, R47),
+    /// before [`Self::warm`]: one statement per relationship path for all of them, `reads` holding
+    /// what the response read already.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn relate(
+        mut self,
+        tx: &mut kn_db::TenantTx<'_>,
+        engine: &core_query::Engine,
+        scopes: &mut dyn crate::related::Scopes,
+        reads: &mut crate::related::Reads,
+        records: &[&Record],
+        fields: Option<&BTreeSet<String>>,
+        scope: &ReadScope,
+    ) -> Result<Self, ApiError> {
+        let names = self.served_paths(fields, scope);
+        let Some(plan) = self.plan.as_ref().filter(|_| !names.is_empty()) else {
+            return Ok(self);
+        };
+        reads.seed(self.collection.name(), records.iter().copied());
+        let timeout = core_metadata::lookups::HostData::of(self.collection)
+            .map(|data| data.related_limits)
+            .unwrap_or_default()
+            .timeout;
+        let rows = reads.paths(engine, tx, scopes, plan, &names, records, timeout).await?;
+        self.related = records
+            .iter()
+            .zip(rows)
+            .filter_map(|(record, row)| Some((record.get("id")?.as_str()?.to_owned(), row)))
+            .collect();
+        Ok(self)
+    }
+
+    /// `record` with its paths' values, and the failures of the formulas whose path was not read.
+    /// The path may stand in a branch that does not run: the formula fails all the same (R47).
+    fn with_related(&self, record: &Record) -> (Option<Record>, Option<BTreeMap<String, core_formula::Diagnostic>>) {
+        let Some(plan) = &self.plan else { return (None, None) };
+        let readers = plan.path_readers();
+        if readers.is_empty() {
+            return (None, None);
+        }
+        let empty = crate::related::Row::default();
+        let row = record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| self.related.get(id))
+            .unwrap_or(&empty);
+        let mut failures = self.compiler_failures.clone();
+        for reader in readers {
+            // A path nobody read has no value to compute with.
+            let failed = plan.paths_of(&reader).into_iter().find_map(|path| {
+                row.failed
+                    .get(&path)
+                    .copied()
+                    .or_else(|| (!row.values.contains_key(&path)).then_some(core_metadata::related::NOT_READABLE))
+            });
+            if let Some(code) = failed {
+                failures.insert(reader, crate::related::failure(code));
+            }
+        }
+        (
+            Some(core_metadata::related::with_values(record, row.values.clone())),
+            Some(failures),
+        )
     }
 
     /// Reads the reference data `records`' formulas look up (kn-dev spec p10/05 R9, R11): one
@@ -149,7 +234,10 @@ impl<'a> Projection<'a> {
         if data.lookups.is_empty() && data.decisions.is_empty() {
             return self;
         }
-        let records: Vec<&Record> = records.into_iter().collect();
+        let records: Vec<_> = records
+            .into_iter()
+            .map(|record| (record, self.with_related(record)))
+            .collect();
         let batch = data.batch();
         let mut environment = self.hosted.clone().unwrap_or_else(|| self.context.environment.clone());
         core_metadata::lookups::evaluate_hosted(
@@ -161,14 +249,14 @@ impl<'a> Projection<'a> {
             |host| {
                 let mut environment = environment.clone();
                 environment.host = Some(host);
-                for record in &records {
+                for (record, (with_values, failures)) in &records {
                     let _ = plan.evaluate_checked(
-                        record,
+                        with_values.as_ref().unwrap_or(record),
                         None,
                         |_| true,
                         &environment,
                         self.context.options.limits,
-                        &self.compiler_failures,
+                        failures.as_ref().unwrap_or(&self.compiler_failures),
                     );
                 }
             },
@@ -419,17 +507,18 @@ impl<'a> Projection<'a> {
         // a withheld one (kn-dev spec p3/06 C8).
         let formula_allowed =
             |name: &str| formula_allowed(name) && !opened.failed.contains(name) && !opened.withheld.contains(name);
+        let (with_values, failures) = self.with_related(opened.input.as_ref().unwrap_or(record));
         let mut results = self
             .plan
             .as_ref()
             .map(|plan| {
                 plan.evaluate_checked(
-                    opened.input.as_ref().unwrap_or(record),
+                    with_values.as_ref().or(opened.input.as_ref()).unwrap_or(record),
                     fields.as_ref(),
                     formula_allowed,
                     self.hosted.as_ref().unwrap_or(&self.context.environment),
                     self.context.options.limits,
-                    &self.compiler_failures,
+                    failures.as_ref().unwrap_or(&self.compiler_failures),
                 )
             })
             .unwrap_or_default();

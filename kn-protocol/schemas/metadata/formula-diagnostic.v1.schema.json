@@ -55,8 +55,16 @@
         "MONEY_CURRENCY_MISMATCH",
         "MONEY_ROUNDING_MODE",
         "MONEY_ROUNDING_REQUIRED",
-        "MONEY_SCALE"
-      ]
+        "MONEY_SCALE",
+        "RELATED_UNAVAILABLE",
+        "RELATED_REFERENCE",
+        "RELATED_FIELD",
+        "RELATED_LIMIT",
+        "RELATED_NOT_READABLE",
+        "RELATED_TIMEOUT",
+        "PROTECTED_FIELD"
+      ],
+      "description": "`RELATED_*` (kn-dev spec p8/40 R41–R47). At save and in a check: `RELATED_UNAVAILABLE` (the surface reads no related record), `RELATED_REFERENCE` (a name on the path is not a to-one reference with one fixed target), `RELATED_FIELD` (the path ends on a formula field), `RELATED_LIMIT` (too deep, or too many paths), and `UNKNOWN_FIELD` also for a target or field the author cannot read. In `meta.formulaErrors`: `RELATED_NOT_READABLE` (the related record is gone or outside the caller's access, one answer for both) and `RELATED_TIMEOUT`."
     },
     "message": {
       "type": "string",

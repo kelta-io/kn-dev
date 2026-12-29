@@ -74,6 +74,24 @@ pub(crate) fn check(
             message: "The value is not the required value".into(),
         });
     }
+    // Kn-dev spec p8/40 R16: a value of several shapes (a name, a path, a formula) meets one of
+    // them. The shape is picked with bindings set aside, then walked as itself.
+    if let Some(shapes) = schema.get("anyOf").and_then(Value::as_array) {
+        let fits = |shape: &&Value| {
+            let mut found = Vec::new();
+            let mut set_aside =
+                |schema: &Value, _: &Value, _: &str| schema.get("x-kn-bindable") == Some(&Value::Bool(true));
+            check(patterns, shape, value, pointer, &mut set_aside, &mut found);
+            found.is_empty()
+        };
+        match shapes.iter().find(fits) {
+            Some(shape) => check(patterns, shape, value, pointer, skip, out),
+            None => out.push(Mismatch {
+                pointer: pointer.to_owned(),
+                message: "The value has none of the allowed shapes".into(),
+            }),
+        }
+    }
     match value {
         Value::String(text) => string(patterns, schema, text, pointer, out),
         Value::Number(_) => number(schema, value, pointer, out),

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/field-value.v1.schema.json",
+  "title": "Field value v1",
+  "description": "What a record block shows in one place (kn-dev spec p8/40 R16): a field name or a dotted path through to-one relationships, given as a string or with a label and a format, or a value calculated from the record. A prop marked `x-kn-field` with `value: true` takes it. A calculated value lives on its page only: no list, filter, export or API reads it. A name kn-core cannot resolve is `VIEW_FIELD_UNKNOWN`; a path that crosses a field that is not a to-one reference, has too many hops or ends on a reference is `VIEW_PROP_INVALID`; a formula that does not compile over the record is `VIEW_FORMULA_INVALID` (R25).",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/path"
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "value-format.v1.schema.json"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "formula",
+        "label"
+      ],
+      "properties": {
+        "formula": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "A formula over the record and the related records its paths read (R28)."
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "value-format.v1.schema.json"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "description": "`status`, or `account.region`."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Shown instead of the field's own label."
+    }
+  },
+  "examples": [
+    "status",
+    "account.region",
+    {
+      "path": "account.region",
+      "label": "Region"
+    },
+    {
+      "formula": "amount * 0.2",
+      "label": "Commission",
+      "format": {
+        "kind": "number",
+        "digits": 2
+      }
+    }
+  ]
+}

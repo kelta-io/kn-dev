@@ -1251,14 +1251,15 @@ async fn save_problems(
         let limits = core_metadata::formulas::FormulaOptions::resolve(&state.settings, Some(tenant))
             .await?
             .limits;
-        let host = state.pipeline.host_data(tenant).await;
+        let mut host = state.pipeline.host_data(tenant).await.unwrap_or_default();
+        host.related = Some(end_state.related(&stored, &catalog, registry));
         let inputs = core_metadata::plan_checks::FieldInputs {
             registry,
             catalog: &catalog,
             stored: &stored,
             limits,
             api: true,
-            host: host.as_ref(),
+            host: Some(&host),
         };
         for step in checked
             .iter()

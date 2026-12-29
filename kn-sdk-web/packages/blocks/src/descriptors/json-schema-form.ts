@@ -7,7 +7,7 @@ export const jsonSchemaFormDescriptor: ComponentDescriptor = {
   description: 'A form generated from a JSON Schema and the x-kn vocabulary; the server stays the validator.',
   category: 'data',
   icon: 'list',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -37,13 +37,37 @@ export const jsonSchemaFormDescriptor: ComponentDescriptor = {
         description: 'A widget with x-kn-collection-from lists the collection its sibling member names instead.',
         'x-kn-order': 3,
       },
+      record: {
+        type: 'string',
+        title: 'Collection of the enclosing record',
+        description: 'Whose fields a value marked x-kn-field "record", or x-kn-ref within "self", names.',
+        'x-kn-order': 4,
+      },
+      sources: {
+        type: 'object',
+        title: 'Data sources',
+        description: 'The data sources of the view, whose collections a value may name fields of.',
+        'x-kn-order': 5,
+      },
+      attributes: {
+        type: 'object',
+        title: 'Other attributes',
+        description: "A config item's other attributes, which a reference within an attribute names.",
+        'x-kn-order': 6,
+      },
     },
     required: ['idPrefix'],
     additionalProperties: false,
   },
   events: [],
   slots: [],
-  testIds: { root: null, parts: [] },
+  testIds: {
+    root: null,
+    parts: [
+      { id: 'field-binder', description: 'A value that names a field, or the field-map button that adds one.' },
+      { id: 'field-binder-chip', description: "A field binder's chosen field, or the button that chooses one." },
+    ],
+  },
   a11y: {
     pattern: 'none',
     keyboard: [],

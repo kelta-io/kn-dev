@@ -151,6 +151,13 @@ pub const CLASSIFIED: &[Classified] = &[
     ),
     apply_only(
         FIELDS,
+        "related-fields",
+        "kn-dev spec p8/40 R42, R51: the formulas of other collections that read the field through a \
+         relationship, and the conditions of every type that read a formula field, are the tenant's stored \
+         rows; a plan judges a deleted target by the edges of its own graph (`config::lookup_edges`)",
+    ),
+    apply_only(
+        FIELDS,
         "analytics-field-guard",
         "it reads the published analytics declarations: deactivating or retyping a field a published column names is refused when the apply runs (kn-dev spec p10/17 R29)",
     ),
@@ -281,6 +288,26 @@ impl<'a> EndState<'a> {
             }
         }
         items
+    }
+
+    /// The collections a path of the plan's formulas reaches (kn-dev spec p8/40 R43, R51): the end
+    /// state's, so one plan may change both sides of a relationship.
+    pub fn related(
+        &self,
+        stored: &BTreeMap<String, UserCollection>,
+        catalog: &FieldTypeCatalog,
+        registry: &SystemCollectionRegistry,
+    ) -> crate::related::Related {
+        let types: Vec<_> = catalog.entries().cloned().collect();
+        let users = self.items(COLLECTIONS).into_keys().filter_map(|name| {
+            let mut user = self.collection(name, stored)?;
+            user.field_types.clone_from(&types);
+            Some(std::sync::Arc::new(user))
+        });
+        crate::related::Related::strict(std::sync::Arc::new(crate::related::Definitions::new(
+            users.collect::<Vec<_>>(),
+            std::sync::Arc::new(registry.clone()),
+        )))
     }
 
     /// The id the item has, or will have: the stored row's, or a stable one for an item the plan
@@ -542,6 +569,8 @@ pub fn field_problems(
         before,
         after: &after,
         host: inputs.host,
+        // A planner reads every definition as configuration; the apply asks the author's reads.
+        readable: &|_, _| true,
     }));
     // `conditions`.
     let package = end.stored(FIELDS, key).is_some_and(|item| item.provenance != "tenant");

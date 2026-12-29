@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.14.0',
+  version: '1.15.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -86,6 +86,7 @@ export const recordListDescriptor: ComponentDescriptor = {
         description: 'Field names; default the display field, then up to seven others without the audit fields.',
         items: {
           type: 'string',
+          'x-kn-field': { of: { prop: 'collection' }, hops: 1 },
         },
         uniqueItems: true,
         'x-kn-order': 2,
@@ -96,7 +97,10 @@ export const recordListDescriptor: ComponentDescriptor = {
         description: 'Ordered fields and optional headings for a fixed record list. Takes precedence over Columns.',
         items: {
           type: 'object',
-          properties: { field: { type: 'string', title: 'Field' }, label: { type: 'string', title: 'Heading' } },
+          properties: {
+            field: { type: 'string', title: 'Field', 'x-kn-field': { of: { prop: 'collection' }, hops: 1 } },
+            label: { type: 'string', title: 'Heading' },
+          },
           required: ['field'],
           additionalProperties: false,
         },
@@ -113,6 +117,7 @@ export const recordListDescriptor: ComponentDescriptor = {
             },
             field: {
               type: 'string',
+              'x-kn-field': { of: { prop: 'collection' } },
             },
             filterValue: {
               description: 'The value the filter sends (any JSON value).',
@@ -186,6 +191,7 @@ export const recordListDescriptor: ComponentDescriptor = {
           properties: {
             field: {
               type: 'string',
+              'x-kn-field': { of: { prop: 'collection' } },
             },
             op: {
               type: 'string',

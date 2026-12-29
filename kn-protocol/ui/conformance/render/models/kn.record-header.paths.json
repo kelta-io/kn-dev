@@ -1,0 +1,2332 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "Record action keys shown under More actions.",
+            "items": {
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "components"
+              }
+            },
+            "title": "Record actions",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 3
+          },
+          "collection": {
+            "title": "Collection",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "collections"
+            }
+          },
+          "id": {
+            "title": "Record id",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "routes": {
+            "additionalProperties": false,
+            "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
+            "properties": {
+              "detail": {
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "edit": {
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "list": {
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "new": {
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "title": "Routes",
+            "type": "object",
+            "x-kn-order": 2
+          },
+          "slots": {
+            "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
+            "title": "Slot assignments",
+            "type": "boolean",
+            "x-kn-order": 4
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "description": "Replaces the field list and related lists. Its blocks read this block's record.",
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "description": "Drawn in the main column below the sections and tabs.",
+          "multiple": true,
+          "name": "footer"
+        },
+        {
+          "description": "Replaces the title; Edit and More actions stay beside it.",
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "description": "A column beside the body, shown only when something in it shows.",
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "description": "Each record section in it is a tab after the body.",
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.7.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "Record actions drawn as buttons beside the title, by code key or by the name of a record action defined as data (a `ui-record-actions` row); the first is primary. Without any, the page's data-defined primary actions draw here.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Actions",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 5
+          },
+          "avatarField": {
+            "description": "A field holding an image URL.",
+            "title": "Avatar field",
+            "type": "string",
+            "x-kn-field": {
+              "of": "record"
+            },
+            "x-kn-order": 1
+          },
+          "highlightFields": {
+            "description": "Up to six fields drawn as a labelled strip under the title; an empty one drops.",
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "title": "Formula",
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "x-kn-field": {
+                "hops": 2,
+                "of": "record",
+                "value": true
+              }
+            },
+            "maxItems": 6,
+            "title": "Key fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 4
+          },
+          "metaFields": {
+            "description": "Shown under the title; an empty one drops.",
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "title": "Formula",
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "x-kn-field": {
+                "hops": 2,
+                "of": "record",
+                "value": true
+              }
+            },
+            "title": "Meta fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 2
+          },
+          "statusField": {
+            "description": "A picklist field drawn as a tone badge beside the title; an empty one drops.",
+            "title": "Status field",
+            "type": "string",
+            "x-kn-field": {
+              "of": "record",
+              "types": [
+                "PICKLIST",
+                "MULTI_PICKLIST"
+              ]
+            },
+            "x-kn-order": 3
+          },
+          "titleFields": {
+            "description": "Joined by a space into the h1; without a value, the display value.",
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 400,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "format": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting": {
+                          "default": false,
+                          "description": "currency only: a negative amount in parentheses.",
+                          "type": "boolean"
+                        },
+                        "age": {
+                          "default": true,
+                          "description": "datetime, date: show the relative age beside the value.",
+                          "type": "boolean"
+                        },
+                        "currency": {
+                          "description": "currency only: an ISO 4217 code.",
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string",
+                          "x-kn-bindable": true
+                        },
+                        "currencyDisplay": {
+                          "description": "currency only: the symbol (default), a narrow symbol, the code or the name.",
+                          "enum": [
+                            "symbol",
+                            "narrowSymbol",
+                            "code",
+                            "name"
+                          ],
+                          "type": "string"
+                        },
+                        "dateForm": {
+                          "description": "datetime, date: the date's form (medium by default; time is a datetime's hour and minute).",
+                          "enum": [
+                            "medium",
+                            "full",
+                            "time",
+                            "monthDay",
+                            "monthYear",
+                            "year",
+                            "weekday"
+                          ],
+                          "type": "string"
+                        },
+                        "digits": {
+                          "description": "At most this many fractional digits (number, percent, currency, unit, bytes).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "grouping": {
+                          "default": true,
+                          "description": "number, integer, currency, percent, unit: group the thousands.",
+                          "type": "boolean"
+                        },
+                        "kind": {
+                          "description": "percent reads a fraction; duration reads the unit; bytes shows decimal units; unit reads `unit`, a simple unit; date is a calendar date.",
+                          "enum": [
+                            "number",
+                            "integer",
+                            "percent",
+                            "duration",
+                            "bytes",
+                            "currency",
+                            "unit",
+                            "datetime",
+                            "date",
+                            "text"
+                          ],
+                          "type": "string"
+                        },
+                        "minDigits": {
+                          "description": "At least this many fractional digits, at most digits (number, currency, percent, unit).",
+                          "maximum": 6,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "notation": {
+                          "description": "number, integer, currency: compact shows 1.2M.",
+                          "enum": [
+                            "standard",
+                            "compact"
+                          ],
+                          "type": "string"
+                        },
+                        "scale": {
+                          "default": "fraction",
+                          "description": "percent only: the value is a fraction (0.125 is 12.5%) or points (12.5 is 12.5%).",
+                          "enum": [
+                            "fraction",
+                            "points"
+                          ],
+                          "type": "string"
+                        },
+                        "signDisplay": {
+                          "description": "number, integer, currency, percent, unit: when the sign shows.",
+                          "enum": [
+                            "auto",
+                            "always",
+                            "exceptZero",
+                            "negative"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "description": "duration: the value's unit, ms, s, min or h. unit: an ECMA-402 simple unit (kilogram, liter, …).",
+                          "maxLength": 40,
+                          "pattern": "^[a-z]+(?:-[a-z]+)*$",
+                          "type": "string"
+                        },
+                        "unitDisplay": {
+                          "description": "unit only: 5 kg, 5kg or 5 kilograms.",
+                          "enum": [
+                            "short",
+                            "narrow",
+                            "long"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "title": "Format",
+                      "type": "object",
+                      "x-kn-value-format": true
+                    },
+                    "formula": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "title": "Formula",
+                      "type": "string"
+                    },
+                    "label": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "title": "Label",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "formula",
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "x-kn-field": {
+                "hops": 2,
+                "of": "record",
+                "value": true
+              }
+            },
+            "title": "Title fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.4.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-header 1.4.0 (kn-dev spec p8/40 R23, R26-R29): the paths its lists name lead the record's one `include`; a related value takes its field's own display, a label and a format of the entry over it, a formula reads the record and its related records; an empty value, an empty reference, a hidden field, a collection the caller may not read and a failing formula are all left out.",
+  "manifest": {
+    "messages": {
+      "blocks.detail.details": "Details",
+      "blocks.relatedRecord.loading": "Loading",
+      "blocks.relatedRecord.open": "Open",
+      "blocks.value.empty": "—"
+    },
+    "moduleRoutes": [
+      {
+        "key": "attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments"
+      },
+      {
+        "key": "completions",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/completions"
+      }
+    ],
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "fieldPermissions": {
+          "accounts": {
+            "margin": "HIDDEN"
+          }
+        },
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "vaults": {
+            "canRead": false
+          }
+        },
+        "systemPermissions": {
+          "KN_FILES__USE": true
+        }
+      }
+    },
+    "routes": [],
+    "settings": {
+      "edge.connect-origins": [
+        "https://files.example.com"
+      ]
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "deals",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/deals",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "detail",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.detail.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "deals",
+                          "id": "d1",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "header": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "header",
+                              "key": "kn.record-header",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "highlightFields": [
+                                  {
+                                    "label": "Where",
+                                    "path": "account.region"
+                                  },
+                                  "account.rate",
+                                  {
+                                    "format": {
+                                      "digits": 1,
+                                      "kind": "number"
+                                    },
+                                    "path": "account.rate"
+                                  },
+                                  {
+                                    "format": {
+                                      "digits": 0,
+                                      "kind": "number"
+                                    },
+                                    "formula": "amount * account.rate",
+                                    "label": "Commission"
+                                  }
+                                ],
+                                "metaFields": [
+                                  "amount",
+                                  "account.owner.name",
+                                  "account.blank",
+                                  "previous.region",
+                                  "account.margin",
+                                  "vault.code",
+                                  {
+                                    "formula": "1 / (amount - amount)",
+                                    "label": "Error"
+                                  }
+                                ],
+                                "titleFields": [
+                                  "name",
+                                  {
+                                    "path": "account.region"
+                                  }
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-header",
+                              "version": "1.4.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-detail",
+                        "version": "1.7.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "detail",
+                      "kind": "component",
+                      "props": {
+                        "collection": "deals",
+                        "id": "d1",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "header": [
+                          {
+                            "componentVersion": "1.4.0",
+                            "events": {},
+                            "id": "header",
+                            "kind": "component",
+                            "props": {
+                              "highlightFields": [
+                                {
+                                  "label": "Where",
+                                  "path": "account.region"
+                                },
+                                "account.rate",
+                                {
+                                  "format": {
+                                    "digits": 1,
+                                    "kind": "number"
+                                  },
+                                  "path": "account.rate"
+                                },
+                                {
+                                  "format": {
+                                    "digits": 0,
+                                    "kind": "number"
+                                  },
+                                  "formula": "amount * account.rate",
+                                  "label": "Commission"
+                                }
+                              ],
+                              "metaFields": [
+                                "amount",
+                                "account.owner.name",
+                                "account.blank",
+                                "previous.region",
+                                "account.margin",
+                                "vault.code",
+                                {
+                                  "formula": "1 / (amount - amount)",
+                                  "label": "Error"
+                                }
+                              ],
+                              "titleFields": [
+                                "name",
+                                {
+                                  "path": "account.region"
+                                }
+                              ]
+                            },
+                            "slots": {},
+                            "type": "kn.record-header"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-detail"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/ui-views/acme.page/render"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "deals",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Amount",
+                    "name": "amount",
+                    "type": "DECIMAL"
+                  },
+                  {
+                    "name": "empty",
+                    "type": "STRING"
+                  },
+                  {
+                    "name": "owner",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Account",
+                    "name": "account",
+                    "reference": {
+                      "target": "accounts"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "previous",
+                    "reference": {
+                      "target": "accounts"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "name": "vault",
+                    "reference": {
+                      "target": "vaults"
+                    },
+                    "type": "LOOKUP"
+                  }
+                ],
+                "keyFields": [
+                  "name"
+                ],
+                "name": "deals"
+              },
+              "id": "deals",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/collection-definitions/deals"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/accounts",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "STRING",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "DECIMAL",
+                  "renderer": "number",
+                  "storageType": "decimal"
+                },
+                "id": "DECIMAL",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "LOOKUP",
+                  "renderer": "reference",
+                  "storageType": "text"
+                },
+                "id": "LOOKUP",
+                "type": "field-types"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/field-types"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/deals/d1",
+            "query": [
+              [
+                "include",
+                "account,account.owner,previous,owner"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/people",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "accounts",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Region",
+                    "name": "region",
+                    "type": "STRING"
+                  },
+                  {
+                    "display": {
+                      "format": {
+                        "kind": "percent"
+                      }
+                    },
+                    "displayName": "Rate",
+                    "name": "rate",
+                    "type": "DECIMAL"
+                  },
+                  {
+                    "name": "blank",
+                    "type": "STRING"
+                  },
+                  {
+                    "name": "margin",
+                    "type": "DECIMAL"
+                  },
+                  {
+                    "name": "owner",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  }
+                ],
+                "keyFields": [
+                  "name"
+                ],
+                "name": "accounts"
+              },
+              "id": "accounts",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/collection-definitions/accounts"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/vaults",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/vaults",
+            "query": [
+              [
+                "filter[id][in]",
+                "v1"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "deals"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/edit",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/fields",
+                "value": [
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "name",
+                    "label": "name",
+                    "value": {
+                      "text": "Big deal"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "amount",
+                    "label": "Amount",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:200|digits=3⟧"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "empty",
+                    "label": "empty",
+                    "value": {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "owner",
+                    "label": "owner",
+                    "value": {
+                      "text": "Record"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "account",
+                    "label": "Account",
+                    "value": {
+                      "text": "Acme"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "previous",
+                    "label": "previous",
+                    "value": {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  },
+                  {
+                    "editLabel": "blocks.detail.editField",
+                    "editable": true,
+                    "field": "vault",
+                    "label": "vault",
+                    "value": {
+                      "text": "v1"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menu",
+                "value": [
+                  {
+                    "key": "delete",
+                    "label": "blocks.detail.delete",
+                    "tone": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "blocks.detail.moreActions"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/rail",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "blocks.detail.rail"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": "200",
+                    "empty": null,
+                    "name": "Big deal"
+                  },
+                  "id": "d1",
+                  "relationships": {
+                    "account": {
+                      "data": {
+                        "id": "a1",
+                        "type": "accounts"
+                      }
+                    },
+                    "owner": {
+                      "data": {
+                        "id": "p1",
+                        "type": "people"
+                      }
+                    },
+                    "previous": {
+                      "data": null
+                    },
+                    "vault": {
+                      "data": {
+                        "id": "v1",
+                        "type": "vaults"
+                      }
+                    }
+                  },
+                  "type": "deals"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/relatedLists",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Big deal"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/avatar",
+                "value": null
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/highlights",
+                "value": [
+                  {
+                    "field": "account.region",
+                    "label": "Where",
+                    "value": {
+                      "text": "North"
+                    }
+                  },
+                  {
+                    "field": "account.rate",
+                    "label": "Rate",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦percent:0.2|digits=1⟧"
+                    }
+                  },
+                  {
+                    "field": "account.rate",
+                    "label": "Rate",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:0.2|digits=1⟧"
+                    }
+                  },
+                  {
+                    "field": "formula:3",
+                    "label": "Commission",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:40|digits=0⟧"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/meta",
+                "value": [
+                  {
+                    "field": "amount",
+                    "label": "Amount",
+                    "value": {
+                      "numeric": true,
+                      "text": "⟦number:200|digits=3⟧"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "header",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Big deal North"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": "200",
+                "empty": null,
+                "name": "Big deal"
+              },
+              "id": "d1",
+              "relationships": {
+                "account": {
+                  "data": {
+                    "id": "a1",
+                    "type": "accounts"
+                  }
+                },
+                "owner": {
+                  "data": {
+                    "id": "p1",
+                    "type": "people"
+                  }
+                },
+                "previous": {
+                  "data": null
+                },
+                "vault": {
+                  "data": {
+                    "id": "v1",
+                    "type": "vaults"
+                  }
+                }
+              },
+              "type": "deals"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "email": "ada@example.com",
+                  "name": "Ada"
+                },
+                "id": "p1",
+                "relationships": {
+                  "manager": {
+                    "data": {
+                      "id": "p2",
+                      "type": "people"
+                    }
+                  }
+                },
+                "type": "people"
+              },
+              {
+                "attributes": {
+                  "blank": null,
+                  "margin": "7",
+                  "name": "Acme",
+                  "rate": "0.2",
+                  "region": "North"
+                },
+                "id": "a1",
+                "relationships": {
+                  "owner": {
+                    "data": {
+                      "id": "p2",
+                      "type": "people"
+                    }
+                  }
+                },
+                "type": "accounts"
+              },
+              {
+                "attributes": {
+                  "email": "grace@example.com",
+                  "name": "Grace"
+                },
+                "id": "p2",
+                "relationships": {
+                  "manager": {
+                    "data": null
+                  }
+                },
+                "type": "people"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/deals/d1"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/fields/3/value/text",
+                "value": "Ada"
+              },
+              {
+                "id": "header",
+                "op": "add",
+                "path": "/model/meta/-",
+                "value": {
+                  "field": "account.owner.name",
+                  "label": "Name",
+                  "value": {
+                    "text": "Grace"
+                  }
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "people",
+                "fields": [
+                  {
+                    "displayName": "Name",
+                    "name": "name",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Email",
+                    "name": "email",
+                    "type": "STRING"
+                  },
+                  {
+                    "name": "manager",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  }
+                ],
+                "keyFields": [
+                  "name"
+                ],
+                "name": "people"
+              },
+              "id": "people",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/collection-definitions/people"
+    }
+  ]
+}

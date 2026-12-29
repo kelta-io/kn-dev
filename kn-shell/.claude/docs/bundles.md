@@ -116,6 +116,18 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   specifier is a change to kn-sdk-web's `packages/mfe-vite/src/shared.ts` (a security path there),
   in the same PR (`@kn/mfe-vite` is `workspace:*`). A first-party member of the shell is imported from `@kn/shell-api/setup`.
 
+## Fields and formulas in setup (kn-dev spec p8/40)
+
+- A setup surface that names a field uses `@kn/blocks`' `FieldBinder`; one that holds a formula uses
+  `FormulaEditor` with its `usedBy`. Neither gets a select of its own.
+- `core/schemaFields.tsx`: `kn.config-editor` draws an attribute from the type's own JSON Schema
+  (`GET /api/admin/config/types/{type}`) when it holds a `x-kn-ref` to `fields` with `within`, or a
+  `formula.boolean` widget of a type listed in `api.ts` `FORMULA_SURFACES`. A new config type gets
+  this from its annotations; a view's `fieldEditors` still win.
+- The view builder passes the enclosing record block's collection (`recordPage.ts` `recordAround`),
+  the page's `sources` and the previewed record to the form, and edits `visibleWhen`.
+- The flow designer suggests `$.record.attributes.<field>` from a record trigger's literal collection.
+
 ## The provisioning block (kn-dev spec p9/13 R16)
 
 `core.org-node-provision` (`src/blocks/org/OrgNodeProvision.tsx`, descriptor `src/descriptors/org.ts`,

@@ -106,6 +106,8 @@ const PROP_KEYWORDS = new Set([
   'x-kn-value-format',
   // Spec p2/35 R33: a string prop whose literal or message text can be edited in place.
   'x-kn-inline',
+  // Kn-dev spec p8/40 R1: the prop names a field.
+  'x-kn-field',
 ]);
 
 /**

@@ -4,8 +4,7 @@
 // line breaks), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
-import type { PathOption } from './fields.tsx';
-import { PathSelect } from './fields.tsx';
+import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
 import { Labeled } from './labels.tsx';
 import {
   FORMAT_STYLES,
@@ -213,12 +212,13 @@ export function InlinesEditor({
   label,
   path,
   value,
-  fields,
+  collection,
 }: {
   readonly label: string;
   readonly path: Path;
   readonly value: Json | undefined;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const { update, values } = useEditor();
@@ -275,12 +275,11 @@ export function InlinesEditor({
             ) : null}
             {type === 'field' ? (
               <>
-                <PathSelect
+                <FieldPath
                   label={t('setup.documents.field')}
                   value={String(inline.path ?? '')}
-                  options={fields}
+                  collection={collection}
                   onChange={(next) => update([...at, 'path'], next)}
-                  testId="document-editor-field-path"
                 />
                 <FormatEditor path={[...at, 'format']} format={inline.format} />
                 <Marks inline={inline} path={at} />
@@ -333,11 +332,15 @@ const shown = (value: Json | undefined): string =>
 export function ConditionEditor({
   path,
   value,
-  fields,
+  collection = '',
+  options,
 }: {
   readonly path: Path;
   readonly value: Json | undefined;
-  readonly fields: readonly PathOption[];
+  /** The collection whose fields are offered. */
+  readonly collection?: string;
+  /** What the condition reads in place of a collection's fields: a form template's own answers. */
+  readonly options?: readonly PathOption[] | undefined;
 }): ReactNode {
   const t = useT();
   const { update } = useEditor();
@@ -369,12 +372,21 @@ export function ConditionEditor({
       </Labeled>
       {kind === 'compare' ? (
         <div className="flex flex-wrap gap-2">
-          <PathSelect
-            label={t('setup.documents.field')}
-            value={String(condition.path ?? '')}
-            options={fields}
-            onChange={(next) => update([...path, 'path'], next)}
-          />
+          {options === undefined ? (
+            <FieldPath
+              label={t('setup.documents.field')}
+              value={String(condition.path ?? '')}
+              collection={collection}
+              onChange={(next) => update([...path, 'path'], next)}
+            />
+          ) : (
+            <PathSelect
+              label={t('setup.documents.field')}
+              value={String(condition.path ?? '')}
+              options={options}
+              onChange={(next) => update([...path, 'path'], next)}
+            />
+          )}
           <Labeled label={t('setup.documents.operator')}>
             <NativeSelect
               value={String(condition.op ?? 'eq')}
@@ -416,13 +428,18 @@ export function ConditionEditor({
           )}
         </div>
       ) : kind === 'not' ? (
-        <ConditionEditor path={[...path, 'not']} value={condition.not} fields={fields} />
+        <ConditionEditor path={[...path, 'not']} value={condition.not} collection={collection} options={options} />
       ) : (
         <>
           {((condition[kind] as readonly Json[] | undefined) ?? []).map((child, index) => (
             <div key={index} className="flex gap-1">
               <div className="grow">
-                <ConditionEditor path={[...path, kind, index]} value={child} fields={fields} />
+                <ConditionEditor
+                  path={[...path, kind, index]}
+                  value={child}
+                  collection={collection}
+                  options={options}
+                />
               </div>
               <Button
                 variant="ghost"
@@ -464,12 +481,13 @@ export function PlaceSource({
   member,
   item,
   update,
-  fields,
+  collection,
 }: {
   readonly member: 'locale' | 'timeZone';
   readonly item: JsonObject;
   readonly update: (path: Path, value: Json | undefined) => void;
-  readonly fields: readonly { readonly path: string; readonly label: string }[];
+  /** The collection whose fields are offered. */
+  readonly collection: string;
 }): ReactNode {
   const t = useT();
   const value = isObject(item[member]) ? (item[member] as JsonObject) : {};
@@ -502,19 +520,12 @@ export function PlaceSource({
         </NativeSelect>
       </Labeled>
       {source === 'field' ? (
-        <Labeled label={t('setup.documents.field')}>
-          <NativeSelect
-            value={String(value.field ?? '')}
-            onChange={(event) => update([member, 'field'], event.target.value)}
-          >
-            <option value="">{t('setup.documents.choose')}</option>
-            {fields.map((option) => (
-              <option key={option.path} value={option.path}>
-                {option.label}
-              </option>
-            ))}
-          </NativeSelect>
-        </Labeled>
+        <FieldPath
+          label={t('setup.documents.field')}
+          value={String(value.field ?? '')}
+          collection={collection}
+          onChange={(next) => update([member, 'field'], next)}
+        />
       ) : null}
       {source === 'fixed' ? (
         <Labeled label={t('setup.documents.value')}>

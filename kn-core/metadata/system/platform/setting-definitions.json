@@ -322,7 +322,7 @@
     {
       "key": "query.include.max-depth",
       "label": "Deepest include path",
-      "description": "The most relationship names one include path may chain (contacts.notes is two); a deeper path answers 400 INVALID_QUERY.",
+      "description": "The most relationship names one include path may chain (contacts.notes is two); a deeper path answers 400 INVALID_QUERY. Served to clients, so a record page asks for no more (kn-dev spec p8/40 R26).",
       "category": "query",
       "schema": {
         "type": "integer",
@@ -333,12 +333,12 @@
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "client"
     },
     {
       "key": "query.include.max-paths",
       "label": "Most include paths",
-      "description": "The most distinct include paths one request may name, the prefixes each path adds included; more answer 400 INVALID_QUERY.",
+      "description": "The most distinct include paths one request may name, the prefixes each path adds included; more answer 400 INVALID_QUERY. Served to clients, so a record page asks for no more (kn-dev spec p8/40 R26).",
       "category": "query",
       "schema": {
         "type": "integer",
@@ -349,7 +349,7 @@
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "client"
     },
     {
       "key": "records.rich-text.max-bytes",
@@ -9695,6 +9695,57 @@
       "key": "formulas.lookup.timeout-ms",
       "label": "Lookup read timeout",
       "description": "The statement timeout of one lookup read, in milliseconds; a timeout is the evaluation error `LOOKUP_TIMEOUT` (kn-dev spec p10/05 R10).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 50,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.related.max-depth",
+      "label": "Relationships per formula path",
+      "description": "The most relationships one path of a formula follows (`account.owner.region` is 2); more is `RELATED_LIMIT` at save. Lowering it breaks no stored formula (kn-dev spec p8/40 R44).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "formulas.related.max-paths",
+      "label": "Relationship paths per collection",
+      "description": "The most distinct relationship paths, prefixes counted, one collection's formula fields read, and separately its validation rules; more is `RELATED_LIMIT` at save (kn-dev spec p8/40 R44).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.related.timeout-ms",
+      "label": "Related record read timeout",
+      "description": "The time one response or write spends reading the records its formulas' paths reach, in milliseconds; past it a formula field is `null` with `RELATED_TIMEOUT` and a validation rule answers `VALIDATION_RULE_ERROR` (kn-dev spec p8/40 R45).",
       "category": "formula",
       "schema": {
         "type": "integer",

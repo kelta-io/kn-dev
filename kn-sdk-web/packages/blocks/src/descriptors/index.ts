@@ -21,6 +21,7 @@ import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { definedValuesDescriptor } from './defined-values.ts';
 import { drawerDescriptor } from './drawer.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
+import { fieldBinderDescriptor } from './field-binder.ts';
 import { fieldControlDescriptor } from './field-control.ts';
 import { fieldDisplayEditorDescriptor } from './field-display-editor.ts';
 import { fieldValueDescriptor } from './field-value.ts';
@@ -229,4 +230,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   drawerDescriptor,
   // Kn-dev spec p8/29.
   relatedRecordDescriptor,
+  // Kn-dev spec p8/40.
+  fieldBinderDescriptor,
 ];

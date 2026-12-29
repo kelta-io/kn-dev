@@ -243,6 +243,47 @@ fn rollup_needs_its_sources() {
     assert_eq!(world.compile(&[]).visibility("username"), Visibility::Hidden);
 }
 
+/// Kn-dev spec p8/40 R46: a formula field is hidden with any field on its paths, whatever stands
+/// before the path in its expression, and with the target collection.
+#[test]
+fn closure_crosses_a_path() {
+    let mut world = world();
+    let (id, users) = world
+        .served
+        .iter()
+        .next()
+        .map(|(id, users)| (*id, users.clone()))
+        .unwrap();
+    let formula = |collection: &mut Collection, name: &str, expression: &str| {
+        let field = collection.fields.iter_mut().find(|field| field.name() == name).unwrap();
+        field.spec.formula = Some(core_model::FormulaSpec {
+            expression: expression.to_owned(),
+            return_type: core_model::FormulaReturnType::Text,
+        });
+        field.entry.computed = true;
+    };
+    let mut reading = users;
+    formula(&mut reading, "username", "IF(true, 'x', managerId.email)");
+    formula(&mut reading, "firstName", "username");
+    world.served.insert(id, reading);
+    let seen = |world: &mut World| {
+        let access = world.compile(&[]);
+        ["username", "firstName", "managerId"].map(|name| access.visibility(name))
+    };
+    let (open, shut) = (Visibility::Visible, Visibility::Hidden);
+    assert_eq!(seen(&mut world), [open, open, open]);
+    world.grant("email", shut);
+    assert_eq!(seen(&mut world), [shut, shut, open], "the end");
+    world.grant("email", open);
+    world.grant("managerId", shut);
+    assert_eq!(seen(&mut world), [shut, shut, shut], "the reference");
+    world.grant("managerId", open);
+    let objects = &mut world.input.profiles.get_mut(&world.profile).unwrap().objects;
+    objects.values_mut().next().unwrap().read = false;
+    world.input.collections[0].access.system = false;
+    assert_eq!(seen(&mut world)[..2], [shut, shut], "the target collection");
+}
+
 /// An inactive row resolves to nothing, so its grant is ignored.
 #[test]
 fn an_inactive_field_row_is_ignored() {

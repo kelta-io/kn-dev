@@ -13,9 +13,13 @@ const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
 struct Fixture {
     components: BTreeMap<String, Descriptor>,
     collections: BTreeMap<String, Vec<CollectionField>>,
+    path_limits: crate::PathLimits,
 }
 
 impl Catalog for Fixture {
+    fn path_limits(&self) -> crate::PathLimits {
+        self.path_limits
+    }
     fn component(&self, key: &str) -> Option<&Descriptor> {
         self.components.get(key)
     }
@@ -129,6 +133,7 @@ fn fixture(corpus: &Value) -> Fixture {
     Fixture {
         components,
         collections: BTreeMap::from([("tickets".to_owned(), tickets), ("tasks".to_owned(), tasks)]),
+        path_limits: crate::PathLimits::default(),
     }
 }
 
@@ -151,6 +156,7 @@ fn run_requiring(
         catalog,
         limits,
         required_renderers,
+        existing: false,
     })
 }
 
@@ -466,6 +472,7 @@ fn record_fixture() -> Fixture {
         "kn.record-header",
         "kn.related-list",
         "kn.related-record",
+        "kn.record-list",
     ] {
         let slots = ["header", "body", "tabs", "rail", "sections", "children"]
             .map(|name| json!({"name": name, "multiple": true}));
@@ -857,6 +864,7 @@ fn seeded_and_packaged_views_pass() {
             catalog: &catalog,
             limits: Limits::default(),
             required_renderers: &["web".to_owned()],
+            existing: false,
         });
         // The record field rules need the tenant's collections, which this catalog lacks:
         // `authz_it::views::seeded_views_validate_on_a_tenant` checks them (spec p2/41 R2).
@@ -980,6 +988,7 @@ fn the_generated_record_page_and_form_publish_and_are_record_views() {
             ],
         )]),
         components: components.clone(),
+        path_limits: crate::PathLimits::default(),
     };
     let node = |id: &str, kind: &str, props: Value, slots: Value| {
         json!({"kind": "component", "id": id, "type": kind, "componentVersion": version(kind),
@@ -1073,6 +1082,7 @@ fn chrome_catalog() -> Fixture {
     Fixture {
         components,
         collections: BTreeMap::new(),
+        path_limits: crate::PathLimits::default(),
     }
 }
 
@@ -1551,6 +1561,7 @@ fn metric_source_checks() {
         catalog: &permissive,
         limits: Limits::default(),
         required_renderers: &["web".to_owned()],
+        existing: false,
     });
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(metric_sources(&undeclared), ["open-tickets"]);
@@ -2636,4 +2647,247 @@ fn interval_tree_move_is_checked() {
     assert_eq!(found[0].2, Severity::Warning);
     // Without `move` nothing here applies.
     assert_eq!(errors(json!({"source": "shifts", "start": ["startsAt"]})), vec![]);
+}
+
+/// `deals` → `accounts` → `users`, for paths (kn-dev spec p8/40 §2 C).
+fn paths_fixture() -> Fixture {
+    let mut catalog = record_fixture();
+    catalog.collections.insert(
+        "deals".to_owned(),
+        vec![
+            field("name", false, None),
+            field("account", false, Some("accounts")),
+            field("owner", false, Some("users")),
+            field("related", false, None),
+            CollectionField {
+                value_type: Some(ValueType::Number),
+                ..field("amount", false, None)
+            },
+        ],
+    );
+    catalog.collections.insert(
+        "accounts".to_owned(),
+        vec![
+            field("region", false, None),
+            field("owner", false, Some("users")),
+            CollectionField {
+                protected: true,
+                ..field("taxId", false, None)
+            },
+            CollectionField {
+                formula: true,
+                ..field("score", false, None)
+            },
+        ],
+    );
+    catalog.collections.insert(
+        "users".to_owned(),
+        vec![
+            field("name", false, None),
+            field("manager", false, Some("users")),
+            field("team", false, Some("teams")),
+        ],
+    );
+    catalog
+}
+
+fn deal_page(body: Value) -> Value {
+    page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "deals", "id": {"$route": "id"}}),
+        json!({"body": body}),
+    ))
+}
+
+fn found(definition: &Value, catalog: &Fixture, published: bool) -> Vec<String> {
+    run(definition, catalog, published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| {
+            let inner: Vec<_> = item.formula.iter().map(|d| d.code.as_str()).collect();
+            let inner = if inner.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", inner.join(","))
+            };
+            format!("{} {}{inner}", item.code, item.pointer)
+        })
+        .collect()
+}
+
+/// Kn-dev spec p8/40 R16, R23–R25: a header takes names, paths of two relationships and formulas;
+/// a related record's values follow one more; each fault stands at its entry.
+#[test]
+fn value_objects_and_paths_are_checked() {
+    let catalog = paths_fixture();
+    let header = |entry: Value| {
+        found(
+            &deal_page(json!([node(
+                "h",
+                "kn.record-header",
+                json!({"metaFields": [entry]}),
+                json!({})
+            )])),
+            &catalog,
+            true,
+        )
+    };
+    let at = "/nodes/0/slots/body/0/props/metaFields/0";
+    for entry in [
+        json!("name"),
+        json!("account"),
+        json!("account.region"),
+        json!("account.owner.name"),
+        json!({"path": "account.owner.name", "label": "Account owner"}),
+        json!({"formula": "UPPER(account.region) + name", "label": "Where"}),
+        json!({"formula": "amount * 2", "label": "Double"}),
+    ] {
+        assert_eq!(header(entry.clone()), Vec::<String>::new(), "{entry}");
+    }
+    for (entry, expected) in [
+        (json!("account.gone"), format!("VIEW_FIELD_UNKNOWN {at}")),
+        (json!("gone.region"), format!("VIEW_FIELD_UNKNOWN {at}")),
+        (json!("name.region"), format!("VIEW_PROP_INVALID {at}")),
+        (json!("account.owner"), format!("VIEW_PROP_INVALID {at}")),
+        (json!("account.owner.manager.name"), format!("VIEW_PROP_INVALID {at}")),
+        (json!({"path": "account.gone"}), format!("VIEW_FIELD_UNKNOWN {at}/path")),
+        (
+            json!({"label": "x", "formula": "account.gone"}),
+            format!("VIEW_FORMULA_INVALID {at}/formula UNKNOWN_FIELD"),
+        ),
+        (
+            json!({"label": "x", "formula": "name.region"}),
+            format!("VIEW_FORMULA_INVALID {at}/formula RELATED_REFERENCE"),
+        ),
+        (
+            json!({"label": "x", "formula": "account.taxId"}),
+            format!("VIEW_FORMULA_INVALID {at}/formula PROTECTED_FIELD"),
+        ),
+        (
+            json!({"label": "x", "formula": "account.score"}),
+            format!("VIEW_FORMULA_INVALID {at}/formula RELATED_FIELD"),
+        ),
+        (
+            json!({"label": "x", "formula": "account.owner.manager.name"}),
+            format!("VIEW_FORMULA_INVALID {at}/formula RELATED_LIMIT"),
+        ),
+    ] {
+        assert_eq!(header(entry.clone()), [expected], "{entry}");
+    }
+
+    let peek = |entry: Value| {
+        found(
+            &deal_page(json!([node(
+                "p",
+                "kn.related-record",
+                json!({"field": "account", "fields": [entry]}),
+                json!({})
+            )])),
+            &catalog,
+            true,
+        )
+    };
+    let at = "/nodes/0/slots/body/0/props/fields/0";
+    for entry in [
+        json!("region"),
+        json!("owner.name"),
+        json!({"label": "x", "formula": "LEN(owner.name)"}),
+    ] {
+        assert_eq!(peek(entry.clone()), Vec::<String>::new(), "{entry}");
+    }
+    assert_eq!(peek(json!("owner.manager.name")), [format!("VIEW_PROP_INVALID {at}")]);
+    assert_eq!(peek(json!("owner.gone")), [format!("VIEW_FIELD_UNKNOWN {at}")]);
+
+    // R41: a page's condition reads related records, a form's reads none.
+    let when = |kind: &str, props: Value| {
+        let mut section = node("s", "kn.record-section", json!({}), json!({"children": []}));
+        section["visibleWhen"] = json!("account.region == 'EMEA'");
+        let slot = if kind == "kn.record-form" { "sections" } else { "body" };
+        found(&page(node("d", kind, props, json!({slot: [section]}))), &catalog, true)
+    };
+    assert_eq!(
+        when(
+            "kn.record-detail",
+            json!({"collection": "deals", "id": {"$route": "id"}})
+        ),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        when("kn.record-form", json!({"collection": "deals"})),
+        ["VIEW_WHEN_INVALID /nodes/0/slots/sections/0/visibleWhen RELATED_UNAVAILABLE"]
+    );
+}
+
+/// Kn-dev spec p8/40 R26: a page's blocks together name at most `query.include.max-paths`
+/// relationship paths, prefixes counted, and the entry that passes it is refused.
+#[test]
+fn too_many_paths_are_refused() {
+    let mut catalog = paths_fixture();
+    catalog.path_limits.paths = 3;
+    let blocks = |fields: Value| {
+        found(
+            &deal_page(json!([
+                node(
+                    "h",
+                    "kn.record-header",
+                    json!({"titleFields": ["account.owner.name", "account.region"]}),
+                    json!({})
+                ),
+                node("p", "kn.record-header", json!({"metaFields": fields}), json!({})),
+            ])),
+            &catalog,
+            true,
+        )
+    };
+    // `account`, `account.owner`, `owner`.
+    assert_eq!(blocks(json!(["owner.name"])), Vec::<String>::new());
+    assert_eq!(
+        blocks(json!(["owner.name", {"label": "x", "formula": "owner.manager.name"}, "account.region"])),
+        ["VIEW_PROP_INVALID /nodes/0/slots/body/1/props/metaFields/1"]
+    );
+}
+
+/// Kn-dev spec p8/40 R36: a list column follows one relationship. A path that no longer holds is
+/// an error on a new view and a warning on one that is stored.
+#[test]
+fn list_paths_are_checked() {
+    let catalog = paths_fixture();
+    let check = |columns: Value, existing: bool| {
+        let definition = page(node(
+            "l",
+            "kn.record-list",
+            json!({"collection": "deals", "columns": columns}),
+            json!({}),
+        ));
+        validate(&Input {
+            definition: &definition,
+            published: true,
+            area: Area::App,
+            catalog: &catalog,
+            limits: Limits::default(),
+            required_renderers: &[],
+            existing,
+        })
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.severity, item.code, item.pointer))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(check(json!(["name", "account.region", "account"]), false), []);
+    let at = "/nodes/0/props/columns/1".to_owned();
+    for (column, code) in [
+        ("account.gone", "VIEW_FIELD_UNKNOWN"),
+        ("name.region", "VIEW_PROP_INVALID"),
+        ("account.owner", "VIEW_PROP_INVALID"),
+        ("account.owner.name", "VIEW_PROP_INVALID"),
+    ] {
+        for (existing, severity) in [(false, Severity::Error), (true, Severity::Warning)] {
+            assert_eq!(
+                check(json!(["name", column]), existing),
+                [(severity, code, at.clone())],
+                "{column}"
+            );
+        }
+    }
 }

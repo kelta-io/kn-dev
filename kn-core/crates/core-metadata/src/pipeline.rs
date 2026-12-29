@@ -1540,6 +1540,7 @@ impl Pipeline {
             admissions: request.admissions,
             in_cascade: request.in_cascade,
             calculation: request.calculation.is_some(),
+            lookups: request.lookups,
         }
     }
 

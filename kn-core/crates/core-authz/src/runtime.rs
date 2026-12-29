@@ -132,6 +132,10 @@ impl core_metadata::AdmissionSource for BundleAdmissions {
         };
         Some(access.owned_admission(reads, self.exempt, self.held.clone()))
     }
+
+    fn knows(&self, collection: &str) -> bool {
+        self.table.knows(collection)
+    }
 }
 
 /// The same gate owns policies, grants, and the exact served metadata. No request can fill
@@ -1186,6 +1190,8 @@ impl TenantAuthorization {
                         .restricted()
                         .iter()
                         .filter(|(_, visibility)| **visibility == crate::access::Visibility::Hidden)
+                        // A path (kn-dev spec p8/40 R46) is no field to name.
+                        .filter(|(name, _)| !core_metadata::related::is_path(name))
                         .map(|(name, _)| name.clone())
                         .collect();
                     (!hidden.is_empty()).then(|| (name.clone(), hidden))

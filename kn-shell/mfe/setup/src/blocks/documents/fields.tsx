@@ -1,14 +1,15 @@
-// The field picker's choices (kn-dev spec p6/12 C32): a collection's fields the admin may read,
-// to-one paths one hop through a reference, and the to-many relationships a table reads. They come
-// from the collection metadata the admin reads (`GET /api/collection-definitions/{name}` and their
-// `fieldPermissions`), so a field hidden from them is not offered. The server checks every path at
-// save (C6) whatever the picker offered.
+// A document template's field choices (kn-dev spec p6/12 C32, p8/40 R33): the field binder over a
+// collection's fields and its to-one paths, as deep as the server's own reads (`query.include.
+// max-depth`), and a select of the to-many relationships a table reads. Both come from the metadata
+// the admin reads, so a field hidden from them is not offered. The server checks every path at save
+// (C6) whatever the picker offered.
+import { FieldBinder, useBlocks } from '@kn/blocks';
 import type { CollectionSchema, CollectionSchemaField, PrincipalPermissions } from '@kn/sdk';
 import { collectionSchemaQuery, useApi } from '@kn/sdk/react';
 import { usePermissions } from '@kn/shell-api';
-import { NativeSelect, useT } from '@kn/ui';
+import { Label, NativeSelect, useT } from '@kn/ui';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 import { Labeled } from './labels.tsx';
 
 export interface PathOption {
@@ -17,6 +18,10 @@ export interface PathOption {
   /** Goes through a field the platform keeps (created by, updated at): a picker lists it last. */
   readonly system?: boolean;
 }
+
+/** The setting that says how deep the server follows references, and its default. */
+const PATH_DEPTH_SETTING = 'query.include.max-depth';
+const PATH_DEPTH = 3;
 
 function readable(schema: CollectionSchema, permissions: PrincipalPermissions): CollectionSchemaField[] {
   const hidden = permissions.fieldPermissions[schema.name] ?? {};
@@ -92,7 +97,7 @@ function useSchemas(names: readonly string[]): {
   return { map, pending: answers.some((answer) => answer.isPending) };
 }
 
-/** A collection's schema, its value paths and its to-many paths. */
+/** A collection's schema, its value paths (the form template editor's lists) and its to-many paths. */
 export function useCollectionPaths(collection: string) {
   const client = useApi();
   const permissions = usePermissions();
@@ -157,5 +162,38 @@ export function PathSelect({
         )}
       </NativeSelect>
     </Labeled>
+  );
+}
+
+/** A field of `collection`, or one through its references. */
+export function FieldPath({
+  label,
+  value,
+  collection,
+  onChange,
+  testId = 'document-editor-field-path',
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly collection: string;
+  readonly onChange: (path: string) => void;
+  readonly testId?: string;
+}): ReactNode {
+  const id = useId();
+  const { settings } = useBlocks();
+  const depth = settings[PATH_DEPTH_SETTING];
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-sm">
+      <Label htmlFor={id}>{label}</Label>
+      <FieldBinder
+        id={id}
+        label={label}
+        collection={collection === '' ? undefined : collection}
+        hops={typeof depth === 'number' ? depth : PATH_DEPTH}
+        value={value}
+        onChange={(path) => onChange(typeof path === 'string' ? path : '')}
+        testId={testId}
+      />
+    </div>
   );
 }

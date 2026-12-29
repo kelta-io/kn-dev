@@ -1,5 +1,5 @@
 // Path suggestions (kn-dev spec p3/13 C9): what the run state will hold. `$.input` from the input
-// schema, `$.record` from the trigger's collection, `$.trigger` from the trigger type's
+// schema, `$.record` and `$.record.attributes.<field>` from the trigger's collection, `$.trigger` from the trigger type's
 // `runState`, `$.run`, each other state's result at its `resultPath` typed by its tool's
 // `outputSchema`, and in a map's iterator `$.item`, `$.index` and `$.context`. Any path may be
 // typed: the server checks it.
@@ -65,6 +65,16 @@ function results(machine: Machine, context: SuggestionContext): readonly string[
   return found;
 }
 
+/**
+ * The collection a trigger's record is of: its config's literal `collection`, when the trigger
+ * type's `runState` holds a record (spec p8/40 R34). Null for any other trigger.
+ */
+export function recordCollectionOf(trigger: JsonObject, runState: unknown): string | null {
+  const members = isObject(runState) && isObject(runState.properties) ? runState.properties : {};
+  const collection = isObject(trigger.config) ? trigger.config.collection : undefined;
+  return Object.hasOwn(members, 'record') && typeof collection === 'string' && collection !== '' ? collection : null;
+}
+
 /** Every suggestion for the field being edited, without duplicates, in a stable order. */
 export function suggestions(context: SuggestionContext): readonly string[] {
   const found: string[] = [];
@@ -74,7 +84,9 @@ export function suggestions(context: SuggestionContext): readonly string[] {
   }
   found.push(...schemaPaths('$.input', context.inputSchema));
   if (context.recordFields !== null) {
-    found.push('$.record', ...context.recordFields.map((field) => member('$.record', field)));
+    // A record trigger's state holds `{type, id, attributes, references}` (kn-dev spec p8/40 R34).
+    found.push('$.record', '$.record.id');
+    found.push(...context.recordFields.map((field) => member('$.record.attributes', field)));
   }
   const trigger =
     isObject(context.runState) && isObject(context.runState.properties)

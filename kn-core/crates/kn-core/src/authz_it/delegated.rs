@@ -131,6 +131,52 @@ async fn both_sides_decide_a_record_route(pool: PgPoolOptions, connect: PgConnec
     );
 }
 
+/// Kn-dev spec p8/40 C6, R46: a delegated caller gets a formula over a related record only where
+/// both sides read the target: the admin reads `widgets`, a module that reads only `orders` does
+/// not, so the formula is absent, without an error.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_formula_needs_the_target_on_both_sides(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    widgets(&f.h).await;
+    let admin = f.h.b.admin;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "widget", "type": "LOOKUP", "reference": {"collection": WIDGETS}},
+        {"name": "part", "type": "FORMULA", "formula": {"expression": "widget.label", "returnType": "TEXT"}},
+    ]);
+    let (status, body) =
+        f.h.call(
+            Method::POST,
+            &definitions_path(&f.h.b, None),
+            &f.h.b,
+            Some(admin),
+            Some(definition("orders", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, via) = f
+        .acting_install(&acting(json!({
+            "system": [],
+            "objects": [{ "collection": "orders", "actions": ["read"] }]
+        })))
+        .await;
+    let (status, body) = f.h.post(&f.h.b, admin, WIDGETS, json!({"label": "Bolt"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut order = create_body("orders", json!({"title": "one"}));
+    order["data"]["relationships"] = json!({"widget": {"data": {"type": WIDGETS, "id": resource_id(&body)}}});
+    let list = api_path(&f.h.b, "orders");
+    let (status, body) = f.h.call(Method::POST, &list, &f.h.b, Some(admin), Some(order)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, own) = f.h.get(&list, &f.h.b, admin).await;
+    assert_eq!(own["data"][0]["attributes"]["part"], "Bolt", "{own}");
+    let (status, body) = f.delegated(admin, via, Method::GET, &list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["attributes"]["title"], "one", "{body}");
+    assert!(body["data"][0]["attributes"].get("part").is_none(), "{body}");
+    assert!(!body.to_string().contains("formulaErrors"), "{body}");
+    assert!(!body.to_string().contains("Bolt"), "{body}");
+}
+
 /// C11: an `act` that names no enabled install's principal fails closed with `403`, and so does
 /// every delegated request once the install is disabled.
 #[sqlx::test(migrations = false)]

@@ -132,7 +132,7 @@ describe('JsonSchemaForm', () => {
       properties: { condition: { type: 'string', title: 'Condition', 'x-kn-widget': 'formula.boolean' } },
     };
     renderBlock(<Harness schema={schema} initial={{ condition: 'a' }} onValue={onValue} />);
-    expect(screen.getByTestId('formula-editor')).toBeInTheDocument();
+    expect(await screen.findByTestId('formula-editor')).toBeInTheDocument();
     const select = screen.getByRole('combobox');
     expect(select).toHaveValue('BOOLEAN');
     expect(select).toBeDisabled();
@@ -228,28 +228,72 @@ describe('JsonSchemaForm', () => {
       properties: { attributes: { type: 'object', title: 'Attributes', 'x-kn-widget': 'field-map' } },
     };
     renderBlock(<Harness schema={schema} collection="tasks" onValue={onValue} />);
-    const add = await screen.findByRole('combobox', { name: 'Add a field to Attributes' });
-    const offered = within(add)
-      .getAllByRole('option')
-      .map((option) => option.getAttribute('value'))
-      .filter((name) => name !== '');
-    expect(offered).toEqual(['title', 'notes', 'estimate', 'budget', 'done', 'dueOn', 'remindAt', 'details', 'owner']);
-    await user.selectOptions(add, 'title');
+    const open = async () =>
+      user.click(await screen.findByRole('button', { name: /^Add a field to Attributes, Choose a field/ }));
+    const add = async (name: string) => {
+      await open();
+      await user.click(await screen.findByTestId(`field-binder-row-${name}`));
+    };
+    const offered = () =>
+      screen.getAllByRole('treeitem').map((row) => row.dataset.testid?.replace('field-binder-row-', ''));
+    await open();
+    await screen.findByTestId('field-binder-row-title');
+    expect(offered()).toEqual([
+      'title',
+      'notes',
+      'estimate',
+      'budget',
+      'done',
+      'dueOn',
+      'remindAt',
+      'details',
+      'owner',
+    ]);
+    await user.click(screen.getByTestId('field-binder-row-title'));
     await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'x');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Add a field to Attributes' }), 'done');
+    await add('done');
     await user.click(await screen.findByRole('checkbox', { name: 'Done' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Add a field to Attributes' }), 'estimate');
+    await add('estimate');
     await user.type(await screen.findByRole('spinbutton', { name: 'Estimate (hours)' }), '3');
     expect(onValue).toHaveBeenLastCalledWith({ attributes: { title: 'x', done: true, estimate: 3 } });
-    expect(
-      within(screen.getByRole('combobox', { name: 'Add a field to Attributes' }))
-        .getAllByRole('option')
-        .map((option) => option.getAttribute('value')),
-    ).not.toContain('title');
+    await open();
+    await screen.findByTestId('field-binder-row-notes');
+    expect(offered()).not.toContain('title');
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Remove Title' }));
     await user.click(screen.getByRole('button', { name: 'Remove Done' }));
     await user.click(screen.getByRole('button', { name: 'Remove Estimate (hours)' }));
     expect(onValue).toHaveBeenLastCalledWith({});
+  });
+
+  it('x-kn-record-from lets a field-map entry read a field of the record', async () => {
+    const user = userEvent.setup();
+    const onValue = vi.fn();
+    const schema: FormSchema = {
+      type: 'object',
+      properties: {
+        set: { type: 'object', title: 'Set', 'x-kn-widget': 'field-map', 'x-kn-record-from': 'collection' },
+      },
+    };
+    const initial = { set: { title: { $record: 'notes' }, done: true } };
+    renderBlock(
+      <Harness
+        schema={schema}
+        collection="tasks"
+        attributes={{ collection: 'tasks' }}
+        initial={initial}
+        onValue={onValue}
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: /^Title from the record, Notes/ }));
+    await user.click(await screen.findByTestId('field-binder-row-details'));
+    expect(onValue).toHaveBeenLastCalledWith({ set: { title: { $record: 'details' }, done: true } });
+    await user.click(screen.getByRole('button', { name: /^Done from the record, Choose a field/ }));
+    await user.click(await screen.findByTestId('field-binder-row-done'));
+    expect(onValue).toHaveBeenLastCalledWith({ set: { title: { $record: 'details' }, done: { $record: 'done' } } });
+    // The picker keeps its place, so focus stays on it when the value becomes a field of the record.
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Done from the record, Done/ })).toHaveFocus());
+    expect(screen.getAllByText('From the record')).toHaveLength(2);
   });
 
   it('x-kn-collection-from lists the fields of the collection its sibling names', async () => {
@@ -268,9 +312,9 @@ describe('JsonSchemaForm', () => {
     const { server } = renderBlock(
       <Harness schema={schema} collection="tasks" initial={{ collection: 'people' }} onValue={() => {}} />,
     );
-    const add = await screen.findByRole('combobox', { name: 'Add a field to Attributes' });
-    expect(within(add).getByRole('option', { name: 'Name' })).toBeInTheDocument();
-    expect(within(add).queryByRole('option', { name: 'Title' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /^Add a field to Attributes, Choose a field/ }));
+    expect(await screen.findByTestId('field-binder-row-name')).toBeInTheDocument();
+    expect(screen.queryByTestId('field-binder-row-title')).not.toBeInTheDocument();
     expect(server.requests.map((request) => request.path)).not.toContain('/api/collection-definitions/tasks');
   });
 
@@ -489,4 +533,172 @@ it('x-kn-ref finds any row by its natural key', async () => {
   );
   await user.click(screen.getByRole('option', { name: 'core.app.home' }));
   expect(onValue).toHaveBeenLastCalledWith({ route: 'core.app.home' });
+});
+
+function Bound({
+  initial = {},
+  schema,
+  ...props
+}: { readonly initial?: Readonly<Record<string, unknown>> } & Pick<JsonSchemaFormProps, 'schema'> &
+  Partial<JsonSchemaFormProps>) {
+  const [value, setValue] = useState(initial);
+  return (
+    <>
+      <JsonSchemaForm schema={schema} idPrefix="bound" value={value} onChange={setValue} {...props} />
+      <output data-testid="value">{JSON.stringify(value)}</output>
+    </>
+  );
+}
+
+/** Kn-dev spec p8/40 R2, R4, R8, R31. */
+describe('values that name fields', () => {
+  const refTo = (within: unknown): FormSchema => ({
+    type: 'string',
+    'x-kn-ref': { type: 'fields', by: 'key', within },
+  });
+  const open = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    await user.click(await screen.findByRole('button', { name }));
+    return screen.findByRole('tree');
+  };
+  const value = (): unknown => JSON.parse(screen.getByTestId('value').textContent ?? '');
+
+  it('a fields reference lists its own collection only', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(
+      <Bound
+        record="tasks"
+        attributes={{ collection: 'people' }}
+        initial={{ childCollection: 'people' }}
+        schema={{
+          type: 'object',
+          properties: {
+            own: { ...refTo('self'), title: 'Own' },
+            other: { ...refTo({ attribute: 'collection' }), title: 'Other' },
+            childCollection: { type: 'string', title: 'Child' },
+            nested: {
+              type: 'object',
+              title: 'Nested',
+              properties: { field: { ...refTo({ member: 'childCollection' }), title: 'Member' } },
+            },
+          },
+        }}
+      />,
+    );
+    await open(user, /^Own/);
+    expect(await screen.findByTestId('field-binder-row-title')).toBeInTheDocument();
+    // `hops: 0`: a relationship is a plain field.
+    expect(screen.queryByTestId('field-binder-toggle-owner')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await open(user, /^Other/);
+    expect(await screen.findByTestId('field-binder-row-email')).toBeInTheDocument();
+    expect(screen.queryByTestId('field-binder-row-title')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await open(user, /^Member/);
+    await user.click(await screen.findByTestId('field-binder-row-email'));
+    expect(value()).toEqual({ childCollection: 'people', nested: { field: 'email' } });
+    expect(server.requests.filter((request) => request.path === '/api/fields')).toEqual([]);
+  });
+
+  it('a list of fields is one binder, and a binding in its place stays', async () => {
+    const user = userEvent.setup();
+    const list: FormSchema = { type: 'array', maxItems: 2, uniqueItems: true, items: refTo('self') };
+    renderBlock(
+      <Bound
+        record="tasks"
+        initial={{ columns: ['title'], bound: { $state: 'columns' } }}
+        schema={{
+          type: 'object',
+          properties: { columns: { ...list, title: 'Columns' }, bound: { ...list, title: 'Bound' } },
+        }}
+      />,
+    );
+    await user.click(await screen.findByTestId('field-binder-add'));
+    await user.click(await screen.findByTestId('field-binder-row-notes'));
+    expect(value()).toEqual({ columns: ['title', 'notes'], bound: { $state: 'columns' } });
+    expect(screen.getByRole('textbox', { name: 'Bound' })).toHaveValue('{\n  "$state": "columns"\n}');
+  });
+
+  it('a filter is rows, stored in the shape its schema has', async () => {
+    const user = userEvent.setup();
+    renderBlock(
+      <Bound
+        record="tasks"
+        initial={{ map: { title: { eq: 'A' }, estimate: { gt: { $state: 'least' } } } }}
+        schema={{
+          type: 'object',
+          properties: {
+            map: {
+              type: 'object',
+              title: 'Map',
+              propertyNames: refTo('self'),
+              additionalProperties: { type: 'object', additionalProperties: { type: ['string', 'integer'] } },
+            },
+            rows: {
+              type: 'array',
+              title: 'Rows',
+              items: { type: 'object', properties: { field: refTo('self'), op: { type: 'string' }, value: {} } },
+            },
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(screen.getAllByTestId('filter-add')[0]).toBeEnabled());
+    const [map, rows] = screen.getAllByTestId('filter-builder') as [HTMLElement, HTMLElement];
+    const text = within(within(map).getByTestId('filter-row-0')).getByLabelText('Value');
+    await user.clear(text);
+    await user.type(text, 'B');
+    // The other row's binding is untouched.
+    expect(value()).toEqual({ map: { title: { eq: 'B' }, estimate: { gt: { $state: 'least' } } } });
+    await user.click(within(rows).getByTestId('filter-add'));
+    await user.click(within(rows).getByTestId('filter-field-0'));
+    await user.click(await screen.findByTestId('field-binder-row-estimate'));
+    await user.type(within(rows).getByLabelText('Value'), '3');
+    expect(value()).toMatchObject({ rows: [{ field: 'estimate', op: 'eq', value: 3 }] });
+  });
+
+  it('sort keys keep their direction', async () => {
+    const user = userEvent.setup();
+    renderBlock(
+      <Bound
+        record="tasks"
+        initial={{ sort: ['-title'] }}
+        schema={{
+          type: 'object',
+          properties: { sort: { type: 'array', title: 'Sort', 'x-kn-widget': 'sort-keys', items: refTo('self') } },
+        }}
+      />,
+    );
+    await open(user, /^Sort 1, Title/);
+    await user.click(await screen.findByTestId('field-binder-row-notes'));
+    expect(value()).toEqual({ sort: ['-notes'] });
+    await user.selectOptions(screen.getByLabelText('Direction of Sort 1'), 'asc');
+    await open(user, /^Add Sort/);
+    await user.click(await screen.findByTestId('field-binder-row-title'));
+    expect(value()).toEqual({ sort: ['notes', 'title'] });
+  });
+
+  it('a oneOf edits the branch its value is in, or the one the item kind names', async () => {
+    const user = userEvent.setup();
+    const branches: readonly FormSchema[] = [
+      { type: 'object', title: 'count', required: ['kind'], properties: { kind: { const: 'count' } } },
+      {
+        type: 'object',
+        title: 'sum',
+        required: ['kind', 'field'],
+        properties: { kind: { const: 'sum' }, field: { ...refTo('self'), title: 'Field' } },
+      },
+    ];
+    const schema: FormSchema = { type: 'object', properties: { measure: { title: 'Measure', oneOf: branches } } };
+    const first = renderBlock(
+      <Bound record="tasks" initial={{ measure: { kind: 'sum', field: 'estimate' } }} schema={schema} />,
+    );
+    expect(screen.getByLabelText('Measure')).toHaveDisplayValue('sum');
+    expect(await screen.findByRole('button', { name: 'Field, Estimate (hours)' })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Measure'), 'count');
+    expect(value()).toEqual({ measure: { kind: 'count' } });
+    first.unmount();
+    renderBlock(<Bound record="tasks" attributes={{ kind: 'sum' }} schema={schema} />);
+    expect(screen.queryByRole('combobox', { name: 'Measure' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Field, Choose/ })).toBeInTheDocument();
+  });
 });

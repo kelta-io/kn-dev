@@ -18,6 +18,7 @@ pub mod openapi;
 pub mod record_meta;
 pub mod record_scope;
 pub mod records;
+mod related;
 pub mod routes;
 pub mod ui_manifest;
 

@@ -9,7 +9,7 @@ export const tagInputDescriptor: ComponentDescriptor = {
     'A multi-select that shows the chosen values as removable chips and writes them, in the order chosen, to a string-array view state entry or a multi-picklist or array field inside a record form.',
   category: 'data',
   icon: 'tags',
-  version: '1.0.0',
+  version: '1.0.1',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -19,7 +19,7 @@ export const tagInputDescriptor: ComponentDescriptor = {
     required: ['label'],
     additionalProperties: false,
     properties: {
-      ...valueInputProps('string-array', 'MULTI_PICKLIST or ARRAY'),
+      ...valueInputProps('string-array', 'MULTI_PICKLIST or ARRAY', ['MULTI_PICKLIST', 'ARRAY']),
       options: {
         type: 'array',
         title: 'Options',
@@ -50,7 +50,7 @@ export const tagInputDescriptor: ComponentDescriptor = {
         description: "The fields a record's label joins.",
         minItems: 1,
         maxItems: 5,
-        items: { type: 'string', maxLength: 128 },
+        items: { type: 'string', maxLength: 128, 'x-kn-field': { of: { prop: 'collection' } } },
         'x-kn-order': 8,
       },
       free: {

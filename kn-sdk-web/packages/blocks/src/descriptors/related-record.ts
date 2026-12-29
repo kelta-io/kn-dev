@@ -1,7 +1,8 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { TEXT } from './layout-shared.ts';
+import { valueObject } from './value-object.ts';
 
-/** `kn.related-record`: the referenced record's card, or a chip that opens it on hover or focus (kn-dev spec p8/29 R1). */
+/** `kn.related-record`: the referenced record's card, or a chip that opens it on hover or focus (kn-dev spec p8/29 R1). 1.1.0: `fields` take a path of one relationship, or a calculated value (kn-dev spec p8/40 R24). */
 export const relatedRecordDescriptor: ComponentDescriptor = {
   key: 'kn.related-record',
   displayName: 'Related record',
@@ -9,7 +10,7 @@ export const relatedRecordDescriptor: ComponentDescriptor = {
     "The record that one of the page's reference fields points at, as a card with its key fields, or as a chip that opens that card on hover or focus. Read as the caller: a record the caller cannot read shows as unavailable. Must be inside a record detail.",
   category: 'data',
   icon: 'link',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -24,13 +25,14 @@ export const relatedRecordDescriptor: ComponentDescriptor = {
         title: 'Field',
         description: "A to-one reference field (a lookup or master-detail) of the enclosing record's collection.",
         'x-kn-order': 0,
+        'x-kn-field': { of: 'record', reference: true },
       },
       fields: {
         type: 'array',
         title: 'Fields',
         description:
           "Up to six fields of the referenced collection to show. Default: that collection's key fields; with none, the display value and the link only.",
-        items: { type: 'string' },
+        items: valueObject({ target: 'field' }, 1),
         maxItems: 6,
         uniqueItems: true,
         'x-kn-order': 1,

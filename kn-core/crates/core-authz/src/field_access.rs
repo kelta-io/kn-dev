@@ -203,12 +203,19 @@ pub struct FieldTable {
     profiles: BTreeMap<Uuid, ProfileFields>,
     /// Each collection's active field identities by name.
     identities: BTreeMap<String, BTreeMap<String, Uuid>>,
+    /// Every collection the bundle was compiled from, served or not.
+    collections: BTreeSet<String>,
 }
 
 impl FieldTable {
     /// One profile's decisions; `None` for a profile the bundle does not hold.
     pub fn profile(&self, profile: Uuid) -> Option<&ProfileFields> {
         self.profiles.get(&profile)
+    }
+
+    /// Whether the bundle was compiled from `collection`.
+    pub fn knows(&self, collection: &str) -> bool {
+        self.collections.contains(collection)
     }
 
     /// The identities of `collection`'s fields `access` does not hide.
@@ -345,6 +352,10 @@ struct Definitions<'a> {
     /// What each conditional field's condition reads (kn-dev spec p8/13); a collection is absent
     /// when one does not compile, which makes every condition read everything.
     condition_reads: BTreeMap<&'a str, BTreeMap<String, BTreeSet<String>>>,
+    /// What each path of a collection's formulas, rules and derivations reads, its own reference
+    /// first (kn-dev spec p8/40 R46); `None` when it does not resolve in the served set, which
+    /// reads as what nobody may.
+    paths: BTreeMap<&'a str, BTreeMap<String, Option<Vec<core_metadata::related::Step>>>>,
 }
 
 impl<'a> Definitions<'a> {
@@ -394,6 +405,25 @@ impl<'a> Definitions<'a> {
             .filter(|(_, collection)| collection.fields.iter().any(|f| f.applicable_when.is_some()))
             .filter_map(|(name, collection)| core_metadata::conditions::reads(collection).map(|reads| (*name, reads)))
             .collect();
+        // The same served set decides what a path reads and who reads it.
+        let mut related: Option<core_metadata::related::Related> = None;
+        let paths = collections
+            .iter()
+            .filter(|(_, collection)| core_metadata::related::has_paths(collection))
+            .map(|(name, collection)| {
+                let related = related.get_or_insert_with(|| {
+                    let targets: BTreeMap<String, std::sync::Arc<Collection>> = collections
+                        .iter()
+                        .map(|(name, collection)| ((*name).to_owned(), std::sync::Arc::new((*collection).clone())))
+                        .collect();
+                    core_metadata::related::Related::stored(std::sync::Arc::new(targets))
+                });
+                (
+                    *name,
+                    core_metadata::related::collection_paths(collection, Some(related.clone())),
+                )
+            })
+            .collect();
         Self {
             collections,
             rows,
@@ -402,6 +432,7 @@ impl<'a> Definitions<'a> {
             formulas,
             rule_reads,
             condition_reads,
+            paths,
         }
     }
 }
@@ -483,11 +514,37 @@ fn profile_fields(
                 access.tighten(field.name(), visibility);
             }
         }
+    }
+    // Kn-dev spec p8/40 R46: a path is hidden, under its own text, when its target collection or
+    // any field on it is: what reads it (a formula field, a rule, a derivation) follows below as
+    // it follows a hidden field of its own collection. Decided from the definitions alone.
+    for (name, paths) in &definitions.paths {
+        for (path, steps) in paths {
+            let unreadable = steps.as_ref().is_none_or(|steps| {
+                steps
+                    .iter()
+                    .any(|(collection, field)| hidden(&collections, collection, field))
+            });
+            if unreadable {
+                collections
+                    .entry((*name).to_owned())
+                    .or_default()
+                    .tighten(path, Visibility::Hidden);
+            }
+        }
+    }
+    for (name, collection) in &definitions.collections {
+        let Some(access) = collections.get_mut(*name) else {
+            continue;
+        };
         for field in collection.fields.iter().filter(|field| field.entry.computed) {
             let readable = definitions.formulas.get(name).is_some_and(|plan| {
                 plan.is_readable(field.name(), |dependency| {
                     access.visibility(dependency) != Visibility::Hidden
-                })
+                }) && plan
+                    .paths_of(field.name())
+                    .iter()
+                    .all(|path| access.visibility(path) != Visibility::Hidden)
             });
             if !readable {
                 access.tighten(field.name(), Visibility::Hidden);
@@ -654,7 +711,15 @@ pub fn compile(
     closure: &BTreeMap<String, Vec<StoredRead>>,
 ) -> Result<FieldTable, Refused> {
     let mut decided = Vec::new();
-    let mut table = FieldTable::default();
+    let mut table = FieldTable {
+        collections: input
+            .collections
+            .iter()
+            .map(|collection| collection.access.name.clone())
+            .chain(served.values().map(|collection| collection.name().to_owned()))
+            .collect(),
+        ..FieldTable::default()
+    };
     {
         let definitions = Definitions::read(input, served);
         for (id, (collection, field)) in &definitions.rows {

@@ -3,6 +3,8 @@
 // makes: which collection a block shows, which route a link opens and which choices it offers are
 // props. B12 (`scripts/check-bundles.mjs`) refuses a seeded route or routed collection name as a
 // literal anywhere else in `mfe/setup/src`.
+import type { FormulaUsedBy } from '@kn/blocks';
+
 export const COLLECTIONS = 'collections';
 export const PROFILES = 'profiles';
 // `auth-method-mfa.v1`'s `required` values (kn-dev spec p5/05 C14): protocol, like a type. The last
@@ -90,3 +92,13 @@ export const ORG_NODE_PROVISIONS = 'org-node-provisions';
 // Kn-dev spec p9/07 R20, R34: the invitation block's profile choices and its one command.
 export const ASSIGNABLE_PROFILES = 'assignable-profiles';
 export const ORG_NODE_INVITATIONS = 'org-node-invitations';
+// The config types whose attributes hold formulas, and the surface each one's are checked for
+// (`formula-check.v1`'s `usedBy`, kn-dev spec p8/40 R53). A type without one keeps plain text.
+export const FORMULA_SURFACES = {
+  'approval-processes': 'approval-condition',
+  fields: 'applicable-when',
+  lifecycles: 'lifecycle-guard',
+  'seal-rules': 'seal-rule',
+  'ui-record-actions': 'display-rule',
+  'validation-rules': 'validation-rule',
+} as const satisfies Readonly<Record<string, FormulaUsedBy>>;

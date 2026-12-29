@@ -385,39 +385,93 @@ pub fn lookup_edges<'a>(
 ) -> Vec<crate::graph::Edge> {
     const FIELDS: &str = "fields";
     let text = |item: &Map<String, Value>, name: &str| item.get(name).and_then(Value::as_str).map(str::to_owned);
+    let mut edges = related_edges(types, node, content, form);
     let lookups = content
         .get(crate::derive::ATTRIBUTE)
         .and_then(|derive| derive.get("lookups"))
         .and_then(Value::as_object)
         .filter(|_| node.kind == FIELDS);
     let (Some(lookups), Some(owner)) = (lookups, text(content, "collectionId")) else {
-        return Vec::new();
+        return edges;
     };
     let separator = types.separator(FIELDS);
     let field = |collection: &str, name: &str| NodeId::new(FIELDS, &format!("{collection}{separator}{name}"));
-    lookups
-        .iter()
-        .filter_map(|(name, lookup)| {
-            let lookup = lookup.as_object()?;
-            let target = text(
-                form(&field(&owner, &text(lookup, "reference")?))?,
-                "referenceCollectionId",
-            )?;
-            let to = field(&target, &text(lookup, "field")?);
-            form(&to)?;
-            Some(crate::graph::Edge {
-                from: node.clone(),
-                to,
-                platform: false,
-                path: format!("/derive/lookups/{name}/field"),
-                on_delete: core_model::OnDelete::Restrict,
-                required: false,
-                missing: false,
-                by_key: true,
-                replace_on_change: false,
-            })
+    edges.extend(lookups.iter().filter_map(|(name, lookup)| {
+        let lookup = lookup.as_object()?;
+        let target = text(
+            form(&field(&owner, &text(lookup, "reference")?))?,
+            "referenceCollectionId",
+        )?;
+        let to = field(&target, &text(lookup, "field")?);
+        form(&to)?;
+        Some(crate::graph::Edge {
+            from: node.clone(),
+            to,
+            platform: false,
+            path: format!("/derive/lookups/{name}/field"),
+            on_delete: core_model::OnDelete::Restrict,
+            required: false,
+            missing: false,
+            by_key: true,
+            replace_on_change: false,
         })
-        .collect()
+    }));
+    edges
+}
+
+/// The edges of a field or validation rule item `node` to the fields its paths read past its own
+/// reference (kn-dev spec p8/40 R51): each reference on the way and the end. A field that is no item
+/// (a system collection's) has no edge; the item's own check judges the path.
+fn related_edges<'a>(
+    types: &ConfigTypes,
+    node: &NodeId,
+    content: &Map<String, Value>,
+    form: &dyn Fn(&NodeId) -> Option<&'a Map<String, Value>>,
+) -> Vec<crate::graph::Edge> {
+    let member = |attribute: &str| content.get(attribute).and_then(|value| value.get("expression"));
+    let expressions = match node.kind.as_str() {
+        "fields" => vec![
+            (member("formula"), "/formula/expression"),
+            (member(crate::derive::ATTRIBUTE), "/derive/expression"),
+        ],
+        core_model::VALIDATION_RULES => vec![(content.get("errorConditionFormula"), "/errorConditionFormula")],
+        _ => return Vec::new(),
+    };
+    let Some(owner) = content.get("collectionId").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    let separator = types.separator("fields");
+    let mut edges = Vec::new();
+    for (expression, at) in expressions {
+        let Some(expression) = expression.and_then(Value::as_str).filter(|e| e.contains('.')) else {
+            continue;
+        };
+        for path in crate::rules::field_refs(expression).unwrap_or_default() {
+            let mut collection = owner.to_owned();
+            for (index, name) in path.split('.').enumerate() {
+                let to = NodeId::new("fields", &format!("{collection}{separator}{name}"));
+                let Some(field) = form(&to) else { break };
+                if index > 0 {
+                    edges.push(crate::graph::Edge {
+                        from: node.clone(),
+                        to,
+                        platform: false,
+                        path: at.to_owned(),
+                        on_delete: core_model::OnDelete::Restrict,
+                        required: false,
+                        missing: false,
+                        by_key: true,
+                        replace_on_change: false,
+                    });
+                }
+                match field.get("referenceCollectionId").and_then(Value::as_str) {
+                    Some(target) => collection = target.to_owned(),
+                    None => break,
+                }
+            }
+        }
+    }
+    edges
 }
 
 /// Whether item form `content` of `kind` is valid against the type's schema.

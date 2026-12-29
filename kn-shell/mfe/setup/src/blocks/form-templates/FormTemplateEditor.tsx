@@ -449,7 +449,6 @@ function Editor({
           <TabsPanel value="settings">
             <Settings
               item={draft}
-              paths={paths.values}
               signers={paths.schema === undefined ? [] : signerPaths(paths.schema, paths.targets)}
               signerFields={signerFields(textOf(draft.signer), paths.schema, paths.targets)}
             />

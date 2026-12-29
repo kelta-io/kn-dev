@@ -48,6 +48,30 @@ describe('failedClientRules', () => {
     expect(compile.mock.calls[0]?.[1]).toMatchObject({ fee: { type: 'MONEY', nullable: true } });
   });
 
+  it('a rule that reads a related field is left to the server (kn-dev spec p8/40 R52)', async () => {
+    const load = vi.fn();
+    const rule = { ...RULE, errorConditionFormula: 'owner.active = false' };
+    const values = {};
+    await failedClientRules({
+      schema: { ...schema, validationRules: [rule] },
+      values,
+      create: true,
+      storageTypeOf: () => 'text',
+      load,
+    });
+    expect(load).not.toHaveBeenCalled();
+    // A dot in text or in a number is no path.
+    load.mockRejectedValue(new Error('no wasm'));
+    await failedClientRules({
+      schema: { ...schema, validationRules: [{ ...RULE, errorConditionFormula: "title = 'a.b' AND estimate > 1.5" }] },
+      values,
+      create: true,
+      storageTypeOf: () => 'text',
+      load,
+    });
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it('a prior-value rule is skipped', async () => {
     const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
     const evaluate = vi.fn().mockReturnValue(true);

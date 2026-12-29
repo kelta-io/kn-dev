@@ -63,6 +63,9 @@ export {
   toggleFavorite,
   useFavorites,
 } from './favorites.ts';
+export type { FieldBinderProps } from './field-binder/FieldBinder.tsx';
+export { FieldBinder } from './field-binder/LazyFieldBinder.tsx';
+export type { FieldSample } from './field-binder/sample.ts';
 export { FieldDisplayEditor } from './field-display/LazyFieldDisplayEditor.tsx';
 export {
   compact as compactFieldDisplay,
@@ -87,7 +90,9 @@ export {
   type PickedFile,
 } from './files.ts';
 export { type FormatContext, formatValue, MISSING, type ValueFormat } from './format/value.ts';
-export { FormulaEditor, type FormulaEditorProps } from './formula/FormulaEditor.tsx';
+export type { FormulaEditorProps } from './formula/FormulaEditor.tsx';
+export { FormulaEditor } from './formula/LazyFormulaEditor.tsx';
+export type { FormulaUsedBy } from './formula/surfaces.ts';
 export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
 export { IconPicker, type IconPickerProps } from './icon-picker/IconPicker.tsx';

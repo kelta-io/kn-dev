@@ -250,10 +250,14 @@ impl Plan {
     }
 }
 
+/// A plan's version: its collection's, and those of the targets its paths reach (kn-dev spec
+/// p8/40 R51).
+type PlanKey = ((Uuid, i32), crate::related::Stamps);
+
 /// Stage 8a (spec p2/26 → Where it runs), bound to every collection.
 pub struct Stage {
     settings: Settings,
-    plans: Mutex<HashMap<(Uuid, i32), Arc<Plan>>>,
+    plans: Mutex<HashMap<PlanKey, Arc<Plan>>>,
 }
 
 impl Stage {
@@ -264,11 +268,13 @@ impl Stage {
         }
     }
 
-    /// The compiled rules of `collection`, compiled once per definition version.
-    fn plan(&self, collection: &Collection) -> Result<Arc<Plan>, WriteError> {
+    /// The compiled rules of `collection`, compiled once per definition version of it and of the
+    /// `targets` its paths reach.
+    fn plan(&self, collection: &Collection, targets: crate::related::Stamps) -> Result<Arc<Plan>, WriteError> {
         let Some(stamp) = collection.definition_stamp else {
             return Plan::compile(collection).map(Arc::new);
         };
+        let stamp = (stamp, targets);
         if let Some(plan) = self.plans.lock().unwrap_or_else(PoisonError::into_inner).get(&stamp) {
             return Ok(plan.clone());
         }
@@ -354,7 +360,14 @@ impl RuleHook for Stage {
             if !collection.rules.iter().any(|rule| rule.evaluate_on.runs_on(create)) {
                 return Ok(Vec::new());
             }
-            let plan = self.plan(collection)?;
+            // Kn-dev spec p8/40 R48: a path's targets, as this transaction defines them.
+            let targets = crate::related::targets(tx, context.registry, collection, &[]).await?;
+            let plan = if targets.is_empty() {
+                self.plan(collection, Vec::new())?
+            } else {
+                let stamps = crate::related::stamps(&targets);
+                self.plan(&crate::related::with_targets(collection, targets), stamps)?
+            };
             let options = FormulaOptions::resolve(&self.settings, tenant).await?;
             let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
                 .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
@@ -400,6 +413,41 @@ impl RuleHook for Stage {
                 with_priors = merged;
                 &with_priors
             };
+            // Kn-dev spec p8/40 R48: the related records, read as the writer, on the references the
+            // record will hold. A rule that reads one the writer may not refuses the write.
+            let paths: BTreeSet<String> = running
+                .iter()
+                .flat_map(|(root, _)| plan.formulas.paths_of(root))
+                .collect();
+            let mut late = false;
+            let with_related;
+            let record = if paths.is_empty() {
+                record
+            } else {
+                let scoped = context.admissions.is_some() && !matches!(context.actor, crate::Actor::Platform(_));
+                if scoped && context.lookups.is_none() {
+                    return Err(WriteError::Internal(format!(
+                        "a rule of {} reads a related record with no reader",
+                        collection.name()
+                    )));
+                }
+                let limits = crate::lookups::HostData::of(collection)
+                    .map(|data| data.related_limits)
+                    .unwrap_or_default();
+                let mut reads = crate::related::WriteReads::new(context.lookups.filter(|_| scoped), limits.timeout);
+                match reads.values(tx, plan.formulas.related(), &paths, record).await? {
+                    Ok(values) => {
+                        with_related = crate::related::with_values(record, values);
+                        &with_related
+                    }
+                    Err(crate::related::Unread::Hidden) => return Err(source_hidden()),
+                    Err(crate::related::Unread::Timeout) => {
+                        late = true;
+                        record
+                    }
+                }
+            };
+            let timed_out = diagnostic(crate::related::TIMEOUT, "The related records could not be read in time");
             // R8, R11 (b): a rule judges a write as the platform's engine, reading reference data
             // under the writer's own transaction.
             let results = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
@@ -412,6 +460,7 @@ impl RuleHook for Stage {
             let null = Value::Null;
             decide(running.iter().map(|(root, rule)| {
                 let result = match results.errors.get(root) {
+                    _ if late && !plan.formulas.paths_of(root).is_empty() => Err(&timed_out),
                     Some(error) => Err(error),
                     None => Ok(results.values.get(root).unwrap_or(&null)),
                 };
@@ -420,6 +469,20 @@ impl RuleHook for Stage {
         }
         .boxed()
     }
+}
+
+/// `403`'s `meta.reason`: a rule reads a related record the writer may not (kn-dev spec p8/40 R48).
+pub const SOURCE_HIDDEN: &str = "ruleSourceHidden";
+
+/// R48's refusal: it names neither the rule nor the record.
+fn source_hidden() -> WriteError {
+    WriteError::Derived(Box::new(crate::error::DerivedError {
+        status: 403,
+        code: "FORBIDDEN",
+        detail: "A validation rule reads a related record the caller cannot read".to_owned(),
+        field: None,
+        meta: Map::from_iter([("reason".to_owned(), json!(SOURCE_HIDDEN))]),
+    }))
 }
 
 struct DefinedValueReader<'a>(Option<&'a crate::WriteAdmission>);
@@ -550,6 +613,36 @@ struct Judged<'a> {
     after: &'a Record,
     /// The calendars its formula names that do not exist.
     unknown: &'a [Diagnostic],
+    /// The stored rule on an update.
+    before: Option<&'a Record>,
+    /// Whether the author may read a field of a collection (kn-dev spec p8/40 R43).
+    readable: &'a dyn Fn(&str, &str) -> bool,
+    /// The bounds of its paths (R44).
+    related: crate::related::RelatedLimits,
+}
+
+/// Kn-dev spec p8/40 R43, R44: the paths of a rule this write sets or changes.
+fn path_problem(judged: &Judged<'_>, expression: &str) -> Option<Diagnostic> {
+    if judged.before.and_then(|before| text(before, EXPRESSION)) == Some(expression)
+        || !crate::related::reads_path(expression)
+    {
+        return None;
+    }
+    let paths = judged.formulas.related();
+    if let Some(problem) = paths.draft_problem(expression, judged.related.max_depth, judged.limits, judged.readable) {
+        return Some(problem);
+    }
+    let own = text(judged.after, "name");
+    let mut names: BTreeSet<String> = field_refs(expression).unwrap_or_default();
+    for rule in judged.user.rules.iter().filter(|rule| Some(rule.name.as_str()) != own) {
+        names.extend(field_refs(&rule.expression).unwrap_or_default());
+    }
+    let max = judged.related.max_paths;
+    (crate::related::count(&names) > max).then(|| Diagnostic {
+        code: crate::related::LIMIT.to_owned(),
+        message: format!("The validation rules of one collection follow at most {max} relationship paths"),
+        position: None,
+    })
 }
 
 /// Q2: a system collection has no definition version and guards of its own.
@@ -569,7 +662,11 @@ fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
         errors.push(invalid(EXPRESSION, "The rule's formula is invalid", judged.unknown));
     }
     let expression = text(judged.after, EXPRESSION).unwrap_or_default();
-    match compile_validation_rule(judged.formulas, expression, judged.limits) {
+    let compiled = match path_problem(judged, expression) {
+        Some(problem) => Err(problem),
+        None => compile_validation_rule(judged.formulas, expression, judged.limits),
+    };
+    match compiled {
         Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
         // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
         Ok(program) => {
@@ -644,6 +741,10 @@ pub async fn plan_problems(
         limits: inputs.limits,
         after: content,
         unknown: &unknown,
+        before: None,
+        // A planner reads every definition as configuration; the apply asks the author's reads.
+        readable: &|_, _| true,
+        related: inputs.host.map(|host| host.related_limits).unwrap_or_default(),
     })
 }
 
@@ -673,10 +774,16 @@ impl ValidatorHook for Rules {
                 Some(tenant) => context.pipeline.host_data(tenant).await,
                 None => None,
             };
+            let expression = text(after, EXPRESSION).unwrap_or_default();
+            let host = crate::related::for_save(tx, context.registry, host, &user, &[expression]).await?;
             let formulas =
                 CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
                     .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
-            let expression = text(after, EXPRESSION).unwrap_or_default();
+            let readable = |collection: &str, field: &str| {
+                context
+                    .admissions
+                    .is_none_or(|admissions| admissions.can_author_over(collection, field))
+            };
             // Kn-dev spec p10/20 R25: a calendar a function names as a literal must exist.
             let unknown = crate::lookups::unknown_calendars(tx, host.as_ref(), expression, options.limits).await;
             Ok(judge(&Judged {
@@ -686,6 +793,9 @@ impl ValidatorHook for Rules {
                 limits: options.limits,
                 after,
                 unknown: &unknown,
+                before,
+                readable: &readable,
+                related: host.as_ref().map(|host| host.related_limits).unwrap_or_default(),
             }))
         }
         .boxed()

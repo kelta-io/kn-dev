@@ -357,7 +357,21 @@ function RecordFormBody({
     [schema],
   );
   const watched = form.watch();
-  const recordValues = { ...defaults, ...loaded?.record.attributes, ...watched };
+  // An immutable reference is not in the form on an edit, and an editor may still need it (kn-dev
+  // spec p8/40 R4: a list view's columns are its collection's fields).
+  const heldReferences = useMemo(
+    () =>
+      loaded === null
+        ? {}
+        : Object.fromEntries(
+            schema.fields.flatMap((field) => {
+              const id = field.reference === undefined ? undefined : fieldValue(loaded.record, field.name);
+              return typeof id === 'string' ? [[field.name, id]] : [];
+            }),
+          ),
+    [schema, loaded],
+  );
+  const recordValues = { ...defaults, ...loaded?.record.attributes, ...heldReferences, ...watched };
   // Kn-dev spec p8/13 R17: the fields that do not apply to the form's values, on every change.
   const off =
     conditions === null

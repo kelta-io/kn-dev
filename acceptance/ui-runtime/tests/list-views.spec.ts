@@ -214,10 +214,12 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     await page.getByRole('columnheader', { name: 'amount' }).click({ modifiers: ['Shift'] });
     await expect(page).toHaveURL(/sort=stage%2C?amount|sort=stage,amount/);
     await page.getByTestId('filter-add').click();
-    await page.getByTestId('filter-row-0').getByLabel('Field').selectOption('stage');
+    await page.getByTestId('filter-field-0').click();
+    await page.getByTestId('field-binder-row-stage').click();
     await page.getByTestId('filter-row-0').getByLabel('Value').fill('open');
     await page.getByTestId('filter-add').click();
-    await page.getByTestId('filter-row-1').getByLabel('Field').selectOption('amount');
+    await page.getByTestId('filter-field-1').click();
+    await page.getByTestId('field-binder-row-amount').click();
     await page.getByTestId('filter-row-1').getByLabel('Operator').selectOption('gt');
     await page.getByTestId('filter-row-1').getByLabel('Value').fill('15');
     await expect(page.getByRole('row').filter({ hasText: 'Beta' })).toBeVisible();

@@ -30,11 +30,32 @@
             },
             "values": {
               "type": "object",
-              "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+              "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53)."
             },
             "lookups": {
               "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json#/properties/lookups",
               "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
+            },
+            "usedBy": {
+              "type": "string",
+              "enum": [
+                "formula-field",
+                "validation-rule",
+                "derive",
+                "page-value",
+                "visible-when",
+                "form-visible-when",
+                "applicable-when",
+                "display-rule",
+                "seal-rule",
+                "lifecycle-guard",
+                "approval-condition",
+                "flow-condition",
+                "document-condition",
+                "decision-table"
+              ],
+              "default": "formula-field",
+              "description": "The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one."
             }
           },
           "required": [
@@ -159,11 +180,32 @@
                 },
                 "values": {
                   "type": "object",
-                  "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name."
+                  "description": "Optional caller-supplied sample attributes; no record is fetched. A lookup's sample value is given under its name, a related value under its path (`account.region`, kn-dev spec p8/40 R53)."
                 },
                 "lookups": {
                   "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json#/properties/lookups",
                   "description": "A derivation draft's lookups (kn-dev spec p8/16 R1, R2): each name is an input typed as its reference target's field. A lookup that reads no field of a single-valued reference's target is diagnostic `LOOKUP`."
+                },
+                "usedBy": {
+                  "type": "string",
+                  "enum": [
+                    "formula-field",
+                    "validation-rule",
+                    "derive",
+                    "page-value",
+                    "visible-when",
+                    "form-visible-when",
+                    "applicable-when",
+                    "display-rule",
+                    "seal-rule",
+                    "lifecycle-guard",
+                    "approval-condition",
+                    "flow-condition",
+                    "document-condition",
+                    "decision-table"
+                  ],
+                  "default": "formula-field",
+                  "description": "The surface the draft is for (kn-dev spec p8/40 R53): the check answers as that surface's save would. A path through a relationship compiles on `formula-field`, `validation-rule`, `derive`, `page-value` and `visible-when` (a record detail's) and is `RELATED_UNAVAILABLE` on every other one."
                 }
               },
               "required": [

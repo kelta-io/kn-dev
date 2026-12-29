@@ -487,8 +487,10 @@ fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> 
                 .map_err(|diagnostic| invalid(format!("fields/{index}/{member}"), diagnostic))?;
             dependencies[index].extend(
                 refs.iter()
-                    .filter(|name| !lookups.is_some_and(|lookups| lookups.contains_key(name.as_str())))
-                    .filter_map(|name| names.get(name.as_str()).copied())
+                    // Kn-dev spec p8/40 R40: a path starts at a reference of this collection.
+                    .map(|name| name.split('.').next().unwrap_or(name))
+                    .filter(|name| !lookups.is_some_and(|lookups| lookups.contains_key(*name)))
+                    .filter_map(|name| names.get(name).copied())
                     .filter(|source| *source != index),
             );
         }

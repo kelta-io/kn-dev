@@ -80,6 +80,16 @@ pub trait DecideCatalog: Send + Sync + std::fmt::Debug {
     -> std::result::Result<DecideSignature, Refusal>;
 }
 
+/// Checks a path through to-one relationships (`account.region`, kn-dev spec p8/40 R40–R44) against
+/// the collections of the host. A catalog is made for one owner collection.
+pub trait RelatedCatalog: Send + Sync + std::fmt::Debug {
+    /// The type of the field `path` ends on, or the refusal to report at the path.
+    fn resolve(&self, path: &str) -> std::result::Result<crate::FieldType, Refusal>;
+}
+
+/// The refusal of a surface that reads no related record (kn-dev spec p8/40 R41).
+pub const RELATED_UNAVAILABLE: &str = "RELATED_UNAVAILABLE";
+
 /// What an engine may compile: its host capabilities and bounds.
 #[derive(Debug, Clone)]
 pub struct Capabilities {
@@ -87,6 +97,9 @@ pub struct Capabilities {
     pub lookup: Option<Arc<dyn LookupCatalog>>,
     /// `DECIDE`, when the host holds decision tables.
     pub decide: Option<Arc<dyn DecideCatalog>>,
+    /// Paths through relationships, only where the host reads the related records first (kn-dev
+    /// spec p8/40 R41). Without it a path the schema does not hold is [`RELATED_UNAVAILABLE`].
+    pub related: Option<Arc<dyn RelatedCatalog>>,
     /// At most this many `LOOKUP` call sites in one expression (R9).
     pub max_lookups_per_expression: usize,
     /// At most this many key pairs in one call (R1).
@@ -103,6 +116,7 @@ impl Default for Capabilities {
         Self {
             lookup: None,
             decide: None,
+            related: None,
             max_lookups_per_expression: 10,
             max_key_fields: 4,
             pure: false,
@@ -175,7 +189,7 @@ pub enum CalendarFn {
 }
 
 impl CalendarFn {
-    const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::IsWorkingDay,
         Self::AddWorkingDays,
         Self::RollDate,
@@ -214,7 +228,7 @@ impl CalendarFn {
     }
 
     /// The fewest and the most arguments a call takes.
-    fn arity(self) -> (usize, usize) {
+    pub(crate) fn arity(self) -> (usize, usize) {
         match self {
             Self::IsWorkingDay => (1, 2),
             _ => (2, 3),

@@ -144,9 +144,9 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>, rule: bool) -> Re
             Node::Field(name) => match schema {
                 None => inferred(T::Unknown, true),
                 Some(schema) => {
-                    let field = schema
-                        .get(name.as_ref())
-                        .ok_or_else(|| FormulaError::new(ErrorKind::UnknownField, format!("Unknown field: {name}")))?;
+                    let field = schema.get(name.as_ref()).ok_or_else(|| {
+                        FormulaError::new(ErrorKind::UnknownField, format!("Unknown field: {name}")).about(name)
+                    })?;
                     inferred(field.value_type, field.nullable)
                 }
             },

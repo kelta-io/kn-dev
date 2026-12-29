@@ -8,6 +8,7 @@
 import type { CompiledFormula, FormulaEngine, FormulaFieldSchema, FormulaValue, FormulaValues } from '@kn/formula';
 import type { CollectionSchema, CollectionSchemaField } from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
+import { relatedPaths } from './formula/surfaces.ts';
 import { type FormulaLoader, loadSharedFormula } from './view-runtime/formula.ts';
 
 export type ClientRule = NonNullable<CollectionSchema['validationRules']>[number];
@@ -19,7 +20,7 @@ export interface RuleFailure {
   readonly severity: ClientRule['severity'];
 }
 
-type StorageTypeOf = (field: CollectionSchemaField) => FieldTypeEntry['storageType'];
+export type StorageTypeOf = (field: CollectionSchemaField) => FieldTypeEntry['storageType'];
 type FormulaType = FormulaFieldSchema[string]['type'];
 
 function formulaType(field: CollectionSchemaField, storageTypeOf: StorageTypeOf): FormulaType {
@@ -49,7 +50,10 @@ function formulaType(field: CollectionSchemaField, storageTypeOf: StorageTypeOf)
   }
 }
 
-function formulaSchema(fields: readonly CollectionSchemaField[], storageTypeOf: StorageTypeOf): FormulaFieldSchema {
+export function formulaSchema(
+  fields: readonly CollectionSchemaField[],
+  storageTypeOf: StorageTypeOf,
+): FormulaFieldSchema {
   return Object.fromEntries(
     fields.map((field) => [field.name, { type: formulaType(field, storageTypeOf), nullable: true }]),
   );
@@ -67,6 +71,7 @@ export interface RuleCheck {
 }
 
 // The browser has neither the stored before image (p2/47 R20) nor the tenant calendar (p10/20 R26).
+// A path through a relationship reads a record the form does not hold: the server's too (p8/40 R52).
 const SERVER_RULE_CALL =
   /\b(?:PRIORVALUE|ISCHANGED|ISWORKINGDAY|ADDWORKINGDAYS|ROLLDATE|WORKINGDAYSBETWEEN|CUTOFFREACHED)\s*\(/i;
 const STRING_LITERAL = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g;
@@ -76,7 +81,8 @@ export async function failedClientRules(check: RuleCheck): Promise<readonly Rule
   const applying = (check.schema.validationRules ?? []).filter(
     (rule) =>
       (rule.evaluateOn === 'CREATE_AND_UPDATE' || rule.evaluateOn === (check.create ? 'CREATE' : 'UPDATE')) &&
-      !SERVER_RULE_CALL.test(rule.errorConditionFormula.replace(STRING_LITERAL, ' ')),
+      !SERVER_RULE_CALL.test(rule.errorConditionFormula.replace(STRING_LITERAL, ' ')) &&
+      relatedPaths(rule.errorConditionFormula).length === 0,
   );
   const zone = check.schema.formulaTimeZone;
   if (applying.length === 0 || zone === undefined) {

@@ -159,7 +159,7 @@ describe('FieldDisplayEditor', () => {
     expect(onValue).toHaveBeenLastCalledWith({ rules: [{ when: '', tone: 'info' }] });
     expect(screen.getByTestId('field-display-editor-rule-0-problem').textContent).toBe('Enter the condition.');
     await user.type(
-      within(screen.getByTestId('field-display-editor-rule-0-when')).getByTestId('formula-expression'),
+      within(await screen.findByTestId('field-display-editor-rule-0-when')).getByTestId('formula-expression'),
       'amount < 0',
     );
     await user.selectOptions(screen.getByTestId('field-display-editor-rule-0-tone'), '');

@@ -39,6 +39,9 @@ pub struct Input<'a> {
     pub limits: Limits,
     /// `ui.portability.required-renderers` (kn-dev spec ops/ui-portability R7, R8).
     pub required_renderers: &'a [String],
+    /// The view is stored already (kn-dev spec p8/40 R36): a list column's path that no longer
+    /// holds is a warning.
+    pub existing: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +78,8 @@ pub(crate) struct Walk<'a> {
     /// `kn.record-list`s write each entry (`selectState`).
     pagers: Vec<(String, String)>,
     selecting_lists: BTreeMap<String, u64>,
+    /// Kn-dev spec p8/40 R26: each `kn.record-detail`'s relationship paths, by its pointer.
+    pub(crate) includes: BTreeMap<String, BTreeSet<String>>,
     /// The view's compiled patterns, bounded together (kn-dev spec p8/37 R17b).
     patterns: std::rc::Rc<crate::pattern::Patterns>,
 }
@@ -121,6 +126,7 @@ pub fn validate(input: &Input<'_>) -> Report {
         drawers: BTreeMap::new(),
         pagers: Vec::new(),
         selecting_lists: BTreeMap::new(),
+        includes: BTreeMap::new(),
         patterns: std::rc::Rc::default(),
     };
     for name in root.keys() {
@@ -2119,6 +2125,7 @@ mod tests {
             catalog: &catalog,
             limits: Limits::default(),
             required_renderers: &["web".to_owned()],
+            existing: false,
         });
         report
             .diagnostics

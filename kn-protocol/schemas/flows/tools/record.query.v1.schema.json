@@ -34,16 +34,27 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$"
+            "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$",
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
-          "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API."
+          "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API.",
+          "x-kn-widget": "sort-keys"
         },
         "fields": {
           "type": "array",
           "items": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-kn-field": {
+              "of": {
+                "prop": "collection"
+              }
+            }
           },
           "uniqueItems": true,
           "description": "The sparse fieldset: the attributes and references each record carries."

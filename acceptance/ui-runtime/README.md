@@ -109,6 +109,13 @@ GETs and write nothing about the target; the default record page peeks a referen
 without). Typechecked and listed, not yet run (no stack): the deleted-target case assumes the delete leaves the linkage on the
 child (spec E3), and the key-field cases assume a reference's link text is the target's `subject`.
 
+The `P8.40` cases ([the field binder](../../specs/p8/40-field-binder.md)) are in `tests/field-binder.spec.ts` (a hidden field and
+an unreadable collection are not offered; an empty, an unreadable and a hidden source all drop the header's entry; the builder
+puts a related field in the header and publishes; a list view, a validation rule, a document template and a record trigger store
+what was picked). Typechecked and listed, not yet run (no stack). The first case moves the browser member to a new profile with
+`VIEW_SETUP` and `CUSTOMIZE_APPLICATION` and no data permission, and moves it back in its cleanup: the admin reads all data, so
+nothing can be hidden from it.
+
 The `P8.30` cases ([`kn.record-pager`](../../specs/p8/30-record-queue-pager.md)) are in `tests/record-pager.spec.ts` (an action
 takes a record out of the queue and Next shows the one that moved up; Keep leaves an unsaved edit; compact steps in the detail
 pane and Back returns to the row). Typechecked and listed, not yet run (no stack).
@@ -211,6 +218,7 @@ local run used its own (spec §9).
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
+| `tests/field-binder.spec.ts` | `core.ui-meta.page-builder`, `shell.record-pages`, `core.formula.formula-fields` | @p8-40 |
 | `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
 | `tests/split-list.spec.ts` | `shell.list-view-modes`, `core.ui-meta.list-views`, `shell.split-view` | @p8-36 |
 | `tests/drag-schedule.spec.ts` | `shell.list-view-modes`, `shell.record-pages` | @p8-31 |

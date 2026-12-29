@@ -64,7 +64,7 @@ export function Rules({ item }: { readonly item: JsonObject }): ReactNode {
                 }
               />
             </div>
-            <ConditionEditor path={[...at, 'when']} value={rule.when} fields={fields} />
+            <ConditionEditor path={[...at, 'when']} value={rule.when} options={fields} />
             <PathSelect
               label={t('setup.forms.ruleField')}
               value={textOf(rule.field)}

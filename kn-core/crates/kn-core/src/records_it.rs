@@ -661,6 +661,24 @@ impl Harness {
         self.commit(tx, written.pending, false).await;
     }
 
+    /// A system record of `kind` created through the pipeline, committed with the echo.
+    async fn system_create(&self, kind: &str, body: Value) {
+        let actor = self.actor();
+        let request = Request::testing(&actor, None, None);
+        let collection = self.pipeline.registry().get(kind).unwrap();
+        let mut tx = self
+            .db
+            .begin_tenant(&self.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+        let written = self
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, collection, record(body))
+            .await
+            .unwrap();
+        self.commit(tx, written.pending, true).await;
+    }
+
     /// A system record of `kind` updated through the pipeline, committed; `echo` as in
     /// [`Self::commit`].
     async fn system_update(&self, kind: &str, id: Uuid, body: Value, echo: bool) {
@@ -2097,6 +2115,7 @@ mod defined_fields;
 mod derived_values;
 mod lifecycles;
 mod lookups;
+mod related_formulas;
 mod rollups;
 mod rules;
 mod seal;
