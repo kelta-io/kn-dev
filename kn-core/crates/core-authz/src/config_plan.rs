@@ -990,16 +990,6 @@ async fn compute_plan(
         let present = present.into_iter().collect();
         rebound = core_config::copy::rebind(&mut desired, types, frozen, &snapshot, &present, &copy.owner_email);
     }
-    // Kn-dev spec p8/09 R5: a metric's write check runs in the plan too, so a plan shows it.
-    let mut problems = metric_problems(state, tx, &request.source, &desired, &snapshot).await?;
-    // Kn-dev spec p8/14 R4: so does the icon check.
-    problems.extend(icon_problems(
-        state.pipeline.registry(),
-        types,
-        &request.source,
-        &desired,
-        &snapshot,
-    ));
     let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
     let installed = match &request.bundle {
@@ -1023,6 +1013,18 @@ async fn compute_plan(
         bundle: installed.as_ref(),
         scope: request.sandbox.as_ref().map(|copy| &copy.scope),
     })?;
+    // Kn-dev spec p8/09 R5: a metric's write check runs in the plan too, so a plan shows it.
+    let removed = removed_nodes(&plan.steps, &plan.cascades, &desired);
+    let end = core_metadata::plan_checks::EndState::new(&snapshot, &desired.items, &removed);
+    let mut problems = metric_problems(state, tx, &request.source, &desired, &snapshot, &end).await?;
+    // Kn-dev spec p8/14 R4: so does the icon check.
+    problems.extend(icon_problems(
+        state.pipeline.registry(),
+        types,
+        &request.source,
+        &desired,
+        &snapshot,
+    ));
     Ok(Computed {
         plan,
         snapshot,
@@ -1034,14 +1036,15 @@ async fn compute_plan(
 }
 
 /// Kn-dev spec p8/09 R5: the write check of each `metrics` item the plan writes (one that differs
-/// from the tenant's), against the tenant's metadata as it is: one `METRIC_INVALID` problem per
-/// problem, at the item's `content` pointer (kn-dev spec p8/17 R12).
+/// from the tenant's), against the plan's end state (kn-dev spec p8/17 R10): one `METRIC_INVALID`
+/// problem per problem, at the item's `content` pointer (kn-dev spec p8/17 R12).
 async fn metric_problems(
     state: &AuthzState,
     tx: &mut TenantTx<'_>,
     source: &Source,
     desired: &Desired,
     snapshot: &Snapshot,
+    end: &core_metadata::plan_checks::EndState<'_>,
 ) -> Result<Vec<PlanProblem>, ApiError> {
     let written: Vec<(String, Map<String, Value>)> = desired
         .items
@@ -1052,7 +1055,7 @@ async fn metric_problems(
         })
         .map(|(node, item)| (node.key.clone(), item.clone()))
         .collect();
-    let found = crate::metrics::plan_problems(state.pipeline.registry(), &state.settings, tx, written).await?;
+    let found = crate::metrics::plan_problems(state.pipeline.registry(), &state.settings, tx, end, written).await?;
     let registry = state.pipeline.registry();
     let mut problems = Vec::new();
     for (key, errors) in &found {

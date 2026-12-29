@@ -2352,7 +2352,7 @@ fn label_path_needs_include() {
         let columns = json!([{"label": "Assignee", "path": wrong, "format": "reference"}]);
         assert_eq!(found(&table(Some(json!(["assignee"])), columns)), [path("")], "{wrong}");
     }
-    // A `$source` binding never reaches a relationship (p2/29: `relationships` is refused).
+    // A `$source` binding reaches a reference's id, never its label (kn-dev spec p8/20 R3).
     let mut bound = table(
         Some(json!(["assignee"])),
         json!([{"label": "Status", "path": ["attributes", "status"]}]),
@@ -2361,8 +2361,79 @@ fn label_path_needs_include() {
         "value": {"$source": "rows", "path": ["data", 0, "relationships", "assignee", "meta", "label"]}}]);
     assert_eq!(
         found(&bound),
-        [("VIEW_BINDING_UNKNOWN", "/nodes/0/value/path/2".to_owned())]
+        [("VIEW_SOURCE_PATH_INVALID", "/nodes/0/value/path/4".to_owned())]
     );
+}
+
+/// The findings of one text node bound to `path` of `source` over the corpus's `tickets`.
+fn bound_path(source: Value, path: Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    let view = json!({"schemaVersion": 1, "state": {}, "actions": {}, "sources": {"one": source},
+        "nodes": [{"kind": "text", "id": "t", "value": {"$source": "one", "path": path}}]});
+    run(&view, &grid_fixture(), published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+/// Kn-dev spec p8/20 R2: a path's reference is a reference field of the source's collection (a
+/// draft's warning, a publish's error) that a `select` naming fields names too.
+#[test]
+fn a_reference_id_needs_a_selected_reference_field() {
+    let ticket = |select: Value| json!({"kind": "record", "collection": "tickets", "id": "x", "select": select});
+    let id = |field: &str| json!(["data", "relationships", field, "data", "id"]);
+    let at = "/nodes/0/value/path/2".to_owned();
+    assert_eq!(bound_path(ticket(json!([])), id("assignee"), true), []);
+    for field in ["status", "nowhere"] {
+        assert_eq!(
+            bound_path(ticket(json!([])), id(field), true),
+            [("VIEW_SOURCE_UNRESOLVED", at.clone(), Severity::Error)]
+        );
+        assert_eq!(
+            bound_path(ticket(json!([])), id(field), false),
+            [("VIEW_SOURCE_UNRESOLVED", at.clone(), Severity::Warning)]
+        );
+    }
+    assert_eq!(
+        bound_path(ticket(json!(["status"])), id("assignee"), true),
+        [("VIEW_SOURCE_PATH_INVALID", at, Severity::Error)]
+    );
+    // A prototype name is no field, whatever stands before it.
+    assert_eq!(
+        bound_path(ticket(json!([])), id("__proto__"), true),
+        [(
+            "VIEW_BINDING_UNKNOWN",
+            "/nodes/0/value/path/2".to_owned(),
+            Severity::Error
+        )]
+    );
+}
+
+/// Kn-dev spec p8/20 R4: only a path may name `relationships`; a source, a state entry and a
+/// formula input may not.
+#[test]
+fn names_still_refuse_reserved_words() {
+    for name in ["relationships", "links", "constructor"] {
+        assert!(!crate::is_name(name), "{name}");
+        assert!(crate::forbidden(name), "{name}");
+    }
+}
+
+/// Kn-dev spec p8/20 R5: a reference's id is text to a formula over it.
+#[test]
+fn a_formula_input_over_a_reference_id_is_text() {
+    let guard = |expression: &str| {
+        let mut node = heading("who");
+        node["visible"] = json!({"$formula": expression, "inputs":
+            {"who": {"$source": "one", "path": ["data", "relationships", "assignee", "data", "id"]}}});
+        let view = json!({"schemaVersion": 1, "state": {}, "actions": {}, "nodes": [node],
+            "sources": {"one": {"kind": "record", "collection": "tickets", "id": "x", "select": [],
+                "activation": "control"}}});
+        codes(&run(&view, &grid_fixture(), true, Area::App, Limits::default()))
+    };
+    assert_eq!(guard("who == 'u1'"), Vec::<&str>::new());
+    // Known to be text, so it is no boolean; an untyped input would pass.
+    assert_eq!(guard("who"), ["VIEW_FORMULA_INVALID"]);
 }
 
 /// Kn-dev spec p8/24 R1, R3: where a `visibleWhen` may stand, and that only a component node has

@@ -168,7 +168,8 @@ pub(crate) fn is_name(name: &str) -> bool {
 }
 
 /// A name no binding may reach (spec p2/29 §3): prototype members and the members JSON:API 1.1
-/// reserves inside an attribute.
+/// reserves inside an attribute. A `$source` path may still name `relationships` where a record
+/// has it (`binding::reference_id`, kn-dev spec p8/20).
 pub(crate) fn forbidden(name: &str) -> bool {
     matches!(
         name,

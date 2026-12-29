@@ -240,16 +240,15 @@ function bindingProblems(binding: unknown, pointer: string, scope: Scope, depth 
           segment.length >= 1 &&
           segment.length <= 100 &&
           !FORBIDDEN_NAMES.has(segment) &&
-          !RESERVED.has(segment));
+          // `relationships` is `referenceIdProblems`' to admit or refuse, by its place (p8/20 R4).
+          (segment === RELATIONSHIPS || !RESERVED.has(segment)));
       return valid ? [] : [{ code: 'VIEW_BINDING_UNKNOWN', pointer: `${pointer}/path/${index}` }];
     });
     if (!Object.hasOwn(scope.sources, binding.$source)) {
       return [...segments, { code: 'VIEW_SOURCE_UNRESOLVED', pointer }];
     }
     const source = scope.sources[binding.$source];
-    return segments.length === 0 && isRecord(source)
-      ? resultShapeProblems(binding.path, source.kind, pointer)
-      : segments;
+    return segments.length === 0 && isRecord(source) ? resultShapeProblems(binding.path, source, pointer) : segments;
   }
   if ('$message' in binding) {
     if (
@@ -276,12 +275,67 @@ const TOP_LEVEL = new Set(['data', 'included', 'links', 'meta', 'error']);
 /** A resource object's members. */
 const RESOURCE_MEMBERS = new Set(['type', 'id', 'attributes', 'relationships', 'links', 'meta']);
 
+const RELATIONSHIPS = 'relationships';
+
+/**
+ * Kn-dev spec p8/20 R1-R3, as Core's `reference_id` reports it: the one place a path may name
+ * `relationships`, a to-one reference's id (or type) in a `record` or `query` source's record;
+ * `null` when the path names no relationship. Whether the name is a reference field of the
+ * collection is the server's check (`serverOnly` in the corpus).
+ */
+function referenceIdProblems(
+  path: readonly unknown[],
+  source: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] | null {
+  const at = path.indexOf(RELATIONSHIPS);
+  if (at < 0) {
+    return null;
+  }
+  const refuse = (index: number): ViewProblem[] => [
+    { code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${pointer}/path/${index}` },
+  ];
+  const placed =
+    path[0] === 'data' &&
+    ((source.kind === 'record' && at === 1) || (source.kind === 'query' && at === 2 && typeof path[1] === 'number'));
+  if (!placed) {
+    return refuse(at);
+  }
+  const [field, data, member] = path.slice(at + 1);
+  if (field === undefined) {
+    return [];
+  }
+  if (typeof field !== 'string' || field === RELATIONSHIPS) {
+    return refuse(at + 1);
+  }
+  if (data !== undefined && data !== 'data') {
+    return refuse(at + 2);
+  }
+  if (member !== undefined && member !== 'id' && member !== 'type') {
+    return refuse(at + 3);
+  }
+  if (path.length > at + 4) {
+    return refuse(at + 4);
+  }
+  const select = Array.isArray(source.select) ? source.select : [];
+  return select.length === 0 || select.includes(field) ? [] : refuse(at + 1);
+}
+
 /**
  * Kn-dev spec p8/11 R1, as Core's `result_shape` reports it: a source binding's path starts at
  * the whole result, whose shape a `record`, `query`, `aggregate` or `metric` source fixes. Whether
  * an attribute is a field of the collection is the server's check (`serverOnly` in the corpus).
  */
-function resultShapeProblems(path: readonly unknown[], kind: unknown, pointer: string): ViewProblem[] {
+function resultShapeProblems(
+  path: readonly unknown[],
+  source: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] {
+  const reference = referenceIdProblems(path, source, pointer);
+  if (reference !== null) {
+    return reference;
+  }
+  const { kind } = source;
   if (kind !== 'record' && kind !== 'query' && kind !== 'aggregate' && kind !== 'metric') {
     return [];
   }

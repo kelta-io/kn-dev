@@ -146,6 +146,89 @@ async fn a_view_over_a_field_the_same_plan_deletes_is_refused(pool: PgPoolOption
     assert_eq!(status, StatusCode::OK, "{plan}");
 }
 
+/// A metric that sums `measured` of `orders` over its `placedOn`.
+fn metric(measured: &str) -> Value {
+    json!({"configType": "metrics", "content": {
+        "name": "order-value", "displayName": "Order value", "collection": "orders",
+        "measure": {"kind": "sum", "field": measured}, "timeField": "placedOn",
+        "dimensions": [{"field": "stage"}]}})
+}
+
+impl Harness {
+    /// Plans `body` (`config-plans`), then applies it as planned.
+    async fn plan_and_apply(&self, body: Value) {
+        let (status, plan) = self.plan_of(body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let mut apply = body;
+        apply["data"]["type"] = json!("config-applies");
+        let attributes = &plan["data"]["attributes"];
+        apply["data"]["attributes"]["planDigest"] = attributes["digest"].clone();
+        apply["data"]["attributes"]["touchesAdministrators"] = attributes["touchesAdministrators"].clone();
+        let path = format!("/{}/api/admin/config/applies", self.a.slug);
+        let (status, applied) = self
+            .call(Method::POST, &path, &self.a, Some(self.a.admin), Some(apply))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{applied}");
+    }
+
+    /// The code of each error a plan of `body` is refused with, and its pointer.
+    async fn refusals(&self, body: Value) -> Vec<(String, String)> {
+        let (status, refused) = self.plan_of(body).await;
+        assert!(status.is_client_error(), "{refused}");
+        let pointer = |error: &Value| error["source"]["pointer"].as_str().unwrap_or_default().to_owned();
+        let errors = refused["errors"].as_array().unwrap();
+        codes(&refused).into_iter().zip(errors.iter().map(pointer)).collect()
+    }
+}
+
+/// R10, spec p8/09 R5: a metric over a collection and fields the same plan creates plans and
+/// applies in one go, whatever the items' order; so does one over a field a later plan adds.
+#[sqlx::test(migrations = false)]
+async fn a_metric_over_what_the_same_plan_creates_plans_and_applies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let new = vec![
+        metric("amount"),
+        field("amount", "DOUBLE", json!({})),
+        field("stage", "STRING", json!({})),
+        field("placedOn", "DATE", json!({})),
+        collection(),
+    ];
+    h.plan_and_apply(items(new)).await;
+    h.plan_and_apply(items(vec![metric("net"), field("net", "DOUBLE", json!({}))]))
+        .await;
+}
+
+/// R10, spec p8/09 R5: the end state is what a metric is judged by: a field the plan adds with a
+/// type the measure cannot take is `METRIC_INVALID`, and one it does not add, or removes, is the
+/// plan's own unresolved reference.
+#[sqlx::test(migrations = false)]
+async fn a_metric_is_refused_by_the_plans_end_state(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let with = |more: Vec<Value>| {
+        let base = vec![
+            collection(),
+            field("stage", "STRING", json!({})),
+            field("placedOn", "DATE", json!({})),
+        ];
+        items(base.into_iter().chain(more).collect())
+    };
+    let invalid = |pointer: &str| vec![("METRIC_INVALID".to_owned(), pointer.to_owned())];
+    let unresolved = vec![("REFERENCE_UNRESOLVED".to_owned(), String::new())];
+    assert_eq!(
+        h.refusals(with(vec![metric("amount"), field("amount", "STRING", json!({}))]))
+            .await,
+        invalid("/data/attributes/items/3/content/measure/field")
+    );
+    assert_eq!(h.refusals(with(vec![metric("amount")])).await, unresolved);
+
+    h.plan_and_apply(with(vec![field("amount", "DOUBLE", json!({}))])).await;
+    let (status, plan) = h.plan_of(items(vec![metric("amount")])).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut removes = items(vec![metric("amount")]);
+    removes["data"]["attributes"]["deletes"] = json!([{"type": "fields", "key": "orders.amount"}]);
+    assert_eq!(h.refusals(removes).await, unresolved);
+}
+
 /// R12: in the files form a problem points at `files` and names its item.
 #[sqlx::test(migrations = false)]
 async fn files_form_points_at_files_and_names_the_item(pool: PgPoolOptions, connect: PgConnectOptions) {

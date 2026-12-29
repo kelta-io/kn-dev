@@ -64,7 +64,7 @@
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: c7b6c1cde23e9ee9f61890cb498e257c1384e89d57c7e1b68c710fd46d34b962
  * ui-view-templates: d8fe5c2ac15c179cf0f9d4a6b86e57a4f5b6aecffaff95499f0b2ec02dc6cd2e
- * ui-views: 10b5139af35e48d3bd81da1efa029e3edad1cebbcb1f00cfb308131cb43309e4
+ * ui-views: d428be46f86ee8d2b91c7843f434bf9250c2db01b943cc92009c2f0647cc5f7d
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
 import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';

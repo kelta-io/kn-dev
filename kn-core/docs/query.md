@@ -382,7 +382,8 @@ catalog and a metric are decided at that binding (`self`), and every result and 
 nowhere, and a dimension label it would read is the referenced id.
 
 - **The write check** is `core_authz::metrics` (a stage hook bound in `wiring::bind`, and run again by
-  `config_plan::compute_plan` for changed `metrics` items, so a plan shows it before any apply):
+  `config_plan::compute_plan` for changed `metrics` items against the plan's end state, so a plan
+  shows it before any apply):
   `422 METRIC_INVALID`, one error per problem with `source.pointer` into the item. The normalize hook
   `metric-format-default` fills `format` (`percent` for a ratio, else `number`).
 - **The routes** are `kn-core/src/metric_definitions.rs`: `GET /{slug}/api/metric-definitions`,
