@@ -23,7 +23,6 @@ import { fieldLabel, type Renderer } from './fields.ts';
 import { FormulaEditor } from './formula/LazyFormulaEditor.tsx';
 import type { FormulaUsedBy } from './formula/surfaces.ts';
 import { useRenderers } from './hooks.ts';
-import { FieldRefControl, FilterControl, SortKeysControl } from './schema-form/FieldRefControls.tsx';
 import { bindingOf, branchOf, branchStart, filterOf } from './schema-form/fieldRefs.ts';
 import { useTemplateKeys } from './templates.ts';
 
@@ -113,6 +112,12 @@ export interface FormulaContext {
   /** Absent: the served definition of `collection`. */
   readonly fieldSchema?: FormulaEnvironmentFieldSchema | undefined;
 }
+
+/** The controls of values that name fields: a chunk of their own, out of the end-user graph (p8/40 R38). */
+const fieldRefControls = () => import('./schema-form/FieldRefControls.tsx');
+const FieldRefControl = lazy(async () => ({ default: (await fieldRefControls()).FieldRefControl }));
+const FilterControl = lazy(async () => ({ default: (await fieldRefControls()).FilterControl }));
+const SortKeysControl = lazy(async () => ({ default: (await fieldRefControls()).SortKeysControl }));
 
 const NO_FIELDS: FormulaContext = {};
 
@@ -1172,6 +1177,9 @@ function ValueField({
         formula={context.formula}
       />
     ));
+  }
+  if (binding !== undefined || listed !== undefined || filter !== undefined) {
+    control = <Suspense fallback={<Skeleton className="h-9 w-full" />}>{control}</Suspense>;
   }
   return context.renderField === undefined
     ? control

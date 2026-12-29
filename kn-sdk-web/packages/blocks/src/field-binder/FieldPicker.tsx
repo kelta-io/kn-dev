@@ -252,7 +252,6 @@ export function FieldPicker({
             const reason = taken ? t('blocks.fieldBinder.chosen') : row.reason === null ? null : reasonText(row.reason);
             const value = sampleText(sampled, row.segments, undefined, words);
             const kind = types.data === undefined && fields !== undefined ? '' : typeName(row.field);
-            const spoken = [label, kind, names ? row.path : '', reason ?? ''].filter((part) => part !== '').join(', ');
             return (
               // biome-ignore lint/a11y/useKeyWithClickEvents: the search box holds focus and handles every key
               <div
@@ -260,7 +259,6 @@ export function FieldPicker({
                 id={`${id}-${row.id}`}
                 role="treeitem"
                 tabIndex={-1}
-                aria-label={spoken}
                 aria-level={searching ? 1 : row.level}
                 {...(searching ? { 'aria-posinset': start + offset + 1, 'aria-setsize': rows.length } : {})}
                 aria-selected={row === current}
@@ -306,8 +304,11 @@ export function FieldPicker({
                   className={fits ? 'text-muted-fg' : 'opacity-50'}
                 />
                 <span className={cn('min-w-0 truncate', fits ? undefined : 'text-muted-fg')}>{label}</span>
+                {/* The row's name (R37): label, type, path, and why it does not fit. A sample is not part of it. */}
+                <span className="sr-only">{[kind === '' ? '' : `, ${kind}`, names ? ', ' : ''].join('')}</span>
                 {names ? <span className="min-w-0 truncate font-mono text-muted-fg text-xs">{row.path}</span> : null}
-                <span className="ms-auto max-w-[45%] shrink-0 truncate ps-2 text-muted-fg text-xs">
+                {reason === null ? null : <span className="sr-only">{`, ${reason}`}</span>}
+                <span aria-hidden="true" className="ms-auto max-w-[45%] shrink-0 truncate ps-2 text-muted-fg text-xs">
                   {reason ?? value ?? kind}
                 </span>
                 {taken ? <Icon name="check" size="sm" /> : null}

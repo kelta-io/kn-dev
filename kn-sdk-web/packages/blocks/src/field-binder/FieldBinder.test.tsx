@@ -172,7 +172,8 @@ describe('FieldBinder (kn-dev spec p8/40)', () => {
     expect(search).toHaveAttribute('aria-controls', tree.id);
     await waitFor(() => expect(rows()[0]).toBe('title'));
     await user.keyboard('{ArrowDown}');
-    expect(highlighted()).toHaveAccessibleName('Notes, Long text, notes');
+    // A browser keeps the space jsdom trims.
+    expect(highlighted()).toHaveAccessibleName(expect.stringMatching(/^Notes, Long text, ?notes$/));
     expect(search).toHaveAttribute('aria-activedescendant', highlighted()?.id);
 
     // Right opens a relationship, then enters it; Left goes back up and closes it.

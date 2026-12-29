@@ -61,7 +61,13 @@ export const jsonSchemaFormDescriptor: ComponentDescriptor = {
   },
   events: [],
   slots: [],
-  testIds: { root: null, parts: [] },
+  testIds: {
+    root: null,
+    parts: [
+      { id: 'field-binder', description: 'A value that names a field, or the field-map button that adds one.' },
+      { id: 'field-binder-chip', description: "A field binder's chosen field, or the button that chooses one." },
+    ],
+  },
   a11y: {
     pattern: 'none',
     keyboard: [],

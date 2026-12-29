@@ -26,7 +26,7 @@ import {
   takesValueIcon,
 } from './field-display/model.ts';
 import { formatValue, type ValueFormat } from './format/value.ts';
-import { FormulaEditor } from './formula/FormulaEditor.tsx';
+import { FormulaEditor } from './formula/LazyFormulaEditor.tsx';
 import { IconPicker } from './icon-picker/IconPicker.tsx';
 import { valueFormatProblem } from './view-runtime/values.ts';
 

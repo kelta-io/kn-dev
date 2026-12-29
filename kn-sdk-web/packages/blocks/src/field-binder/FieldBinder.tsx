@@ -6,7 +6,7 @@
  */
 import type { CollectionSchemaField } from '@kn/sdk';
 import { Button, cn, Icon, Menu, Skeleton, useT } from '@kn/ui';
-import { lazy, type ReactNode, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useBlocks } from '../context.tsx';
 import { useRenderers } from '../hooks.ts';
 import { BinderPopover } from './BinderPopover.tsx';
@@ -118,6 +118,19 @@ export function FieldBinder({
   const [open, setOpen] = useState<number | 'add' | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
+  // A choice may replace the button that opened the binder: its successor takes the focus (R37).
+  const block = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusOn === null) return;
+    // After the closing popover or dialog has given the focus back to what it knew.
+    const timer = setTimeout(() => {
+      const target = `${testId}-chip${multiple ? `-${focusOn}` : ''}`;
+      block.current?.querySelector<HTMLElement>(`[data-testid="${target}"]`)?.focus();
+      setFocusOn(null);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [focusOn, multiple, testId]);
   const accept = useMemo<Accept>(() => ({ hops, types, reference, refuse }), [hops, types, reference, refuse]);
   const mayCalculate = takesValues && permissions.systemPermissions.CUSTOMIZE_APPLICATION === true;
 
@@ -169,6 +182,9 @@ export function FieldBinder({
         onPick={(path) => {
           setOpen(null);
           put(index, path);
+          const filled = maxItems !== undefined && entries.length + 1 >= maxItems;
+          if (!multiple) setFocusOn(0);
+          else if (index === null && filled) setFocusOn(entries.length);
         }}
         footer={
           !takesValues ? null : (
@@ -228,6 +244,7 @@ export function FieldBinder({
             aria-label={[
               ...(label === undefined ? [] : [label]),
               shown.text,
+              ...(value === null ? [] : [value]),
               ...(shown.state === 'unknown' ? [t('blocks.fieldBinder.unknown')] : []),
             ].join(', ')}
             title={names ? (pathOfEntry(entry) ?? undefined) : undefined}
@@ -250,7 +267,7 @@ export function FieldBinder({
               }
               tone={shown.state === 'unknown' ? 'warning' : 'neutral'}
             />
-            <span className="min-w-0 truncate">{shown.text}</span>
+            <span className="min-w-0 truncate">{shown.text}</span>{' '}
             {value === null ? null : (
               <span className="ms-auto max-w-[40%] shrink-0 truncate ps-2 text-muted-fg text-xs">{value}</span>
             )}
@@ -266,6 +283,7 @@ export function FieldBinder({
   const addLabel = t(multiple ? 'blocks.fieldBinder.add' : 'blocks.fieldBinder.choose');
   return (
     <div
+      ref={block}
       {...(multiple ? { id: controlId, role: 'group', 'aria-describedby': aria['aria-describedby'] } : {})}
       {...(multiple && label !== undefined ? { 'aria-label': label } : {})}
       data-testid={testId}
@@ -356,7 +374,10 @@ export function FieldBinder({
               disabled={disabled}
               testId={`${testId}-clear`}
               aria-label={t('blocks.fieldBinder.clear', { label: textOf(entry) })}
-              onClick={() => emit([])}
+              onClick={() => {
+                emit([]);
+                setFocusOn(0);
+              }}
             >
               <Icon name="x" />
             </Button>
@@ -401,9 +422,13 @@ export function FieldBinder({
             mode={editing.mode}
             mayCalculate={mayCalculate}
             sample={given}
-            onClose={() => setEditing(null)}
+            onClose={() => {
+              setEditing(null);
+              setFocusOn(editing.index ?? Math.max(entries.length - 1, 0));
+            }}
             onApply={(entry) => {
               setEditing(null);
+              setFocusOn(editing.index ?? entries.length);
               put(editing.index, entry);
             }}
           />

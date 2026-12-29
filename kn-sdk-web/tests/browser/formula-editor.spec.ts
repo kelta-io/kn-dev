@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import manifest from '../../packages/formula/wasm/manifest.json' with { type: 'json' };
+
+/** The editor checks itself a moment after a change (spec p8/40 R20); this changes nothing but does change. */
+async function touch(page: Page): Promise<void> {
+  await page.getByRole('textbox', { name: /expression/i }).focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.keyboard.press('Backspace');
+}
 
 test('formula editor loads exact WASM only after explicit preview under CSP and Trusted Types', async ({ page }) => {
   const failures: string[] = [];
@@ -24,7 +32,7 @@ test('formula editor loads exact WASM only after explicit preview under CSP and 
   expect(policy).not.toContain("'unsafe-eval'");
   await expect(page.getByTestId('formula-editor')).toBeVisible();
   expect(wasm).toHaveLength(0);
-  await page.getByRole('button', { name: 'Check formula' }).click();
+  await touch(page);
   await expect(page.getByTestId('formula-check-result')).toContainText('Formula is valid');
   await expect(page.getByTestId('formula-check-result')).toContainText('America/New_York');
   expect(wasm).toHaveLength(0);
@@ -40,13 +48,13 @@ test('formula editor loads exact WASM only after explicit preview under CSP and 
 
 test('invalid and unavailable checks retain the draft; existing fields keep their declared type', async ({ page }) => {
   await page.goto('/?story=blocks-formula-editor--invalid');
-  await page.getByRole('button', { name: 'Check formula' }).click();
+  await touch(page);
   await page.getByRole('button', { name: /Expected an operand/ }).click();
   await expect(page.getByRole('textbox', { name: /expression/i })).toBeFocused();
   await expect(page.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount +');
   await expect(page.getByRole('button', { name: 'Preview' })).toBeDisabled();
   await page.goto('/?story=blocks-formula-editor--service-error');
-  await page.getByRole('button', { name: 'Check formula' }).click();
+  await touch(page);
   await expect(page.getByRole('alert')).toBeVisible();
   await expect(page.getByRole('textbox', { name: /expression/i })).toHaveValue('Amount + 1');
   await page.goto('/?story=blocks-formula-editor--existing');
@@ -55,20 +63,19 @@ test('invalid and unavailable checks retain the draft; existing fields keep thei
 
 test('pending and disabled states prevent another check or premature preview', async ({ page }) => {
   await page.goto('/?story=blocks-formula-editor--loading');
-  await page.getByRole('button', { name: 'Check formula' }).click();
+  await touch(page);
   await expect(page.getByTestId('formula-editor')).toHaveAttribute('aria-busy', 'true');
-  await expect(page.getByRole('button', { name: 'Checking formula…' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Preview' })).toBeDisabled();
   await page.goto('/?story=blocks-formula-editor--disabled');
   await expect(page.getByRole('textbox', { name: /expression/i })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Preview' })).toBeDisabled();
 });
 
 test('real WASM runtime errors remain typed null with the authoritative diagnostic', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/?story=blocks-formula-editor--runtime-error');
-  await page.getByRole('button', { name: 'Check formula' }).click();
+  await touch(page);
   await expect(page.getByTestId('formula-check-result')).toContainText('Formula is valid');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.getByTestId('formula-preview');
