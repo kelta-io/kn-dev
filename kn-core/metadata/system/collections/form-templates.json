@@ -1,0 +1,205 @@
+{
+  "name": "form-templates",
+  "displayName": "Form templates",
+  "description": "An official PDF a person fills, reviews and signs through the API (kn-dev spec p6/17 R1): the PDF, its fields and where each goes, rules, the signature and the records a signature creates. A save reads and draws the PDF in the sandboxed renderer (R2). A started form keeps the version it was started with (R7).",
+  "moduleWrite": "user",
+  "table": "form_template",
+  "idPrefix": "fte",
+  "fieldGrants": false,
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "label",
+  "applyAfter": [
+    "collections",
+    "fields"
+  ],
+  "immutableFields": [
+    "key"
+  ],
+  "listOmit": [
+    "source"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 127,
+        "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$"
+      },
+      "description": "The natural key; a module's keys carry its <moduleId>. prefix. Immutable."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "Shown to the starter and the signer, and the default file name's first part."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7)."
+    },
+    {
+      "name": "source",
+      "type": "TEXT",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 2796204
+      },
+      "description": "The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list."
+    },
+    {
+      "name": "signer",
+      "type": "STRING",
+      "required": true,
+      "access": true,
+      "validation": {
+        "maxLength": 512
+      },
+      "description": "A to-one path ending in a reference to users: who answers and signs (R9). An access attribute."
+    },
+    {
+      "name": "permission",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "reference": {
+        "collection": "permissions"
+      },
+      "description": "A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).",
+      "access": true
+    },
+    {
+      "name": "readPermission",
+      "type": "STRING",
+      "access": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "reference": {
+        "collection": "permissions"
+      },
+      "description": "A permission a reader of a signed form other than its signer holds (R28)."
+    },
+    {
+      "name": "availableFrom",
+      "type": "DATE",
+      "description": "The first day the form can be started and reviewed, in the template's time zone."
+    },
+    {
+      "name": "availableUntil",
+      "type": "DATE",
+      "description": "The last day the form can be started and reviewed, in the template's time zone."
+    },
+    {
+      "name": "keepDays",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "validation": {
+        "minValue": 0.0,
+        "maxValue": 36500.0
+      },
+      "description": "Days a signed form is kept from every delete (R33); 0 keeps none."
+    },
+    {
+      "name": "fileName",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName",
+      "description": "The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value."
+    },
+    {
+      "name": "locale",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale",
+      "description": "Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's."
+    },
+    {
+      "name": "timeZone",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone",
+      "description": "Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's."
+    },
+    {
+      "name": "fields",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/fields",
+      "description": "The form's fields, each with its place on the page (R3-R5)."
+    },
+    {
+      "name": "rules",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/rules",
+      "description": "Refusals judged at review, over form field names (R6)."
+    },
+    {
+      "name": "signature",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/signature",
+      "description": "The statement shown before the signature, the signature's place and the date's."
+    },
+    {
+      "name": "runAs",
+      "type": "STRING",
+      "access": true,
+      "principalEmail": true,
+      "validation": {
+        "maxLength": 320
+      },
+      "description": "The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute."
+    },
+    {
+      "name": "writes",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json#/$defs/writes",
+      "description": "Records created with the signature, in its transaction (R22, R23). An access attribute.",
+      "access": true
+    }
+  ]
+}

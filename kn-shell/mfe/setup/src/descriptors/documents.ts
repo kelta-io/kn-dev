@@ -84,16 +84,16 @@ export const documentTemplateEditorDescriptor: SetupDescriptor = {
   },
 };
 
-/** `kn.document-template-new`: a new template from a name, a collection and a key. */
+/** `kn.document-template-new`: a new document or form template from a name, a collection and a key. */
 export const documentTemplateNewDescriptor: SetupDescriptor = {
   authorPermission: 'CUSTOMIZE_APPLICATION',
   key: 'kn.document-template-new',
-  displayName: 'New document template',
+  displayName: 'New template',
   description:
-    'Asks for a name, a collection and a key made from the name, creates an inactive document template whose body is one paragraph holding the name, and opens its editor. Shows each refusal at its field.',
+    'Asks what to make, a document or a form over an uploaded PDF, then a name, a collection and a key made from the name, and for a form its PDF and who signs it. Creates the inactive template and opens its editor. Shows each refusal at its field. Without `formEditRoute` it makes documents only.',
   category: 'setup',
   icon: 'file',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   codeExport: null,
   propsSchema: {
@@ -102,7 +102,7 @@ export const documentTemplateNewDescriptor: SetupDescriptor = {
       editRoute: {
         type: 'string',
         title: 'Edit route',
-        description: "The editor's route (`{id}`), opened after the create.",
+        description: "The document editor's route (`{id}`), opened after a document is created.",
         'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
         'x-kn-order': 0,
       },
@@ -113,6 +113,21 @@ export const documentTemplateNewDescriptor: SetupDescriptor = {
         'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
         'x-kn-order': 1,
       },
+      formEditRoute: {
+        type: 'string',
+        title: 'Form edit route',
+        description:
+          "The form editor's route (`{id}`), opened after a form is created. Without it the choice of kind is not shown.",
+        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        'x-kn-order': 2,
+      },
+      formListRoute: {
+        type: 'string',
+        title: 'Form list route',
+        description: 'Opened by Cancel while a form is chosen; the template list route without it.',
+        'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        'x-kn-order': 3,
+      },
     },
     required: ['editRoute'],
     additionalProperties: false,
@@ -122,15 +137,20 @@ export const documentTemplateNewDescriptor: SetupDescriptor = {
   testIds: {
     root: 'document-new',
     parts: [
+      part('document-new-kind-{kind}', 'Chooses what to make: `document` or `form`.'),
       part('document-new-name', "The template's name."),
-      part('document-new-collection', 'The collection whose records it prints.'),
+      part('document-new-collection', 'The collection whose records it is filled from.'),
+      part('form-new-pdf', "A form's PDF."),
       part('document-new-key', 'The key, made from the name until it is typed.'),
       part('document-new-create', 'Creates the template; disabled until every field has a value.'),
     ],
   },
   a11y: {
     pattern: 'none',
-    keyboard: [{ keys: 'Enter', action: 'In a text field: creates the template.' }],
+    keyboard: [
+      { keys: 'Up, Down', action: 'On the choice of kind: chooses the other kind.' },
+      { keys: 'Enter', action: 'In a text field: creates the template.' },
+    ],
     notes: 'Every control is labelled; a refusal is announced at its field.',
   },
 };

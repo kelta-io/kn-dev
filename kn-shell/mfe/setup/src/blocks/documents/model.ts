@@ -238,9 +238,10 @@ export function changedMembers(draft: JsonObject, saved: JsonObject): JsonObject
   const changed: Record<string, Json> = {};
   for (const key of new Set([...Object.keys(draft), ...Object.keys(saved)])) {
     if (key === 'key') continue;
-    if (canonical(draft[key] ?? null) !== canonical(saved[key] ?? null)) {
-      changed[key] = draft[key] ?? null;
-    }
+    // Plain values are never serialized: a form template's `source` is megabytes long.
+    const [now, was] = [draft[key] ?? null, saved[key] ?? null];
+    if (now === was) continue;
+    if (typeof now !== 'object' || typeof was !== 'object' || canonical(now) !== canonical(was)) changed[key] = now;
   }
   return changed;
 }

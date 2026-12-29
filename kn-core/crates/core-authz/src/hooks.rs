@@ -459,7 +459,16 @@ const APP_WIDENING: [&str; 7] = [
 ///
 /// Kn-dev spec p10/15 adds `firstParty` (no consent) and `realtime` (the socket) to them, and
 /// [`APP_UNBINDERS`] below: turning one on widens a customer app.
-const APP_SWITCHES: [&str; 5] = ["active", "signInLinks", "selfSignup", "firstParty", "realtime"];
+///
+/// Kn-dev spec p6/17 R18 adds `signsDocuments`: a person may sign in that app.
+const APP_SWITCHES: [&str; 6] = [
+    "active",
+    "signInLinks",
+    "selfSignup",
+    "firstParty",
+    "realtime",
+    "signsDocuments",
+];
 
 /// The members whose `false` widens the app (kn-dev spec p10/15 R3): a grant that is not tied to
 /// a browser session outlives the browser's sign-out.
@@ -979,5 +988,19 @@ mod tests {
             SettingVerdict::Forbidden,
             "an apply keeps check 4"
         );
+    }
+
+    /// Kn-dev spec p5/08 C3a and p6/17 R18: turning any switch on widens an app; turning one off, or
+    /// sending what it holds, does not.
+    #[test]
+    fn each_app_switch_widens_only_when_turned_on() {
+        assert!(APP_SWITCHES.contains(&"signsDocuments"));
+        let row = |name: &str, value: bool| -> Record { [(name.to_owned(), json!(value))].into_iter().collect() };
+        for name in APP_SWITCHES {
+            let (on, off) = (row(name, true), row(name, false));
+            assert!(widens_app(Access::Update, Some(&off), Some(&on)), "{name}");
+            assert!(!widens_app(Access::Update, Some(&on), Some(&on)), "{name}");
+            assert!(!widens_app(Access::Update, Some(&on), Some(&off)), "{name}");
+        }
     }
 }

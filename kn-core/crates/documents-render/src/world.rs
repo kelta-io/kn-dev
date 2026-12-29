@@ -15,6 +15,9 @@ use typst::{Library, LibraryExt, World};
 /// The main file's path.
 const MAIN: &str = "main.typ";
 
+/// The asset key of a form's source PDF.
+pub const SOURCE_PDF: &str = "source.pdf";
+
 /// An image kind the renderer serves, by the bytes' signature (as kn-core sniffs an asset, C9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageKind {
@@ -69,6 +72,13 @@ impl RenderWorld {
             assets,
             today,
         }
+    }
+
+    /// The same world with a form's source PDF at `/assets/`[`SOURCE_PDF`] (spec p6/17 R27). Only
+    /// a form render has one: a template's assets are images, whatever their keys.
+    pub fn with_source_pdf(mut self, pdf: Bytes) -> Self {
+        self.assets.insert(SOURCE_PDF.to_owned(), pdf);
+        self
     }
 
     /// The main file.

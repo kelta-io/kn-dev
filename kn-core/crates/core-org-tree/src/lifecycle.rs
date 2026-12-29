@@ -63,12 +63,13 @@ pub const CANCELLABLE: [&str; 4] = [
 /// `INSERT` only: removing a domain from a frozen node stays allowed (R26, R39). So do slice 09's
 /// node-bound sign-in rows (`org_node_email_domain`, `oidc_provider`, `auth_method`): none is
 /// added at a frozen node, and each may be removed so the purge can start (R39).
-pub const FROZEN: [&str; 9] = [
+pub const FROZEN: [&str; 10] = [
     "org_node",
     "org_assignment",
     "setting_value",
     "org_node_invitation",
     "document",
+    "form_document",
     "org_node_domain",
     "org_node_email_domain",
     "oidc_provider",
@@ -205,7 +206,7 @@ pub mod phase {
 
 /// R46: each kn-core table with an `org_node_id` column whose rows at S the purge deletes, with
 /// the phase that deletes them. R51's last probe reads every one.
-pub const PURGED: [(&str, &str); 32] = [
+pub const PURGED: [(&str, &str); 33] = [
     ("job_queue", phase::WORK),
     ("job_queue_dead", phase::WORK),
     ("outbox_dead", phase::WORK),
@@ -217,6 +218,7 @@ pub const PURGED: [(&str, &str); 32] = [
     ("bulk_job_result", phase::OTHER),
     ("approval_request", phase::OTHER),
     ("approval_assignment", phase::OTHER),
+    ("form_document", phase::OTHER),
     ("document", phase::OTHER),
     ("org_node_invitation", phase::OTHER),
     ("setting_value", phase::OTHER),

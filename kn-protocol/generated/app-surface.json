@@ -17,6 +17,76 @@
     },
     {
       "method": "GET",
+      "path": "/api/form-documents",
+      "operationId": "listFormDocuments",
+      "summary": "The caller's own forms, or a record's, newest first (R28).",
+      "contract": "openapi/core/form-documents.yaml#listFormDocuments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/form-documents",
+      "operationId": "startFormDocument",
+      "summary": "Starts a form for a record (`START_FORM_DOCUMENTS`, R8).",
+      "contract": "openapi/core/form-documents.yaml#startFormDocument"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/form-documents/{id}",
+      "operationId": "deleteFormDocument",
+      "summary": "Deletes an unsigned form (R34).",
+      "contract": "openapi/core/form-documents.yaml#deleteFormDocument"
+    },
+    {
+      "method": "GET",
+      "path": "/api/form-documents/{id}",
+      "operationId": "getFormDocument",
+      "summary": "One form document (R28); `include=form` adds what an app needs to draw it.",
+      "contract": "openapi/core/form-documents.yaml#getFormDocument"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/form-documents/{id}",
+      "operationId": "answerFormDocument",
+      "summary": "Saves the signer's answers (R12).",
+      "contract": "openapi/core/form-documents.yaml#answerFormDocument"
+    },
+    {
+      "method": "GET",
+      "path": "/api/form-documents/{id}/blank",
+      "operationId": "downloadBlankForm",
+      "summary": "Every page of the form with no values (R25).",
+      "contract": "openapi/core/form-documents.yaml#downloadBlankForm"
+    },
+    {
+      "method": "POST",
+      "path": "/api/form-reviews",
+      "operationId": "reviewFormDocument",
+      "summary": "Checks the whole form, freezes it and answers the PDF's one-time challenge (R15, R16).",
+      "contract": "openapi/core/form-documents.yaml#reviewFormDocument"
+    },
+    {
+      "method": "GET",
+      "path": "/api/form-reviews/{id}",
+      "operationId": "getFormReview",
+      "summary": "One review of the signer's, without the challenge.",
+      "contract": "openapi/core/form-documents.yaml#getFormReview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/form-reviews/{id}/file",
+      "operationId": "downloadFormReview",
+      "summary": "The exact PDF to be signed, protected values in full (R16).",
+      "contract": "openapi/core/form-documents.yaml#downloadFormReview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/form-reviews/{id}/signature",
+      "operationId": "signFormReview",
+      "summary": "Signs the reviewed form: stores the signed PDF and writes the template's records in one transaction (R19-R24).",
+      "contract": "openapi/core/form-documents.yaml#signFormReview"
+    },
+    {
+      "method": "GET",
       "path": "/api/me",
       "operationId": "getMe",
       "summary": "The caller as a `principals` resource.",
@@ -212,6 +282,8 @@
     "INVALID_ID",
     "INVALID_QUERY",
     "STALE_WRITE",
+    "PRECONDITION_FAILED",
+    "PRECONDITION_REQUIRED",
     "UNIQUE_VIOLATION",
     "RANGE_OVERLAP",
     "LEDGER_APPEND_ONLY",
@@ -483,6 +555,7 @@
     "REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH",
     "SESSION_UNBOUND_NEEDS_DPOP",
     "REALTIME_NEEDS_FIRST_PARTY",
+    "SIGNS_DOCUMENTS_NEEDS_FIRST_PARTY",
     "OPENAPI_TOO_LARGE",
     "INITIATE_LOGIN_URI",
     "PROFILE_IN_USE",
@@ -538,6 +611,18 @@
     "DOCUMENT_RENDER_BUSY",
     "DOCUMENT_GENERATION_TIMEOUT",
     "DOCUMENT_RATE_LIMITED",
+    "FORM_TEMPLATE_UNAVAILABLE",
+    "FORM_SIGNER_UNAVAILABLE",
+    "FORM_SIGNER_CHANGED",
+    "FORM_SIGNER_CANNOT_READ",
+    "FORM_DOCUMENT_OPEN",
+    "FORM_DOCUMENT_SIGNED",
+    "FORM_INCOMPLETE",
+    "FORM_REVIEW_ENDED",
+    "FORM_WRITE_REFUSED",
+    "SIGNATURE_NOT_ALLOWED",
+    "DOCUMENT_KEPT",
+    "DOCUMENT_KEY_UNAVAILABLE",
     "DOCUMENT_IMMUTABLE",
     "DOCUMENTS_STORAGE_FULL",
     "IDEMPOTENCY_KEY_REUSED",

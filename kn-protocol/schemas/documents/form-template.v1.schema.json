@@ -1,0 +1,787 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-template.v1.schema.json",
+  "title": "Form template v1",
+  "description": "A `form-templates` item (kn-dev spec p6/17 → Contract A): an official PDF, its fields, rules, signature and writes. This schema checks the shape; the save validator checks the PDF, paths, types, guards, rules and writes against the metadata. A preview's `definition` is one item.",
+  "type": "object",
+  "required": [
+    "key",
+    "label",
+    "collection",
+    "source",
+    "signer",
+    "fields",
+    "signature"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62})?$",
+      "description": "The natural key; a module's keys carry its `<moduleId>.` prefix."
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 0,
+      "maxLength": 500
+    },
+    "collection": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "description": "The root collection's name: a collection of kind `data`."
+    },
+    "active": {
+      "type": "boolean",
+      "default": false
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "signer": {
+      "$ref": "#/$defs/path",
+      "description": "A to-one path ending in a reference to `users`: who answers and signs (R9)."
+    },
+    "permission": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "A permission a starter holds besides `START_FORM_DOCUMENTS`."
+    },
+    "readPermission": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "A permission a reader of a signed form other than its signer holds."
+    },
+    "availableFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Inclusive, in the template's time zone."
+    },
+    "availableUntil": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Inclusive, in the template's time zone."
+    },
+    "keepDays": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 36500,
+      "default": 0,
+      "description": "Days a signed form is kept from every delete (R33)."
+    },
+    "fileName": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/fileName"
+    },
+    "locale": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/locale"
+    },
+    "timeZone": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/timeZone"
+    },
+    "fields": {
+      "$ref": "#/$defs/fields"
+    },
+    "rules": {
+      "$ref": "#/$defs/rules"
+    },
+    "signature": {
+      "$ref": "#/$defs/signature"
+    },
+    "runAs": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 320,
+      "description": "The user, by email, the writes run as; required with `writes`."
+    },
+    "writes": {
+      "$ref": "#/$defs/writes"
+    }
+  },
+  "$defs": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+      "description": "A dot path of field names from the template's root record, every hop to-one."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2796204,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "The PDF in standard base64, at most `documents.forms.max-source-bytes` decoded."
+    },
+    "place": {
+      "type": "object",
+      "description": "A box on a page of the source. It lies wholly on the page (`formPlaceInvalid`, checked by kn-core against the source).",
+      "required": [
+        "page",
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "1-based page of the source."
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 14400,
+          "description": "From the page's left edge as it is displayed, in PDF points."
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 14400,
+          "description": "From the page's top edge as it is displayed, in PDF points."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 14400
+        },
+        "border": {
+          "type": "string",
+          "enum": [
+            "none",
+            "box",
+            "comb"
+          ],
+          "default": "none",
+          "description": "`box` draws a frame, `comb` one cell per character of the field's `maxLength`: for a form that draws its box with the PDF field, not on the page."
+        }
+      }
+    },
+    "option": {
+      "type": "object",
+      "description": "One option of a `choice`; its box is marked when it is chosen.",
+      "required": [
+        "value",
+        "label",
+        "place"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Stored and signed; unique in the field."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "place": {
+          "$ref": "#/$defs/place"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "description": "One field of the form. A `choice` has `options`, each with its box; every other type has one `place`.",
+      "required": [
+        "name",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "Unique in the template (`formFieldDuplicate`); the key of `answers` and `values`."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "date",
+            "checkbox",
+            "choice"
+          ]
+        },
+        "pdfField": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "The PDF's own field name, for a new edition (R39)."
+        },
+        "place": {
+          "$ref": "#/$defs/place"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/option"
+          }
+        },
+        "prefill": {
+          "$ref": "#/$defs/path",
+          "description": "A to-one path of the template's collection; it may reach an encrypted field, never a secret or server-only one (R4)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "editable",
+            "locked"
+          ],
+          "default": "editable"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "sensitive": {
+          "type": "boolean",
+          "default": false,
+          "description": "The value is served only as `{present, hint}` (R13)."
+        },
+        "hintLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "default": 0,
+          "description": "How many last characters of a protected value the hint shows."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "`text`: the most characters; also the cells of a `comb`."
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "`text`: an RFC 9485 (I-Regexp) expression the whole value matches."
+        },
+        "min": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "`number`, `money`: a decimal; `date`: `YYYY-MM-DD`."
+        },
+        "max": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "As `min`."
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "`number`, `money`: the most fraction digits."
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/format"
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ],
+          "default": "start"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 1,
+          "description": "`text`: the lines the box holds; more than one wraps."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "options"
+            ],
+            "not": {
+              "required": [
+                "place"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "place"
+            ],
+            "not": {
+              "required": [
+                "options"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "number"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "money"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "date"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "checkbox"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "maxLength"
+                  ]
+                },
+                {
+                  "required": [
+                    "pattern"
+                  ]
+                },
+                {
+                  "required": [
+                    "lines"
+                  ]
+                },
+                {
+                  "required": [
+                    "min"
+                  ]
+                },
+                {
+                  "required": [
+                    "max"
+                  ]
+                },
+                {
+                  "required": [
+                    "decimals"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "rule": {
+      "type": "object",
+      "description": "A refusal: when `when` is true at review, the form is refused (R6).",
+      "required": [
+        "name",
+        "when",
+        "field",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "when": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/documents/document-template.v1.schema.json#/$defs/condition",
+          "description": "p6/12's condition grammar; a `path` is a form field's name."
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$",
+          "description": "The field the problem is shown at."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": [
+        "statement",
+        "place"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "statement": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Shown to the signer directly before the signature, and recorded word for word."
+        },
+        "place": {
+          "$ref": "#/$defs/place"
+        },
+        "datePlace": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/place"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the date of signing goes."
+        }
+      }
+    },
+    "setSource": {
+      "description": "What the target field gets: a form answer (a field's final value), a path of the root record as frozen at review, a constant, the time of signing, or the form document's id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "answer"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9]{0,62}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "signedAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "signedAt": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "formDocument"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "formDocument": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "write": {
+      "type": "object",
+      "description": "One record created with the signature, as `runAs` (R22).",
+      "required": [
+        "collection",
+        "set"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "A `data` collection whose `flowAccess` is `write`.",
+          "x-kn-ref": {
+            "type": "collections",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict"
+          }
+        },
+        "set": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 200,
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/setSource"
+          }
+        }
+      }
+    },
+    "writes": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/write"
+      }
+    }
+  }
+}

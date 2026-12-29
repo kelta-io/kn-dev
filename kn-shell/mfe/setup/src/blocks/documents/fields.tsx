@@ -14,6 +14,8 @@ import { Labeled } from './labels.tsx';
 export interface PathOption {
   readonly path: string;
   readonly label: string;
+  /** Goes through a field the platform keeps (created by, updated at): a picker lists it last. */
+  readonly system?: boolean;
 }
 
 function readable(schema: CollectionSchema, permissions: PrincipalPermissions): CollectionSchemaField[] {
@@ -31,12 +33,17 @@ export function valuePaths(
 ): PathOption[] {
   const options: PathOption[] = [];
   for (const field of readable(root, permissions)) {
-    options.push({ path: field.name, label: labelOf(field) });
+    const system = field.systemMaintained === true;
+    options.push({ path: field.name, label: labelOf(field), ...(system ? { system } : {}) });
     const target = field.reference === undefined ? undefined : targets.get(field.reference.target);
     if (target === undefined) continue;
     for (const child of readable(target, permissions)) {
       if (child.reference !== undefined) continue;
-      options.push({ path: `${field.name}.${child.name}`, label: `${labelOf(field)} › ${labelOf(child)}` });
+      options.push({
+        path: `${field.name}.${child.name}`,
+        label: `${labelOf(field)} › ${labelOf(child)}`,
+        ...(system || child.systemMaintained === true ? { system: true } : {}),
+      });
     }
   }
   return options;
@@ -70,7 +77,10 @@ export function childOf(
   return undefined;
 }
 
-function useSchemas(names: readonly string[]): ReadonlyMap<string, CollectionSchema> {
+function useSchemas(names: readonly string[]): {
+  readonly map: ReadonlyMap<string, CollectionSchema>;
+  readonly pending: boolean;
+} {
   const client = useApi();
   const unique = [...new Set(names)].sort();
   const answers = useQueries({ queries: unique.map((name) => collectionSchemaQuery(client, name)) });
@@ -79,7 +89,7 @@ function useSchemas(names: readonly string[]): ReadonlyMap<string, CollectionSch
     const data = answers[index]?.data;
     if (data !== undefined) map.set(name, data);
   });
-  return map;
+  return { map, pending: answers.some((answer) => answer.isPending) };
 }
 
 /** A collection's schema, its value paths and its to-many paths. */
@@ -88,48 +98,63 @@ export function useCollectionPaths(collection: string) {
   const permissions = usePermissions();
   const root = useQuery({ ...collectionSchemaQuery(client, collection), enabled: collection !== '' });
   const schema = root.data;
-  const targets = useSchemas(
+  const { map: targets, pending } = useSchemas(
     schema === undefined
       ? []
       : readable(schema, permissions).flatMap((field) =>
           field.reference === undefined ? [] : [field.reference.target],
         ),
   );
-  const children = useSchemas((schema?.relatedLists ?? []).map((list) => list.collection));
+  const { map: children } = useSchemas((schema?.relatedLists ?? []).map((list) => list.collection));
   return {
     schema,
+    /** The collections the root's references reach, by name. */
+    targets,
+    /** Whether the root or a collection it references is still being read. */
+    loading: collection !== '' && (root.isPending || pending),
     values: schema === undefined ? [] : valuePaths(schema, targets, permissions),
     many: schema === undefined ? [] : manyPaths(schema, children),
     childOf: (path: string) => childOf(schema, children, path),
   };
 }
 
-/** A select of `options`; a stored path the list lacks stays shown, so a load never loses it. */
+/**
+ * A select of `options`, the system fields in a group at the end; a stored path the list lacks stays
+ * shown, so a load never loses it.
+ */
 export function PathSelect({
   label,
   value,
   options,
   onChange,
   testId,
+  empty,
 }: {
   readonly label: string;
   readonly value: string;
   readonly options: readonly PathOption[];
   readonly onChange: (path: string) => void;
   readonly testId?: string;
+  /** What no choice means; "Choose…" when absent. */
+  readonly empty?: string;
 }): ReactNode {
   const t = useT();
   const known = options.some((option) => option.path === value);
+  const system = options.filter((option) => option.system === true);
+  const choice = (option: PathOption) => (
+    <option key={option.path} value={option.path}>
+      {option.label}
+    </option>
+  );
   return (
     <Labeled label={label}>
       <NativeSelect value={value} onChange={(event) => onChange(event.target.value)} testId={testId}>
-        <option value="">{t('setup.documents.choose')}</option>
+        <option value="">{empty ?? t('setup.documents.choose')}</option>
         {known || value === '' ? null : <option value={value}>{value}</option>}
-        {options.map((option) => (
-          <option key={option.path} value={option.path}>
-            {option.label}
-          </option>
-        ))}
+        {options.filter((option) => option.system !== true).map(choice)}
+        {system.length === 0 ? null : (
+          <optgroup label={t('setup.documents.systemFields')}>{system.map(choice)}</optgroup>
+        )}
       </NativeSelect>
     </Labeled>
   );

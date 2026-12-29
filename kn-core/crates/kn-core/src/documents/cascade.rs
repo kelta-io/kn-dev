@@ -3,6 +3,9 @@
 //! `document.deleted` event (reason `record-deleted` or `collection-deleted`). Bound as delete
 //! guards (they run once every guard passed, before the row goes), so a `MASTER_DETAIL`
 //! cascade's deletes take their documents too.
+//!
+//! Kn-dev spec p6/17 R33, R34: their form documents go the same way, and a document whose
+//! `keepUntil` is ahead refuses the delete with `409 DOCUMENT_KEPT`.
 
 use std::sync::Arc;
 
@@ -15,7 +18,8 @@ use kn_outbox::PendingReceipt;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{events, store};
+use super::{codes, events, store};
+use crate::form_documents;
 
 /// The every-collection guard's name.
 pub const RECORD_DOCUMENTS: &str = "document-record-delete";
@@ -23,10 +27,39 @@ pub const RECORD_DOCUMENTS: &str = "document-record-delete";
 pub const COLLECTION_DOCUMENTS: &str = "document-collection-delete";
 
 /// Binds both guards.
-pub fn bind(builder: HooksBuilder) -> HooksBuilder {
+pub fn bind(builder: HooksBuilder, settings: &kn_settings::Settings) -> HooksBuilder {
     builder
         .delete_guard_every(RECORD_DOCUMENTS, Arc::new(RecordDocuments))
-        .delete_guard("collections", COLLECTION_DOCUMENTS, Arc::new(CollectionDocuments))
+        .delete_guard(
+            "collections",
+            COLLECTION_DOCUMENTS,
+            Arc::new(CollectionDocuments(settings.clone())),
+        )
+}
+
+/// `409 DOCUMENT_KEPT` with `meta.keepUntil` (kn-dev spec p6/17 R33).
+pub(crate) fn document_kept(until: Option<String>) -> WriteError {
+    WriteError::Conflict {
+        code: codes::KEPT,
+        detail: "a signed document must be kept until its date".to_owned(),
+        meta: serde_json::Map::from_iter([("keepUntil".to_owned(), json!(until))]),
+    }
+}
+
+/// Refuses while a document of `collection`, or of its `record`, must be kept.
+async fn refuse_kept(tx: &mut kn_db::TenantTx<'_>, collection: &str, record: Option<Uuid>) -> Result<(), WriteError> {
+    match store::kept(tx, collection, record).await.map_err(|e| database(&e))? {
+        Some((until, zone)) => Err(document_kept(super::read::day(until, &zone))),
+        None => Ok(()),
+    }
+}
+
+/// The id of a tenant's own record; `None` for a system row, which roots no document (C3).
+fn own_record(context: &HookContext<'_>, record: &Record) -> Option<Uuid> {
+    if context.registry.get(context.collection.name()).is_some() {
+        return None;
+    }
+    record.get("id").and_then(Value::as_str).and_then(|id| id.parse().ok())
 }
 
 fn database(error: &sqlx::Error) -> WriteError {
@@ -81,12 +114,17 @@ struct RecordDocuments;
 impl DeleteGuard for RecordDocuments {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
-        _record: &'a Record,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            match (own_record(&context, record), tenant(tx)) {
+                (Some(id), Some(tx)) => refuse_kept(tx, context.collection.name(), Some(id)).await,
+                _ => Ok(()),
+            }
+        })
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
@@ -100,44 +138,58 @@ impl DeleteGuard for RecordDocuments {
         record: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
         Box::pin(async move {
-            // A document's root is a tenant's own collection (C3): a system row has none.
             let name = context.collection.name();
-            if context.registry.get(name).is_some() {
-                return Ok(Vec::new());
-            }
-            let Some(id) = record
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| id.parse::<Uuid>().ok())
-            else {
+            let (Some(id), Some(tx)) = (own_record(&context, record), tenant(tx)) else {
                 return Ok(Vec::new());
             };
-            let Some(tx) = tenant(tx) else {
-                return Ok(Vec::new());
-            };
+            let mut pending = form_documents::cascade::deleted(&context, tx, name, Some(id)).await?;
             let gone = store::delete_of_record(tx, name, id)
                 .await
                 .map_err(|e| database(&e))?
                 .into_iter()
                 .map(|(document, template, bytes)| (document, template, id, bytes))
                 .collect();
-            removed(&context, tx, "record-deleted", name, gone).await
+            pending.extend(removed(&context, tx, "record-deleted", name, gone).await?);
+            Ok(pending)
         })
     }
 }
 
 /// A collection's documents go with its definition.
-struct CollectionDocuments;
+struct CollectionDocuments(kn_settings::Settings);
 
 impl DeleteGuard for CollectionDocuments {
     fn check<'a>(
         &'a self,
         _context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
-        _record: &'a Record,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            let Some(name) = record.get("name").and_then(Value::as_str) else {
+                return Ok(());
+            };
+            let signed = match tenant(tx) {
+                Some(tx) => {
+                    refuse_kept(tx, name, None).await?;
+                    form_documents::store::signed_records(tx, name)
+                        .await
+                        .map_err(|e| database(&e))?
+                }
+                None => return Ok(()),
+            };
+            if signed.is_empty() {
+                return Ok(());
+            }
+            // R33: a signed form of a record on legal hold stays, so its collection does.
+            let held = core_metadata::erasure::held_set(tx, &self.0).await?;
+            if held.collections.iter().any(|c| c == name) || signed.iter().any(|r| held.records.contains(r)) {
+                let holds = core_metadata::erasure::active_holds(tx).await?;
+                return Err(WriteError::record_on_hold(holds.first().map_or("", |h| &h.name)));
+            }
+            Ok(())
+        })
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
@@ -157,8 +209,10 @@ impl DeleteGuard for CollectionDocuments {
             let Some(tx) = tenant(tx) else {
                 return Ok(Vec::new());
             };
+            let mut pending = form_documents::cascade::deleted(&context, tx, &name, None).await?;
             let gone = store::delete_of_collection(tx, &name).await.map_err(|e| database(&e))?;
-            removed(&context, tx, "collection-deleted", &name, gone).await
+            pending.extend(removed(&context, tx, "collection-deleted", &name, gone).await?);
+            Ok(pending)
         })
     }
 }

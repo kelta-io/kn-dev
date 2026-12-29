@@ -126,7 +126,7 @@ pub(crate) struct Running(Mutex<HashMap<(Uuid, Uuid), (u64, CancellationToken)>>
 
 impl Running {
     /// Starts a preview of `user`, cancelling any older one; its number and token.
-    fn start(&self, tenant: Uuid, user: Uuid) -> (u64, CancellationToken) {
+    pub(crate) fn start(&self, tenant: Uuid, user: Uuid) -> (u64, CancellationToken) {
         let token = CancellationToken::new();
         let mut map = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let number = map.get(&(tenant, user)).map_or(0, |(n, _)| n.wrapping_add(1));
@@ -137,7 +137,7 @@ impl Running {
     }
 
     /// Forgets preview `number` of `user` when it is still the newest.
-    fn end(&self, tenant: Uuid, user: Uuid, number: u64) {
+    pub(crate) fn end(&self, tenant: Uuid, user: Uuid, number: u64) {
         let mut map = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if map.get(&(tenant, user)).is_some_and(|(n, _)| *n == number) {
             map.remove(&(tenant, user));

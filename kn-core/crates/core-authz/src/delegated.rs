@@ -45,6 +45,8 @@ pub const COMPUTE_ONLY: &[&str] = &[
     "/api/admin/config/exports",
     "/api/formula-checks",
     "/api/document-previews",
+    "/api/form-template-inspections",
+    "/api/form-template-previews",
     "/api/tenant-module-health-checks",
 ];
 
@@ -75,7 +77,7 @@ pub const PROFILE_PROOF_TYPES: &[&str] = &[crate::views::UI_VIEWS, crate::slots:
 
 /// The types a delegated save writes inactive (C12, kn-dev spec p5/15 C9): the `delegated-draft`
 /// hook's bound list, the plan's `activation-needs-session` rule and its deactivation rule.
-pub const DRAFT_TYPES: &[&str] = &["flows", "scheduled-jobs"];
+pub const DRAFT_TYPES: &[&str] = &["flows", "scheduled-jobs", "form-templates"];
 
 /// Whether a delegated write of `collection` is refused on the record routes.
 pub fn record_route_refuses(collection: &str) -> bool {

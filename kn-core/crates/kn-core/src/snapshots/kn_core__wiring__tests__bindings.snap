@@ -186,6 +186,7 @@ fields delete-guard system-definition-guard
 fields delete-guard reference-guard
 fields delete-guard grants-follow-their-target
 fields delete-guard document-template-field
+fields delete-guard form-template-field
 fields delete-guard owner-rules
 fields delete-guard user-definitions
 fields delete-guard lookup-refs
@@ -220,6 +221,9 @@ flows validator webhook-flow-secret
 flows validator reference-guard
 flows delete-guard reference-guard
 flows delete-guard active-runs
+form-templates validator form-template
+form-templates validator reference-guard
+form-templates delete-guard reference-guard
 fx-rates validator money
 global-picklists access ddl-lock-first
 global-picklists defaults picklists

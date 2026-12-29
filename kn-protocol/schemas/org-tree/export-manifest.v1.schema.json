@@ -153,9 +153,10 @@
             "enum": [
               "reference",
               "domain",
-              "config"
+              "config",
+              "keptDocument"
             ],
-            "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes; `config`: node-bound sign-in configuration (slice 09's `org-node-email-domains`, `oidc-providers`, `auth-methods`) sits at its nodes (R39, R40)."
+            "description": "`reference`: records outside the subtree reference records in it; `domain`: custom domains sit at its nodes; `config`: node-bound sign-in configuration (slice 09's `org-node-email-domains`, `oidc-providers`, `auth-methods`) sits at its nodes (R39, R40); `keptDocument`: a signed document of a record in it must still be kept (kn-dev spec p6/17 R33)."
           },
           "collection": {
             "type": "string",
@@ -175,7 +176,12 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "`domain`: the domain's id; `config`: the item's id."
+            "description": "`domain`: the domain's id; `config`: the item's id; `keptDocument`: the document's id."
+          },
+          "keepUntil": {
+            "type": "string",
+            "format": "date",
+            "description": "`keptDocument`: the day after the last day the document must be kept, in its time zone."
           }
         }
       }

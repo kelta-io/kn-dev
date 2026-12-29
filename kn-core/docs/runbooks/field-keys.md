@@ -24,7 +24,7 @@ The commands below are `kn-core`'s. On an all-in-one install run the same ones w
 | `protection keys (--tenant <slug> \| --platform) [--json]` | Lists data keys: id, purpose, state, provider, KEK. Never a key byte. | `0` |
 | `protection status [--tenant <slug>] [--json]` | Rows per DEK id of every protected column and vault secret; `0` when every row is on its owner's active DEK. | `0`, `1` |
 | `protection rewrap [--tenant <slug>] [--batch-size <n>]` | Seals every row off its owner's active DEK under it. No `updatedAt`, version or event. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
-| `protection rotate (--tenant <slug> \| --platform) [--purpose field\|vault]` | New active DEK per purpose; the old one keeps decrypting. Then run `rewrap`. | `0` |
+| `protection rotate (--tenant <slug> \| --platform) [--purpose field\|vault\|documents]` | New active DEK per purpose; the old one keeps decrypting. Then run `rewrap`. | `0` |
 | `protection rewrap-keys --tenant <slug>` | Moves the tenant's key rows onto the configured KEK; values are not touched. | `0` |
 | `protection revoke --tenant <slug>` | Every DEK of the tenant `REVOKED`: no seal succeeds, no open past the cache bound. Deletes nothing. | `0` |
 | `protection restore --tenant <slug>` | After the provider allows the KEK, revoked DEKs back. | `0`, `1` |
@@ -51,6 +51,15 @@ The tenant's vault counts also include protected browser devices (`notify.push_d
 stays counted and blocks destruction of its DEK; output names only the tenant and device id.
 Recovery requires restoring its exact envelope or an authorized device revocation followed by
 fresh browser enrollment.
+
+Form documents (kn-dev spec p6/17) seal their answers, their reviews (content and unsigned PDF), their
+evidence and the signed PDF (`document_content.sealed`) under the tenant's data key of the purpose `documents`. Status adds one line per tenant and key, JSON
+`{"scope":"documents","tenantId":…,"keyId":…,"known":…,"rows":…}`, where `rows` counts sealed values,
+one per column of a row; `rotate --purpose documents` and `rewrap` cover them. A value `rewrap` cannot
+open is printed `unreadable: documents tenant <id> table <t> row <id> part <column> reason <reason>`.
+While the key is revoked or its KMS is out, a form's read answers `503 DOCUMENT_KEY_UNAVAILABLE`. A lost
+value has no `clear`: a draft is deleted and started again; a signed PDF or its evidence comes back only
+with its key, so never destroy a `documents` key that `status` still counts.
 
 The module signing keys print `vault platform purpose module-signing key <kid> known <bool> rows
 <n>` (JSON: `"purpose":"module-signing"`, `tenantId` null). `rewrap` re-seals them under each ring's

@@ -463,11 +463,11 @@ test('an event run names its event, its id and when it happened', () => {
   assert.ok(checkRunError({ name: 'Flow.ChainDepthExceeded' }))
 })
 
-test('flows start on eight phase 3 tenant audit entries, account.unlocked (kn-dev spec p5/04) and mfa.locked and mfa.reset (kn-dev spec p5/05), read with MANAGE_USERS, on a module install degrading or recovering (kn-dev spec p4/04 C31), and on document.generated (kn-dev spec p6/12 C36), and on the five native sign-in events (kn-dev spec p8/03 R24), and on org-node.purged, read with MANAGE_ORG_TREE (kn-dev spec p9/12 R54), on connector-request events (kn-dev spec p10/16) and on analytics-schema.changed (kn-dev spec p10/17)', () => {
+test('flows start on eight phase 3 tenant audit entries, account.unlocked (kn-dev spec p5/04) and mfa.locked and mfa.reset (kn-dev spec p5/05), read with MANAGE_USERS, on a module install degrading or recovering (kn-dev spec p4/04 C31), and on document.generated (kn-dev spec p6/12 C36) and form-document.signed (kn-dev spec p6/17 R30), and on the five native sign-in events (kn-dev spec p8/03 R24), and on org-node.purged, read with MANAGE_ORG_TREE (kn-dev spec p9/12 R54), on connector-request events (kn-dev spec p10/16) and on analytics-schema.changed (kn-dev spec p10/17)', () => {
   const triggerable = catalog.eventTypes.filter((entry) => entry.triggerable)
   assert.deepEqual(
     triggerable.map((entry) => entry.eventType).sort(),
-    ['account.locked', 'account.unlocked', 'analytics-schema.changed', 'connector-request.completed', 'connector-request.created', 'connector-request.updated', 'device-authorization.approved', 'device-authorization.denied', 'device-session.revoked', 'document.generated', 'mfa.locked', 'mfa.reset', 'org-node.purged', 'pat.created', 'pat.revoked', 'tenant-module.degraded', 'tenant-module.recovered', 'token.dpop-mismatch', 'token.reuse-detected', 'user.profile-changed', 'user.signed-out-everywhere', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
+    ['account.locked', 'account.unlocked', 'analytics-schema.changed', 'connector-request.completed', 'connector-request.created', 'connector-request.updated', 'device-authorization.approved', 'device-authorization.denied', 'device-session.revoked', 'document.generated', 'form-document.signed', 'mfa.locked', 'mfa.reset', 'org-node.purged', 'pat.created', 'pat.revoked', 'tenant-module.degraded', 'tenant-module.recovered', 'token.dpop-mismatch', 'token.reuse-detected', 'user.profile-changed', 'user.signed-out-everywhere', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
   )
   for (const entry of triggerable) {
     assert.equal(entry.scope, 'tenant', entry.eventType)

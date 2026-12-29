@@ -869,6 +869,11 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/document-assets.json",
         include_str!("../../../metadata/system/collections/document-assets.json"),
     ),
+    // Kn-dev spec p6/17 R1: a PDF form a person fills and signs.
+    (
+        "collections/form-templates.json",
+        include_str!("../../../metadata/system/collections/form-templates.json"),
+    ),
     // Kn-dev spec p8/09 R1: named metrics.
     (
         "collections/metrics.json",

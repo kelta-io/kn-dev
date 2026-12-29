@@ -44,6 +44,7 @@ fn phase1_types() {
             "fields",
             "flow-tools",
             "flows",
+            "form-templates",
             "global-picklists",
             "job-types",
             "lifecycles",

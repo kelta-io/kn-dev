@@ -43,7 +43,7 @@ pub(crate) struct Body {
     pub(crate) snapshot: Option<Uuid>,
 }
 
-fn invalid(member: &str, code: &str, detail: &str) -> ApiError {
+pub(crate) fn invalid(member: &str, code: &str, detail: &str) -> ApiError {
     ApiError::from(core_metadata::WriteError::Validation(vec![
         core_metadata::FieldError::new(member, code, detail),
     ]))
@@ -554,6 +554,8 @@ pub(crate) fn render_error(failure: &RenderFailure, limits: &RenderLimits) -> Ap
                 core_wasm::render::ErrorKind::Font => "font",
                 core_wasm::render::ErrorKind::Image => "image",
                 core_wasm::render::ErrorKind::Trap => "trap",
+                core_wasm::render::ErrorKind::Source => "source",
+                core_wasm::render::ErrorKind::Active => "active",
             };
             let mut m = meta(&[("reason", json!(reason))]);
             if let Some(pointer) = &error.pointer {
@@ -651,7 +653,7 @@ pub(crate) async fn generate(
 }
 
 /// `504 DOCUMENT_GENERATION_TIMEOUT` (C38).
-fn timeout() -> ApiError {
+pub(crate) fn timeout() -> ApiError {
     ApiError::new(
         StatusCode::GATEWAY_TIMEOUT,
         codes::GENERATION_TIMEOUT,
@@ -844,6 +846,75 @@ pub(crate) struct Generation<'a> {
     pub(crate) snapshot: Option<(Uuid, String)>,
 }
 
+/// The rates (C35), spent in their own short transaction once admission is in sight; a busy render
+/// takes its spend back ([`refund`]).
+pub(crate) async fn spend(
+    state: &Documents,
+    scope: &kn_db::TenantScope,
+    binding: kn_db::NodeBinding,
+    user: Uuid,
+    via: Via,
+    limits: &DocumentSettings,
+    deadline: Instant,
+) -> Result<Uuid, ApiError> {
+    let mut tx = state
+        .records
+        .db()
+        .begin_tenant(scope, binding)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.bound_statements(Some(deadline))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let spent = store::spend(
+        &mut tx,
+        user,
+        via,
+        Rates {
+            per_user: i64::try_from(limits.per_user_per_hour).unwrap_or(i64::MAX),
+            per_tenant: i64::try_from(limits.per_tenant_per_hour).unwrap_or(i64::MAX),
+            flow_per_tenant: i64::try_from(limits.flow_per_tenant_per_hour).unwrap_or(i64::MAX),
+        },
+    )
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+    spent.map_err(|retry_after| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            codes::RATE_LIMITED,
+            "too many documents were generated in the last hour",
+        )
+        .with_retry_after(u32::try_from(retry_after).unwrap_or(u32::MAX))
+    })
+}
+
+/// The budget (C23) and the row's node, under the tenant's document lock: what [`store::insert`]
+/// needs, for a generated document and a signed form's (kn-dev spec p6/17 R26).
+pub(crate) async fn admit(
+    tx: &mut kn_db::TenantTx<'_>,
+    row: &Row,
+    limits: &DocumentSettings,
+) -> Result<Uuid, ApiError> {
+    let internal = |e: sqlx::Error| ApiError::internal(&e);
+    store::lock_tenant(tx).await.map_err(internal)?;
+    let used = store::usage(tx).await.map_err(internal)?;
+    let max = i64::try_from(limits.max_tenant_bytes).unwrap_or(i64::MAX);
+    if used.saturating_add(row.stored_bytes) > max {
+        return Err(unprocessable(
+            codes::STORAGE_FULL,
+            "the tenant's document storage is full",
+            None,
+            meta(&[("limit", json!(limits.max_tenant_bytes))]),
+        ));
+    }
+    // Kn-dev spec p9/06 R32: the document sits at its source record's node, read in reach.
+    store::record_node(tx, &row.collection, row.record)
+        .await
+        .map_err(internal)?
+        .ok_or_else(not_found)
+}
+
 /// Step 8 past the build: the rates (C35), the render, its page and byte checks, and the row
 /// step 9 stores.
 pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built: Built) -> Result<Rendered, ApiError> {
@@ -872,42 +943,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         mut render_limits,
         renderer,
     } = built;
-    let records = &state.records;
-    // The rates (C35), spent once admission is in sight; a busy render takes its spend back.
-    let attempt = {
-        let mut tx = records
-            .db()
-            .begin_tenant(&scope, binding)
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        tx.bound_statements(Some(deadline))
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        let spent = store::spend(
-            &mut tx,
-            user,
-            generated_via,
-            Rates {
-                per_user: i64::try_from(limits.per_user_per_hour).unwrap_or(i64::MAX),
-                per_tenant: i64::try_from(limits.per_tenant_per_hour).unwrap_or(i64::MAX),
-                flow_per_tenant: i64::try_from(limits.flow_per_tenant_per_hour).unwrap_or(i64::MAX),
-            },
-        )
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-        tx.commit().await.map_err(|e| ApiError::internal(&e))?;
-        match spent {
-            Ok(id) => id,
-            Err(retry_after) => {
-                return Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    codes::RATE_LIMITED,
-                    "too many documents were generated in the last hour",
-                )
-                .with_retry_after(u32::try_from(retry_after).unwrap_or(u32::MAX)));
-            }
-        }
-    };
+    let attempt = spend(state, &scope, binding, user, generated_via, limits, deadline).await?;
     let left = deadline.saturating_duration_since(Instant::now());
     render_limits.deadline = render_limits.deadline.min(left);
     let report = state
@@ -1017,7 +1053,9 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         time_zone: place.zone_name,
         page_count: i32::try_from(output.page_count).unwrap_or(i32::MAX),
         byte_size: pdf.len() as i64,
-        sha256: core_documents::sha256_hex(&pdf),
+        sha256: Some(core_documents::sha256_hex(&pdf)),
+        form: None,
+        keep_until_micros: None,
         viewer_pages: i32::try_from(pages.len()).unwrap_or(i32::MAX),
         warnings: Value::Array(warnings),
         generated_by: user,
@@ -1189,7 +1227,7 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
 }
 
 /// Gives back the rate a busy render spent.
-async fn refund(state: &Documents, scope: &kn_db::TenantScope, binding: kn_db::NodeBinding, attempt: Uuid) {
+pub(crate) async fn refund(state: &Documents, scope: &kn_db::TenantScope, binding: kn_db::NodeBinding, attempt: Uuid) {
     if let Ok(mut tx) = state.records.db().begin_tenant(scope, binding).await {
         let refunded = store::refund(&mut tx, attempt).await;
         if refunded.is_ok() {
@@ -1276,29 +1314,14 @@ pub(crate) async fn store_in(
     limits: &DocumentSettings,
 ) -> Result<bool, ApiError> {
     let internal = |e: sqlx::Error| ApiError::internal(&e);
-    store::lock_tenant(tx).await.map_err(internal)?;
-    let used = store::usage(tx).await.map_err(internal)?;
-    let max = i64::try_from(limits.max_tenant_bytes).unwrap_or(i64::MAX);
-    if used.saturating_add(rendered.row.stored_bytes) > max {
-        return Err(unprocessable(
-            codes::STORAGE_FULL,
-            "the tenant's document storage is full",
-            None,
-            meta(&[("limit", json!(limits.max_tenant_bytes))]),
-        ));
-    }
-    // Kn-dev spec p9/06 R32: the document sits at its source record's node, read in reach.
-    let org_node = store::record_node(tx, &rendered.row.collection, rendered.row.record)
-        .await
-        .map_err(internal)?
-        .ok_or_else(not_found)?;
+    let org_node = admit(tx, &rendered.row, limits).await?;
     let inserted = store::insert(
         tx,
         &store::NewDocument {
             row: &rendered.row,
             org_node,
             idempotency_key: rendered.key.as_deref(),
-            pdf: &rendered.pdf,
+            pdf: store::Bytes::Plain(&rendered.pdf),
             pages: &rendered.pages,
             fields: &rendered.fields,
             records: &rendered.records,

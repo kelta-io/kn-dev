@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { DOCUMENT_ASSETS } from '../../api.ts';
 import { detailOf } from '../flows/model.ts';
+import { base64Of } from './base64.ts';
 import { ConditionEditor, InlinesEditor, NumberInput, ProblemsAt, useEditor } from './editors.tsx';
 import { type PathOption, PathSelect, useCollectionPaths } from './fields.tsx';
 import { CheckField, Labeled } from './labels.tsx';
@@ -243,15 +244,6 @@ interface AssetRow {
 }
 
 const MEDIA_TYPES = ['image/png', 'image/jpeg'];
-
-/** `data:…;base64,XXXX` → `XXXX`. */
-const base64Of = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
 
 /** A file name as an asset key: lower-case letters, digits and dashes, starting with a letter. */
 export function assetKeyOf(name: string): string {

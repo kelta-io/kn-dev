@@ -266,13 +266,13 @@ impl ValidatorHook for Literals {
             core_flows::each_task(definition, &mut |at, tool, state| {
                 walked += 1;
                 // Kn-dev spec p6/12 C29: a literal template's collections need flow access.
-                if tool == super::documents::KEY
+                if (tool == super::documents::KEY || tool == super::forms::KEY)
                     && let Some(template) = state
                         .get("parameters")
                         .and_then(|p| p.get("template"))
                         .and_then(Value::as_str)
                 {
-                    documents.push((at.to_owned(), template.to_owned()));
+                    documents.push((at.to_owned(), tool.to_owned(), template.to_owned()));
                 }
                 if KEYS.contains(&tool)
                     && let Some(parameters) = state.get("parameters").and_then(Value::as_object)
@@ -291,8 +291,13 @@ impl ValidatorHook for Literals {
             }
             let mut targets: BTreeMap<String, Option<Target>> = BTreeMap::new();
             let mut found = Vec::new();
-            for (at, template) in documents {
-                found.extend(super::documents::literal_template(&context, tx, &at, &template).await?);
+            for (at, tool, template) in documents {
+                // Kn-dev spec p6/17 R29: a started form reads its template's collections too.
+                found.extend(if tool == super::forms::KEY {
+                    super::forms::literal_template(&context, tx, &at, &template).await?
+                } else {
+                    super::documents::literal_template(&context, tx, &at, &template).await?
+                });
             }
             for (at, tool, collection, parameters) in tasks {
                 if !targets.contains_key(&collection) {

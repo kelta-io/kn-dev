@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/documents/form-render.v1.schema.json",
+  "title": "Form render items v1",
+  "description": "The `items` of a `kn:render/renderer` form request (kn-dev spec p6/17 R20, R27): what is placed over the pages of an official PDF. Every text and value reaches Typst as an input, never as source.",
+  "type": "object",
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "$ref": "#/$defs/item"
+      }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "description": "One thing drawn over a page.",
+      "required": [
+        "field",
+        "place",
+        "cells",
+        "lines",
+        "align",
+        "content"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The form field's name, for `overflow`; null for the signature and the date."
+        },
+        "place": {
+          "$ref": "form-template.v1.schema.json#/$defs/place"
+        },
+        "cells": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "`comb`: the number of cells."
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "content": {
+          "oneOf": [
+            {
+              "type": "null",
+              "description": "Only the border."
+            },
+            {
+              "type": "object",
+              "description": "A typed value, drawn by its format and the request's locale.",
+              "required": [
+                "type",
+                "value",
+                "format"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "value"
+                },
+                "value": {
+                  "$ref": "render-values.v1.schema.json#/$defs/value"
+                },
+                "format": {
+                  "oneOf": [
+                    {
+                      "$ref": "document-template.v1.schema.json#/$defs/format"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "description": "A cross that fills the box: a ticked checkbox or a chosen option.",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "mark"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "description": "The request's `signature` image, fitted into the box.",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "signature"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

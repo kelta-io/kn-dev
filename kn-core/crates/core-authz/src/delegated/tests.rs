@@ -653,7 +653,10 @@ fn one_refused_types_constant() {
 /// activation rule and its deactivation rule.
 #[test]
 fn draft_types_are_one_list() {
-    assert_eq!(DRAFT_TYPES, &[core_metadata::flows::FLOWS, "scheduled-jobs"]);
+    assert_eq!(
+        DRAFT_TYPES,
+        &[core_metadata::flows::FLOWS, "scheduled-jobs", "form-templates"]
+    );
     let wiring = std::fs::read_to_string(format!("{}/../kn-core/src/wiring.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
     assert!(wiring.contains("DelegatedDraft::bind(builder, core_authz::delegated::DRAFT_TYPES)"));
     let plan = std::fs::read_to_string(format!("{}/src/config_plan.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();

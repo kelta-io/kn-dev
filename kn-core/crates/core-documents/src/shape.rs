@@ -119,7 +119,7 @@ pub fn local_datetime(timestamp: &str, zone: &TimeZone) -> Option<String> {
 }
 
 /// A JSON number or numeric string as plain decimal text (never a float's exponent).
-fn decimal_text(value: &Value) -> Option<String> {
+pub(crate) fn decimal_text(value: &Value) -> Option<String> {
     let text = match value {
         Value::Number(n) => n.to_string(),
         Value::String(s) => s.clone(),
@@ -164,7 +164,7 @@ fn labels(field: &Field) -> BTreeMap<String, String> {
 }
 
 /// The typed value of `field`'s `raw` attribute (C12); `null` for an absent value.
-fn typed(
+pub(crate) fn typed(
     _collection: &Collection,
     field: &Field,
     raw: &Value,
@@ -228,12 +228,12 @@ fn typed(
 }
 
 /// The snapshot document's resources by `(type, id)`.
-struct Index<'d> {
+pub(crate) struct Index<'d> {
     resources: BTreeMap<(String, String), &'d Value>,
 }
 
 impl<'d> Index<'d> {
-    fn of(document: &'d Value) -> Self {
+    pub(crate) fn of(document: &'d Value) -> Self {
         let mut resources = BTreeMap::new();
         let mut add = |resource: &'d Value| {
             if let (Some(t), Some(id)) = (
@@ -252,7 +252,7 @@ impl<'d> Index<'d> {
         Self { resources }
     }
 
-    fn get(&self, linkage: &Value) -> Option<&'d Value> {
+    pub(crate) fn get(&self, linkage: &Value) -> Option<&'d Value> {
         let t = linkage.get("type")?.as_str()?;
         let id = linkage.get("id")?.as_str()?;
         self.resources.get(&(t.to_owned(), id.to_owned())).copied()

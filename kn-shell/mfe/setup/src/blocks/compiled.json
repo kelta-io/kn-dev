@@ -910,6 +910,12 @@
         "editRoute": {
           "type": "string"
         },
+        "formEditRoute": {
+          "type": "string"
+        },
+        "formListRoute": {
+          "type": "string"
+        },
         "listRoute": {
           "type": "string"
         }
@@ -924,7 +930,7 @@
     ],
     "slots": [],
     "surface": "authoring",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {
@@ -1070,6 +1076,38 @@
       },
       "required": [
         "run"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "region"
+    },
+    "events": [],
+    "key": "kn.form-template-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "template": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "template"
       ],
       "type": "object"
     },

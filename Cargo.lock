@@ -1291,8 +1291,11 @@ dependencies = [
  "futures",
  "jiff",
  "jiff-tzdb",
+ "kn-db",
  "kn-rich-text",
+ "kn-service",
  "kn-settings",
+ "regex",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3796,6 +3799,7 @@ version = "0.0.0"
 dependencies = [
  "async-nats",
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "bcrypt",
@@ -4248,7 +4252,7 @@ dependencies = [
 
 [[package]]
 name = "kn-mcp"
-version = "1.32.0"
+version = "1.33.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

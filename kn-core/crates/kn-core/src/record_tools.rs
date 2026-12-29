@@ -42,6 +42,7 @@ use crate::admission::ledger::{self, Spend};
 
 pub mod audit_record;
 pub mod documents;
+pub mod forms;
 pub mod literals;
 pub mod posting;
 pub mod transaction;
@@ -383,8 +384,10 @@ pub(crate) async fn records_exist(
     Ok((true, answers))
 }
 
-/// The run's identity for the documents tool `document.generate` (kn-dev spec p6/12 C29): its one
-/// caller is [`documents`], so the run-identity scan (spec p3/06 C2) keeps its two paths. `None`:
+/// The run's identity for the documents tools `document.generate` and `form.start` (kn-dev spec
+/// p6/12 C29, p6/17 R29), and a form's signer and `runAs` user where the caller is another (kn-dev
+/// spec p6/17 R9, R11, R22: `form_documents::resolve::identity_of`), so the run-identity scan
+/// (spec p3/06 C2) keeps its two paths. `None`:
 /// the tenant answers no requests, or the actor is no user of it. With `binding` (a run below the
 /// root, kn-dev spec p9/06 R18, R32), it reads at the run's node as its assignment.
 pub(crate) fn run_identity_for_documents(

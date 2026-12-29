@@ -88,6 +88,8 @@ pub mod codes {
     pub const GENERATION_TIMEOUT: &str = "DOCUMENT_GENERATION_TIMEOUT";
     /// `403`: a document never changes.
     pub const IMMUTABLE: &str = "DOCUMENT_IMMUTABLE";
+    /// `409`: a signed form document before its `keepUntil` (kn-dev spec p6/17 R33).
+    pub const KEPT: &str = "DOCUMENT_KEPT";
     /// `409`: the key names another template or record (step 5).
     pub const IDEMPOTENCY_KEY_REUSED: &str = "IDEMPOTENCY_KEY_REUSED";
 }

@@ -24,7 +24,7 @@ describe('bundled core records', () => {
     // p10/06: calculation-kinds; p10/07: snapshot-specs; p10/10: reach-relations;
     // p10/08, p10/11, p10/12, p10/13, p10/16, p10/17, p10/18: the erasure, defined-field, LLM, notification, connector,
     // analytics and key types; p8/33: ui-view-templates.
-    expect(CORE_SCHEMA_IDS).toHaveLength(65);
+    expect(CORE_SCHEMA_IDS).toHaveLength(66);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-record-actions'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));

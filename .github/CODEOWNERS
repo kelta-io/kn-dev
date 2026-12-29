@@ -537,6 +537,10 @@
 /kn-core/crates/kn-core/src/documents.rs @cklinker
 # spec p6/12: documents: the generation steps, the snapshot read as the generator, C24's read decision, the stored PDFs and their audit events
 /kn-core/crates/kn-core/src/documents/ @cklinker
+# spec p6/17: form documents: who starts, answers, reviews, signs and reads a form (R8, R12, R18, R28), the routes' answers
+/kn-core/crates/kn-core/src/form_documents.rs @cklinker
+# spec p6/17: form documents: the challenge, the signature's transaction, the records written as runAs, the sealed columns, the prefill read as the signer (R16-R24, R31)
+/kn-core/crates/kn-core/src/form_documents/ @cklinker
 # spec p6/12: core's edge routes: which paths need a signed-in caller and API_ACCESS, their timeouts and body caps (C38)
 /kn-core/metadata/system/routes.json @cklinker
 # spec p6/09: the record entry every write path shares: Origin::Bulk and its admissions (review S6)

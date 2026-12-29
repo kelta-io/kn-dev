@@ -1,7 +1,7 @@
-package kn:render@1.0.0;
+package kn:render@1.1.0;
 
-/// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18): one
-/// export and no import at all, not even a types interface, so kn-core instantiates it through an
+/// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18; spec p6/17
+/// R27 adds the two exports for form PDFs): three exports and no import at all, not even a types interface, so kn-core instantiates it through an
 /// empty linker. A render is a pure function of its request: the same request gives the same
 /// bytes.
 world renderer {
@@ -111,6 +111,12 @@ world renderer {
         font,
         image,
         trap,
+        /// A form's source PDF is damaged, needs a password, has no page or has optional
+        /// content (layers).
+        source,
+        /// The finished form PDF, read back, holds an action, an annotation, an embedded file,
+        /// optional content or a PostScript object (spec p6/17 R20).
+        active,
     }
 
     record render-error {
@@ -120,4 +126,92 @@ world renderer {
     }
 
     export render: func(request: request) -> result<output, render-error>;
+
+    /// The pages of an official PDF with items placed over them.
+    record form-request {
+        /// The PDF (spec p6/17 R2).
+        source: list<u8>,
+        /// `schemas/documents/form-render.v1.schema.json`.
+        items: json,
+        /// The drawn signature: PNG bytes, checked by kn-core.
+        signature: option<list<u8>>,
+        /// `noto-sans`.
+        fonts: list<font>,
+        locale: string,
+        /// As in `request`.
+        now: string,
+        /// The PDF's title: the document's name, or the template's label.
+        title: string,
+        output: output-kind,
+    }
+
+    record form-output {
+        /// The PDF; none for a preview. Untagged; PDF 2.0 when the source is.
+        pdf: option<list<u8>>,
+        page-count: u32,
+        pages: list<page>,
+        /// The names of the fields whose text does not fit its box at 6 pt, each once.
+        overflow: list<string>,
+        warnings: list<warning>,
+    }
+
+    export render-form: func(request: form-request) -> result<form-output, render-error>;
+
+    record page-size {
+        /// PDF points, as the page is displayed (rotated, cropped).
+        width: f64,
+        height: f64,
+    }
+
+    enum pdf-field-kind {
+        text,
+        checkbox,
+        radio,
+        choice,
+        signature,
+        other,
+    }
+
+    enum widget-border {
+        none,
+        box,
+        comb,
+    }
+
+    /// One box of a PDF field, in points from the page's top left as it is displayed.
+    record widget {
+        /// 1-based; none when no page holds the box.
+        page: option<u32>,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        /// A checkbox's or radio's value when it is on.
+        on-value: option<string>,
+        border: widget-border,
+    }
+
+    record pdf-field {
+        /// The full name (`topmostSubform[0].Page1[0].f1_01[0]`).
+        name: string,
+        /// Its tooltip, when it has one.
+        label: option<string>,
+        kind: pdf-field-kind,
+        max-length: option<u32>,
+        required: bool,
+        read-only: bool,
+        multiline: bool,
+        /// A `choice` field's options.
+        options: list<string>,
+        widgets: list<widget>,
+    }
+
+    record inspection {
+        pages: list<page-size>,
+        /// At most 2000, in the PDF's order.
+        fields: list<pdf-field>,
+    }
+
+    /// The pages and form fields of a PDF; it draws nothing.
+    export inspect: func(pdf: list<u8>) -> result<inspection, render-error>;
 }

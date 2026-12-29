@@ -294,6 +294,152 @@ async fn every_limit_ends_a_render_with_its_failure() {
     assert_eq!(input.fuel_used, 0);
 }
 
+fn form_request(items: &str) -> FormRequest {
+    FormRequest {
+        source: vec![0; 100],
+        items: items.to_owned(),
+        signature: Some(vec![1; 7]),
+        fonts: request("").fonts,
+        locale: "en_US".to_owned(),
+        now: "2026-12-28T10:00:00+01:00".to_owned(),
+        title: "Certificate".to_owned(),
+        output: OutputKind::Pdf(PdfOptions {
+            viewer_pages: 0,
+            dpi: 96,
+        }),
+    }
+}
+
+fn call_of<R>(request: R, settings: RenderSettings) -> RenderCall<R> {
+    RenderCall {
+        kind: RenderKind::Preview,
+        request,
+        limits: RenderLimits::effective(&settings),
+        share: share(tenant()),
+    }
+}
+
+/// Spec p6/17 R27: a form request and an inspected PDF cross whole, and so do their answers and
+/// their closed errors.
+#[tokio::test]
+async fn a_form_and_an_inspection_cross() {
+    let (sandbox, renderer) = sandbox_with(&bootstrap()).await;
+    let base = RenderSettings::default();
+    let report = sandbox
+        .render_form(&renderer, call_of(form_request("echo"), base))
+        .await;
+    assert!(report.fuel_used > 0 && report.memory_peak > 0);
+    let output = report.outcome.unwrap();
+    assert_eq!(
+        String::from_utf8(output.pdf.unwrap()).unwrap(),
+        "100|Some(7)|1|en_US|2026-12-28T10:00:00+01:00|Certificate"
+    );
+    assert_eq!((output.page_count, output.pages.len()), (2, 1));
+    assert_eq!(output.overflow, ["name", "city"]);
+    assert_eq!(output.warnings[0].count, 1);
+    let active = sandbox
+        .render_form(&renderer, call_of(form_request("active"), base))
+        .await;
+    let guest = |kind| RenderFailure::Guest(RenderError { kind, pointer: None });
+    assert_eq!(active.outcome, Err(guest(ErrorKind::Active)));
+
+    let inspection = sandbox
+        .inspect(&renderer, call_of(b"echo".to_vec(), base))
+        .await
+        .outcome
+        .unwrap();
+    assert_eq!(
+        inspection,
+        Inspection {
+            pages: vec![PageSize {
+                width: 612.0,
+                height: 792.5
+            }],
+            fields: vec![PdfField {
+                name: "form[0].status".to_owned(),
+                label: Some("Status".to_owned()),
+                kind: PdfFieldKind::Radio,
+                max_length: Some(9),
+                required: true,
+                read_only: false,
+                multiline: true,
+                options: vec!["a".to_owned()],
+                widgets: vec![Widget {
+                    page: Some(1),
+                    x: 1.0,
+                    y: 2.0,
+                    width: 3.0,
+                    height: 4.5,
+                    on_value: Some("1".to_owned()),
+                    border: WidgetBorder::Comb,
+                }],
+            }],
+        }
+    );
+    let damaged = sandbox.inspect(&renderer, call_of(b"%PDF".to_vec(), base)).await;
+    assert_eq!(damaged.outcome, Err(guest(ErrorKind::Source)));
+}
+
+/// Spec p6/17 R27: both exports run under every limit of a render, and take its slots.
+#[tokio::test]
+async fn a_form_and_an_inspection_have_a_renders_limits() {
+    let (sandbox, renderer) = sandbox_with(&bootstrap()).await;
+    let short = RenderSettings {
+        fuel: caps::RENDER_FUEL.1,
+        deadline_ms: 200,
+        ..RenderSettings::default()
+    };
+    let small = RenderSettings {
+        max_input_bytes: caps::RENDER_INPUT_BYTES.0,
+        max_output_bytes: caps::RENDER_OUTPUT_BYTES.0,
+        ..RenderSettings::default()
+    };
+    let form = |items: &str, settings| call_of(form_request(items), settings);
+    let pdf = |bytes: &[u8], settings| call_of(bytes.to_vec(), settings);
+
+    let spin = sandbox.render_form(&renderer, form("spin", short)).await;
+    assert_eq!(spin.outcome, Err(RenderFailure::Deadline));
+    let spin = sandbox.inspect(&renderer, pdf(b"spin", short)).await;
+    assert_eq!(spin.outcome, Err(RenderFailure::Deadline));
+    let stack = sandbox.inspect(&renderer, pdf(b"recurse", small)).await;
+    assert_eq!(stack.outcome, Err(RenderFailure::Stack));
+
+    let big = sandbox.render_form(&renderer, form("big", small)).await;
+    assert_eq!(big.outcome, Err(RenderFailure::OutputTooLarge));
+    let big = sandbox.inspect(&renderer, pdf(b"big", small)).await;
+    assert_eq!(big.outcome, Err(RenderFailure::OutputTooLarge));
+
+    // The source and the signature count towards the input together.
+    let mut large = form("echo", small);
+    large.request.source = vec![0; 600 << 10];
+    large.request.signature = Some(vec![0; 600 << 10]);
+    let large = sandbox.render_form(&renderer, large).await;
+    assert_eq!((large.outcome, large.fuel_used), (Err(RenderFailure::InputTooLarge), 0));
+    let large = sandbox.inspect(&renderer, pdf(&[0; 2 << 20], small)).await;
+    assert_eq!((large.outcome, large.fuel_used), (Err(RenderFailure::InputTooLarge), 0));
+
+    // A form that runs holds its kind's slot and its memory; dropped, it frees both.
+    let long = RenderSettings {
+        deadline_ms: 20_000,
+        ..short
+    };
+    let running = sandbox.render_form(&renderer, form("spin", long));
+    let held = async {
+        assert!(
+            until(Duration::from_secs(5), || sandbox.renders_running(RenderKind::Preview)
+                == 1)
+            .await
+        );
+        assert_eq!(sandbox.render_memory_in_use(), 384 << 20);
+    };
+    tokio::select! {
+        _ = running => panic!("the spin ended by itself"),
+        () = held => {}
+    }
+    assert!(until(Duration::from_secs(1), || sandbox.render_memory_in_use() == 0).await);
+    assert_eq!(sandbox.renders_running(RenderKind::Preview), 0);
+}
+
 /// C21: every setting is clamped by its hard cap and its floor.
 #[test]
 fn render_settings_are_clamped_by_their_caps() {

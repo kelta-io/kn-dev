@@ -9,14 +9,14 @@
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
  * collections: 519aee505be8677122b15c009b6ac0ac8d5cd8c227d100310a43563311184701
  * components: 0ebc1ef3f56c73ec9fe0342928e3ed6ebbc321f509dd7a6d206ff60b8810749b
- * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
+ * connected-apps: 6ac3f65cbeae8c44a6df885d9bbf4edd0bf8035b82ea47b1777b754648a2e656
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * currencies: 6067fbbf23298f30627fefd7470a7418ddbf928bbaa10d277bb0f304e35317bc
  * decision-tables: cd4ae05ceb4a7e184ad804b84453eeb28c9097fc08688b4cf5cdb0c29a18a9ae
  * document-assets: dc6b88fd3daa2c1d4561f62fb4969a7deffbca244734458f7d4c37fe75b46da9
- * document-templates: 829dc948f08e10ea357ee8f90021f81d5a17a608e3c204668550f76564f79a1e
+ * document-templates: bb4a9efe237d50ca8635b147e282164900ff82f3469d580ccfa326c462ab3f6e
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * erasure-reasons: e6ae04861408eef905c2fc69679eca1cda95e03efcbe489b863e31c7e148caa9
  * erasure-rules: dcfff5d60392492625044c1b9a0c74989539ba21f18b7afd80efbcd24225ddf0
@@ -25,6 +25,7 @@
  * fields: 6b8839df06729a172a0fe3f954abba59bc68a49cb31935bc7876080547586749
  * flow-tools: c1db2fd0b405931a551c587f85014a646e175a6de277de42f5c308ddad768c9f
  * flows: 3da8628c4ee714c40eaef3e421e33437833695fd20439d0bea9a8fbcee84bb30
+ * form-templates: 5879257533c1404fff131ca7712e28047d21ca4b237b95ffe6034cdd0bd399e9
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
  * lifecycles: 25dcea61ead71f6f9224e53f12df7dedd904c95d79c551fb3aed9bb03207a602
@@ -2082,6 +2083,12 @@ export interface ConnectedAppsAttributes {
    */
   readonly realtime: boolean | null;
   /**
+   * signsDocuments
+   * A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+  readonly signsDocuments: boolean | null;
+  /**
    * rateLimitPerMinute
    * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
    * @minimum 1
@@ -2245,6 +2252,12 @@ export interface ConnectedAppsCreate {
    */
     readonly realtime?: boolean | null;
   /**
+   * signsDocuments
+   * A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly signsDocuments?: boolean | null;
+  /**
    * rateLimitPerMinute
    * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
    * @minimum 1
@@ -2380,6 +2393,12 @@ export interface ConnectedAppsUpdate {
    * @default false
    */
     readonly realtime?: boolean | null;
+  /**
+   * signsDocuments
+   * A person signed in through this app may review and sign their own forms (kn-dev spec p6/17 R18). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly signsDocuments?: boolean | null;
   /**
    * rateLimitPerMinute
    * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
@@ -5531,6 +5550,374 @@ export interface FlowsUpdate {
    * The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.
    */
     readonly layout?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface FormTemplatesAttributes {
+  /**
+   * key
+   * The natural key; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+  readonly key: string;
+  /**
+   * label
+   * Shown to the starter and the signer, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly label: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+  readonly description: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+  readonly collection: string;
+  /**
+   * active
+   * Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7).
+   * @default false
+   */
+  readonly active: boolean | null;
+  /**
+   * source
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list.
+   * @minLength 1
+   * @maxLength 2796204
+   */
+  readonly source: string;
+  /**
+   * signer
+   * A to-one path ending in a reference to users: who answers and signs (R9). An access attribute.
+   * @maxLength 512
+   */
+  readonly signer: string;
+  /**
+   * permission
+   * A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).
+   * @maxLength 100
+   */
+  readonly permission: string | null;
+  /**
+   * readPermission
+   * A permission a reader of a signed form other than its signer holds (R28).
+   * @maxLength 100
+   */
+  readonly readPermission: string | null;
+  /**
+   * availableFrom
+   * The first day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+  readonly availableFrom: string | null;
+  /**
+   * availableUntil
+   * The last day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+  readonly availableUntil: string | null;
+  /**
+   * keepDays
+   * Days a signed form is kept from every delete (R33); 0 keeps none.
+   * @default 0
+   * @minimum 0
+   * @maximum 36500
+   */
+  readonly keepDays: number | null;
+  /**
+   * fileName
+   * The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.
+   */
+  readonly fileName: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+  readonly locale: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+  readonly timeZone: NonNullable<JsonValue> | null;
+  /**
+   * fields
+   * The form's fields, each with its place on the page (R3-R5).
+   */
+  readonly fields: NonNullable<JsonValue>;
+  /**
+   * rules
+   * Refusals judged at review, over form field names (R6).
+   */
+  readonly rules: NonNullable<JsonValue> | null;
+  /**
+   * signature
+   * The statement shown before the signature, the signature's place and the date's.
+   */
+  readonly signature: NonNullable<JsonValue>;
+  /**
+   * runAs
+   * The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute.
+   * @maxLength 320
+   */
+  readonly runAs: string | null;
+  /**
+   * writes
+   * Records created with the signature, in its transaction (R22, R23). An access attribute.
+   */
+  readonly writes: NonNullable<JsonValue> | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface FormTemplatesRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type FormTemplatesRecord = ResourceObject<"form-templates", FormTemplatesAttributes, FormTemplatesRelationships>;
+
+export interface FormTemplatesCreate {
+  readonly attributes: {
+  /**
+   * key
+   * The natural key; a module's keys carry its <moduleId>. prefix. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 127
+   */
+    readonly key: string;
+  /**
+   * label
+   * Shown to the starter and the signer, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+    readonly collection: string;
+  /**
+   * active
+   * Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7).
+   * @default false
+   */
+    readonly active?: boolean | null;
+  /**
+   * source
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list.
+   * @minLength 1
+   * @maxLength 2796204
+   */
+    readonly source: string;
+  /**
+   * signer
+   * A to-one path ending in a reference to users: who answers and signs (R9). An access attribute.
+   * @maxLength 512
+   */
+    readonly signer: string;
+  /**
+   * permission
+   * A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * readPermission
+   * A permission a reader of a signed form other than its signer holds (R28).
+   * @maxLength 100
+   */
+    readonly readPermission?: string | null;
+  /**
+   * availableFrom
+   * The first day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+    readonly availableFrom?: string | null;
+  /**
+   * availableUntil
+   * The last day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+    readonly availableUntil?: string | null;
+  /**
+   * keepDays
+   * Days a signed form is kept from every delete (R33); 0 keeps none.
+   * @default 0
+   * @minimum 0
+   * @maximum 36500
+   */
+    readonly keepDays?: number | null;
+  /**
+   * fileName
+   * The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.
+   */
+    readonly fileName?: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+    readonly locale?: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+    readonly timeZone?: NonNullable<JsonValue> | null;
+  /**
+   * fields
+   * The form's fields, each with its place on the page (R3-R5).
+   */
+    readonly fields: NonNullable<JsonValue>;
+  /**
+   * rules
+   * Refusals judged at review, over form field names (R6).
+   */
+    readonly rules?: NonNullable<JsonValue> | null;
+  /**
+   * signature
+   * The statement shown before the signature, the signature's place and the date's.
+   */
+    readonly signature: NonNullable<JsonValue>;
+  /**
+   * runAs
+   * The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute.
+   * @maxLength 320
+   */
+    readonly runAs?: string | null;
+  /**
+   * writes
+   * Records created with the signature, in its transaction (R22, R23). An access attribute.
+   */
+    readonly writes?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface FormTemplatesUpdate {
+  readonly attributes?: {
+  /**
+   * label
+   * Shown to the starter and the signer, and the default file name's first part.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly label?: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * collection
+   * The root collection, by name: a collection of kind data (documentCollectionNotAllowed). It cannot be deleted while a template names it.
+   * @maxLength 63
+   */
+    readonly collection?: string;
+  /**
+   * active
+   * Only an active template starts forms; deactivating it also stops the review and the signature of its open forms (R7).
+   * @default false
+   */
+    readonly active?: boolean | null;
+  /**
+   * source
+   * The official PDF as standard base64, at most documents.forms.max-source-bytes decoded. Read only in the sandboxed renderer (R2, R27). Never in a list.
+   * @minLength 1
+   * @maxLength 2796204
+   */
+    readonly source?: string;
+  /**
+   * signer
+   * A to-one path ending in a reference to users: who answers and signs (R9). An access attribute.
+   * @maxLength 512
+   */
+    readonly signer?: string;
+  /**
+   * permission
+   * A permission a starter holds besides START_FORM_DOCUMENTS, and a reader of a form's status holds in its place (R8, R28).
+   * @maxLength 100
+   */
+    readonly permission?: string | null;
+  /**
+   * readPermission
+   * A permission a reader of a signed form other than its signer holds (R28).
+   * @maxLength 100
+   */
+    readonly readPermission?: string | null;
+  /**
+   * availableFrom
+   * The first day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+    readonly availableFrom?: string | null;
+  /**
+   * availableUntil
+   * The last day the form can be started and reviewed, in the template's time zone.
+   * @format "date"
+   */
+    readonly availableUntil?: string | null;
+  /**
+   * keepDays
+   * Days a signed form is kept from every delete (R33); 0 keeps none.
+   * @default 0
+   * @minimum 0
+   * @maximum 36500
+   */
+    readonly keepDays?: number | null;
+  /**
+   * fileName
+   * The signed document's name: text and fields, never a protected value, no page numbers. Absent: the label and the record's display value.
+   */
+    readonly fileName?: NonNullable<JsonValue> | null;
+  /**
+   * locale
+   * Where the form's locale comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+    readonly locale?: NonNullable<JsonValue> | null;
+  /**
+   * timeZone
+   * Where the form's time zone comes from (tenant, generator, field or fixed); the generator is the signer. Absent: the tenant's.
+   */
+    readonly timeZone?: NonNullable<JsonValue> | null;
+  /**
+   * fields
+   * The form's fields, each with its place on the page (R3-R5).
+   */
+    readonly fields?: NonNullable<JsonValue>;
+  /**
+   * rules
+   * Refusals judged at review, over form field names (R6).
+   */
+    readonly rules?: NonNullable<JsonValue> | null;
+  /**
+   * signature
+   * The statement shown before the signature, the signature's place and the date's.
+   */
+    readonly signature?: NonNullable<JsonValue>;
+  /**
+   * runAs
+   * The email of the user the writes run as (R22): the saving admin holds every grant of it. Required with writes. An access attribute.
+   * @maxLength 320
+   */
+    readonly runAs?: string | null;
+  /**
+   * writes
+   * Records created with the signature, in its transaction (R22, R23). An access attribute.
+   */
+    readonly writes?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -12032,6 +12419,7 @@ declare module '@kn/sdk' {
     "fields": { record: FieldsRecord; create: FieldsCreate; update: FieldsUpdate };
     "flow-tools": { record: FlowToolsRecord; create: FlowToolsCreate; update: FlowToolsUpdate };
     "flows": { record: FlowsRecord; create: FlowsCreate; update: FlowsUpdate };
+    "form-templates": { record: FormTemplatesRecord; create: FormTemplatesCreate; update: FormTemplatesUpdate };
     "global-picklists": { record: GlobalPicklistsRecord; create: GlobalPicklistsCreate; update: GlobalPicklistsUpdate };
     "job-types": { record: JobTypesRecord; create: JobTypesCreate; update: JobTypesUpdate };
     "lifecycles": { record: LifecyclesRecord; create: LifecyclesCreate; update: LifecyclesUpdate };
@@ -12075,4 +12463,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/channel-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-prompts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-channels.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/channel-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/form-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-prompts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-channels.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

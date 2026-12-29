@@ -872,7 +872,8 @@ mod tests {
     /// `core.api.admin.sandboxes` (the copy's long read timeout), and kn-dev spec p6/09's
     /// `core.bulk-jobs.create` (C5: `POST` only, the file's body cap), and kn-dev spec p6/12's
     /// `core.documents.generate`, `core.documents`, `core.document-template-options` and
-    /// `core.document-previews` (C38: the generation's and the preview's read timeouts), and kn-dev
+    /// `core.document-previews` (C38: the generation's and the preview's read timeouts), kn-dev spec
+    /// p6/17's `core.form-*` (their read timeouts and body caps), and kn-dev
     /// spec p9/02's `core.me.org-assignments` (the assignment picker's list).
     #[test]
     fn declared_routes_pass_the_validator() {
@@ -928,6 +929,14 @@ mod tests {
                 "core.documents",
                 "core.document-template-options",
                 "core.document-previews",
+                "core.form-templates",
+                "core.form-templates.item",
+                "core.form-documents",
+                "core.form-documents.item",
+                "core.form-reviews",
+                "core.form-reviews.item",
+                "core.form-template-inspections",
+                "core.form-template-previews",
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations",

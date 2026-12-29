@@ -7859,6 +7859,120 @@
       "guard": true
     },
     {
+      "key": "documents.forms.max-source-bytes",
+      "label": "Form PDF size",
+      "description": "The largest PDF a form template may hold, in bytes decoded; larger is 400 formSourceTooLarge (kn-dev spec p6/17 R2). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 2097152,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.forms.max-pages",
+      "label": "Form PDF pages",
+      "description": "The most pages a form template's PDF may have; more is 400 formSourceTooLarge (kn-dev spec p6/17 R2). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.forms.max-fields",
+      "label": "Form fields",
+      "description": "The most fields a form template may have (kn-dev spec p6/17 R3). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.forms.review-ttl-seconds",
+      "label": "Form review time",
+      "description": "How long a review and its challenge can be signed, in seconds (kn-dev spec p6/17 R16). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.forms.max-signature-bytes",
+      "label": "Drawn signature size",
+      "description": "The largest PNG a drawn signature may be, in bytes (kn-dev spec p6/17 R19). A tenant may only lower it.",
+      "category": "documents",
+      "schema": {
+        "type": "integer",
+        "minimum": 16384,
+        "maximum": 1048576,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "documents.forms.draft-max-age-days",
+      "label": "Unsigned form retention",
+      "description": "core.documents.retention deletes unsigned forms untouched for this many days; 0 keeps them. A guard setting (kn-dev spec p6/17 R34).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3650
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
       "key": "federation.discovery.timeout-ms",
       "label": "OIDC discovery timeout",
       "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",

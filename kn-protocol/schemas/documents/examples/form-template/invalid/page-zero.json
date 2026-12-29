@@ -1,0 +1,155 @@
+{
+  "key": "declaration-2027",
+  "label": "Yearly declaration 2027",
+  "collection": "memberships",
+  "active": true,
+  "source": "JVBERi0xLjcK",
+  "signer": "person.account",
+  "availableFrom": "2026-12-17",
+  "availableUntil": "2027-12-31",
+  "keepDays": 1461,
+  "readPermission": "READ_DECLARATIONS",
+  "runAs": "automation@example.com",
+  "fields": [
+    {
+      "name": "number",
+      "label": "Member number",
+      "type": "text",
+      "prefill": "person.taxNumber",
+      "mode": "editable",
+      "required": true,
+      "sensitive": true,
+      "hintLength": 4,
+      "maxLength": 9,
+      "pattern": "^\\d{9}$",
+      "place": {
+        "page": 1,
+        "x": 100,
+        "y": 90,
+        "width": 120,
+        "height": 14,
+        "border": "comb"
+      }
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "mode": "editable",
+      "required": true,
+      "options": [
+        {
+          "value": "single",
+          "label": "Single",
+          "place": {
+            "page": 1,
+            "x": 100,
+            "y": 120,
+            "width": 8,
+            "height": 8
+          }
+        },
+        {
+          "value": "joint",
+          "label": "Joint",
+          "place": {
+            "page": 1,
+            "x": 100,
+            "y": 134,
+            "width": 8,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "extra",
+      "label": "Extra amount",
+      "type": "money",
+      "mode": "editable",
+      "min": "0",
+      "place": {
+        "page": 0,
+        "x": 100,
+        "y": 200,
+        "width": 120,
+        "height": 14
+      }
+    },
+    {
+      "name": "exempt",
+      "label": "Exempt",
+      "type": "checkbox",
+      "mode": "editable",
+      "place": {
+        "page": 1,
+        "x": 100,
+        "y": 220,
+        "width": 8,
+        "height": 8
+      }
+    }
+  ],
+  "rules": [
+    {
+      "name": "exempt-alone",
+      "field": "exempt",
+      "message": "An exemption cannot be combined with an amount.",
+      "when": {
+        "all": [
+          {
+            "path": "exempt",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "path": "extra",
+            "op": "isNotNull"
+          }
+        ]
+      }
+    }
+  ],
+  "signature": {
+    "statement": "I declare that this form is true.",
+    "place": {
+      "page": 1,
+      "x": 100,
+      "y": 680,
+      "width": 300,
+      "height": 23
+    },
+    "datePlace": {
+      "page": 1,
+      "x": 450,
+      "y": 680,
+      "width": 120,
+      "height": 14
+    }
+  },
+  "writes": [
+    {
+      "collection": "declarations",
+      "set": {
+        "membership": {
+          "path": "id"
+        },
+        "status": {
+          "answer": "status"
+        },
+        "extra_amount": {
+          "answer": "extra"
+        },
+        "signed_at": {
+          "signedAt": true
+        },
+        "form_document": {
+          "formDocument": true
+        },
+        "kind": {
+          "value": "yearly"
+        }
+      }
+    }
+  ]
+}
