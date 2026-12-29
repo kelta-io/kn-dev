@@ -140,7 +140,7 @@ impl Prepared for Ready {
             let pending = audit(&queue, tx, &actor, correlation, row).await?;
             Ok(StepAnswer {
                 output: json!({
-                    "id": row.id.to_string(),
+                    "id": crate::documents::wire(row.id),
                     "name": row.name,
                     "pageCount": row.page_count,
                     "byteSize": row.byte_size,

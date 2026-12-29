@@ -27,7 +27,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "description": "The root record's id; a record trigger passes `record.$: \"$.record.id\"`."
+          "description": "The root record's id, a wire id; a record trigger passes `record.$: \"$.record.id\"`."
         },
         "collection": {
           "type": "string",

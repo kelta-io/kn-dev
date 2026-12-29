@@ -215,7 +215,7 @@ async fn a_generation_checks_in_order(pool: PgPoolOptions, connect: PgConnectOpt
         assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/template");
     }
 
-    let missing = Uuid::now_v7().to_string();
+    let missing = wire_like(&record, Uuid::now_v7());
     let (status, body) = h
         .call(
             Method::POST,
@@ -549,6 +549,102 @@ async fn a_preview_checks_its_body_and_template(pool: PgPoolOptions, connect: Pg
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let (_, body) = read(response).await;
     assert_eq!(body["errors"][0]["code"], "DOCUMENT_RENDER_BUSY");
+}
+
+/// `id` as a wire id with the prefix of `record`'s collection, which the harness read as a UUID.
+fn wire_like(record: &str, id: Uuid) -> String {
+    let (prefix, _) = kn_wire_id::decode(&crate::testing::rewire(record)).unwrap();
+    kn_wire_id::encode(prefix, id)
+}
+
+/// Kn-dev spec p10/09 R14, R21-R23, R26: the documents routes speak wire ids alone. Every answer is
+/// read as sent, since the harness turns wire ids into UUIDs, and no id in it is bare.
+#[sqlx::test(migrations = false)]
+async fn documents_speak_wire_ids(pool: PgPoolOptions, connect: PgConnectOptions) {
+    async fn exact(h: &Harness, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        read_exact(h.send_exact(method, path, &h.b, Some(h.b.admin), body).await).await
+    }
+    let h = Harness::new(pool, connect).await;
+    let bare = invoice(&h).await;
+    let record = crate::testing::rewire(&bare);
+    assert!(kn_wire_id::decode(&record).is_ok(), "{record}");
+    template(&h, "invoice", true).await;
+    let number = field_id(&h, "invoices", "number").await;
+    let first = store(&h, &bare, Some("click-1"), Some(number), None).await;
+    let run = Uuid::now_v7();
+    sqlx::query("UPDATE document SET generated_via = 'flow', flow_run = $2, actor_via = $3 WHERE id = $1")
+        .bind(first.id)
+        .bind(run)
+        .bind(h.b.admin)
+        .execute(&mut h.tdb.admin().await)
+        .await
+        .unwrap();
+    let second = store(&h, &bare, None, Some(number), None).await;
+    let (first_id, second_id) = (crate::documents::wire(first.id), crate::documents::wire(second.id));
+    assert!(first_id.starts_with("gdo_"));
+
+    let one = documents_path(&h, &format!("/{first_id}"));
+    let (status, body) = exact(&h, Method::GET, &one, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let user = h.registry.prefixes().wire("users", &h.b.admin.to_string());
+    assert_eq!(body["data"]["id"], first_id);
+    assert_eq!(body["data"]["links"]["self"], one);
+    assert_eq!(body["data"]["attributes"]["record"], record);
+    assert_eq!(
+        body["data"]["attributes"]["generatedBy"],
+        json!({"type": "user", "id": user, "actorVia": user})
+    );
+    assert_eq!(
+        body["data"]["attributes"]["flowRun"],
+        h.registry.prefixes().wire("flow-runs", &run.to_string())
+    );
+    let (status, body) = exact(&h, Method::GET, &format!("{one}/pages/1"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"], format!("{first_id}:1"));
+
+    // The list, and its `next` link as the client follows it.
+    let list = documents_path(
+        &h,
+        &format!("?filter%5Bcollection%5D=invoices&filter%5Brecord%5D={record}&page%5Bsize%5D=1"),
+    );
+    let (status, body) = exact(&h, Method::GET, &list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["id"], second_id);
+    assert_eq!(body["data"][0]["attributes"]["record"], record);
+    let next = body["links"]["next"].as_str().unwrap().to_owned();
+    let (status, body) = exact(&h, Method::GET, &next, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["id"], first_id);
+
+    // A replay answers the document it stored.
+    let path = documents_path(&h, "");
+    let again = generate("invoice", &record, Some("click-1"));
+    let (status, body) = exact(&h, Method::POST, &path, Some(again)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["id"], first_id);
+    assert_eq!(body["data"]["attributes"]["record"], record);
+
+    // Refused: a bare UUID everywhere, and another collection's prefix.
+    let bare_path = documents_path(&h, &format!("/{}", first.id));
+    let (status, _) = exact(&h, Method::GET, &bare_path, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for (sent, reason) in [(bare.as_str(), "bareUuid"), (user.as_str(), "wrongIdPrefix")] {
+        let body = generate("invoice", sent, None);
+        let (status, body) = exact(&h, Method::POST, &path, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["errors"][0]["code"], "INVALID_ID");
+        assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/record");
+        assert_eq!(body["errors"][0]["meta"]["reason"], reason);
+        let list = documents_path(
+            &h,
+            &format!("?filter%5Bcollection%5D=invoices&filter%5Brecord%5D={sent}"),
+        );
+        let (status, body) = exact(&h, Method::GET, &list, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["errors"][0]["code"], "INVALID_QUERY");
+        assert_eq!(body["errors"][0]["source"]["parameter"], "filter[record]");
+        assert_eq!(body["errors"][0]["meta"]["reason"], reason);
+    }
 }
 
 /// C28: a record's delete deletes its documents (not those that only used it), lowers the usage
@@ -1088,7 +1184,7 @@ async fn flow_tool_reads_at_the_runs_node(pool: PgPoolOptions, connect: PgConnec
         let scope = &scope;
         let db = h.db.clone();
         async move {
-            let parameters = json!({"template": "invoice", "record": record});
+            let parameters = json!({"template": "invoice", "record": crate::testing::rewire(&record)});
             let call = core_flow_runs::ToolCall {
                 tenant: scope,
                 run_id: Uuid::now_v7(),
@@ -1153,7 +1249,7 @@ async fn flow_tool_acts_through_a_covering_assignment(pool: PgPoolOptions, conne
         let scope = &scope;
         let db = h.db.clone();
         async move {
-            let parameters = json!({"template": "invoice", "record": record});
+            let parameters = json!({"template": "invoice", "record": crate::testing::rewire(&record)});
             let call = core_flow_runs::ToolCall {
                 tenant: scope,
                 run_id: Uuid::now_v7(),

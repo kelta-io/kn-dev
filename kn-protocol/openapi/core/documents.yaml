@@ -99,10 +99,11 @@ paths:
       - name: filter[record]
         in: query
         required: true
+        description: The record's id, with the prefix of `filter[collection]`; anything else is `400 INVALID_QUERY` (kn-dev spec p10/09 R26).
         schema:
           type: string
-          minLength: 1
-          maxLength: 64
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
       - name: page[size]
@@ -388,7 +389,8 @@ components:
       required: true
       schema:
         type: string
-        format: uuid
+        pattern: '^gdo_[0-9A-Za-z]{22}$'
+        x-kn-id-prefix: gdo
   schemas:
     generate:
       type: object
@@ -421,8 +423,9 @@ components:
                   maxLength: 63
                 record:
                   type: string
-                  minLength: 1
-                  maxLength: 64
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
+                  description: The record's id, with the prefix of `collection`; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26).
                 idempotencyKey:
                   type: string
                   pattern: ^[A-Za-z0-9_.:-]{1,200}$
@@ -483,6 +486,9 @@ components:
               type: string
             record:
               type: string
+              pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: from-type
+              description: The record's id, as its own routes serve it.
             locale:
               type: string
             timeZone:
@@ -550,8 +556,10 @@ components:
                   pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
                   x-kn-id-prefix: from-type
                 actorVia:
-                  type: object
-                  description: The delegated caller that acted for the user (kn-dev spec p5/01).
+                  type: string
+                  pattern: '^usr_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: usr
+                  description: The service user of the delegated caller that acted for the user (kn-dev spec p5/01).
             generatedVia:
               enum:
               - api
@@ -573,6 +581,8 @@ components:
               type:
               - string
               - 'null'
+              pattern: '^frn_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: frn
               description: The flow run's id when `generatedVia` is `flow`.
             snapshotDigest:
               type: string
@@ -693,9 +703,9 @@ components:
                   description: An unsaved template item, the editor's working copy; checked by the save validator.
                 record:
                   type: string
-                  minLength: 1
-                  maxLength: 64
-                  description: A record of the template's collection.
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
+                  description: A record of the template's collection; anything else is `400 INVALID_ID` (kn-dev spec p10/09 R26).
                 pages:
                   type: array
                   minItems: 1
@@ -723,7 +733,7 @@ components:
           type: string
           pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
           x-kn-id-prefix: from-type
-          description: A fresh UUIDv7 per answer; nothing is stored under it.
+          description: A fresh id per answer (`dpv_…`); nothing is stored under it.
         attributes:
           type: object
           additionalProperties: false
