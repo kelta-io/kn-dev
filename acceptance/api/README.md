@@ -121,6 +121,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/view-source-names.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
+| `tests/formulas/related.spec.ts` | `core.formula.formula-fields` |
 | `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
 | `tests/config/ui-record-actions.spec.ts` | `core.ui-meta.quick-actions`, `dataops.mass-edit` |
 | `tests/metadata/related-lists.spec.ts` | `core.ui-meta.layout-rules` |
@@ -833,6 +834,20 @@ p2/03 above. `› a caller who cannot read a source` also needs `MEMBER_TOKEN`: 
 `listPrice` from the member's profile through `/api/profile-field-permissions`, grants the
 member's profile access to both collections, and removes the grants after. The form cases are
 [`../ui/tests/end-user/derived-values.spec.ts`](../ui/README.md) and `record-form-saved.spec.ts`.
+
+## Formulas over related records (slice p8/40)
+
+Spec: [`specs/p8/40-field-binder.md`](../../specs/p8/40-field-binder.md) §2 H and §6. A formula or a
+validation rule reads a field through to-one references (`account.region`): checked against the
+target's definition at save, read with the caller's own access, never stored. Kelta Next only.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/formulas/related.spec.ts` | Playwright `request` spec: `› P8.40 formulas over related records` (its own accounts and deals collections per case) | R43, R44, R46–R51, R53 |
+
+The describe takes `forSlice('p8/40')` (tag `@p8-40`). Environment as for slice p2/03 above; the
+access cases also need `MEMBER_TOKEN`: they grant the member's profile access to the fixture's
+collections, hide a field from it, and scope the accounts to their creator.
 
 ## View and field checks at plan (slice p8/17)
 
