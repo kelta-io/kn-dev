@@ -411,7 +411,7 @@ pub(crate) async fn revision_blank(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Op
 }
 
 /// Locks and answers the revision of `version` of template `id`, when a form was started with it.
-/// The lock keeps the delete of its last form from taking it (migration 0441).
+/// The lock keeps the delete of its last form from taking it (migration 0442).
 pub(crate) async fn reuse_revision(
     tx: &mut TenantTx<'_>,
     template: Uuid,

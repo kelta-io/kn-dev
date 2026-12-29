@@ -5,7 +5,9 @@
 //! no-store`. No handler or layer logs a request or an answer body (kn-service's trace span
 //! records the method, route and request id only), and a refusal logs its reason, never a value.
 //!
-//! Six capabilities are served here. `notify.fcm` (kn-dev spec p10/13 R40, a native Android app's FCM
+//! Eight capabilities are served here. `notify.web-push` (a tenant's VAPID key) is [`super::web_push`] and
+//! `notify.web-push-delivery` (kn-dev spec p6/14 R13, one browser's subscription and its key) is
+//! [`super::web_push_delivery`]. `notify.fcm` (kn-dev spec p10/13 R40, a native Android app's FCM
 //! service account, chosen by its app id) is [`super::fcm`]. `notify.apns` (kn-dev spec p8/02 R52, a native Apple app's APNs
 //! key, chosen by its app id) is [`super::apns`]. `identity.oidc-client` (kn-dev spec p5/06 C3, a tenant's
 //! OpenID Provider client secret) is [`super::oidc_client`]. `module.platform-credential` (kn-dev spec p5/17 C18, a
@@ -134,7 +136,7 @@ fn detail(code: &str) -> &'static str {
     }
 }
 
-fn errors(status: StatusCode, code: &str, detail: &str) -> Response {
+pub(super) fn errors(status: StatusCode, code: &str, detail: &str) -> Response {
     let mut response = kn_jsonapi::render(
         status,
         &json!({ "errors": [{
@@ -231,6 +233,17 @@ pub async fn read(
             };
             super::web_push::read(&state, &request).await
         }
+        // Kn-dev spec p6/14 R13.
+        super::web_push_delivery::NOTIFY_WEB_PUSH_DELIVERY => {
+            let Some(request) = super::web_push_delivery::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be exactly {\"tenantId\", \"memberId\", \"deviceId\", \"revision\"}",
+                );
+            };
+            super::web_push_delivery::read(&state, &request).await
+        }
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => {
             let Some(request) = super::module_platform::Request::parse(&body) else {
                 return errors(
@@ -250,6 +263,7 @@ pub async fn read(
         super::apns::NOTIFY_APNS => super::apns::NOTIFY_APNS,
         super::fcm::NOTIFY_FCM => super::fcm::NOTIFY_FCM,
         super::web_push::NOTIFY_WEB_PUSH => super::web_push::NOTIFY_WEB_PUSH,
+        super::web_push_delivery::NOTIFY_WEB_PUSH_DELIVERY => super::web_push_delivery::NOTIFY_WEB_PUSH_DELIVERY,
         _ => super::relay::NOTIFY_RELAY,
     };
     match outcome {

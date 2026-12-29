@@ -59,7 +59,7 @@ paths:
         - name: key
           in: path
           required: true
-          schema: { type: string, enum: [notify.smtp, notify.relay, module.platform-credential, identity.oidc-client, notify.web-push] }
+          schema: { type: string, enum: [notify.smtp, notify.relay, module.platform-credential, identity.oidc-client, notify.web-push, notify.web-push-delivery] }
       requestBody:
         required: true
         content:
@@ -71,6 +71,7 @@ paths:
                 - $ref: '#/components/schemas/ModulePlatformCredentialRead'
                 - $ref: '../../schemas/internal/oidc-client-read.v1.schema.json#/$defs/request'
                 - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/webPushRequest'
+                - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/webPushDeliveryRequest'
       responses:
         '200':
           description: The opened credential, for one operation.
@@ -79,7 +80,10 @@ paths:
               schema: { const: no-store }
           content:
             application/json:
-              schema: { $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/answer' }
+              schema:
+                anyOf:
+                  - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/answer'
+                  - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/webPushDeliveryAnswer'
         '400': { $ref: '#/components/responses/Error' }
         '401':
           description: A missing or wrong internal token.
@@ -87,7 +91,9 @@ paths:
           description: >-
             No such capability; for `module.platform-credential`, also every refusal (`NOT_FOUND`:
             no distribution version of the module, no such active credential, or a type that is not
-            the module's platform type).
+            the module's platform type). For `notify.web-push-delivery`, also every refusal: the
+            device, its revision, the member, the app or the key is no longer valid (kn-dev spec
+            p6/14 R13).
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
@@ -100,6 +106,67 @@ paths:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
         '503': { $ref: '#/components/responses/Error' }
+  /internal/vault/web-push/enrollments:
+    post:
+      operationId: enrollSignedBrowserPush
+      summary: Commit one exact signed browser enrollment (P6.14 A1–A8).
+      security:
+        - internalToken: []
+      description: |
+        Requires the shared internal token and exactly one original edge-signed `kn-notify`
+        assertion in the protected forwarding header. The proof must bind the exact canonical
+        native tenant POST and these identity-encoded JSON:API bytes. Core independently checks
+        the current member, app grant, key, provider policy and subscription, then atomically
+        consumes the nonce, protects the revision and records credential use. The subscription
+        must be at one of the three push services of kn-dev spec p6/14 R12; any other is
+        `422 PUSH_PROVIDER_UNSUPPORTED`.
+      parameters:
+        - name: Kn-Web-Enrollment-Assertion
+          in: header
+          required: true
+          schema: {type: string, maxLength: 8192}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              allOf:
+                - $ref: '../../schemas/notify/push-device.v1.schema.json#/$defs/create'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        attributes:
+                          type: object
+                          properties:
+                            platform: {const: web}
+      responses:
+        '200':
+          description: The known endpoint has a new protected revision.
+          content: &browserEnrollmentReceipt
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id, keyVersion, locale, createdUs, updatedUs, created]
+                properties:
+                  id: {type: string, format: uuid}
+                  keyVersion: {type: string, pattern: '^[A-Za-z0-9_.-]{1,64}$'}
+                  locale: {$ref: '../../schemas/notify/message-template.v1.schema.json#/$defs/locale'}
+                  createdUs: {type: integer, minimum: 1}
+                  updatedUs: {type: integer, minimum: 1}
+                  created: {type: boolean}
+        '201':
+          description: A new device was enrolled.
+          content: *browserEnrollmentReceipt
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+
 components:
   schemas:
     ModulePlatformCredentialRead:

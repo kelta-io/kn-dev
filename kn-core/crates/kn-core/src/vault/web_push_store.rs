@@ -21,6 +21,9 @@ pub enum Error {
     /// Signed scope, member, key or registration differs from the authorized current binding.
     #[error("browser device enrollment refused")]
     Refused,
+    /// The browser subscribed with a key version that is not the app's current one (R2).
+    #[error("browser key version is not current")]
+    Stale,
     /// The member's shared device limit has been reached.
     #[error("push device limit reached")]
     Limit,
@@ -58,8 +61,12 @@ pub struct Registered {
     pub id: Uuid,
     /// Fresh revision used to fence subsequent removal.
     pub revision: Uuid,
+    /// Exact VAPID credential validated within this transaction.
+    pub credential_id: Uuid,
     /// Whether this operation allocated a new device id.
     pub created: bool,
+    /// A prior device on this exact endpoint belonged to another member.
+    pub moved: bool,
 }
 
 /// True when kn-notify's independent migration has introduced the encrypted registry columns.
@@ -75,6 +82,25 @@ pub(crate) async fn available(tx: &mut TenantTx<'_>) -> Result<bool, Error> {
 /// The stable device id is allocated only while the endpoint lock is held. Fresh ciphertext is
 /// sealed against the chosen member and revision, including when the endpoint changes owner.
 pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registration<'_>) -> Result<Registered, Error> {
+    register_with_cache(tx, keys, input, false).await
+}
+
+/// The signed enrollment authority prewarms the key cache outside the transaction, then uses
+/// synchronous protected operations under the app, member and endpoint fences.
+pub(super) async fn register_cached(
+    tx: &mut TenantTx<'_>,
+    keys: &FieldKeys,
+    input: Registration<'_>,
+) -> Result<Registered, Error> {
+    register_with_cache(tx, keys, input, true).await
+}
+
+async fn register_with_cache(
+    tx: &mut TenantTx<'_>,
+    keys: &FieldKeys,
+    input: Registration<'_>,
+    cached: bool,
+) -> Result<Registered, Error> {
     if !available(tx).await? {
         return Err(Error::Unavailable);
     }
@@ -87,9 +113,9 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
     if member.is_none() {
         return Err(Error::Refused);
     }
-    let key = super::web_push::current_key(tx, keys, input.app_id).await?;
+    let (credential_id, key) = super::web_push::current_key(tx, keys, input.app_id, cached).await?;
     if key.key_version != input.key_version {
-        return Err(Error::Refused);
+        return Err(Error::Stale);
     }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,7311))")
         .bind(format!("{tenant}/{}", input.member))
@@ -100,21 +126,23 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
         .bind(format!("{tenant}/{}/{digest}", input.caller_app))
         .execute(tx.conn())
         .await?;
-    let existing: Option<Uuid> = sqlx::query_scalar("SELECT id FROM notify.push_device WHERE tenant_id=$1 AND platform='web' AND app_id=$2 AND web_endpoint_digest=$3 FOR UPDATE")
+    let existing: Option<(Uuid, Uuid)> = sqlx::query_as("SELECT id,user_id FROM notify.push_device WHERE tenant_id=$1 AND platform='web' AND app_id=$2 AND web_endpoint_digest=$3 FOR UPDATE")
         .bind(tenant).bind(input.caller_app).bind(&digest).fetch_optional(tx.conn()).await?;
     let others: i64 = sqlx::query_scalar("SELECT count(*)::bigint FROM notify.push_device WHERE tenant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR id<>$3)")
-        .bind(tenant).bind(input.member).bind(existing).fetch_one(tx.conn()).await?;
+        .bind(tenant).bind(input.member).bind(existing.map(|(id,_)| id)).fetch_one(tx.conn()).await?;
     if others >= MAX_DEVICES_PER_USER {
         return Err(Error::Limit);
     }
-    let id = existing.unwrap_or_else(Uuid::now_v7);
+    let id = existing.map_or_else(Uuid::now_v7, |(id, _)| id);
     let revision = Uuid::now_v7();
     let enrollment =
         Enrollment::new(tenant, input.member, id, revision, &key, input.subscription).map_err(|_| Error::Refused)?;
-    let sealed = enrollment
-        .seal(keys, input.subscription)
-        .await
-        .map_err(|_| Error::Unavailable)?;
+    let sealed = if cached {
+        enrollment.seal_cached(keys, input.subscription)
+    } else {
+        enrollment.seal(keys, input.subscription).await
+    }
+    .map_err(|_| Error::Unavailable)?;
     if existing.is_some() {
         let changed = sqlx::query("UPDATE notify.push_device SET user_id=$3,locale=$5,web_revision=$6,web_key_version=$7,web_origin=$8,web_public_key=$9,web_envelope=$11,web_kid=$12,updated_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND app_id=$4 AND platform='web' AND web_endpoint_digest=$10")
             .bind(id).bind(tenant).bind(input.member).bind(input.caller_app).bind(input.locale)
@@ -132,7 +160,9 @@ pub async fn register(tx: &mut TenantTx<'_>, keys: &FieldKeys, input: Registrati
     Ok(Registered {
         id,
         revision,
+        credential_id,
         created: existing.is_none(),
+        moved: existing.is_some_and(|(_, previous)| previous != input.member),
     })
 }
 
@@ -180,6 +210,45 @@ pub async fn prune(tx: &mut TenantTx<'_>, member: Uuid, app_id: &str, id: Uuid, 
         .bind(tx.tenant().as_uuid()).bind(member).bind(app_id).bind(id).bind(revision).execute(tx.conn()).await?.rows_affected()==1)
 }
 
+/// One browser device exactly as it was enrolled, for a delivery (kn-dev spec p6/14 R13): the row
+/// of this member, device and revision while the member is an active person of the tenant. The
+/// envelope is opened only against this binding.
+pub(super) async fn enrolled(
+    tx: &mut TenantTx<'_>,
+    member: Uuid,
+    device: Uuid,
+    revision: Uuid,
+) -> Result<Option<SealedDevice>, Error> {
+    if !available(tx).await? {
+        return Ok(None);
+    }
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query("SELECT d.id,d.user_id,d.app_id,d.web_revision,d.web_key_version,d.web_origin,d.web_public_key,d.web_endpoint_digest,d.web_envelope FROM notify.push_device d JOIN platform_user u ON u.tenant_id=d.tenant_id AND u.id=d.user_id AND u.status='ACTIVE' AND u.user_type IN ('INTERNAL','PORTAL') WHERE d.tenant_id=$1 AND d.user_id=$2 AND d.id=$3 AND d.web_revision=$4 AND d.platform='web'")
+        .bind(tenant).bind(member).bind(device).bind(revision).fetch_optional(tx.conn()).await?;
+    row.as_ref().map(|row| sealed_device(tenant, row)).transpose()
+}
+
+fn sealed_device(tenant: Uuid, row: &sqlx::postgres::PgRow) -> Result<SealedDevice, Error> {
+    let id: Uuid = row.try_get("id")?;
+    let revision: Uuid = row.try_get("web_revision")?;
+    Ok(SealedDevice {
+        id,
+        revision,
+        binding: StoredBinding {
+            tenant,
+            member: row.try_get("user_id")?,
+            device: id,
+            revision,
+            app_id: row.try_get("app_id")?,
+            key_version: row.try_get("web_key_version")?,
+            origin: row.try_get("web_origin")?,
+            public_key: row.try_get("web_public_key")?,
+            endpoint_digest: row.try_get("web_endpoint_digest")?,
+        },
+        envelope: row.try_get("web_envelope")?,
+    })
+}
+
 /// Protected device counts by DEK. These lines participate in destroy's in-use check.
 pub(crate) async fn kid_counts(tx: &mut TenantTx<'_>) -> Result<Vec<(String, i64)>, Error> {
     if !available(tx).await? {
@@ -206,28 +275,7 @@ pub(crate) async fn off_current(
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query("SELECT id,user_id,app_id,web_revision,web_key_version,web_origin,web_public_key,web_endpoint_digest,web_envelope FROM notify.push_device WHERE tenant_id=$1 AND platform='web' AND id>$2 AND web_kid<>$3 ORDER BY id LIMIT $4 FOR UPDATE SKIP LOCKED")
         .bind(tenant).bind(after).bind(current).bind(limit).fetch_all(tx.conn()).await?;
-    rows.iter()
-        .map(|row| {
-            let id: Uuid = row.try_get("id")?;
-            let revision: Uuid = row.try_get("web_revision")?;
-            Ok(SealedDevice {
-                id,
-                revision,
-                binding: StoredBinding {
-                    tenant,
-                    member: row.try_get("user_id")?,
-                    device: id,
-                    revision,
-                    app_id: row.try_get("app_id")?,
-                    key_version: row.try_get("web_key_version")?,
-                    origin: row.try_get("web_origin")?,
-                    public_key: row.try_get("web_public_key")?,
-                    endpoint_digest: row.try_get("web_endpoint_digest")?,
-                },
-                envelope: row.try_get("web_envelope")?,
-            })
-        })
-        .collect()
+    rows.iter().map(|row| sealed_device(tenant, row)).collect()
 }
 
 pub(crate) async fn reseal(tx: &mut TenantTx<'_>, id: Uuid, revision: Uuid, sealed: &Sealed) -> Result<(), Error> {

@@ -36,6 +36,12 @@ paths:
   - path: /compose/overlays/llm.yaml
     spec: p10/12
     reason: "the test-only overlay supplies the LLM provider hostname on the stack network (R38)"
+  - path: /compose/push-stand-in/
+    spec: p6/14
+    reason: "the push service stand-in and its test-only CA: what the Phase 6 test stacks' browser push trusts and calls (R16)"
+  - path: /compose/push-stand-in.yaml
+    spec: p6/14
+    reason: "puts the push service stand-in on the stack network under the one origin the test stacks may push to (R16)"
   - path: /compose/analytics-replica/
     spec: p10/17
     reason: "test-only PostgreSQL replication and monitor roles used to exercise replica health (R34)"
@@ -426,6 +432,15 @@ paths:
   - path: /kn-sdk-rust/crates/kn-service/src/assertion.rs
     spec: rule 10
     reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-service/src/assertion/web_enrollment.rs
+    spec: p6/14
+    reason: "the browser enrollment body and digest that kn-notify forwards and core verifies against the edge's assertion (A1-A8)"
+  - path: /kn-core/crates/core-identity-data/src/browser_enrollment.rs
+    spec: p6/14
+    reason: "the live member, assignment and app reads an enrollment is decided on, under their locks (A3)"
+  - path: /kn-core/crates/kn-core/migrations/0441_web_push_provider_policy.sql
+    spec: p6/14
+    reason: "the SECURITY DEFINER read of the egress deny list and the push switch that core checks an enrollment against (A6)"
   - path: /kn-sdk-rust/crates/kn-service/src/internal.rs
     spec: rule 10
     reason: "kn-sdk-rust security path (rule 10)"

@@ -14,6 +14,8 @@
 //! core (the all-in-one `kn`) adds [`VARS`] to its declared names and hands core its loopback
 //! listener as each native module's address instead. No name here names a module (rule 0).
 
+/// The push services browsers enroll at, and their bootstrap value (kn-dev spec p6/14 R12, R16).
+pub use core_vault::web_push::provider::{Providers as WebPushProviders, STANDIN_VAR as WEB_PUSH_STANDIN_VAR};
 use std::env::VarError;
 use std::net::IpAddr;
 
@@ -51,6 +53,7 @@ pub const VARS: ServiceVars = ServiceVars {
         KMS_TOKEN_VAR,
         KMS_CA_FILE_VAR,
         ANALYTICS_REPLICA_URL_VAR,
+        WEB_PUSH_STANDIN_VAR,
     ],
 };
 
@@ -285,6 +288,8 @@ pub struct Outbound {
     /// The roots of the ACME client's HTTPS (kn-dev spec p9/10 R15): webpki plus
     /// [`ACME_CA_FILE`] ([`acme_roots_from`]).
     pub acme_roots: std::sync::Arc<EgressRoots>,
+    /// The push services browsers may enroll at ([`web_push_from`], kn-dev spec p6/14 R12, R16).
+    pub web_push: WebPushProviders,
 }
 
 impl Outbound {
@@ -295,7 +300,25 @@ impl Outbound {
             egress_roots: std::sync::Arc::new(EgressRoots::webpki()),
             native_modules: core_modules::native::NativeAddresses::none(),
             principal_tokens: None,
+            web_push: WebPushProviders::reviewed(),
         }
+    }
+}
+
+/// The push services from `KN_WEB_PUSH_STANDIN` and `KELTA_AUTH_ISSUER_URI` (`None` when unset;
+/// kn-dev spec p6/14 R16).
+pub fn web_push_from(stand_in: Option<&str>, issuer: Option<&str>) -> Result<WebPushProviders, ConfigErrors> {
+    WebPushProviders::from_vars(stand_in, issuer)
+        .map_err(|problem| key_problem(WEB_PUSH_STANDIN_VAR.name, problem.to_owned()))
+}
+
+/// [`web_push_from`] on the process environment.
+pub fn web_push_from_env() -> Result<WebPushProviders, ConfigErrors> {
+    let name = WEB_PUSH_STANDIN_VAR.name;
+    match std::env::var(name) {
+        Ok(value) => web_push_from(Some(&value), std::env::var(ISSUER_URI).ok().as_deref()),
+        Err(VarError::NotPresent) => web_push_from(None, None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(name, "is not valid UTF-8".to_owned())),
     }
 }
 
@@ -717,6 +740,8 @@ mod tests {
                 "KN_KMS_TOKEN",
                 "KN_KMS_CA_FILE",
                 "KN_ANALYTICS_REPLICA_URL",
+                // Kn-dev spec p6/14 R16: test stacks only; refused with a non-local issuer.
+                "KN_WEB_PUSH_STANDIN",
             ]
         );
         egress_roots_from(None).unwrap();

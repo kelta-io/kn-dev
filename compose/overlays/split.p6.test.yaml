@@ -17,15 +17,40 @@
 # net.egress.allowed-hosts); `api-private.stand-in.test` is in neither, so its private address stays
 # blocked.
 #
+# Browser push (kn-dev spec p6/14 R16): compose/push-stand-in.yaml is the whole provider list of
+# kn-core and kn-notify here, so no test stack can reach a real push service.
+#
 # TEST ONLY. Only the Phase 6 test overlays include compose/minio.yaml. Slice p6/11 adds the gate
 # overlays.
 x-kn-phase: 6
-include: [compose/minio.yaml]
+include: [compose/minio.yaml, compose/push-stand-in.yaml]
 services:
   kn-files:
     depends_on:
       minio-init:
         condition: service_completed_successfully
+  kn-core:
+    environment:
+      KN_WEB_PUSH_STANDIN: https://push.stand-in.test,/etc/kn/web-push-stand-in.pem
+    configs:
+      - source: push-stand-in-root
+        target: /etc/kn/web-push-stand-in.pem
+        mode: 0444
+    depends_on:
+      push-stand-in:
+        condition: service_healthy
+  kn-notify:
+    environment:
+      # Which stack this is: the stand-in is refused unless the issuer is a test host.
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+      KN_WEB_PUSH_STANDIN: https://push.stand-in.test,/etc/kn/web-push-stand-in.pem
+    configs:
+      - source: push-stand-in-root
+        target: /etc/kn/web-push-stand-in.pem
+        mode: 0444
+    depends_on:
+      push-stand-in:
+        condition: service_healthy
   github-stand-in:
     networks:
       default:

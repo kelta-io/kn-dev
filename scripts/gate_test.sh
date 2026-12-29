@@ -608,6 +608,9 @@ done
 PEBBLE_CA=compose/pebble/pebble-minica-root.test-only.pem
 mkdir -p "$phase_root/${PEBBLE_CA%/*}"
 cp "$ROOT/$PEBBLE_CA" "$phase_root/$PEBBLE_CA"
+# From Phase 6 the browser push stand-in's files reach both by content too (spec p6/14 R16).
+mkdir -p "$phase_root/compose/push-stand-in"
+cp -R "$ROOT/compose/push-stand-in/server.mjs" "$ROOT/compose/push-stand-in/certs" "$phase_root/compose/push-stand-in/"
 "$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p9.yaml" <<'PY'
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -628,6 +631,9 @@ check "phase nine split run passes" code_is 0
 check "  the split gate overlay of phase nine comes last" \
   has "-f $phase_root/compose/overlays/split.p9.test.yaml -f $phase_root/compose/overlays/split.p9.gate.yaml up"
 check "  KN_GATE_PEBBLE_CA reaches the runner by content" has "-e KN_GATE_PEBBLE_CA"
+check "  the push stand-in's files reach the runner by content" \
+  has "-e KN_GATE_PUSH_STAND_IN_SERVER -e KN_GATE_PUSH_STAND_IN_CERT -e KN_GATE_PUSH_STAND_IN_KEY -e KN_GATE_PUSH_STAND_IN_ROOT"
+check "  and its admin address" has "-e PUSH_STAND_IN_URL=http://push-stand-in:8080"
 EXTRA='KN_GATE_PHASE=9' gate run all-in-one 1
 check "phase nine all-in-one: its test overlay comes before its gate overlay" \
   has "-f $phase_root/compose/overlays/p9.test.yaml -f $phase_root/compose/overlays/p9.gate.yaml up"

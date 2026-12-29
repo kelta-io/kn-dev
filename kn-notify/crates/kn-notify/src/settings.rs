@@ -308,6 +308,10 @@ impl Values {
     pub fn apns_timeout(&self) -> Duration {
         Duration::from_millis(self.number("notify.push.apns.timeout-ms").max(1000))
     }
+    /// How long a push service may hold a browser's push, in seconds (kn-dev spec p6/14 R15).
+    pub fn web_push_ttl(&self) -> u32 {
+        u32::try_from(self.number("notify.push.web.ttl-seconds")).unwrap_or(0)
+    }
     /// Whether the tenant sends on `channel` at all (kn-dev spec p10/13 R21): `push` also needs
     /// `notify.push.enabled` (the two ANDed).
     pub fn channel_enabled(&self, channel: &str) -> bool {
@@ -759,7 +763,8 @@ mod tests {
         // p8/02 R52's four push ones.
         // Plus p10/13's channel, quiet-hours, sms, inbox, deliveries, destinations, fcm,
         // idempotency and provider settings.
-        assert_eq!(definitions.len(), 82);
+        // Plus p6/14's browser push time to live.
+        assert_eq!(definitions.len(), 83);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

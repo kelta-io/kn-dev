@@ -99,7 +99,8 @@ spec p1/10) runs the edge in front of core and identity:
   { egress_roots, native_modules, principal_tokens }`. `egress_roots` is read once in `config_from` from
   `KN_TLS_EXTRA_CA_FILE` (optional PEM of CA certificates trusted besides the webpki roots, test
   stacks only; kn-egress's `EXTRA_CA_VAR`, which kn-notify's relay TLS reads too; a bad file
-  exits `78`, reported once). Core's `smtp-login` credential test is a native call of kn-notify's
+  exits `78`, reported once). `KN_WEB_PUSH_STANDIN` (test stacks only, spec p6/14 R16) is read once
+  the same way and serves core's enrollment and kn-notify's push delivery alike. Core's `smtp-login` credential test is a native call of kn-notify's
   `POST /modules/kn-notify/credential-tests/smtp-login` there (spec p4/07 C23). Core's capability route `POST /internal/vault/capabilities/notify.smtp/reads`
   (C14), which kn-notify calls per delivery attempt, is on the same loopback listener behind
   `KN_INTERNAL_TOKEN`; the edge never forwards `/internal/**`

@@ -780,6 +780,25 @@ KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
 curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
 ```
 
+## The push service stand-in (Phase 6)
+
+`compose/push-stand-in.yaml` is a browser and its push service in one small Node server
+(`compose/push-stand-in/server.mjs`, the pinned `node` image, its files mounted as configs; spec p6/14
+R16). `p6.test.yaml` and `split.p6.test.yaml` include it, and the gate overlays carry its files by
+content. It answers `https://push.stand-in.test` on the stack network with a test-only certificate.
+
+- `KN_WEB_PUSH_STANDIN=https://push.stand-in.test,/etc/kn/web-push-stand-in.pem` on `kn`, or on
+  `kn-core` and `kn-notify`, makes it the whole provider list: such a stack cannot reach a real push
+  service. A process with this value and a public `KELTA_AUTH_ISSUER_URI` exits `78`. Its root is in no
+  shared CA bundle.
+- The admin API is `http://127.0.0.1:${KN_DEV_PUSH_STAND_IN_PORT:-8034}/_admin` (`http://push-stand-in:8080`
+  in the gate): `POST /subscriptions` makes one, `GET /subscriptions/{id}` lists what it received,
+  decrypted and with its signature checked, `PUT /subscriptions/{id}` scripts its answers
+  (`status` `201`, `404`, `410`, `429` or `503`, `times`, `retryAfter`, `delayMs`). Give the suite its
+  base as `PUSH_STAND_IN_URL`.
+- `compose/push-stand-in/gen-certs.sh` makes its certificates again. Its tests:
+  `node --test compose/push-stand-in/test/*.mjs`.
+
 ## Phase 10 LLM provider and analytics standby overlays
 
 Two opt-in test additions exercise the Phase 10 outbound and extraction contracts.

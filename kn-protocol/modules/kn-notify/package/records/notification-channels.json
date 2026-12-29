@@ -29,7 +29,8 @@
       "addressing": "user",
       "parts": [
         "title",
-        "body"
+        "body",
+        "webPath"
       ],
       "quietHours": true,
       "defaultEnabled": false

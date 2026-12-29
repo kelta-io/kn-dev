@@ -591,6 +591,22 @@ async fn notify_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgC
         kn_db::testing::Convention::Ids,
         "keyed by (channel, span, window), counters not entities (kn-dev spec p10/13 R49)",
     ));
+    for (convention, why) in [
+        (
+            kn_db::testing::Convention::Ids,
+            "keyed by the edge's 16-byte nonce, a replay receipt not an entity (kn-dev spec p6/14 A7)",
+        ),
+        (
+            kn_db::testing::Convention::TreeScoped,
+            "one replay boundary per tenant, no node (kn-dev spec p6/14 A7)",
+        ),
+    ] {
+        exceptions.push(kn_db::testing::Exception::new(
+            "notify.web_push_enrollment_receipt",
+            convention,
+            why,
+        ));
+    }
     // Kn-dev spec p9/03 R12, R38: kn-notify's own tables, read and written root-bound.
     for table in [
         "notify.email_message",

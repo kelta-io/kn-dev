@@ -618,6 +618,10 @@ impl Stack {
             Live::from_fn(move || flag.load(Ordering::Acquire)),
             crate::tls::Roots::webpki(),
             test_keys(),
+            crate::push::web_push::Channel::new(
+                core_vault::web_push::provider::Providers::reviewed(),
+                &crate::tls::Roots::webpki(),
+            ),
         );
         let served = Served::start(api.clone()).await;
         Self {
@@ -771,7 +775,7 @@ pub(crate) fn public_body() -> Value {
     json!({"data":{"type":"email-messages","attributes":{"to":"ada@example.com","templateKey":"user.invite","variables":{"firstName":"Ada","actionUrl":"https://example.com/#SECRET-LINK"}}}})
 }
 #[sqlx::test(migrations = false)]
-async fn signed_browser_device_scope_and_disabled_enrollment(
+async fn signed_browser_device_scope_and_refused_enrollment(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -888,9 +892,35 @@ async fn signed_browser_device_scope_and_disabled_enrollment(
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        response.status(),
+        StatusCode::UNAUTHORIZED,
+        "the edge's proof of the body is required"
+    );
+    let now = jiff::Timestamp::now().as_second();
+    let binding = kn_service::assertion::testing::default_binding(a, member);
+    let proven = stack.signer.sign_claims(&json!({
+        "iss": kn_service::assertion::ISSUER, "aud": AUDIENCE, "iat": now, "exp": now + 30,
+        "tid": a, "sub": member, "amr": "app", "nid": binding.node, "aid": binding.assignment,
+        "capp": APP, "cexp": now + 300, "cjti": Uuid::now_v7(), "htm": "POST", "htu": list,
+        "webEnrollment": kn_service::assertion::web_enrollment::Proof::bind(
+            *Uuid::new_v4().as_bytes(),
+            body.to_string().as_bytes(),
+        ),
+    }));
+    let response = stack
+        .http
+        .post(format!("{}{list}", stack.served.url))
+        .header("accept", "application/vnd.api+json")
+        .header("content-type", "application/vnd.api+json")
+        .header("kn-assertion", proven)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let refused = json_response(response).await;
-    assert_eq!(refused["errors"][0]["code"], "PUSH_DISABLED");
+    assert_eq!(refused["errors"][0]["code"], "PUSH_PROVIDER_UNSUPPORTED");
     assert!(!refused.to_string().contains("capability-secret"));
     let response = request(Method::POST, list, a, member, OTHER)
         .body(body.to_string())
@@ -936,7 +966,7 @@ async fn signed_browser_device_scope_and_disabled_enrollment(
             .fetch_one(&mut admin)
             .await
             .unwrap();
-    assert_eq!(count, 1, "disabled registration never writes");
+    assert_eq!(count, 1, "a refused registration never writes");
     let path = format!("{list}/{id}");
     for response in [
         request(Method::DELETE, &path, a, member, OTHER)

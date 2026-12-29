@@ -64,6 +64,96 @@
         }
       },
       "description": "Without keyVersion, returns the validated current key public properties and an empty secret object. An exact versioned delivery read opens a current or retiring key for the registered app only."
+    },
+    "webPushDeliveryRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenantId",
+        "memberId",
+        "deviceId",
+        "revision"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "memberId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "description": "`notify.web-push-delivery` (kn-dev spec p6/14 R13): one enrolled browser device, by its tenant, member, device id and enrollment revision. Anything else about it is core's to decide."
+    },
+    "webPushDeliveryAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credential",
+        "credentialType",
+        "properties",
+        "secret"
+      ],
+      "description": "The one device's opened subscription and the VAPID key it enrolled with, current or retiring (kn-dev spec p6/14 R13). `no-store`; the worker keeps it for one attempt. Nothing else of the device row is answered.",
+      "properties": {
+        "credential": {
+          "$ref": "../vault/credential.v1.schema.json#/$defs/name"
+        },
+        "credentialType": {
+          "const": "web-push-vapid"
+        },
+        "properties": {
+          "type": "object",
+          "description": "The key's public properties, as the type's `propertiesSchema` describes them."
+        },
+        "secret": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "privateKey",
+            "subscription"
+          ],
+          "properties": {
+            "privateKey": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "subscription": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "endpoint",
+                "p256dh",
+                "auth"
+              ],
+              "properties": {
+                "endpoint": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "pattern": "^https://"
+                },
+                "p256dh": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{87}$"
+                },
+                "auth": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{22}$"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "type": "object",
@@ -76,6 +166,9 @@
     },
     {
       "$ref": "#/$defs/webPushRequest"
+    },
+    {
+      "$ref": "#/$defs/webPushDeliveryRequest"
     }
   ],
   "examples": [
@@ -90,6 +183,12 @@
       "secret": {
         "password": "correct horse battery staple"
       }
+    },
+    {
+      "tenantId": "00000000-0000-7000-8000-000000000001",
+      "memberId": "00000000-0000-7000-8000-000000000002",
+      "deviceId": "00000000-0000-7000-8000-000000000003",
+      "revision": "00000000-0000-7000-8000-000000000004"
     }
   ]
 }

@@ -1,4 +1,4 @@
--- Kelta Next core schema 0441 (kn-dev spec p6/17): form documents. `form_template` is a config
+-- Kelta Next core schema 0442 (kn-dev spec p6/17): form documents. `form_template` is a config
 -- type: an official PDF, its fields, rules, signature and writes. `form_template_revision` is one
 -- version of it a form was started with (R7), deleted with its last form. `form_document` is one
 -- form of one record and one signer; `form_review` its live review and challenge (R16);

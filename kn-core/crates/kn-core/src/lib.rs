@@ -765,6 +765,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let fanout_events = fanout(module_fanout::Source::Events);
     let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
     let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
+    let browser_receipt_cleanup = (db.clone(), tenants.clone());
     let authz_state = AuthzState::new(AuthzParts {
         auth: auth.clone(),
         grants,
@@ -1235,6 +1236,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings: settings.clone(),
         emitter: vault_emitter,
         keys: field_keys.clone(),
+        enrollment_keys: trace_keys.clone(),
         outbound,
         token: internal_token.clone(),
         native: native_calls.clone(),
@@ -1504,6 +1506,16 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 let workers = job_workers.clone();
                 async move {
                     workers.run(cancel).await;
+                    Ok(())
+                }
+            },
+        ))
+        .background_task(BackgroundTask::restartable(
+            "browser enrollment receipt cleanup",
+            move |cancel| {
+                let (db, tenants) = browser_receipt_cleanup.clone();
+                async move {
+                    vault::web_enrollment::cleanup_receipts(db, tenants, cancel).await;
                     Ok(())
                 }
             },

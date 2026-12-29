@@ -432,6 +432,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/oidc_client", INTERNAL),
     ("kn-core:vault/relay", INTERNAL),
     ("kn-core:vault/web-push", INTERNAL),
+    ("kn-core:vault/web-enrollment-cleanup", BACKGROUND),
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
     ("realtime-reach", REACH),
@@ -472,6 +473,11 @@ const NODE_BINDINGS: &[(&str, &str)] = &[
         "core-authz/src/records.rs",
         "the record gate's binding of a bound user (R34, R39), and of a guest on a custom host at \
          the host's node (kn-dev spec p9/10 R33)",
+    ),
+    (
+        "kn-core/src/vault/web_enrollment.rs",
+        "browser enrollment binds the node of the edge's own signed assertion, whose assignment it \
+         reads live in the same transaction (kn-dev spec p6/14 A3)",
     ),
 ];
 

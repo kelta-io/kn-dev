@@ -76,6 +76,9 @@ pub struct ServeConfig {
     egress_roots: Arc<kn_core::config::EgressRoots>,
     /// Core's ACME roots (kn-dev spec p9/10 R15): webpki plus `KN_DOMAINS_ACME_CA_FILE`.
     acme_roots: Arc<kn_core::config::EgressRoots>,
+    /// The push services browsers enroll at (kn-dev spec p6/14 R12, R16); kn-notify's config reads
+    /// the same two variables.
+    web_push: kn_core::config::WebPushProviders,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
     /// `KN_CORE_INTERNAL_URL` is unset: kn-observability calls core on the loopback listener.
@@ -127,6 +130,7 @@ impl ServeConfig {
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
             acme_roots: Arc::clone(&self.acme_roots),
+            web_push: self.web_push.clone(),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
                 "{}={notify},{}={identity},{}={observability},{}={mcp},{}={files}",
                 kn_notify::package::MODULE_ID,
@@ -328,16 +332,23 @@ where
     let mcp = kn_mcp::config::Config::from_vars(&all, kn_mcp::config::Topology::AllInOne, placeholder, edge_loopback);
     // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
     let notify = notify.map_err(|mut errors| {
-        errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
+        errors.0.retain(|e| {
+            e.variable != kn_core::config::EXTRA_CA_FILE && e.variable != kn_core::config::WEB_PUSH_STANDIN_VAR.name
+        });
         errors
     });
+    // Both read `KN_WEB_PUSH_STANDIN` as well (kn-dev spec p6/14 R16); Core reports it.
+    let web_push = kn_core::config::web_push_from(
+        raw(&all, kn_core::config::WEB_PUSH_STANDIN_VAR.name),
+        raw(&all, kn_core::config::ISSUER_URI),
+    );
     let egress_roots = kn_core::config::egress_roots_from(raw(&all, kn_core::config::EXTRA_CA_FILE)).map(Arc::new);
     let acme_roots = kn_core::config::acme_roots_from(raw(&all, kn_core::config::ACME_CA_FILE)).map(Arc::new);
-    // One result for both root sets, so the match below keeps its shape.
-    let egress_roots = match (egress_roots, acme_roots) {
-        (Ok(egress), Ok(acme)) => Ok((egress, acme)),
-        (egress, acme) => Err(ConfigErrors(
-            [egress.err(), acme.err()]
+    // One result for the outbound values, so the match below keeps its shape.
+    let egress_roots = match (egress_roots, acme_roots, web_push) {
+        (Ok(egress), Ok(acme), Ok(web_push)) => Ok((egress, acme, web_push)),
+        (egress, acme, web_push) => Err(ConfigErrors(
+            [egress.err(), acme.err(), web_push.err()]
                 .into_iter()
                 .flatten()
                 .flat_map(|e| e.0)
@@ -369,7 +380,7 @@ where
             Ok(edge),
             Ok(()),
             Ok(field_keys),
-            Ok((egress_roots, acme_roots)),
+            Ok((egress_roots, acme_roots, web_push)),
         ) => Ok(ServeConfig {
             bootstrap,
             identity,
@@ -383,6 +394,7 @@ where
             field_keys,
             egress_roots,
             acme_roots,
+            web_push,
             core_url_set,
             observability_core_placeholder,
         }),

@@ -1876,8 +1876,10 @@ dependencies = [
  "core-catalogs",
  "core-flows",
  "core-protection",
+ "futures",
  "hmac",
  "kn-config",
+ "kn-egress",
  "p256",
  "serde",
  "serde_json",
@@ -4401,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "3.3.1"
+version = "3.4.0"
 dependencies = [
  "async-nats",
  "aws-lc-rs",
