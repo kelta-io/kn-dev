@@ -8,7 +8,7 @@ export const columnChooserDescriptor: ComponentDescriptor = {
     "Shows, hides and orders a list's columns by pointer or keyboard; the last shown column cannot be hidden. Controlled: it calls no record API.",
   category: 'data',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -60,6 +60,10 @@ export const columnChooserDescriptor: ComponentDescriptor = {
         description: 'Moves a shown column one place later.',
       },
       {
+        id: 'column-search',
+        description: 'Finds columns by label or name.',
+      },
+      {
         id: 'column-toggle-{field}',
         description: 'A checkbox that shows or hides a column; disabled on the last shown one.',
       },
@@ -82,6 +86,6 @@ export const columnChooserDescriptor: ComponentDescriptor = {
       },
     ],
     notes:
-      'A non-modal popover; each column is a labelled checkbox and two buttons named "Move <field> up" and "Move <field> down". A moved column keeps the focus on its button.',
+      'A non-modal popover with a search box; the number of matches is announced. Each column is a labelled checkbox and two buttons named "Move <field> up" and "Move <field> down". A moved column keeps the focus on its button.',
   },
 };

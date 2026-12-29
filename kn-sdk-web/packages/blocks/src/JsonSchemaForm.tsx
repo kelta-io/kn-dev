@@ -16,9 +16,14 @@ import {
 } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { useBlocks } from './context.tsx';
+import type { FieldSample } from './field-binder/sample.ts';
+import type { ScopeLevel } from './field-binder/scope.ts';
 import { fieldLabel, type Renderer } from './fields.ts';
-import { FormulaEditor } from './formula/FormulaEditor.tsx';
+import { FormulaEditor } from './formula/LazyFormulaEditor.tsx';
+import type { FormulaUsedBy } from './formula/surfaces.ts';
 import { useRenderers } from './hooks.ts';
+import { FieldRefControl, FilterControl, SortKeysControl } from './schema-form/FieldRefControls.tsx';
+import { bindingOf, branchOf, branchStart, filterOf } from './schema-form/fieldRefs.ts';
 import { useTemplateKeys } from './templates.ts';
 
 // `kn.icon-picker` and the icon set load with the first form that holds an icon member (kn-dev
@@ -37,7 +42,13 @@ export interface FormSchema {
   readonly items?: FormSchema;
   readonly 'x-kn-order'?: number;
   readonly 'x-kn-widget'?: string;
-  readonly 'x-kn-ref'?: { readonly type: string };
+  readonly const?: unknown;
+  readonly oneOf?: readonly FormSchema[];
+  readonly propertyNames?: FormSchema;
+  readonly additionalProperties?: boolean | FormSchema;
+  readonly maxItems?: number;
+  readonly uniqueItems?: boolean;
+  readonly 'x-kn-ref'?: { readonly type: string; readonly by?: string; readonly within?: unknown };
   /** A `field-names` or `field-map` widget lists the fields of the collection this sibling member names. */
   readonly 'x-kn-collection-from'?: string;
   /** A `template-variables` widget lists the variables of the template this sibling member names. */
@@ -81,10 +92,23 @@ export interface JsonSchemaFormProps {
    * form: the trigger's collection). A widget with `x-kn-collection-from` reads its sibling instead.
    */
   readonly collection?: string | undefined;
+  /**
+   * Whose fields a value names (kn-dev spec p8/40 R2, R4): the collection of the enclosing record
+   * block or form for `"record"` and `within: "self"`, the view's data sources, a config item's
+   * other attributes for `within: {attribute}`, and a record the surface already holds.
+   */
+  readonly record?: string | undefined;
+  readonly sources?: Readonly<Record<string, unknown>> | undefined;
+  readonly attributes?: Readonly<Record<string, unknown>> | undefined;
+  readonly sample?: FieldSample | undefined;
 }
 
 export interface FormulaContext {
   readonly collectionId?: string | undefined;
+  /** The collection's name, where the caller knows it. */
+  readonly collection?: string | undefined;
+  /** The surface the formulas are for (kn-dev spec p8/40 R53). */
+  readonly usedBy?: FormulaUsedBy | undefined;
   readonly fieldSchema: FormulaEnvironmentFieldSchema;
 }
 
@@ -93,8 +117,20 @@ const NO_FIELDS: FormulaContext = { fieldSchema: {} };
 interface Context
   extends Pick<
     JsonSchemaFormProps,
-    'errors' | 'idPrefix' | 'disabled' | 'renderField' | 'formula' | 'collection' | 'reorderableArrays'
+    | 'errors'
+    | 'idPrefix'
+    | 'disabled'
+    | 'renderField'
+    | 'formula'
+    | 'collection'
+    | 'reorderableArrays'
+    | 'record'
+    | 'sources'
+    | 'attributes'
+    | 'sample'
   > {
+  /** The objects around the value, innermost first. */
+  readonly levels: readonly ScopeLevel[];
   /** The template key a `template-variables` widget reads: its `x-kn-template-from` sibling's plain value. */
   readonly template?: string | undefined;
 }
@@ -109,7 +145,9 @@ const escaped = (name: string): string => name.replaceAll('~', '~0').replaceAll(
 
 /** `x-kn-order` first, then by name: a stable order that needs no order on every prop. */
 function ordered(schema: FormSchema): readonly (readonly [string, FormSchema])[] {
-  return Object.entries(schema.properties ?? {}).sort(
+  // A constant is not the person's to write: choosing its `oneOf` branch sets it.
+  const members = Object.entries(schema.properties ?? {}).filter(([, member]) => member.const === undefined);
+  return members.sort(
     ([a, left], [b, right]) =>
       (left['x-kn-order'] ?? Number.MAX_SAFE_INTEGER) - (right['x-kn-order'] ?? Number.MAX_SAFE_INTEGER) ||
       (a < b ? -1 : 1),
@@ -221,10 +259,12 @@ function ScalarControl({
   const t = useT();
   const type = typeOf(schema);
   if (schema['x-kn-widget'] === 'formula.boolean') {
-    const { collectionId, fieldSchema } = formula ?? NO_FIELDS;
+    const { collectionId, collection, usedBy, fieldSchema } = formula ?? NO_FIELDS;
     return (
       <FormulaEditor
         {...(collectionId === undefined ? {} : { collectionId })}
+        collection={collection}
+        usedBy={usedBy}
         value={{ expression: typeof value === 'string' ? value : '', returnType: 'BOOLEAN' }}
         onChange={(next) => onChange(next.expression === '' ? undefined : next.expression)}
         fieldSchema={fieldSchema}
@@ -767,6 +807,86 @@ function TemplateVariablesField({
   );
 }
 
+/** A branch with nothing to write: a constant, or an object of them. */
+const isConstant = (branch: FormSchema): boolean =>
+  branch.const !== undefined || (branch.properties !== undefined && ordered(branch).length === 0);
+
+/** A `oneOf`: which branch the value is in, then that branch's own control (kn-dev spec p8/40 R31). */
+function BranchField({
+  name,
+  label,
+  schema,
+  branches,
+  required,
+  value,
+  onChange,
+  pointer,
+  context,
+}: {
+  readonly name: string;
+  readonly label: string;
+  readonly schema: FormSchema;
+  readonly branches: readonly FormSchema[];
+  readonly required: boolean;
+  readonly value: unknown;
+  readonly onChange: (value: unknown) => void;
+  readonly pointer: string;
+  readonly context: Context;
+}): ReactNode {
+  const t = useT();
+  const kind = context.attributes?.kind;
+  const [chosen, setChosen] = useState<number | null>(null);
+  const titled = branches.some((branch) => branch.title === kind);
+  const at = (titled ? null : chosen) ?? branchOf(branches, value, kind);
+  const branch = at === null ? undefined : branches[at];
+  // Untitled branches are told apart by the members each requires.
+  const nameOf = (one: FormSchema): string =>
+    one.title ?? (one.const !== undefined ? String(one.const) : (one.required?.join(', ') ?? typeOf(one) ?? ''));
+  const id = `${context.idPrefix}${pointer.replaceAll('/', '-')}-branch`;
+  // A value in no branch stays as it is stored: the server says what is wrong with it.
+  const foreign = value !== undefined && branch === undefined;
+  return (
+    <div className="grid gap-2">
+      {titled ? null : (
+        <Field id={id} label={label} description={schema.description} required={required}>
+          {(aria) => (
+            <NativeSelect
+              {...aria}
+              value={at === null ? '' : String(at)}
+              disabled={context.disabled === true}
+              onChange={(event) => {
+                const next = event.target.value === '' ? null : Number(event.target.value);
+                setChosen(next);
+                const start = next === null ? undefined : branches[next];
+                onChange(start === undefined ? undefined : branchStart(start));
+              }}
+            >
+              <option value="">{t('blocks.schemaForm.none')}</option>
+              {branches.map((one, index) => (
+                <option key={nameOf(one)} value={String(index)}>
+                  {nameOf(one)}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+      )}
+      {(branch === undefined && !foreign) || (branch !== undefined && isConstant(branch)) ? null : (
+        <ValueField
+          name={name}
+          label={branch?.title === undefined || titled ? label : branch.title}
+          schema={branch ?? {}}
+          required={required}
+          value={value}
+          onChange={onChange}
+          pointer={pointer}
+          context={{ ...context, renderField: undefined }}
+        />
+      )}
+    </div>
+  );
+}
+
 function ArrayControl({
   label,
   schema,
@@ -877,11 +997,109 @@ function ValueField({
   const type = typeOf(schema);
   const disabled = context.disabled === true;
   const widget = schema['x-kn-widget'];
+  const id = `${context.idPrefix}${pointer.replaceAll('/', '-')}`;
+  const binding = bindingOf(schema, context);
+  const listed = type === 'array' ? bindingOf(schema.items, context) : undefined;
+  const filter = binding === undefined && listed === undefined ? filterOf(schema, context) : undefined;
+  /** What the form cannot take apart, as JSON text. */
+  const field = (children: (aria: FieldAria) => ReactNode): ReactNode => (
+    <Field
+      id={id}
+      label={label}
+      description={schema.description}
+      required={required}
+      error={unparsed ? t('blocks.schemaForm.invalidJson') : context.errors?.[pointer]}
+    >
+      {children}
+    </Field>
+  );
+  const json = (aria: FieldAria): ReactNode => (
+    <JsonControl value={value} onChange={onChange} aria={aria} disabled={disabled} invalid={setUnparsed} />
+  );
   let control: ReactNode;
-  if (widget === 'template-key') {
+  if (binding !== undefined) {
+    control = field((aria) => (
+      <FieldRefControl
+        binding={binding}
+        value={value}
+        onChange={onChange}
+        label={label}
+        aria={aria}
+        disabled={disabled}
+        sample={context.sample}
+      />
+    ));
+  } else if (listed !== undefined) {
+    // A list that holds something else, such as a binding, stays as it is stored (R8).
+    control = field((aria) =>
+      value !== undefined && !Array.isArray(value) ? (
+        json(aria)
+      ) : widget === 'sort-keys' ? (
+        <SortKeysControl
+          binding={listed}
+          value={value}
+          onChange={onChange}
+          label={label}
+          aria={aria}
+          disabled={disabled}
+          maxItems={schema.maxItems}
+        />
+      ) : (
+        <FieldRefControl
+          multiple
+          binding={listed}
+          value={value}
+          onChange={onChange}
+          label={label}
+          aria={aria}
+          disabled={disabled}
+          sample={context.sample}
+          maxItems={schema.maxItems}
+          uniqueItems={schema.uniqueItems}
+        />
+      ),
+    );
+  } else if (filter !== undefined) {
+    const problems = Object.entries(context.errors ?? {}).filter(
+      ([at]) => at === pointer || at.startsWith(`${pointer}/`),
+    );
+    control = (
+      <fieldset className="grid gap-2">
+        <legend className="text-sm font-medium">{label}</legend>
+        {schema.description === undefined ? null : <p className="m-0 text-muted-fg text-sm">{schema.description}</p>}
+        <FilterControl
+          binding={filter.binding}
+          shape={filter.shape}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          fallback={field(json)}
+        />
+        {problems.map(([at, problem]) => (
+          <p key={at} role="alert" className="m-0 text-danger text-sm">
+            {problem}
+          </p>
+        ))}
+      </fieldset>
+    );
+  } else if (schema.oneOf !== undefined) {
+    control = (
+      <BranchField
+        name={name}
+        label={label}
+        schema={schema}
+        branches={schema.oneOf}
+        required={required}
+        value={value}
+        onChange={onChange}
+        pointer={pointer}
+        context={context}
+      />
+    );
+  } else if (widget === 'template-key') {
     control = (
       <TemplateKeyField
-        id={`${context.idPrefix}${pointer.replaceAll('/', '-')}`}
+        id={id}
         label={label}
         schema={schema}
         required={required}
@@ -907,7 +1125,7 @@ function ValueField({
     control = (
       <CollectionFieldsField
         widget={widget}
-        id={`${context.idPrefix}${pointer.replaceAll('/', '-')}`}
+        id={id}
         label={label}
         schema={schema}
         required={required}
@@ -943,27 +1161,17 @@ function ValueField({
       />
     );
   } else {
-    control = (
-      <Field
-        id={`${context.idPrefix}${pointer.replaceAll('/', '-')}`}
-        label={label}
-        description={schema.description}
-        required={required}
-        error={unparsed ? t('blocks.schemaForm.invalidJson') : context.errors?.[pointer]}
-      >
-        {(aria) => (
-          <ScalarControl
-            schema={schema}
-            value={value}
-            onChange={onChange}
-            aria={aria}
-            disabled={disabled}
-            invalid={setUnparsed}
-            formula={context.formula}
-          />
-        )}
-      </Field>
-    );
+    control = field((aria) => (
+      <ScalarControl
+        schema={schema}
+        value={value}
+        onChange={onChange}
+        aria={aria}
+        disabled={disabled}
+        invalid={setUnparsed}
+        formula={context.formula}
+      />
+    ));
   }
   return context.renderField === undefined
     ? control
@@ -994,6 +1202,7 @@ function Fields({
   readonly pointer: string;
   readonly context: Context;
 }): ReactNode {
+  const levels = [{ properties: schema.properties ?? {}, values: value }, ...context.levels];
   return ordered(schema).map(([name, property]) => {
     return (
       <ValueField
@@ -1004,7 +1213,7 @@ function Fields({
         required={schema.required?.includes(name) === true}
         value={Object.hasOwn(value, name) ? value[name] : undefined}
         pointer={`${pointer}/${escaped(name)}`}
-        context={withSiblings(context, property, value)}
+        context={{ ...withSiblings(context, property, value), levels }}
         onChange={(next) => {
           const { [name]: _old, ...rest } = value;
           onChange(next === undefined ? rest : { ...rest, [name]: next });
@@ -1021,7 +1230,9 @@ function Fields({
  * with one generated control per field), spec p3/10 C15's `template-key`, a select of the tenant's
  * template keys, and `template-variables`, one field per variable of the template its
  * `x-kn-template-from` sibling names), `x-kn-ref` pickers by natural key, nested objects and
- * lists, and `kn.icon-picker` for a string marked `x-kn-icon` (kn-dev spec p8/14 R13, lazily). The
+ * lists, a choice of branch for a `oneOf`, a filter as rows, the field binder for a value that
+ * names a field (`x-kn-field`, or `x-kn-ref` to `fields` with `within`; kn-dev spec p8/40 R2–R4),
+ * `sort-keys`, a list of field names with `-` before one that sorts descending, and `kn.icon-picker` for a string marked `x-kn-icon` (kn-dev spec p8/14 R13, lazily). The
  * context collection is `collection`, or the plain string value of the sibling member a
  * widget's `x-kn-collection-from` names; without one the widget is JSON text. A
  * required value is marked; a default is shown, not written; an emptied value removes its key.
@@ -1038,6 +1249,10 @@ export function JsonSchemaForm({
   renderField,
   formula,
   collection,
+  record,
+  sources,
+  attributes,
+  sample,
   reorderableArrays,
 }: JsonSchemaFormProps): ReactNode {
   return (
@@ -1047,7 +1262,20 @@ export function JsonSchemaForm({
         value={value}
         onChange={onChange}
         pointer=""
-        context={{ errors, idPrefix, disabled, renderField, formula, collection, reorderableArrays }}
+        context={{
+          errors,
+          idPrefix,
+          disabled,
+          renderField,
+          formula,
+          collection,
+          reorderableArrays,
+          record,
+          sources,
+          attributes,
+          sample,
+          levels: [],
+        }}
       />
     </div>
   );

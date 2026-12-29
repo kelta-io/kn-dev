@@ -1,7 +1,7 @@
 import type { CollectionSchemaField } from '@kn/sdk';
 import { useCollectionDefinition } from '@kn/sdk/react';
-import { Button, Icon, Popover, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { Button, Icon, Input, LiveRegion, Popover, useT } from '@kn/ui';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useBlocks } from '../context.tsx';
 import { fieldLabel, listColumns, readableFields } from '../fields.ts';
 
@@ -69,6 +69,11 @@ export function ColumnChooserPanel({
   const ordered: readonly ColumnOption[] = [...shownColumns, ...hidden];
   const focus = useRef<string | null>(null);
   const list = useRef<HTMLUListElement | null>(null);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const matching = ordered.filter(
+    (column) => column.label.toLowerCase().includes(needle) || column.value.toLowerCase().includes(needle),
+  );
 
   // A moved column keeps the keyboard focus on the button that moved it.
   useEffect(() => {
@@ -98,11 +103,23 @@ export function ColumnChooserPanel({
           {t('blocks.columns.label')}
         </Button>
       }
+      onOpenChange={() => setQuery('')}
       className="w-72"
     >
       <p className="m-0 mb-2 font-medium text-sm">{t('blocks.columns.title')}</p>
+      <Input
+        type="search"
+        className="mb-2"
+        testId="column-search"
+        aria-label={t('blocks.fieldBinder.search')}
+        placeholder={t('blocks.fieldBinder.search')}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <LiveRegion message={needle === '' ? '' : t('blocks.fieldBinder.matches', { count: matching.length })} />
+      {matching.length > 0 ? null : <p className="m-0 text-muted-fg text-sm">{t('blocks.fieldBinder.noMatch')}</p>}
       <ul ref={list} className="m-0 flex max-h-80 list-none flex-col gap-1 overflow-auto p-0">
-        {ordered.map((column) => {
+        {matching.map((column) => {
           const field = { name: column.value };
           const on = shown.includes(field.name);
           const at = shown.indexOf(field.name);

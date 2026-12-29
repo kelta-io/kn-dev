@@ -310,8 +310,8 @@ describe('kn.record-list with views through the core', () => {
     await screen.findByTestId('data-table');
     await user.click(screen.getByTestId('filter-add'));
     const row = await screen.findByTestId('filter-row-0');
-    const [fieldSelect] = within(row).getAllByRole('combobox');
-    await user.selectOptions(fieldSelect as HTMLElement, 'title');
+    await user.click(within(row).getByTestId('filter-field-0'));
+    await user.click(await screen.findByTestId('field-binder-row-title'));
     await user.type(within(row).getByRole('textbox'), 'Beta');
     await waitFor(() => expect(lastRead(harness.server.requests, 'deals').get('filter[title][eq]')).toBe('Beta'), {
       timeout: 2000,

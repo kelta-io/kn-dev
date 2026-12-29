@@ -41,6 +41,7 @@ describeDescriptors({
       onCheck: "A function: the value editor formats the check's result.",
     },
     'kn.json-schema-form': {
+      sample: 'A record the surface already holds, for the sample values.',
       schema: 'Setup code passes the schema it generates a form from; a view has no use for one.',
       value: "The caller's state, never metadata.",
       onChange: "The caller's state, never metadata.",
@@ -120,4 +121,32 @@ describe('icons', () => {
       ),
     ).toEqual([]);
   });
+});
+
+/** Kn-dev spec p8/40 R5: a path is offered only where the server or the core reads one. */
+it('hops only where a path is read', () => {
+  const found: string[] = [];
+  const walk = (key: string, schema: unknown, at: string): void => {
+    if (typeof schema !== 'object' || schema === null) return;
+    const ref = (schema as Readonly<Record<string, unknown>>)['x-kn-field'];
+    if (typeof ref === 'object' && ref !== null && Number((ref as { hops?: unknown }).hops ?? 0) > 0) {
+      found.push(`${key} ${at} ${(ref as { hops: number }).hops}`);
+    }
+    for (const [name, member] of Object.entries(schema)) {
+      if (name === 'properties') {
+        for (const [prop, value] of Object.entries(member as object))
+          walk(key, value, at === '' ? prop : `${at}.${prop}`);
+      } else if (name === 'items') walk(key, member, `${at}[]`);
+      else if (Array.isArray(member)) for (const one of member) walk(key, one, at);
+    }
+  };
+  for (const descriptor of DESCRIPTORS) walk(descriptor.key, descriptor.propsSchema, '');
+  expect(found.sort()).toEqual([
+    'kn.record-header highlightFields[] 2',
+    'kn.record-header metaFields[] 2',
+    'kn.record-header titleFields[] 2',
+    'kn.record-list columnLayout[].field 1',
+    'kn.record-list columns[] 1',
+    'kn.related-record fields[] 1',
+  ]);
 });

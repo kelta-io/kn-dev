@@ -9,7 +9,7 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
     "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field's type accepts. Controlled: it calls no record API.",
   category: 'data',
   icon: 'search',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: [],
   codeExport: {
     module: '@kn/blocks',
@@ -39,6 +39,13 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
         'x-kn-bindable': true,
         'x-kn-order': 1,
       },
+      names: {
+        type: 'boolean',
+        title: 'Show stored names',
+        description: "Shows the fields' stored names too, for setup.",
+        default: false,
+        'x-kn-order': 2,
+      },
     },
     additionalProperties: false,
     required: ['collection'],
@@ -59,12 +66,17 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
         description: 'Adds a condition row.',
       },
       {
+        id: 'filter-field-{index}',
+        description: "A row's field: opens the search box and tree of fields.",
+      },
+      {
         id: 'filter-remove-{index}',
         description: "A row's remove button.",
       },
       {
         id: 'filter-row-{index}',
-        description: 'A condition: the selects labelled Field and Operator and the input labelled Value.',
+        description:
+          'A condition: the button labelled Field, the select labelled Operator and the input labelled Value.',
       },
     ],
   },
@@ -73,7 +85,7 @@ export const filterBuilderDescriptor: ComponentDescriptor = {
     keyboard: [
       {
         keys: 'Tab',
-        action: "Moves through each row's field, operator, value and remove button, then Add filter.",
+        action: "Moves through each row's field button, operator, value and remove button, then Add filter.",
       },
     ],
     notes:

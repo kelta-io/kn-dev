@@ -1,11 +1,11 @@
 /** What the binder reads: definitions as they are needed, and one sample read per opened relationship. */
 import { type CollectionSchemaField, type JsonApiResource, records } from '@kn/sdk';
-import { collectionSchemaQuery, recordKeys, useApi } from '@kn/sdk/react';
+import { collectionSchemaQuery, recordKeys, useApi, useRecord } from '@kn/sdk/react';
 import { useLocale, useT } from '@kn/ui';
 import { useQueries } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useBlocks } from '../context.tsx';
-import { objectPermission } from '../fields.ts';
+import { isRecordId, objectPermission } from '../fields.ts';
 import { type Definitions, type FieldSet, fieldSet, resolvePath } from './model.ts';
 import type { FieldSample, SampleWords } from './sample.ts';
 
@@ -138,3 +138,15 @@ const ICONS: Readonly<Record<string, string>> = {
 
 export const typeIcon = (field: CollectionSchemaField, renderer: string): string =>
   field.computed === true && field.returnType !== undefined ? 'square-function' : (ICONS[renderer] ?? 'type');
+
+/** A collection's name from what a config item stores: the name itself, or its id. */
+export function useCollectionName(stored: string | undefined): {
+  readonly name: string | undefined;
+  readonly loading: boolean;
+} {
+  const byId = stored !== undefined && isRecordId(stored);
+  const read = useRecord('collections', stored ?? '', { enabled: byId, staleTime: 60_000 });
+  if (!byId) return { name: stored, loading: false };
+  const name: unknown = read.data?.record?.attributes?.name;
+  return { name: typeof name === 'string' ? name : undefined, loading: read.isPending };
+}

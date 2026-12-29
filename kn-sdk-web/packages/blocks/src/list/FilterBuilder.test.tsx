@@ -23,6 +23,12 @@ function Parent({ onChange }: { readonly onChange: (value: Condition[]) => void 
   );
 }
 
+/** Opens the row's field button and picks a field of its tree. */
+async function chooseField(user: ReturnType<typeof userEvent.setup>, row: HTMLElement, name: string): Promise<void> {
+  await user.click(within(row).getByRole('button', { name: /^Field/ }));
+  await user.click(await screen.findByTestId(`field-binder-row-${name}`));
+}
+
 /** A parent whose value changes from outside, as a link or another view does. */
 function Outside(): ReactNode {
   const [value, setValue] = useState<Condition[]>([]);
@@ -46,13 +52,53 @@ describe('FilterBuilder', () => {
     await waitFor(() => expect(screen.getByTestId('filter-add')).toBeEnabled());
     await user.click(screen.getByTestId('filter-add'));
     const first = screen.getByTestId('filter-row-0');
-    await user.selectOptions(within(first).getByLabelText('Field'), 'stage');
+    await chooseField(user, first, 'stage');
     await user.type(within(first).getByLabelText('Value'), 'open');
     await user.click(screen.getByTestId('filter-add'));
     expect(screen.getByTestId('filter-row-1')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'rerender' }));
     expect(screen.getByTestId('filter-row-1')).toBeInTheDocument();
     expect(within(screen.getByTestId('filter-row-0')).getByLabelText('Value')).toHaveValue('open');
+  });
+
+  it('search and labels', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderBlock(<FilterBuilder collection="deals" onChange={onChange} />, { server: dealsServer() });
+    await waitFor(() => expect(screen.getByTestId('filter-add')).toBeEnabled());
+    await user.click(screen.getByTestId('filter-add'));
+    const row = screen.getByTestId('filter-row-0');
+    await user.click(within(row).getByRole('button', { name: 'Field, Choose a field' }));
+    await screen.findByTestId('field-binder-row-dueAt');
+    // An end user sees labels only: no stored name, no path, no formula (kn-dev spec p8/40 R35).
+    expect(screen.getByRole('treeitem', { name: 'Due at, Date and time' })).not.toHaveTextContent('dueAt');
+    expect(screen.queryByTestId('field-binder-use-formula')).not.toBeInTheDocument();
+    await user.keyboard('due');
+    await waitFor(() => expect(screen.getAllByRole('treeitem')).toHaveLength(1));
+    await user.keyboard('{Enter}');
+    expect(within(row).getByRole('button', { name: 'Field, Due at' })).toBeInTheDocument();
+    expect(within(row).getByLabelText('Operator')).toBeEnabled();
+  });
+
+  it('a condition it cannot write stays while another row changes (kn-dev spec p8/40 R8)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const removed: Condition = { field: 'removed_field', op: 'eq', value: 'x' };
+    renderBlock(
+      <FilterBuilder
+        collection="deals"
+        value={[removed, { field: 'stage', op: 'eq', value: 'open' }]}
+        onChange={onChange}
+      />,
+      { server: dealsServer() },
+    );
+    await waitFor(() => expect(screen.getByTestId('filter-add')).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Field, removed_field' })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    const value = within(screen.getByTestId('filter-row-1')).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, 'won');
+    expect(onChange).toHaveBeenLastCalledWith([removed, { field: 'stage', op: 'eq', value: 'won' }]);
   });
 
   it('still takes a new value from outside', async () => {
@@ -106,7 +152,7 @@ describe('FilterBuilder, relative values', () => {
     await waitFor(() => expect(screen.getByTestId('filter-add')).toBeEnabled());
     await user.click(screen.getByTestId('filter-add'));
     const row = screen.getByTestId('filter-row-0');
-    await user.selectOptions(within(row).getByLabelText('Field'), 'dueAt');
+    await chooseField(user, row, 'dueAt');
     await user.selectOptions(within(row).getByLabelText('Operator'), 'gte');
     await user.selectOptions(within(row).getByTestId('filter-relative-mode'), 'today');
     expect(onChange).toHaveBeenLastCalledWith([{ field: 'dueAt', op: 'gte', value: { $today: 'P0D' } }]);
