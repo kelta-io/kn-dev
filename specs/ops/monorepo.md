@@ -507,6 +507,38 @@ list would run cases the pinned images were never built for (`gate.sh`'s `phase_
     `.source` is `https://github.com/kelta-io/kn-dev`. A re-tagged image keeps its build revision
     label, and the distribution records both (below).
   - **Pull requests** build no images. Main proves every Dockerfile, as kn-core's CI already does.
+- **Main binaries** (2026-12-29): the newest green main commit's `kn` and `kelta` commands, as GitHub
+  prereleases of kn-dev, for a machine that runs no container.
+
+  | Release (and tag) | Archives, with `SHA256SUMS` |
+  |---|---|
+  | `kn/main` | `kn-linux-x64.tar.gz`, `kn-darwin-arm64.tar.gz` |
+  | `kn-cli/main` | `kelta-linux-x64.tar.gz`, `kelta-linux-arm64.tar.gz`, `kelta-darwin-arm64.tar.gz` |
+
+  - **One rolling prerelease per product**, replaced in place: main takes 10–20 commits a day, so a
+    release each would bury the platform's. The download URLs never change; the notes name the
+    commit. A pinned build is a platform release's image.
+  - **A workflow of its own**, `main-binaries.yml`, started by a green `ci` run of a push to main.
+    Not a job of `ci.yml`, even outside the gate: `staging-deploy.yml` waits for the whole `ci` run
+    and its success, so a slow, replaced or offline Mac there would hold staging back.
+  - **Compared with the published commit**, not the previous main commit: a product is published
+    when `affected.py` finds its image affected since the commit its notes name. A build that failed
+    or was replaced in the queue is caught up by the next run, and an older run publishes nothing.
+  - **Nothing is built twice.** The Linux `kn` and every `kelta` are the files of the commit's own
+    images. Only the darwin-arm64 `kn` is a new build (`kn for macOS`); `Publish kn` waits for it,
+    `Publish kn-cli` does not.
+  - **The Mac.** kn-dev's Mac Studio runs a second runner, label `kelta-macos-release`, as its own
+    non-admin user. The build takes half the cores at low priority and keeps its Rust target
+    directory between runs. One build runs at a time: a newer commit replaces a waiting one and
+    never cancels a running one.
+  - **Trust: only main's commits build there, and a published binary is never built on
+    `kelta-macos`**, which runs pull requests' code. Our workflow files enforce the label, not
+    GitHub: a repo runner takes any job that names it. `.github/` is a security path (D11), so naming
+    the label elsewhere needs Craig's review to merge, but a pull request's own run uses its own
+    workflow files before any review.
+  - **Not notarized.** The macOS binaries carry an ad-hoc signature; one downloaded by a browser is
+    quarantined, one downloaded by `curl` or `gh` runs.
+  - `kelta update` and `install.sh` are unchanged: they take the build their platform serves.
 - **`distribution.yaml` becomes** (written by `distribution.py pin`, never by hand):
 
   ```yaml
@@ -908,6 +940,8 @@ weaker proof.
 | T15 | CODEOWNERS equals the generated file, the errors API is empty, and every path matches a file | `Guards` job |
 | T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR: passed 2026-11-17. The first mirror releases are sdk-rust `v0.40.0` and sdk-web `v0.12.0`. kn-billing#9 re-pinned to sdk-rust `v0.40.0`, and its CI and Conformance are green on main, as is its `v0.2.2` tag's CI. |
 | T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist: passed 2026-11-17, after Craig's yes. The listed secrets and deploy keys are gone from kn-dev and the old repos. kn-sdk-rust keeps the kn-billing CI and kn-dev SDK mirror deploy keys, and kn-billing keeps its own key and secret. `allow_auto_merge` is off on every old repo. |
+| T18 | The darwin-arm64 `kn` builds with only rustup and the Command Line Tools, starts, is signed and links only system libraries | `main-binaries.yml`, `kn for macOS` job |
+| T19 | A run after a green main `ci` publishes `kn/main` and `kn-cli/main`; each archive matches `SHA256SUMS`, and the notes name the commit | the first `main-binaries.yml` run after the merge |
 
 ## 7. Contracts touched
 

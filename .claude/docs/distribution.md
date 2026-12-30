@@ -138,6 +138,9 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   merged result of phase 9 with the commit's `distribution.yaml` sha256. The release PR then
   commits that result and the org-tree isolation report generated from it
   (`inventory/gen/isolation.py`) under `reports/releases/<version>/`.
+- **Main builds are not platform releases.** `main-binaries.yml` keeps two rolling GitHub
+  prereleases, `kn/main` and `kn-cli/main`: the newest green main build of `kn` and `kelta` for
+  macOS and Linux ([`ci.md`](ci.md) → Main binaries). `release.yml` neither reads nor writes them.
 - **The release PRs are opened as the GitHub App `kelta-release`** (Craig, 2026-11-23). GitHub
   refuses a PR from `GITHUB_TOKEN` in kn-dev ("not permitted to create or approve pull
   requests"), and a PR it opened would start no CI. The App has contents and pull-requests write
