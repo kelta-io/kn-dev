@@ -110,14 +110,14 @@ themselves (R9 says how the two fit).
 | R6 | **The checked schema keeps its references.** kn-mcp no longer inlines a contract to check a call. It checks against the `$defs` form, compiled once per process; a caller's enums are checked beside it. Every document today's inlined copy refuses is still refused. One thing gets stricter: today a recursive reference becomes "any value" (`open_cycles`), so a wrong block inside a nested block passes kn-mcp and is refused by the platform; now kn-mcp refuses it, at its pointer. | only for a wrong nested value | Today a `preview_document` call compiles a 1.5 MB schema each time |
 | R7 | **`tools/list` builds no inlined copy of a large schema**, per request or per process. The short entry of a generated tool is computed once per process and limit, then given the caller's enums. | no | p8/21: kn-mcp was OOM-killed twice. The list is also 2.2 MB on the wire today |
 | R8 | **A refused argument says enough to fix it.** Every check of a call answers one error per problem, at most 20, each `INVALID_ARGUMENT` with its pointer, and at most 8 KB in all. Where a union's members differ by one constant member (a block's `type`), the errors are those of the member the value names; when it names none, one error lists the allowed values. When a problem lies under a short argument, the first error carries `meta.describe: {tool, argument}`. | yes | Today only the first problem is answered, and a wrong block says only that no variant matched. A model that wrote from a short schema needs the pointers to correct itself in one more call |
-| R9 | A contract may already be short: an argument that is a plain object, with its own describing tool named in its description, is left as it is. | no | specs/p11 does this with `describe_report_format` |
+| R9 | A contract may already be short: an argument that is a plain object, with its own describing tool named in its description, is left as it is. | no | specs/p11 does this with `describe_report_format` (p11/01 R47, R47a), so `describe_tool` adds nothing there. D5 says why the other large tools do not |
 
 ### The byte budget
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| R10 | **CI measures the list a client gets.** The assembly of `transport.rs` `list_tools` becomes one function of the catalog parts, used by the server and by the test `tools_list_fits_the_byte_budget`. The fixture is a caller with every gate, 60 collections (the most p8/37 R23 still lists by name), every config type of `system-collection-agents.json` readable and writable, 50 saved views with full descriptions, and one flow. It fails when:<br>• any tool is over **6,144 bytes** at the default setting;<br>• the default list is over **152,000 bytes**;<br>• the list with every toolset on is over **236,000 bytes**;<br>• the same caller's list without system permissions is over **100,000 bytes**.<br>A failure names the ten largest tools. A slice that needs more raises the number in its spec. | no | The number that matters is in the test. Expected today: about 145, 226 and 94 KB. 60 collections cost about 14 KB more than the 134 of §0, whose names are not listed |
-| R11 | The count test stays, on the same fixture with 50 action tools, and its bound becomes 150. | no | 133 today; `describe_tool`, R16's three and the eight tools of specs/p11 make 145. VS Code's 128 per request still applies to what a client selects |
+| R10 | **CI measures the list a client gets.** The assembly of `transport.rs` `list_tools` becomes one function of the catalog parts, used by the server and by the test `tools_list_fits_the_byte_budget`. The fixture is a caller with every gate, 60 collections (the most p8/37 R23 still lists by name), every config type of `system-collection-agents.json` readable and writable, 50 saved views with full descriptions, and one flow. It fails when:<br>• any tool is over **6,144 bytes** at the default setting;<br>• the default list is over **152,000 bytes**;<br>• the list with every toolset on is over **236,000 bytes**;<br>• the same caller's list without system permissions is over **100,000 bytes**.<br>A failure names the ten largest tools. Once the toolset `reports` of specs/p11 exists, the second and third numbers are 20,000 higher, its own bound (p11/01 R47a), whichever slice is built first. Any other slice that needs more raises the number in its spec. | no | The number that matters is in the test. Expected today: about 145, 226 and 94 KB. 60 collections cost about 14 KB more than the 134 of §0, whose names are not listed |
+| R11 | The count test stays, on the same fixture with 50 action tools, and its bound becomes 150, in place of p8/05 C7's 140 and of the 141 that p11/03 R9 allows until then. | no | 133 today; `describe_tool`, R16's three and the eight tools of specs/p11 make 145. VS Code's 128 per request still applies to what a client selects |
 | R12 | A histogram `kn.mcp.tools_list.bytes`, without labels, records each answered list. | no | Actions, flows and views are a tenant's own data: CI cannot see their size |
 
 ### Shorter texts
@@ -179,6 +179,11 @@ themselves (R9 says how the two fit).
   install can drop toolsets.
 - **D4. 6 KB, not 8.** At 8,192 bytes the two list-view tools keep 7 KB each, and the list is 5 KB
   larger. Nothing else changes.
+- **D5. Not a plain object in each contract, as specs/p11 has.** That fits a new format whose one
+  checker lives in the platform and which has its own describing tool. `preview_document`, the form
+  preview, the list views and the menus have typed requests in kn-protocol, which other clients and
+  the generated types use. Loosening those contracts for kn-mcp's list would cost them the types, and
+  each would need its own describing tool. R1 shortens only what kn-mcp lists.
 
 ## 4. Not ported
 
@@ -202,7 +207,7 @@ For Craig, each with the extractor's recommendation.
   higher setting. The alternative, 96 KB, asks less often but fills twice the context, and Claude Code
   would put the larger results in a file.
 
-Design calls, not questions: D1–D4, R22, R23.
+Design calls, not questions: D1–D5, R22, R23.
 
 ## 6. Test map
 
