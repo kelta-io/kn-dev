@@ -349,6 +349,8 @@ impl Server {
         let too_large_settings = settings.clone();
         // Kn-dev spec p8/09: the metric routes over the same gate, ahead of the record routes.
         let routes = crate::metric_definitions::add::<RecordsState<TestGate>, TestGate>(Routes::new());
+        // Kn-dev spec p11/01: the report routes.
+        let routes = crate::reports::add::<RecordsState<TestGate>, TestGate>(routes, Default::default());
         // Kn-dev spec p9/11 R23–R25: a node's usage, over the same gate.
         let routes = crate::node_usage::api::add::<RecordsState<TestGate>, TestGate>(routes);
         let routes = crate::defined_fields::add::<RecordsState<TestGate>, TestGate>(routes);
@@ -615,13 +617,18 @@ impl Harness {
 
     /// `_define` of collection `name` with `fields`, committed; `echo` as in [`Self::commit`].
     async fn define(&self, name: &str, display_field: Option<&str>, fields: Value, echo: bool) -> Uuid {
-        let actor = self.actor();
-        let request = Request::testing(&actor, None, None);
         let mut attributes =
             json!({"name": name, "idPrefix": test_prefix(name), "displayName": name, "fields": fields});
         if let Some(field) = display_field {
             attributes["displayField"] = json!(field);
         }
+        self.define_as(attributes, echo).await
+    }
+
+    /// [`Self::define`] with the definition's `attributes` as they are.
+    async fn define_as(&self, attributes: Value, echo: bool) -> Uuid {
+        let actor = self.actor();
+        let request = Request::testing(&actor, None, None);
         let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
         let mut tx = self
             .db

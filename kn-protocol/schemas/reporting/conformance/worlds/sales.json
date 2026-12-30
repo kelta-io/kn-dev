@@ -2,6 +2,7 @@
   "collections": [
     {
       "name": "accounts",
+      "idPrefix": "acc",
       "displayName": "Accounts",
       "table": "account",
       "fields": [
@@ -53,6 +54,7 @@
     },
     {
       "name": "deals",
+      "idPrefix": "dea",
       "displayName": "Deals",
       "table": "deal",
       "fields": [
@@ -140,6 +142,7 @@
     },
     {
       "name": "budgets",
+      "idPrefix": "bud",
       "displayName": "Budgets",
       "table": "budget",
       "fields": [
@@ -183,6 +186,24 @@
     }
   ],
   "records": {
+    "users": [
+      {
+        "id": "00000000-0000-4000-8000-0000000000b1",
+        "email": "ada@example.com",
+        "firstName": "Ada",
+        "lastName": "Moss",
+        "status": "ACTIVE",
+        "userType": "INTERNAL"
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000b2",
+        "email": "bo@example.com",
+        "firstName": "Bo",
+        "lastName": "Reed",
+        "status": "ACTIVE",
+        "userType": "INTERNAL"
+      }
+    ],
     "accounts": [
       {
         "id": "00000000-0000-4000-8000-0000000000a1",

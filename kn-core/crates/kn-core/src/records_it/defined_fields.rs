@@ -23,7 +23,13 @@ pub(super) async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid
 }
 
 /// A set of `details` with `items` ((key, type, required)), published; its id.
-pub(super) async fn publish(h: &Harness, field: Uuid, selector: Value, from: &str, items: &[(&str, &str, bool)]) -> Uuid {
+pub(super) async fn publish(
+    h: &Harness,
+    field: Uuid,
+    selector: Value,
+    from: &str,
+    items: &[(&str, &str, bool)],
+) -> Uuid {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let sets = h.pipeline.registry().get(SETS).unwrap();

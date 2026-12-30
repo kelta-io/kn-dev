@@ -3854,6 +3854,7 @@ dependencies = [
  "core-protection",
  "core-query",
  "core-realtime",
+ "core-reporting",
  "core-search",
  "core-settings",
  "core-storage",

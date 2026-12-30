@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 use core_model::package::{CORE_FILES, CORE_VERSION};
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use core_model::{Collection, CollectionSpec, Package, SystemCollectionRegistry};
+use core_model::{Collection, CollectionSpec, Package, Prefixes, SystemCollectionRegistry};
 use core_query::eval::{self, Image};
 use core_query::grammar;
 use core_query::metrics::{Metric, filter_params};
@@ -31,6 +31,8 @@ use crate::access::{Clock, Facts, Limits, Needs};
 use crate::check::{Checked, check};
 use crate::run::{Answer, Labels, Reads, Stopped};
 
+pub mod property;
+
 /// The core package's registry, built once.
 pub fn registry() -> &'static SystemCollectionRegistry {
     static REGISTRY: OnceLock<SystemCollectionRegistry> = OnceLock::new();
@@ -44,6 +46,9 @@ pub fn registry() -> &'static SystemCollectionRegistry {
         SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap()
     })
 }
+
+/// The system collections every world has.
+pub const SYSTEM: [&str; 2] = ["users", "org-nodes"];
 
 /// A test's tenant as one caller reads it.
 #[derive(Clone, Debug)]
@@ -79,16 +84,37 @@ impl World {
     /// limits?}`. A scope is `"none"` or `{rows?, hidden?}`, `rows` a list filter
     /// (`{"owner": {"eq": "…"}}`).
     pub fn read(json: &Value) -> World {
+        let specs: Vec<CollectionSpec> = json["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|spec| serde_json::from_value(spec.clone()).unwrap())
+            .collect();
+        // As a tenant's engine does, every collection knows every prefix.
+        let mut prefixes = Prefixes::clone(&registry().get("users").unwrap().prefixes);
+        for spec in &specs {
+            prefixes.insert(&spec.name, spec.id_prefix.as_deref().unwrap());
+        }
+        let collections = specs
+            .iter()
+            .map(|spec| registry().resolve_user(spec).unwrap())
+            .chain(SYSTEM.map(|name| registry().get(name).unwrap().clone()))
+            .map(|mut collection| {
+                collection.prefixes = Arc::new(prefixes.clone());
+                collection
+            })
+            .collect();
+        Self::over(json, collections)
+    }
+
+    /// [`Self::read`] over `collections` as they are resolved elsewhere, such as by a database's
+    /// engine; `users` and `org-nodes` among them.
+    pub fn over(json: &Value, collections: Vec<Collection>) -> World {
         let objects = |name: &str| json.get(name).and_then(Value::as_object).cloned().unwrap_or_default();
-        let mut all = BTreeMap::new();
-        for spec in json["collections"].as_array().unwrap() {
-            let spec: CollectionSpec = serde_json::from_value(spec.clone()).unwrap();
-            let collection = registry().resolve_user(&spec).unwrap();
-            all.insert(collection.name().to_owned(), Arc::new(collection));
-        }
-        for name in ["users", "org-nodes"] {
-            all.insert(name.to_owned(), Arc::new(registry().get(name).unwrap().clone()));
-        }
+        let mut all: BTreeMap<String, Arc<Collection>> = collections
+            .into_iter()
+            .map(|collection| (collection.name().to_owned(), Arc::new(collection)))
+            .collect();
         let children: Vec<Collection> = all.values().map(|c| Collection::clone(c)).collect();
         for collection in all.values_mut() {
             Arc::make_mut(collection).to_many = core_model::registry::to_many_of(collection.clone().name(), &children);
@@ -149,7 +175,7 @@ impl World {
                 time_zone,
                 week_start: 1,
                 user: text("user").map(|id| users.prefixes.wire("users", &id)),
-                org_node: text("orgNode"),
+                org_node: text("orgNode").map(|id| users.prefixes.wire("org-nodes", &id)),
             },
             limits,
         }
@@ -207,12 +233,22 @@ impl World {
 
     /// [`Self::run`] on `reads`.
     pub fn run_on(&self, definition: &Value, parameters: &Value, reads: &mut Memory) -> Result<Value, Value> {
+        futures::executor::block_on(self.run_with(definition, parameters, reads))
+    }
+
+    /// [`Self::run`] on any reads, such as a database's.
+    pub async fn run_with<R>(&self, definition: &Value, parameters: &Value, reads: &mut R) -> Result<Value, Value>
+    where
+        R: Reads,
+        R::Error: std::fmt::Debug,
+    {
         let (checked, facts) = self.check(definition);
         let Some(sound) = checked.sound else {
             return Err(checked.problems.iter().map(crate::problem::Problem::json).collect());
         };
         let given = parameters.as_object().cloned().unwrap_or_default();
-        futures::executor::block_on(crate::run::run(&sound, &given, None, &facts, reads))
+        crate::run::run(&sound, &given, None, &facts, reads)
+            .await
             .map(|ran| ran.result)
             .map_err(|error| json!(format!("{error:?}")))
     }

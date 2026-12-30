@@ -26,6 +26,8 @@ use sea_query::{Alias, Expr, ExprTrait as _, Func, JoinType, NullOrdering, Order
 use serde_json::{Map, Value};
 
 use crate::aggregate::{as_json_value, rendered};
+use crate::engine::read_error;
+use crate::error::EngineError;
 use crate::grammar::{Condition, MoneyPart, QueryField};
 use crate::hierarchy;
 use crate::scope::ReadScope;
@@ -1161,6 +1163,47 @@ impl Records {
             })
             .collect()
     }
+}
+
+/// Runs one statement in the caller's transaction, sent unnamed: a report's statement is as good
+/// as never sent twice, and a plan for one reach is no plan for another (kn-dev spec p9/03 R22).
+async fn answer(
+    tx: &mut TenantTx<'_>,
+    relation: &Relation,
+    select: &SelectStatement,
+) -> Result<Vec<String>, EngineError> {
+    let failed = |error| read_error(&relation.root.collection, error);
+    let (text, values) = sql::build(select);
+    sqlx::QueryBuilder::<sqlx::Postgres>::with_arguments(text, values)
+        .build_query_scalar::<String>()
+        .persistent(false)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|error| failed(DbError::from(error)))
+}
+
+/// Each statement's run: its tables from `tx`, its rows read back.
+macro_rules! runs {
+    ($($statement:ty => $answer:ty),+ $(,)?) => {$(
+        impl $statement {
+            /// Runs the statement in `tx`, the caller's own snapshot.
+            pub async fn run(&self, tx: &mut TenantTx<'_>) -> Result<$answer, EngineError> {
+                let sources = self
+                    .relation
+                    .sources(tx)
+                    .map_err(|error| read_error(&self.relation.root.collection, error))?;
+                let rows = answer(tx, &self.relation, &self.select(&sources)).await?;
+                self.read(&rows).map_err(EngineError::internal)
+            }
+        }
+    )+};
+}
+
+runs! {
+    Extent => Vec<Option<(String, String)>>,
+    Top => Vec<Pick>,
+    Groups => Vec<Group>,
+    Records => Vec<Row>,
 }
 
 #[cfg(test)]

@@ -261,7 +261,7 @@ fn filter_limits() {
         is("account", "isnull", json!(true)),
         is("ownedBy", "eq", json!({"$user": "id"})),
         is("closedOn", "gte", json!({"$today": "-P30D"})),
-        is("account", "eq", json!("00000000-0000-4000-8000-0000000000a1")),
+        is("account", "eq", json!("acc_000000001VgEh72lXvTXmr")),
     ] {
         let found = filter(json!({"all": [good]}));
         assert!(found.is_empty(), "{good}: {found:?}");

@@ -13,6 +13,7 @@
 //! query logic is `core_query::metrics`; this module is its transaction and its documents.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{FromRef, Path, State};
@@ -38,7 +39,7 @@ use kn_db::{DbError, TenantTx};
 use kn_jsonapi::{LinkBuilder, Policy, Source};
 use kn_service::{RequestId, Routes};
 use kn_settings::View;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 /// The metric catalog.
@@ -160,21 +161,24 @@ where
     response
 }
 
-/// One request's transaction and caller: [`Reads`] over it.
-struct Session<'s, G: Gate> {
+/// One request's transaction and caller: [`Reads`] over it. The report routes run on it too
+/// (kn-dev spec p11/01 R25), so a label is read one way.
+pub(crate) struct Session<'s, G: Gate> {
     gate: &'s G,
-    engine: &'s Engine,
-    view: View,
+    pub(crate) engine: &'s Engine,
+    pub(crate) view: View,
     identity: G::Identity,
-    user: Uuid,
-    tx: TenantTx<'s>,
-    caller: G::Caller,
-    /// The caller's locale chain, read once.
-    chain: Option<Vec<String>>,
+    pub(crate) user: Uuid,
+    pub(crate) tx: TenantTx<'s>,
+    pub(crate) caller: G::Caller,
+    /// The caller's own row, read once.
+    profile: Option<Map<String, Value>>,
+    /// The decisions of [`Session::decided`].
+    decisions: BTreeMap<String, Option<Arc<ReadDecision>>>,
 }
 
 /// What the routes ask of a request before its work.
-enum Opened<'s, G: Gate> {
+pub(crate) enum Opened<'s, G: Gate> {
     Ready(Box<Session<'s, G>>),
     Refused(ApiError),
 }
@@ -195,8 +199,20 @@ async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Op
         Ok(view) => view,
         Err(error) => return Opened::Refused(ApiError::busy(&error.to_string())),
     };
-    // Kn-dev spec p9/05 R1, R10, R11: the caller's binding; each collection's decision carries
-    // its reach, and a target the binding does not read keeps no label.
+    begin(state, identity, user, view).await
+}
+
+/// The request's read transaction, and the caller in it. Kn-dev spec p9/05 R1, R10, R11: it binds
+/// the caller's node; each collection's decision carries its reach, and a target the binding does
+/// not read keeps no label.
+pub(crate) async fn begin<G: Gate>(
+    state: &RecordsState<G>,
+    identity: G::Identity,
+    user: Uuid,
+    view: View,
+) -> Opened<'_, G> {
+    let gate = state.gate();
+    let scope = gate.scope(&identity);
     let mut tx = match state.db().begin_tenant_read(&scope, gate.binding(&identity)).await {
         Ok(tx) => tx,
         Err(error) => return Opened::Refused(db_error(error)),
@@ -213,7 +229,8 @@ async fn open<'s, G: Gate>(state: &'s RecordsState<G>, head: &RequestHead) -> Op
         user,
         tx,
         caller,
-        chain: None,
+        profile: None,
+        decisions: BTreeMap::new(),
     }))
 }
 
@@ -228,7 +245,7 @@ impl<G: Gate> Session<'_, G> {
     }
 
     /// The `metrics` rows, every one or the one named.
-    async fn metrics(&mut self, name: Option<&str>) -> Result<Vec<Metric>, ApiError> {
+    pub(crate) async fn metrics(&mut self, name: Option<&str>) -> Result<Vec<Metric>, ApiError> {
         let collection = self.system(METRICS)?;
         let rows = match name {
             Some(name) => store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "name", &json!(name)).await?,
@@ -246,24 +263,33 @@ impl<G: Gate> Session<'_, G> {
         }
     }
 
-    /// The caller's locale chain: `users.locale`, its language, `en` (R14).
-    async fn chain(&mut self) -> Result<Vec<String>, ApiError> {
-        if let Some(chain) = &self.chain {
-            return Ok(chain.clone());
+    /// [`Self::decision`], asked once per collection and request.
+    pub(crate) async fn decided(&mut self, collection: &str) -> Result<Option<Arc<ReadDecision>>, ApiError> {
+        if let Some(decision) = self.decisions.get(collection) {
+            return Ok(decision.clone());
         }
-        let users = self.system(core_model::kernel::USERS)?;
-        let row = store::find(&mut Tx::Tenant(&mut self.tx), &users, self.user, false).await?;
-        let locale = row
-            .as_ref()
-            .and_then(|row| row.get("locale"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let chain = ui_messages::locale_chain(locale.as_deref());
-        self.chain = Some(chain.clone());
-        Ok(chain)
+        let decision = self.decision(collection).await?.map(Arc::new);
+        self.decisions.insert(collection.to_owned(), decision.clone());
+        Ok(decision)
     }
 
-    async fn texts(&mut self, keys: &[String]) -> Result<BTreeMap<String, String>, ApiError> {
+    /// A text of the caller's own `users` row (`locale`, `timezone`).
+    pub(crate) async fn own(&mut self, field: &str) -> Result<Option<String>, ApiError> {
+        if self.profile.is_none() {
+            let users = self.system(core_model::kernel::USERS)?;
+            let row = store::find(&mut Tx::Tenant(&mut self.tx), &users, self.user, false).await?;
+            self.profile = Some(row.unwrap_or_default());
+        }
+        let text = self.profile.as_ref().and_then(|row| row.get(field)?.as_str());
+        Ok(text.map(str::to_owned))
+    }
+
+    /// The caller's locale chain: `users.locale`, its language, `en` (R14).
+    async fn chain(&mut self) -> Result<Vec<String>, ApiError> {
+        Ok(ui_messages::locale_chain(self.own("locale").await?.as_deref()))
+    }
+
+    pub(crate) async fn texts(&mut self, keys: &[String]) -> Result<BTreeMap<String, String>, ApiError> {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
@@ -317,7 +343,7 @@ impl<G: Gate> Session<'_, G> {
     /// The display values of `ids` in `target`, under its own decision; an id the caller cannot
     /// read, or whose display field is hidden, keeps no label (R14).
     async fn display_values(&mut self, target: &str, ids: &[Uuid]) -> Result<BTreeMap<Uuid, String>, ApiError> {
-        let Some(decision) = self.decision(target).await? else {
+        let Some(decision) = self.decided(target).await? else {
             return Ok(BTreeMap::new());
         };
         let column = display_column(&decision.collection, &decision.scope);
@@ -337,7 +363,8 @@ impl<G: Gate> Session<'_, G> {
             .collect())
     }
 
-    async fn key_labels(
+    /// The labels of `keys` as values of `field`, in the caller's language (R14).
+    pub(crate) async fn key_labels(
         &mut self,
         decision: &ReadDecision,
         field: &str,
