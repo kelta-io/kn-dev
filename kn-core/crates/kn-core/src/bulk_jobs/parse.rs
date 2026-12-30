@@ -521,23 +521,7 @@ fn excel_date(value: &calamine::ExcelDateTime) -> Option<String> {
     Some(stamp.to_string())
 }
 
+// `path`, because `tests/bulk_parse_allocation.rs` includes this file from another directory.
 #[cfg(test)]
-mod tests;
-
-/// The counting allocator of `xlsx_far_corner_is_refused_before_allocating` (C8): kn-core's unit
-/// test binary allocates through it. nextest runs each test in its own process, so the count a
-/// test reads is its own.
-#[cfg(test)]
-pub(crate) mod alloc_probe {
-    use std::alloc::System;
-
-    use stats_alloc::{INSTRUMENTED_SYSTEM, StatsAlloc};
-
-    #[global_allocator]
-    static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
-
-    /// Bytes allocated by the process so far.
-    pub(crate) fn allocated() -> usize {
-        GLOBAL.stats().bytes_allocated
-    }
-}
+#[path = "parse/tests.rs"]
+pub(crate) mod tests;

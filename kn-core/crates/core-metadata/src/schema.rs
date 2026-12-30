@@ -720,10 +720,10 @@ impl Walker<'_> {
             None => base,
         };
         if let Some(Value::String(reference)) = map.get("$ref")
-            && let Some((target_base, target)) = self.resources.resolve(base, reference)
+            && let Some((target_base, document)) = self.resources.resolve_document(base, reference)
+            && let Some(target) = json::referenced(&document, reference)
         {
-            let target = target.clone();
-            self.visit(&target_base, &target, value, path, required, parent, &needed);
+            self.visit(&target_base, target, value, path, required, parent, &needed);
         }
         if let (Some(r), Value::String(text)) = (map.get("x-kn-ref").and_then(Ref::parse), value) {
             let scope = r

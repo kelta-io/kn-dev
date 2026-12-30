@@ -196,7 +196,9 @@ today.
   `rustfmt.toml` and `deny.toml`: the union of today's allow-lists, each entry with the crate that
   needs it.
 - **Profiles** are kept only at the root, as Cargo requires. kn-identity's test `opt-level = 3`
-  overrides for `argon2`, `bcrypt` and the rest move there.
+  overrides for `argon2`, `bcrypt` and the rest move there. Third-party crates build at
+  `opt-level = 1` without debug assertions or overflow checks in dev and test builds, as they run
+  in a release build; the platform's crates keep both checks.
 - **Versions.**
   - Service and library crates that are not part of the module SDK get `version = "0.0.0"` and
     `publish = false`. A service's version is the platform version (D8).

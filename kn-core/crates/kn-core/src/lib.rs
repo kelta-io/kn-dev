@@ -82,6 +82,12 @@ pub mod vault;
 pub mod webhooks;
 pub mod wiring;
 
+/// The unit tests allocate through the services' allocator (`main.rs`): allocation is a large part
+/// of what a test does.
+#[cfg(test)]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[cfg(test)]
 mod audit_it;
 #[cfg(test)]
