@@ -17,6 +17,7 @@ import type { APIRequestContext } from '@playwright/test';
 
 import type { FixtureSpace, ModuleFixture } from '../../modules/support/module-fixture.mjs';
 import { credentialRequest, credentialText } from '../../support/credential-results';
+import { retryOwnedModuleCleanup } from '../../support/owned-module-cleanup';
 import {
   admin,
   call,
@@ -157,17 +158,22 @@ export async function install(request: APIRequestContext, client: Client, versio
   return installId;
 }
 
-/** Plans and applies an uninstall; any outcome is accepted (cleanup), refusals go to stderr. */
+/** Cleans up an install created by this fixture, including explicitly refused transient plans.
+ * A fresh plan may become stale as metadata or module notices settle. Confirm absence before
+ * allowing the next test to reuse the tenant. Direct install/upgrade/uninstall contract cases
+ * use planOf and applyOf and still assert the first response.
+ */
 export async function uninstallQuietly(request: APIRequestContext, client: Client, installId: string | null, removeData = true): Promise<void> {
   if (installId === null) return;
   const planned: Planned = { operation: 'uninstall', installId, removeData };
-  const plan = await planOf(request, client, planned);
-  if (plan.status !== 200) {
-    if (plan.status !== 404) console.warn(`cleanup: uninstall plan of ${installId}: ${show(plan)}`);
-    return;
-  }
-  const applied = await applyOf(request, client, planned, resourceOf(plan).id, true);
-  if (applied.status >= 300) console.warn(`cleanup: uninstall apply of ${installId}: ${show(applied)}`);
+  const result = await retryOwnedModuleCleanup(async () => {
+    const plan = await planOf(request, client, planned);
+    if (plan.status !== 200) return plan;
+    return applyOf(request, client, planned, resourceOf(plan).id, true);
+  });
+  expect([201, 404], `cleanup: uninstall of ${installId}: ${show(result)}`).toContain(result.status);
+  const read = await call(request, client, 'GET', `${INSTALLS}/${installId}`);
+  expect(read.status, `cleanup: install ${installId} is still present: ${show(read)}`).toBe(404);
 }
 
 // ---------------------------------------------------------------------------------------------
