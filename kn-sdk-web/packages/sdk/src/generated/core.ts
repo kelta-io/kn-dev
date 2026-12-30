@@ -30,7 +30,7 @@
  * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
  * lifecycles: 25dcea61ead71f6f9224e53f12df7dedd904c95d79c551fb3aed9bb03207a602
  * list-views: ecc671d29e7c9b262d711fd31fc4c91aab51525579084c68bc077073a197eef8
- * llm-models: dc95e7b7ec5ef1545ce6f01a267a628e738330dcb70ee0a142baea37a11889b4
+ * llm-models: 1b1e416fc015f71e7e7e01384b2dc81bfb4c5971f0db9733066b59f6b454c5a6
  * llm-prompts: 75dfc11e40f42de2ccb23f7106706a8033104041ed7c11f638c34c472a31bde6
  * llm-protocols: 85ba14269935c67a8e593f217bc55547d5b007b6a0659d9093f8db53850d11c4
  * llm-recordings: fdc74c58abefd724400ae36a09e78c31c010298526716356befc7be71768d434
@@ -6579,7 +6579,7 @@ export interface LlmModelsAttributes {
   readonly credential: string;
   /**
    * defaults
-   * {temperature 0-2 (default 0), maxOutputTokens, topP?}.
+   * {temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.
    */
   readonly defaults: NonNullable<JsonValue> | null;
   /**
@@ -6664,7 +6664,7 @@ export interface LlmModelsCreate {
     readonly credential: string;
   /**
    * defaults
-   * {temperature 0-2 (default 0), maxOutputTokens, topP?}.
+   * {temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.
    */
     readonly defaults?: NonNullable<JsonValue> | null;
   /**
@@ -6735,7 +6735,7 @@ export interface LlmModelsUpdate {
     readonly credential?: string;
   /**
    * defaults
-   * {temperature 0-2 (default 0), maxOutputTokens, topP?}.
+   * {temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.
    */
     readonly defaults?: NonNullable<JsonValue> | null;
   /**

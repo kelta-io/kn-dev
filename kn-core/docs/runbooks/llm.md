@@ -14,6 +14,12 @@ Spec: kn-dev `specs/p10/12-llm-step.md`. The flow tool `llm.complete` calls a mo
 | `Llm.LimitExceeded` | `cause` `input` (`llm.max-input-bytes` or the model's `limits.maxInputBytes`), `calls` (`llm.max-calls-per-run`, counted over the run tree) or `tokens` (`quota.llm-tokens-per-month`). |
 | `Llm.BudgetExceeded` | The tenant's per-minute window (`llm.max-calls-per-minute`) is spent; the error carries `retryAfter`. |
 
+## The provider refuses every call (`Llm.Refused`, `4xx`)
+
+Some models refuse a sampling parameter: Claude Sonnet 5.6 answers `400` to any `temperature` but its
+default. A `temperature` goes out only when the step, the prompt (`parameters`) or the model (`defaults`)
+sets one, so remove it there. With none set, the provider's own default applies.
+
 ## A flow loops or spends too much
 
 Every attempt, repair and repeat after a crash is its own `llm-calls` row (`status` `STARTED`,

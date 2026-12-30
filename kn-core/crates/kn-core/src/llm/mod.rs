@@ -339,22 +339,25 @@ impl Complete {
             return Err(error("Llm.LimitExceeded", "input"));
         }
         let schema = prompt.schema.clone().unwrap_or_else(|| json!({"type": "object"}));
-        let number = |name: &str, fallback: f64| {
+        let number = |name: &str| {
             params
                 .get(name)
                 .or_else(|| prompt.parameters.as_ref().and_then(|p| p.get(name)))
                 .or_else(|| model.defaults.get(name))
                 .and_then(Value::as_f64)
-                .unwrap_or(fallback)
         };
-        let temperature = number("temperature", 0.0);
+        // R1: no temperature is sent, recorded or hashed unless someone set one.
+        let temperature = number("temperature");
         let cap = model
             .limits
             .get("maxOutputTokens")
             .and_then(Value::as_u64)
             .unwrap_or(4096);
-        let max_output = (number("maxOutputTokens", 1024.0) as u64).min(cap);
-        let parameters = json!({"temperature": temperature, "maxOutputTokens": max_output});
+        let max_output = (number("maxOutputTokens").unwrap_or(1024.0) as u64).min(cap);
+        let mut parameters = json!({"maxOutputTokens": max_output});
+        if let Some(t) = temperature {
+            parameters["temperature"] = json!(t);
+        }
         let mut messages = vec![("user".to_owned(), user)];
         let who = Identity {
             run: call.run_id,
@@ -548,7 +551,7 @@ impl Complete {
         model: &Model,
         system: &str,
         messages: &[(String, String)],
-        temperature: f64,
+        temperature: Option<f64>,
         max_output: u64,
         schema: &Value,
         request_hash: &str,

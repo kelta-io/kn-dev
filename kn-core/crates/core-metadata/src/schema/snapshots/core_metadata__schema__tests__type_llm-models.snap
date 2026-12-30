@@ -43,7 +43,7 @@ expression: to_canonical_pretty(schema)
       }
     },
     "defaults": {
-      "description": "{temperature 0-2 (default 0), maxOutputTokens, topP?}.",
+      "description": "{temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.",
       "title": "defaults",
       "x-kn-field-type": "JSON",
       "x-kn-order": 7
