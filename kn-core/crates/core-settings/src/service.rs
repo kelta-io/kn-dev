@@ -298,7 +298,8 @@ pub fn scope_allowed(definition: &Definition, scope: Scope) -> Result<(), Settin
 
 /// Write check 6 for `value` of `definition` at `scope`, read against `view`.
 pub fn value_ok(definition: &Definition, value: &Value, scope: Scope, view: &View) -> Result<(), SettingsFailure> {
-    let violations = value::check(definition, value, scope, view, Limits::of(view));
+    let mut violations = value::check(definition, value, scope, view, Limits::of(view));
+    violations.extend(crate::hooks::report_time_check(view, &definition.key, value));
     if violations.is_empty() {
         Ok(())
     } else {
