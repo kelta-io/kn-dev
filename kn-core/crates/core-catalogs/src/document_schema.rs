@@ -60,24 +60,37 @@ impl Resources {
 
     /// The subschema a `$ref` names, from a schema whose base is `base`: (its base, the schema).
     pub fn resolve<'a>(&'a self, base: &str, reference: &str) -> Option<(String, &'a Value)> {
-        let (uri, fragment) = reference.split_once('#').unwrap_or((reference, ""));
-        let target = if uri.is_empty() {
-            base.to_owned()
-        } else {
-            uri.to_owned()
-        };
-        let document = self.by_id.get(&target)?.as_ref();
-        let mut node = document;
-        for segment in fragment.split('/').skip(1) {
-            let segment = segment.replace("~1", "/").replace("~0", "~");
-            node = match node {
-                Value::Object(map) => map.get(&segment)?,
-                Value::Array(items) => items.get(segment.parse::<usize>().ok()?)?,
-                _ => return None,
-            };
-        }
-        Some((target, node))
+        let (target, document) = self.document(base, reference)?;
+        Some((target, referenced(document, reference)?))
     }
+
+    /// The document a `$ref` points into, shared, and its base: for a walk that adds resources
+    /// while it holds the subschema ([`referenced`]), without copying either.
+    pub fn resolve_document(&self, base: &str, reference: &str) -> Option<(String, Arc<Value>)> {
+        let (target, document) = self.document(base, reference)?;
+        Some((target, Arc::clone(document)))
+    }
+
+    fn document(&self, base: &str, reference: &str) -> Option<(String, &Arc<Value>)> {
+        let uri = reference.split_once('#').map_or(reference, |(uri, _)| uri);
+        let target = if uri.is_empty() { base } else { uri };
+        Some((target.to_owned(), self.by_id.get(target)?))
+    }
+}
+
+/// The subschema of `document` that the fragment of `reference` names.
+pub fn referenced<'a>(document: &'a Value, reference: &str) -> Option<&'a Value> {
+    let fragment = reference.split_once('#').map_or("", |(_, fragment)| fragment);
+    let mut node = document;
+    for segment in fragment.split('/').skip(1) {
+        let segment = segment.replace("~1", "/").replace("~0", "~");
+        node = match node {
+            Value::Object(map) => map.get(&segment)?,
+            Value::Array(items) => items.get(segment.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(node)
 }
 
 fn collect(node: &Value, by_id: &mut BTreeMap<String, Arc<Value>>) {

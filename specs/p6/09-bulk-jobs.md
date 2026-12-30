@@ -347,7 +347,7 @@ it should, since a grant reaches authorization through the broadcast.
 |---|---|---|
 | C8 | `bulk_jobs::parse::tests::csv_vectors` (RFC 4180 quoting, embedded line breaks, BOM, `\r\n`, every delimiter, a short record, invalid UTF-8), `…::json_vectors` (non-array, nested object, number forms), `…::xlsx_vectors` (dates, formulas' cached values, error cells, trailing empty rows) | kn-core |
 | C8 | `bulk_jobs::parse::tests::xlsx_bomb_is_refused_while_inflating` (an entry whose header declares a small size and inflates past the cap; the total over the cap across entries; more entries than `bulk.xlsx.max-entries`; a shared-strings table past the cap) | kn-core |
-| C8 | `bulk_jobs::parse::tests::xlsx_far_corner_is_refused_before_allocating` (one cell at `XFD1048576`, one cell past `bulk.max-columns`: refused with a bounded allocation, measured by a counting allocator) | kn-core |
+| C8 | `bulk_parse_allocation::xlsx_far_corner_is_refused_before_allocating` (one cell at `XFD1048576`: refused with a bounded allocation, measured by a counting allocator), `bulk_jobs::parse::tests::xlsx_positions_past_the_limits_are_refused` (one cell past `bulk.max-columns`, one past `bulk.max-rows`) | kn-core |
 | C8 | `kn_core::authz_it::bulk_jobs::protected_columns_are_refused` (`encrypted` and `secret` fields: `bulkColumnProtected`, no `bulk_job_row` written) | kn-core |
 | C5, C8 | `bulk_jobs::parse::tests::json_is_streamed` (a 10 MiB array parsed with peak memory under a bound; a non-array top level refused at its first byte) | kn-core |
 | C8 | `core_catalogs::field_types::tests::from_text_vectors` (every storage type's accepted and refused text) | kn-core |

@@ -201,9 +201,14 @@ codegen-units = 1
 [profile.dev]
 debug = "line-tables-only"
 
+# Third-party crates run as they do in a release build: with debug assertions, the standard
+# library's own checks in them (every `Vec`, `String` and map operation) were about a tenth of a
+# kn-core test's CPU. The platform's crates keep both checks.
 [profile.dev.package."*"]
 opt-level = 1
 debug = false
+debug-assertions = false
+overflow-checks = false
 
 # The library crates every kn-core test process runs at start: it parses, builds and checks the
 # embedded core package. Unoptimized, that was over half of a small test's CPU. `kn-core` stays at
