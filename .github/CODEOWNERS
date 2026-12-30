@@ -963,3 +963,11 @@
 /kn-core/crates/kn-core/migrations/0360_erasure.sql @cklinker
 # spec p10/08: the erasure, retention and legal hold spec
 /specs/p10/08-erasure-retention-legal-hold.md @cklinker
+# spec p11/01: the one place a name in a report becomes a field of a collection for its reader; a hidden and a missing name must read alike (R21, R28, R32)
+/kn-core/crates/core-reporting/src/access.rs @cklinker
+# spec p11/01: the report statements: every collection joined carries its reader's own scope, so no total counts a record they cannot open (R26-R29)
+/kn-core/crates/core-query/src/report.rs @cklinker
+# spec p11/01: the report routes: the permission, the one snapshot and the access decision of every collection a run reads (R25, R45)
+/kn-core/crates/kn-core/src/reports.rs @cklinker
+# spec p11/01: what a check and a run read as the caller, and the runs at once (R20, R21, R41)
+/kn-core/crates/kn-core/src/reports/ @cklinker

@@ -1446,3 +1446,15 @@ paths:
   - path: /specs/p10/08-erasure-retention-legal-hold.md
     spec: p10/08
     reason: "the erasure, retention and legal hold spec"
+  - path: /kn-core/crates/core-reporting/src/access.rs
+    spec: p11/01
+    reason: "the one place a name in a report becomes a field of a collection for its reader; a hidden and a missing name must read alike (R21, R28, R32)"
+  - path: /kn-core/crates/core-query/src/report.rs
+    spec: p11/01
+    reason: "the report statements: every collection joined carries its reader's own scope, so no total counts a record they cannot open (R26-R29)"
+  - path: /kn-core/crates/kn-core/src/reports.rs
+    spec: p11/01
+    reason: "the report routes: the permission, the one snapshot and the access decision of every collection a run reads (R25, R45)"
+  - path: /kn-core/crates/kn-core/src/reports/
+    spec: p11/01
+    reason: "what a check and a run read as the caller, and the runs at once (R20, R21, R41)"

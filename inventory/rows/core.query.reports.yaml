@@ -1,0 +1,19 @@
+id: core.query.reports
+name: "Report engine: a definition of tables over related records, checked and run as its reader"
+area: core.query
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: `_aggregate` answers one question about one collection. A report needs a related record's field as a key, a comparison, shares, rankings, totals and two collections side by side, with the same access as a list (Craig, 2026-12-30; specs/p11/README.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/query.md"
+  - "kn-dev:kn-mcp/docs/agents/reports.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/engine.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/engine-access.spec.ts"
+  - "kn-dev:acceptance/org-tree/tests/reports.spec.ts"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.01 kn-mcp reports toolset"
+notes: |
+  built: slice p11/01 (security slice): `core-reporting` (check, plan, shape, calculations, blends), core-query `report`, kn-core `reports`, `POST /api/report-checks` and `POST /api/report-previews`, the permission `CREATE_REPORTS`, kn-mcp's `reports` toolset.

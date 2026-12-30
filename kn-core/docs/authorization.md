@@ -803,6 +803,24 @@ service-grantable). `MANAGE_ORG_TREE` alone is refused.
 - **Limit.** `org-assignment-nodes` is written by root-bound callers only (system collections below
   the root are refused); `org_assignment` is read in the bound subtree only.
 
+## Reports (kn-dev spec p11/01)
+
+A report runs as the person who reads it. It has no access of its own:
+
+- **Every collection it touches is read through that caller's `ReadScope`**, one access decision per
+  collection per run, inside the statement that groups the rows. A total never counts a record the
+  caller could not list.
+- **`CREATE_REPORTS`** admits a caller to the check and preview routes and grants no data. Core seeds
+  it on the profiles that hold `GENERATE_DOCUMENTS`, not on Portal User, Minimum Access or Guest.
+  A guest is `401`.
+- **Names are not told.** A hidden field, a closed collection and a name that does not exist get the
+  same problem (`REPORT_FIELD_UNAVAILABLE`, `REPORT_COLLECTION_UNAVAILABLE`) in the same words. The
+  check reads no record and gives no estimate.
+- **A delegated caller** is decided on the meet of the person and the assistant; the two paths are in
+  `COMPUTE_ONLY` (`delegated.rs`), so a read-only token may call them.
+
+What each kind of hidden value does to a table is in [`query.md`](query.md) → Reports.
+
 ## Formulas over related records (kn-dev spec p8/40)
 
 A formula reveals only what its reader could read directly. Two decisions, both made for the caller:

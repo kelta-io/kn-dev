@@ -1,0 +1,20 @@
+id: mcp.agent-parity
+name: "Agent parity guard: every API operation and system collection states its agent path"
+area: mcp
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: today's 69 MCP tool classes are tied to nothing the UI does. Every OpenAPI operation carries `x-kn-agent` (tool, records, config or never with a closed reason; tier read, write or plan) and every system collection `agent`; the JSON:API lint and core-model's package check refuse an untagged one, and security-administration writes are plans a person approves (decision D-A)"
+target: { repo: kn-protocol, phase: 8 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:reports/agent-parity.md"
+tests:
+  - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.01 kn-mcp reports toolset"
+notes: |
+  built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags. Slice p8/10 tags `listAgentViews`, `getAgentView` and `getAgentRecordPage` (`tool`, `read`), claimed by kn-mcp's `show_view` and `show_record` and never relayable.
+  slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).
+  p8/05 adds `gate`, `toolset` and `destructive` to the tag, the toolset list `schemas/agent/toolsets.json` and `generated/agent-tools.json`; the report gains a Toolset column (row `mcp.operation-tools`).
+  p8/06 serves the "→ p8/06" rows: the security-administration reads are generated read tools, every plan-tier operation a `draft_` tool, and `mintClaimLink` is `never` (`secret`); the lint's R16 rule refuses a secret member in a plan-tier operation.

@@ -142,7 +142,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
     scope, backend credential and UI bundle, kn-mcp's crates whole (spec p5/14: it acts as every
     caller), kn-files whole and its kn-protocol package (spec p6/04: presigned links, the store
     credential, the parent checks), kn-core's authz, vault, internal routes,
-    module-host, webhook, wasm and OIDC federation paths (spec p5/06), kn-sdk-rust's signing, routing and egress crates and
+    module-host, webhook, wasm, OIDC federation (spec p5/06) and report engine (spec p11/01) paths, kn-sdk-rust's signing, routing and egress crates and
     `kn-telemetry`'s tenant context, the
     `kn-apple/` whole (spec p8/02: the token origins, the tokens, the WebView), kn-ui-core's two
     boundary crates and its `egress` module, and `@kn/ui-core`'s `src/host/` (spec p2/46 R60), the

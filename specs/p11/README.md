@@ -1,13 +1,13 @@
 # Phase 11 — Reporting
 
-> **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). Nothing is built. The spec of
-> R1, [`01-report-engine.md`](01-report-engine.md), is approved for building; the spec of R2,
+> **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). Slice R1,
+> [`01-report-engine.md`](01-report-engine.md), is built and waits for Craig's review of the PR; the spec of R2,
 > [`02-reports-and-sharing.md`](02-reports-and-sharing.md), waits for review. A different session builds each slice.
 > **Design:** [Kelta reporting designs](https://claude.ai/artifact/6kL65YJSDet6kLQEgrT44U) (sixteen screens, private to Craig).
 > **Source checked:** kn-dev `main` at `e49a5b55f`, read only; nothing was run. Where a slice spec and this plan disagree,
 > the spec wins and this file is fixed in the same PR.
 > **Reverses a decision:** reports are `drop` today (ROADMAP → Decision of 2026-11-17; `inventory/features.yaml`
-> `analytics.reports`). Craig reversed that for reports on 2026-12-30 (Q1). The R1 build PR updates both files.
+> `analytics.reports`). Craig reversed that for reports on 2026-12-30 (Q1). R1 updated both files.
 
 ## 1. What we are building
 
@@ -57,9 +57,8 @@ thing; forecasting.
 | Sharing | `personalField` (mine or everyone's) | Sharing one item with chosen people, profiles or parts of the organization |
 
 **Known defects that touch this phase.** p8/39 (flow runs below the root cannot call module actions, and notify's answer is
-refused) must land before slice R7's flow tool can send a report. One more needs checking in R1: `_aggregate` seems to accept
-`groupBy` on a key of a `DEFINED_VALUES` field but select the raw column (`aggregate.rs` `select` uses `column(&key.column)`
-where filters use `sql.rs` `field_expr`). It was read, not reproduced.
+refused) must land before slice R7's flow tool can send a report. One more is fixed in R1 (its R44): `_aggregate`
+with `groupBy` on a key of a `DEFINED_VALUES` field answered `500`, because it selected the raw column.
 
 ## 3. Shape of the system
 
