@@ -5,6 +5,8 @@
 
 ## 1. Scope
 
+Inventory rows: `files.public-media` (new); the ordinary `files.attachments` contract remains in p6/04.
+
 A tenant collects reports containing private per-person notes and numbers, and publishes an
 approved summary by public catalog item (count, average of an approved numeric field by approved
 category, latest approved status/time). It also allows readers to view published image submissions
