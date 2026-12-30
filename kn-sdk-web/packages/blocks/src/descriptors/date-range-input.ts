@@ -22,7 +22,7 @@ export const dateRangeInputDescriptor: ComponentDescriptor = {
     'Presets (the last 24 hours, this month, …) and a custom range that write the range, and optionally the previous range, into view state entries in one commit. Sources bind them in filters; to is exclusive.',
   category: 'data',
   icon: 'calendar-range',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
