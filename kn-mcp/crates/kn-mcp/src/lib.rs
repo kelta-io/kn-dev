@@ -21,6 +21,7 @@ pub mod operations;
 pub mod package;
 pub mod parts;
 pub mod platform;
+pub mod reports;
 pub mod resources;
 pub mod schema_deref;
 pub mod settings;

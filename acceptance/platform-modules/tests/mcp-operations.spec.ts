@@ -743,9 +743,10 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
   });
 });
 
-// Spec p11/01 R47: the `reports` toolset, generated from tags alone and gated by CREATE_REPORTS. A
-// report runs as its reader, so the member's tool counts what the member's list shows.
-const REPORT_TOOLS = ["check_report", "preview_report"];
+// Spec p11/01 R47: the `reports` toolset, gated by CREATE_REPORTS: the generated `preview_report` and
+// the format it takes. A report runs as its reader, so the member's tool counts what the member's
+// list shows.
+const REPORT_TOOLS = ["preview_report", "describe_report_format"];
 
 test.describe("P11.01 kn-mcp reports toolset", forSlice("p11/01"), () => {
   test.describe.configure({ mode: "serial" });
@@ -791,8 +792,8 @@ test.describe("P11.01 kn-mcp reports toolset", forSlice("p11/01"), () => {
     for (const client of [admin, reader]) {
       const tools = new Map((await toolsOf(request, client)).map((tool) => [tool.name, tool]));
       for (const name of REPORT_TOOLS) expect(tools.get(name)?.annotations?.readOnlyHint, `${client.label} ${name}`).toBe(true);
-      const checked = attributesOf(documentOf(await callTool(request, client, "check_report", { attributes: { definition: byStage(scratch) } })));
-      expect(checked).toMatchObject({ valid: true, problems: [] });
+      // A preview answers a check's problems, so the check is no second tool.
+      expect(tools.has("check_report"), client.label).toBe(false);
       const [table] = attributesOf(documentOf(await callTool(request, client, "preview_report", { attributes: { definition: byStage(scratch) } }))).datasets as Array<Record<string, unknown>>;
       expect(table.status, JSON.stringify(table)).toBe("ok");
       const counts = (table.cells as Array<Array<Array<{ value: unknown }>>>).map((row) => row[0][0].value);
@@ -803,12 +804,17 @@ test.describe("P11.01 kn-mcp reports toolset", forSlice("p11/01"), () => {
     expect(closed).toContain('"noAccess"');
     // A broken definition is told with its pointer.
     const broken = { schemaVersion: 1, datasets: [{ key: "d", collection: (scratch as Scratch).name, values: [{ key: "v", fn: "sum", field: "title" }] }] };
-    const problems = attributesOf(documentOf(await callTool(request, admin, "check_report", { attributes: { definition: broken } }))).problems;
-    expect(JSON.stringify(problems)).toContain("/datasets/0/values/0/field");
-    expectToolError(await callTool(request, admin, "preview_report", { attributes: { definition: broken } }), 422, "REPORT_INVALID");
-    // The guide.
-    const guide = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/reports" })));
-    for (const word of REPORT_TOOLS) expect(guide, word).toContain(word);
+    const refused = await callTool(request, admin, "preview_report", { attributes: { definition: broken } });
+    expectToolError(refused, 422, "REPORT_INVALID");
+    const [error] = (refused.structuredContent as { errors: Array<{ source: { pointer: string }; meta: { problem: string; hint: string } }> }).errors;
+    expect(error.source.pointer).toBe("/data/attributes/definition/datasets/0/values/0/field");
+    expect(error.meta.problem).toBe("REPORT_FUNCTION_TYPE");
+    expect(error.meta.hint).toContain("need a number");
+    // The format, for a client that reads no resources: the guide's own text.
+    const format = documentOf(await callTool(request, reader, "describe_report_format", {})).format as string;
+    for (const word of ["prefer a metric", "schemaVersion", "REPORT_FUNCTION_TYPE"]) expect(format, word).toContain(word);
+    const guide = resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/reports" }));
+    expect((guide.contents as Array<{ text: string }>)[0].text).toBe(format);
   });
 });
 

@@ -59,6 +59,19 @@ test('a value takes what its function needs and nothing else', () => {
   assert.equal(value({ key: 'n', calc: { fn: 'shareOf', value: 'won' } }), false)
 })
 
+// R47a: a tool's schema is in the model's context before it does anything, and kn-mcp copies every
+// `$ref` where it is used, so the format stays out of a request and is read once, when it is needed.
+test('a request takes the definition as an object', () => {
+  for (const name of ['report-check', 'report-preview']) {
+    const request = read(`reporting/${name}.v1.schema.json`)
+    const { definition } = request.properties.data.properties.attributes.properties
+    assert.deepEqual(Object.keys(definition).sort(), ['description', 'type'], name)
+    assert.equal(definition.type, 'object', name)
+    assert.match(definition.description, /describe_report_format/, name)
+    assert.doesNotMatch(JSON.stringify(request.properties), /"\$ref":"[^"]*report\.v1/, name)
+  }
+})
+
 const conformance = new URL('../schemas/reporting/conformance/', import.meta.url)
 for (const file of readdirSync(conformance).filter((name) => name.endsWith('.json')).sort()) {
   test(`conformance ${file}`, () => {

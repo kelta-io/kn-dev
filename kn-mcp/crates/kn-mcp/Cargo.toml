@@ -57,6 +57,8 @@ uuid.workspace = true
 uuid.features = ["serde", "v7"]
 
 [dev-dependencies]
+# The checker the examples of kn://docs/reports pass (kn-dev spec p11/01 R47).
+core-reporting = { workspace = true, features = ["testing"] }
 kn-jose.workspace = true
 kn-module = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }

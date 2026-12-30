@@ -1312,7 +1312,7 @@ export type ReportCheckRequest = {
   data: {
     type: "report-checks";
     attributes: {
-      /** A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`. */
+      /** A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems. */
       definition: Record<string, unknown>;
     };
   };
@@ -1351,10 +1351,14 @@ export type ReportPreviewRequest = {
   data: {
     type: "report-previews";
     attributes: {
-      /** A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`. */
+      /** A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems. */
       definition: Record<string, unknown>;
       /** The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none. */
-      parameters?: { [key: string]: (string | number | boolean | (string | number | boolean)[] | ReportDefinitionDateRange | null) };
+      parameters?: { [key: string]: (string | number | boolean | (string | number | boolean)[] | {
+        preset?: string;
+        from?: string;
+        to?: string;
+      } | null) };
       /** An IANA zone. Default: the caller's own, then `UTC`. */
       timeZone?: string;
       /** Runs only these, and what they blend. */

@@ -4281,6 +4281,7 @@ dependencies = [
  "clap",
  "core-formula",
  "core-modules",
+ "core-reporting",
  "core-views",
  "futures",
  "http",

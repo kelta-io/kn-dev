@@ -2873,11 +2873,10 @@
       "operationId": "checkReport",
       "expose": "tool",
       "tier": "read",
-      "detail": "Checks a report definition; stores nothing and reads no records.",
+      "detail": "Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems.",
       "gate": {
         "system": "CREATE_REPORTS"
-      },
-      "toolset": "reports"
+      }
     },
     {
       "area": "core/reports",

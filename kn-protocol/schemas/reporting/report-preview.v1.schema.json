@@ -29,7 +29,7 @@
           "properties": {
             "definition": {
               "type": "object",
-              "description": "A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`."
+              "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
             },
             "parameters": {
               "type": "object",
@@ -61,7 +61,24 @@
                     }
                   },
                   {
-                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json#/$defs/dateRange"
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": false,
+                    "description": "A date range: `preset`, or `from` and `to`, `to` exclusive.",
+                    "properties": {
+                      "preset": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    }
                   },
                   {
                     "type": "null"

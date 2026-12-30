@@ -362,7 +362,11 @@ pub(crate) fn every_tool() -> Vec<String> {
         .chain(crate::view::VIEW_TOOL_NAMES.iter())
         .chain(crate::automation::AUTOMATION_TOOL_NAMES.iter())
         .copied()
-        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS, "acme.refund"])
+        .chain([
+            crate::components::DESCRIBE_VIEW_COMPONENTS,
+            crate::reports::DESCRIBE_REPORT_FORMAT,
+            "acme.refund",
+        ])
         .map(str::to_owned)
         .chain(
             crate::operations::GENERATED

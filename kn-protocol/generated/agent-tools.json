@@ -6931,11 +6931,10 @@
       "tag": {
         "expose": "tool",
         "tier": "read",
-        "detail": "Checks a report definition; stores nothing and reads no records.",
+        "detail": "Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems.",
         "gate": {
           "system": "CREATE_REPORTS"
-        },
-        "toolset": "reports"
+        }
       },
       "summary": "Check a report definition (kn-dev spec p11/01 R19-R23).",
       "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A broken envelope is 400. Cache-Control is no-store.",
@@ -6967,7 +6966,7 @@
         "toolset": "reports"
       },
       "summary": "Check and run a report definition as the caller (kn-dev spec p11/01 R24-R41).",
-      "description": "Needs `CREATE_REPORTS`. The whole run reads one snapshot. A definition with an error is 422\n`REPORT_INVALID`, one error per problem, pointers under `/data/attributes/definition`. A\nrequired parameter with no value is 400 `REPORT_PARAMETER_REQUIRED` at\n`/data/attributes/parameters/<key>`. Each dataset answers for itself: one the caller may not\nread, one a hidden field decides, one with too many groups and one that ran out of time say\nso in `status`, and the others are served. `hidden` counts the keys and values left out\nbecause the caller may not read them. Past the runs allowed at once, 429 `REPORT_BUSY` with\n`Retry-After`. Cache-Control is no-store.",
+      "description": "Needs `CREATE_REPORTS`. Read `describe_report_format` before writing a definition. The whole\nrun reads one snapshot. A definition with an error is 422 `REPORT_INVALID`, one error per\nproblem, pointers under `/data/attributes/definition`, the fix in `meta.hint`. A\nrequired parameter with no value is 400 `REPORT_PARAMETER_REQUIRED` at\n`/data/attributes/parameters/<key>`. Each dataset answers for itself: one the caller may not\nread, one a hidden field decides, one with too many groups and one that ran out of time say\nso in `status`, and the others are served. `hidden` counts the keys and values left out\nbecause the caller may not read them. Past the runs allowed at once, 429 `REPORT_BUSY` with\n`Retry-After`. Cache-Control is no-store.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -21706,7 +21705,7 @@
               "properties": {
                 "definition": {
                   "type": "object",
-                  "description": "A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`."
+                  "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
                 }
               }
             }
@@ -22133,7 +22132,7 @@
               "properties": {
                 "definition": {
                   "type": "object",
-                  "description": "A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`."
+                  "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
                 },
                 "parameters": {
                   "type": "object",
@@ -22165,7 +22164,24 @@
                         }
                       },
                       {
-                        "$ref": "schemas/reporting/report.v1.schema.json#/$defs/dateRange"
+                        "type": "object",
+                        "minProperties": 1,
+                        "additionalProperties": false,
+                        "description": "A date range: `preset`, or `from` and `to`, `to` exclusive.",
+                        "properties": {
+                          "preset": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "from": {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          "to": {
+                            "type": "string",
+                            "maxLength": 40
+                          }
+                        }
                       },
                       {
                         "type": "null"
@@ -23183,48 +23199,6 @@
           "description": "`true`: a limit left groups out, and the totals count them all the same (R17)."
         }
       }
-    },
-    "schemas/reporting/report.v1.schema.json#/$defs/dateRange": {
-      "description": "A range of dates or instants, `to` exclusive.",
-      "oneOf": [
-        {
-          "type": "object",
-          "required": [
-            "preset"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "preset": {
-              "type": "string",
-              "maxLength": 32,
-              "pattern": "^[a-z0-9][a-z0-9-]*$",
-              "description": "A key of `ui/date-range-presets.json`."
-            }
-          }
-        },
-        {
-          "type": "object",
-          "required": [
-            "from",
-            "to"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "from": {
-              "$ref": "schemas/reporting/report.v1.schema.json#/$defs/moment"
-            },
-            "to": {
-              "$ref": "schemas/reporting/report.v1.schema.json#/$defs/moment"
-            }
-          }
-        }
-      ]
-    },
-    "schemas/reporting/report.v1.schema.json#/$defs/moment": {
-      "type": "string",
-      "minLength": 10,
-      "maxLength": 40,
-      "description": "`YYYY-MM-DD`, or an RFC 3339 instant."
     },
     "schemas/settings/admin-setting-value.v1.schema.json#/$defs/create": {
       "description": "`POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier, profile or org node) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`, an `org-node` value its node with `orgNodeId`; any other scope sends neither.",

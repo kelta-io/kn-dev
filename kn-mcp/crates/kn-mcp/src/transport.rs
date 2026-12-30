@@ -1303,6 +1303,10 @@ async fn list_tools(
     tools.extend(crate::components::tools(&catalog));
     tools.extend(automation.tools());
     tools.extend(operations.tools());
+    // Kn-dev spec p11/01 R47: the definition `preview_report` takes, beside it.
+    if crate::reports::listed(&operations) {
+        tools.push(crate::reports::tool());
+    }
     // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
     // `self`, and none that needs a refused catalog read.
     tools.retain(|tool| {
@@ -1522,7 +1526,13 @@ fn label_of(name: &str) -> Option<&'static str> {
     TOOL_NAMES
         .iter()
         .chain(crate::view::VIEW_TOOL_NAMES.iter())
-        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS].iter())
+        .chain(
+            [
+                crate::components::DESCRIBE_VIEW_COMPONENTS,
+                crate::reports::DESCRIBE_REPORT_FORMAT,
+            ]
+            .iter(),
+        )
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
@@ -1744,6 +1754,18 @@ async fn decide(
                 .await;
         metrics.tool_call(
             crate::components::DESCRIBE_VIEW_COMPONENTS,
+            result.outcome,
+            started.elapsed(),
+        );
+        return Ok(Some(result));
+    }
+    if name == crate::reports::DESCRIBE_REPORT_FORMAT {
+        if !crate::reports::listed(&Operations::of(&catalog, &settings.operations)) {
+            return Ok(None);
+        }
+        let result = crate::reports::call(arguments);
+        metrics.tool_call(
+            crate::reports::DESCRIBE_REPORT_FORMAT,
             result.outcome,
             started.elapsed(),
         );

@@ -18,7 +18,7 @@ paths:
   /api/report-checks:
     post:
       operationId: checkReport
-      x-kn-agent: {expose: tool, tier: read, detail: "Checks a report definition; stores nothing and reads no records.", gate: {system: CREATE_REPORTS}, toolset: reports}
+      x-kn-agent: {expose: tool, tier: read, detail: "Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems.", gate: {system: CREATE_REPORTS}}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
@@ -61,8 +61,9 @@ paths:
       x-kn-no-location: Nonpersisted run; its fresh resource id has no GET, list or retained representation.
       summary: Check and run a report definition as the caller (kn-dev spec p11/01 R24-R41).
       description: |
-        Needs `CREATE_REPORTS`. The whole run reads one snapshot. A definition with an error is 422
-        `REPORT_INVALID`, one error per problem, pointers under `/data/attributes/definition`. A
+        Needs `CREATE_REPORTS`. Read `describe_report_format` before writing a definition. The whole
+        run reads one snapshot. A definition with an error is 422 `REPORT_INVALID`, one error per
+        problem, pointers under `/data/attributes/definition`, the fix in `meta.hint`. A
         required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED` at
         `/data/attributes/parameters/<key>`. Each dataset answers for itself: one the caller may not
         read, one a hidden field decides, one with too many groups and one that ran out of time say
