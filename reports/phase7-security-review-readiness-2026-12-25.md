@@ -1,5 +1,7 @@
 # Phase 7 independent identity and edge security review
 
+**2026-12-30 update.** The [formal Phase 5 gate](https://github.com/kelta-io/kn-dev/actions/runs/52630593919) passed both topology pairs on platform commit `7636097f4b41756c448a4d54a7d764f032c35838` with Phase 5 platform hash `1fbf89f94b4c1f2dc880047a96a59e222db8ff26d1e574b1b61c307f0eee192d`. See [gate evidence](p5-gate.json) and [parity](p5-parity.md). Independent ASVS L2 review, migration-specific verification and the actual deployment release binding remain pending. The earlier candidate history below is retained.
+
 > Preparation record, 2026-12-25. Independent review and release approval pending.
 
 ## Review scope and evidence binding

@@ -1,6 +1,6 @@
 # Phase 3 — Automation
 
-**Phase closure:** closed by maintainer decision on 2026-11-12. See [closeout.json](closeout.json) and [documented history](../../docs/history.md#phase-3). The passing cumulative gate is a Phase 5 exit requirement. The planning status and individual slice table below are historical.
+**Phase closure:** closed by maintainer decision on 2026-11-12. See [closeout.json](closeout.json) and [documented history](../../docs/history.md#phase-3). The [cumulative Phase 5 gate](../../reports/p5-gate.json) passed on 2026-12-30 and supplies the first paired proof of this phase. The planning status and individual slice table below are historical.
 
 
 Scope and gate: `ROADMAP.md` → Phases → Phase 3. Every slice below gets its spec from
