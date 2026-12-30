@@ -168,6 +168,7 @@ mod tests {
                 "CUSTOMIZE_APPLICATION",
                 "MANAGE_WORKFLOWS",
                 "GENERATE_DOCUMENTS",
+                "CREATE_REPORTS",
                 "VIEW_ANALYTICS",
                 "RUN_CALCULATIONS",
                 "VIEW_CONNECTOR_LOG",

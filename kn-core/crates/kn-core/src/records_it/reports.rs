@@ -439,7 +439,7 @@ impl Reads for Interrupted<'_, '_> {
 }
 
 /// `POST report-previews` of `datasets`; the answer's attributes.
-async fn preview(h: &Harness, datasets: &Value) -> Value {
+pub(super) async fn preview(h: &Harness, datasets: &Value) -> Value {
     let definition = json!({"schemaVersion": 1, "datasets": datasets});
     let body = json!({"data": {"type": "report-previews", "attributes": {"definition": definition}}});
     let (status, body) = h.call(Method::POST, "report-previews", Some(body)).await;

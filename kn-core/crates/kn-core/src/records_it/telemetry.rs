@@ -60,6 +60,34 @@ pub(crate) async fn consumer_delivery_spans_carry_their_tenant(pool: PgPoolOptio
     );
 }
 
+/// Kn-dev spec p11/01 R49: a report's run carries its tenant, and neither the definition nor a
+/// value is on any span.
+pub(crate) async fn a_report_run_is_stamped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let traced = Traced::new();
+    let _default = tracing::dispatcher::set_default(traced.dispatch());
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([{"name": "subject", "type": "STRING"}]);
+    h.define("report_notes", Some("subject"), fields, true).await;
+    h.create("report_notes", json!({"subject": "kept private"})).await;
+    let shown = super::reports::preview(
+        &h,
+        &json!([{"key": "secretly", "collection": "report_notes",
+            "rows": [{"key": "subject", "field": "subject"}], "values": [{"key": "n", "fn": "count"}]}]),
+    )
+    .await;
+    assert!(shown.to_string().contains("kept private"), "{shown}");
+    let tenant = h.scope.id().as_uuid().to_string();
+    assert_eq!(ended(&traced, crate::reports::RUN_SPAN, 1).await, [Some(tenant)]);
+    for span in traced.spans() {
+        let written = format!("{:?} {:?}", span.attributes, span.events);
+        assert!(
+            !written.contains("kept private") && !written.contains("secretly"),
+            "{}: {written}",
+            span.name
+        );
+    }
+}
+
 /// [`tenants_of`] once `count` spans named `name` ended: a span ends when its last child does,
 /// and a transaction's span is released by kn-db's connection task shortly after its commit.
 async fn ended(traced: &Traced, name: &str, count: usize) -> Vec<Option<String>> {

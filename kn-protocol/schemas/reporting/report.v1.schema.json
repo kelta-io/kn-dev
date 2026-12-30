@@ -677,7 +677,7 @@
         },
         {
           "type": "object",
-          "description": "The average of this and the cells before it, in the direction `runningTotal` runs; empty until the window is full.",
+          "description": "The average of this and the cells before it, in the direction `runningTotal` runs; the first cells average the ones there are. An empty cell stays empty.",
           "required": [
             "fn",
             "value",

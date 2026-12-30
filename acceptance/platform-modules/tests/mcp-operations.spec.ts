@@ -275,6 +275,7 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
     expect(listed.status, show(listed)).toBe(200);
     const consent = JSON.stringify(resourcesOf(listed)[0]?.attributes ?? {});
     expect(consent).toContain("GENERATE_DOCUMENTS");
+    expect(consent).toContain("CREATE_REPORTS");
     expect(consent).toContain("recall and decide approvals assigned to each caller");
   });
 

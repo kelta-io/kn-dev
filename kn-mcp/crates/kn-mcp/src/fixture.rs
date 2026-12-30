@@ -289,6 +289,7 @@ pub(crate) fn rows() -> Rows {
                 "VIEW_ALL_DATA",
                 "VIEW_ANALYTICS",
                 "GENERATE_DOCUMENTS",
+                "CREATE_REPORTS",
                 "MANAGE_USERS",
             ],
             &[

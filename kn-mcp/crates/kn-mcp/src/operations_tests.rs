@@ -57,11 +57,12 @@ fn catalog_with(permissions: Value) -> Catalog {
 }
 
 /// Every system permission a gate names: a caller who holds every gate.
-const EVERY_GATE: [&str; 15] = [
+const EVERY_GATE: [&str; 16] = [
     "VIEW_SETUP",
     "CUSTOMIZE_APPLICATION",
     MANAGE_WORKFLOWS,
     "GENERATE_DOCUMENTS",
+    "CREATE_REPORTS",
     "KN_FILES__USE",
     "MANAGE_APPROVALS",
     "VIEW_CREDENTIALS",

@@ -48,6 +48,9 @@ pub const COMPUTE_ONLY: &[&str] = &[
     "/api/form-template-inspections",
     "/api/form-template-previews",
     "/api/tenant-module-health-checks",
+    // Kn-dev spec p11/01 R46: a report is checked and run, and nothing is kept.
+    "/api/report-checks",
+    "/api/report-previews",
 ];
 
 /// Whether a request is a read (kn-dev spec p8/06 R4): `GET` or `HEAD`, or a `POST` to a

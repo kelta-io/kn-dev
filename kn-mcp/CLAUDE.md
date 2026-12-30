@@ -73,7 +73,7 @@ one waits for Craig's review.
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
 | `crates/kn-mcp/openapi.yaml` | a link to kn-protocol `openapi/modules/kn-mcp.yaml` (`monorepo/symlinks.txt`): `openapi_versions_match` checks its header enum against `VERSIONS` | p8/12 §7 |
-| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05); `view-app` (p8/08); `metrics` (p8/09 R17: prefer a metric over `aggregate_records`); `administration` (p8/06 R20) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
+| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16); `operations` (p8/05); `view-app` (p8/08); `metrics` (p8/09 R17: prefer a metric over `aggregate_records`); `reports` (p11/01 R47: write, check, run and read a report); `administration` (p8/06 R20) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
 ## The tool catalog
@@ -133,7 +133,7 @@ cache. `tools/list` always reads afresh and stores.
 
 The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
 `max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
-`instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default; `metrics` from 1.8.0 and `admin` from 1.9.0, spec p8/09 R16: an install with a stored value adds them by hand) and
+`instructions`, `max-seed-records`, `operation-toolsets` (the toolsets, all by default; `metrics` from 1.8.0 `admin` from 1.9.0 and `reports` from 1.34.0, spec p8/09 R16, p11/01 R47: an install with a stored value adds them by hand) and
 `max-operation-tools` (0–200, 100), p8/08's `max-view-bytes` (4096–262144, 65536: the
 largest `show_view` definition), p8/10's `max-listed-views` (0–200, 50: the offered views
 `show_view` names; 0 turns `view` off) and p8/12's `list-ttl-ms` (0–3600000, 60000: the 2026
@@ -144,7 +144,7 @@ p8/21's `max-in-flight-per-caller` (1–64, 8: one caller's calls at once per pr
 `max-listed-collection-names` (1–2000, 60). `resources/read` of `ui://kn-mcp/view` is not bounded by
 `max-result-bytes`. The manifest's delegated grants: `system`, `readOnlySystem`
 and `objects` are **generated** by kn-protocol `scripts/agent-grant.mjs` (p8/06 R2: the hand
-grants `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`, `GENERATE_DOCUMENTS`, plus what
+grants `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`, `GENERATE_DOCUMENTS`, `CREATE_REPORTS` (p11/01 R47), plus what
 the `agent.read` collections and the `admin` reads and drafts need; `--check` in the Protocol job;
 it prints what delegation cannot reach). `userCollections` and `directActions` are hand-written
 (spec p5/16 C8; a new hand grant is named in the spec first).

@@ -98,11 +98,12 @@
             "me",
             "files",
             "metrics",
+            "reports",
             "admin"
           ]
         },
         "uniqueItems": true,
-        "maxItems": 10
+        "maxItems": 11
       },
       "default": [
         "records",
@@ -114,6 +115,7 @@
         "me",
         "files",
         "metrics",
+        "reports",
         "admin"
       ]
     },

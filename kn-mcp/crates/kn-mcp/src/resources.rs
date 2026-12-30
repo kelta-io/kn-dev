@@ -19,7 +19,7 @@ use crate::platform::{Api, ApiCall, ApiError};
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
 
 /// Each doc file of [`INDEX`], embedded, by file name.
-pub const FILES: [(&str, &str); 14] = [
+pub const FILES: [(&str, &str); 15] = [
     ("api.md", include_str!("../../../docs/agents/api.md")),
     (
         "records.md",
@@ -60,6 +60,11 @@ pub const FILES: [(&str, &str); 14] = [
     (
         "metrics.md",
         include_str!("../../../docs/agents/metrics.md"),
+    ),
+    // Kn-dev spec p11/01 R47.
+    (
+        "reports.md",
+        include_str!("../../../docs/agents/reports.md"),
     ),
     (
         "administration.md",
@@ -306,10 +311,11 @@ mod tests {
                 "operations",
                 "view-app",
                 "metrics",
+                "reports",
                 "administration"
             ]
         );
-        assert_eq!(docs().len(), 14);
+        assert_eq!(docs().len(), 15);
         // Spec p5/15 C15: each configuration doc names the config types it covers and points to
         // describe_config_type for the schema.
         for topic in [
@@ -389,6 +395,7 @@ mod tests {
                 "kn://docs/operations",
                 "kn://docs/view-app",
                 "kn://docs/metrics",
+                "kn://docs/reports",
                 "kn://docs/administration"
             ]
         );

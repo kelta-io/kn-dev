@@ -631,6 +631,68 @@ fn ui_message_readers_name_the_set() {
     );
 }
 
+/// Kn-dev spec p11/01 R20: one function judges a report's definition, and it has one caller, which
+/// both routes go through. A saved report (p11/02) joins them there.
+#[test]
+fn one_report_checker() {
+    let calls = |needle: &str| -> Vec<String> {
+        let mut found: Vec<String> = sources()
+            .into_iter()
+            .flat_map(|(path, text)| vec![path; text.matches(needle).count()])
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(
+        calls(&["core_reporting::", "check("].concat()),
+        ["kn-core/src/reports/facts.rs"]
+    );
+    // The check, and the preview's.
+    assert_eq!(
+        calls(&["facts::", "check(&mut session"].concat()),
+        ["kn-core/src/reports.rs"; 2]
+    );
+    // Nothing else makes a checked definition.
+    assert_eq!(
+        calls(&["pub fn ", "check(definition: &Value"].concat()),
+        ["core-reporting/src/check.rs"]
+    );
+}
+
+/// Kn-dev spec p11/01 R48: the report engine reaches records only through its `Reads` trait: it
+/// names no database, network, file, clock or environment.
+#[test]
+fn core_reporting_has_no_io() {
+    let mut files = 0;
+    for (path, text) in sources() {
+        if !path.starts_with("core-reporting/src/") || path.starts_with("core-reporting/src/testing") {
+            continue;
+        }
+        files += 1;
+        for word in [
+            "sqlx",
+            "sea_query",
+            "kn_db",
+            "reqwest",
+            "tokio",
+            "std::fs",
+            "std::net",
+            "std::env",
+            "std::time",
+            "Timestamp::now",
+            "Zoned::now",
+        ] {
+            assert!(!text.contains(word), "{path} names {word}");
+        }
+    }
+    assert!(files > 10, "the scan found the crate");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core-reporting/Cargo.toml");
+    let manifest = std::fs::read_to_string(manifest).unwrap();
+    for word in ["sqlx", "kn-db", "tokio", "reqwest", "sea-query"] {
+        assert!(!manifest.contains(word), "core-reporting depends on {word}");
+    }
+}
+
 /// Kn-dev spec p9/10 R12, C4: `core_tenancy::domains::claim` is the one writer of `custom_host`
 /// (the claim, its release, move and contender writes, each in its labelled `PlatformTx`); every
 /// other source reads it.
