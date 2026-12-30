@@ -368,7 +368,36 @@ fn map_points() -> Duration {
         })
         .collect();
     inputs[3]["result"]["body"]["data"] = Value::Array(rows);
-    time(&fixture, &inputs, 3..5)
+    // An aggregate's rows wait for its collection's definition, which labels their keys (spec
+    // p8/36 R37): it is answered before the measured steps.
+    let mut core = UiCore::new(
+        &fixture["catalog"],
+        fixture["manifest"].clone(),
+        fixture["context"].clone(),
+    );
+    let effects: Vec<Value> = inputs[..3]
+        .iter()
+        .flat_map(|input| core.handle(input, None).effects)
+        .collect();
+    let id_of = |path: &str| {
+        effects
+            .iter()
+            .find(|effect| effect["path"] == path)
+            .unwrap_or_else(|| panic!("no read of {path}: {effects:?}"))["id"]
+            .clone()
+    };
+    inputs[3]["id"] = id_of("/api/sites/_aggregate");
+    let sites = json!({"data": {"type": "collection-definitions", "id": "sites",
+                       "attributes": {"name": "sites", "displayName": "Sites", "displayField": "name",
+                                      "readOnly": false, "fields": [
+                                          {"name": "name", "type": "string"},
+                                          {"name": "where", "type": "geolocation"}]}},
+                       "jsonapi": {"version": "1.1"}});
+    inputs.insert(
+        3,
+        answer(&id_of("/api/collection-definitions/sites"), sites),
+    );
+    time(&fixture, &inputs, 4..6)
 }
 
 const WIDE_FIELDS: usize = 109;

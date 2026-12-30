@@ -731,11 +731,13 @@ if ((KN_PHASE >= 5)); then
   # Each client's secret, set by `kn identity-client-secret` in a one-off kn-bootstrap container
   # (spec p1/09a C16: written only to its --out file, which is copied out and removed with it).
   read -r -a compose_cmd <<<"$KN_GATE_COMPOSE"
+  # Random, not $$: stacks on one Docker daemon run this in like containers, with equal pids.
+  oidf_run="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
   for i in 1 2; do
     id="${OIDF_CLIENTS[i - 1]}"
     step "the OpenID conformance client $id: its secret"
     wait_authorizes "$A_ISSUER" "$id" "$OIDF_SUITE/test/a/kn-identity/callback"
-    container="kn-gate-oidf-secret-$$-$i"
+    container="kn-gate-oidf-secret-$oidf_run-$i"
     timeout 180 "${compose_cmd[@]}" run --name "$container" --no-deps -T kn-bootstrap \
       identity-client-secret "$id" --out /tmp/kn-gate-oidf-secret </dev/null >"$WORK/oidf-secret.out" 2>&1 \
       || { docker rm -f "$container" >/dev/null 2>&1; tail -n 20 "$WORK/oidf-secret.out" >&2

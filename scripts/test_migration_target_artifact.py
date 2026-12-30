@@ -14,6 +14,13 @@ spec.loader.exec_module(artifact)
 
 
 class ArtifactTest(unittest.TestCase):
+    def test_nightly_leaves_the_rehearsals_targets_out(self):
+        # nightly.yml runs every ignored test, and these fail without the rehearsal's artifact.
+        root = Path(__file__).resolve().parents[1]
+        nightly = (root / ".github/workflows/nightly.yml").read_text()
+        for name in artifact.REQUIRED_TESTS:
+            self.assertIn(f"test(={name})", nightly)
+
     def test_nextest_metadata_selects_lib_only(self):
         # nextest 0.9.152 can put a lib test under debug/build or debug/deps.
         for location in ("debug/deps", "debug/build/kn-core/abc/out"):
