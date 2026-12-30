@@ -1,0 +1,38 @@
+{
+  "rows": [
+    "core.query.hierarchy",
+    "shell.tree",
+    "shell.tree-select",
+    "shell.ui-portability",
+    "shell.ui-core",
+    "shell.chart",
+    "shell.stat",
+    "shell.date-range-input",
+    "shell.tabs",
+    "shell.accordion",
+    "shell.card",
+    "shell.alert",
+    "shell.stage-path",
+    "shell.timeline",
+    "shell.progress",
+    "shell.toggle-input",
+    "shell.slider-input",
+    "shell.tag-input",
+    "shell.signature-input",
+    "shell.image",
+    "shell.map",
+    "shell.scan-input",
+    "shell.wizard",
+    "shell.split-view",
+    "shell.dashboard"
+  ],
+  "requiredFiles": {
+    "shell.ui-core": [
+      "acceptance/ui-runtime/tests/runtime.spec.ts",
+      "acceptance/ui-runtime/tests/record-pages.spec.ts",
+      "acceptance/ui-runtime/tests/charts.spec.ts",
+      "acceptance/ui-runtime/tests/controls-layout.spec.ts",
+      "acceptance/ui-runtime/tests/controls-input.spec.ts"
+    ]
+  }
+}

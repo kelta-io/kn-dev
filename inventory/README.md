@@ -126,6 +126,11 @@ group. A row's groups are those whose entries run its mapped tests: a reported g
 in `specs/p6/`. A row is **pending** (with the group's name) while one of its groups has no passed
 report, red when an exited group's case did not pass, green when every group exited green.
 
+The explicit earlier-phase rows in `specs/p6/phase5-coverage.json` (spec p6/11 C15) use the
+passing Phase 5 pair matching the newest committed Phase 6 group’s platform hash when no Phase 6
+group covers the row. The generator reads the mapping from the exact Phase 5 tests commit and
+checks its list and sealed pairs. The report links that proof; no required Phase 6 case is displaced.
+
 - `--exit-groups` (CI) checks each committed group's exit: its report passed, its `needs` passed at
   their current hashes, and Q1 (Craig, 2026-11-23): a committed passed `reports/p5-gate.json` on the
   same platform, `scripts/distribution.py` `platform_hash(data, root, 5)` of both results'

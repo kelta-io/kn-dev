@@ -72,6 +72,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -172,6 +173,10 @@ class Mapping:
 
 def mappings(acceptance_path: Path, prefixes: tuple[str, ...] = (ID_PREFIX, "kn-dev:")) -> list[Mapping]:
     items = read_json(acceptance_path, "the acceptance mapping")
+    return mapping_items(items, prefixes, acceptance_path)
+
+
+def mapping_items(items: list, prefixes: tuple[str, ...], acceptance_path: Path | str) -> list[Mapping]:
     if not isinstance(items, list):
         raise InputError(f"{acceptance_path} is not a list of tests")
     out = []
@@ -721,7 +726,8 @@ class GroupedState:
 
 
 def grouped_states(rows: list[Row], maps: list[Mapping], groups: dict[str, Group], topologies: list[str],
-                   slices: dict[str, set[str]]) -> dict[str, dict[str, GroupedState]]:
+                   slices: dict[str, set[str]],
+                   inherited: dict[str, dict[str, GroupedState]] | None = None) -> dict[str, dict[str, GroupedState]]:
     """A row's state per topology: that of the groups whose entries run its mapped tests (spec p6/11 C13).
 
     A group with a report runs a row's tests when one of its gate cases (`case.suite` in the
@@ -746,7 +752,8 @@ def grouped_states(rows: list[Row], maps: list[Mapping], groups: dict[str, Group
         out[row.id] = {}
         for t in topologies:
             if not mine:
-                out[row.id][t] = GroupedState("untestable" if row.untestable else "untested", [])
+                available = (inherited or {}).get(row.id)
+                out[row.id][t] = available[t] if available else GroupedState("untestable" if row.untestable else "untested", [])
                 continue
             pending = [g for g in mine if not groups[g].exited]
             ran = [per_group[g][row.id][t] for g in mine if g not in pending]
@@ -781,9 +788,9 @@ def newest_report(groups: dict[str, Group]) -> dict | None:
 
 def render_grouped(rows: list[Row], maps: list[Mapping], mapping_ref: str | None, gate_list: dict,
                    groups: dict[str, Group], slices: dict[str, set[str]], specs: list[tuple[str, str, list[Change]]],
-                   phase: int) -> str:
+                   phase: int, coverage: Phase5Coverage | None = None) -> str:
     topologies = list(gate_list.get("topologies") or ["all-in-one", "split"])
-    states = grouped_states(rows, maps, groups, topologies, slices)
+    states = grouped_states(rows, maps, groups, topologies, slices, coverage.states if coverage else None)
     lines: list[str] = []
     add = lines.append
 
@@ -804,6 +811,11 @@ def render_grouped(rows: list[Row], maps: list[Mapping], mapping_ref: str | None
     if newest and mapping_ref != tests_commit(newest.get("commits") or {}):
         add(f"- The row mapping is from `{short(mapping_ref)}`, the newest group report ran the tests of "
             f"`{short(tests_commit(newest.get('commits') or {}))}`: rerun `extract_acceptance.py` at its commit.")
+    if coverage:
+        if coverage.path:
+            add(f"- Earlier-phase row evidence: [`{coverage.path}`]({Path(coverage.path).name}), exact kn-dev tests commit `{coverage.commit}`. Its Phase 5 platform hash matches the newest group report.")
+        else:
+            add("- Earlier-phase row evidence: pending a matching passing Phase 5 report and a Phase 6 group report.")
     add("")
     add("| State | " + " | ".join(topologies) + " |")
     add("|---|" + "---:|" * len(topologies))
@@ -880,6 +892,8 @@ def render_grouped(rows: list[Row], maps: list[Mapping], mapping_ref: str | None
         "every mapped gate case passed in each run, red when one did not, pending while a group has not exited, "
         "untestable when no group runs it and an `untestable:` note says why, untested otherwise. "
         "The count is the mapped gate cases of the exited groups.")
+    if coverage:
+        add("Rows named in `specs/p6/phase5-coverage.json` with no Phase 6 group coverage use the matched Phase 5 pair; their required mapped cases must all pass on both topologies.")
     add("")
     add("| Row | Name | Decision | Groups | " + " | ".join(topologies) + " |")
     add("|---|---|---|---|" + "---|" * len(topologies))
@@ -1070,7 +1084,7 @@ def group_exit_problems(root: Path, groups: dict[str, Group]) -> list[str]:
 
 def grouped_exit_problems(root: Path, rows: list[Row], maps: list[Mapping], mapping_ref: str | None,
                           gate_list: dict, groups: dict[str, Group], slices: dict[str, set[str]],
-                          close: bool) -> list[str]:
+                          close: bool, coverage: Phase5Coverage | None = None) -> list[str]:
     """`--exit-groups`: every committed group's exit holds. `--exit` (`close`): Phase 6 closes too."""
     problems = group_exit_problems(root, groups)
     newest = newest_report(groups)
@@ -1080,7 +1094,7 @@ def grouped_exit_problems(root: Path, rows: list[Row], maps: list[Mapping], mapp
     if close:
         problems.extend(f"group {g.name} has not exited" for g in groups.values() if g.report is None)
     topologies = list(gate_list.get("topologies") or ["all-in-one", "split"])
-    states = grouped_states(rows, maps, groups, topologies, slices)
+    states = grouped_states(rows, maps, groups, topologies, slices, coverage.states if coverage else None)
     for row in rows:
         for topology, s in states[row.id].items():
             if s.state == "red" or (close and s.state in ("pending", "untested")):
@@ -1097,8 +1111,9 @@ def main_grouped(root: Path, phase: int, check: bool, exit_groups: bool, close: 
             raise InputError(f"acceptance/gate/p{phase}.yaml: its phase must be {phase}")
         specs = [(spec.relative_to(root).as_posix(), spec_title(spec), visible_changes(spec))
                  for spec in sorted((root / f"specs/p{phase}").glob("[0-9]*.md"))]
-        text = render_grouped(rows, maps, mapping_ref, gate_list, groups, slices, specs, phase)
-        problems = (grouped_exit_problems(root, rows, maps, mapping_ref, gate_list, groups, slices, close)
+        coverage = phase5_coverage(root, phase, rows, groups, list(gate_list.get("topologies") or ["all-in-one", "split"]))
+        text = render_grouped(rows, maps, mapping_ref, gate_list, groups, slices, specs, phase, coverage)
+        problems = (grouped_exit_problems(root, rows, maps, mapping_ref, gate_list, groups, slices, close, coverage)
                     if exit_groups or close else [])
     except (InputError, KeyError, TypeError, ValueError) as error:
         print(f"parity: {error}", file=sys.stderr)
@@ -1161,6 +1176,83 @@ def list_at_tests_commit(root: Path, phase: int, gate: dict) -> dict:
                 raise InputError(f"run {run['topology']} {run['run']} ran a list of hash {short((run.get('list') or {}).get('sha256'))}, "
                                  f"not {path} at the tests commit ({short(sha)})")
     return data
+
+
+@dataclass
+class Phase5Coverage:
+    states: dict[str, dict[str, GroupedState]]
+    path: str | None = None
+    commit: str | None = None
+
+
+def phase5_coverage(root: Path, phase: int, rows: list[Row], groups: dict[str, Group],
+                    topologies: list[str]) -> Phase5Coverage | None:
+    """Explicit Phase 6 rows exercised by the matching, sealed Phase 5 pair (spec p6/11 C15)."""
+    definition = root / "specs/p6/phase5-coverage.json"
+    if phase != 6 or not definition.is_file():
+        return None
+    config = read_json(definition, "earlier-phase row coverage")
+    if not isinstance(config, dict):
+        raise InputError(f"{definition.relative_to(root)}: expected a coverage object")
+    ids = config.get("rows")
+    if not isinstance(ids, list) or not ids or any(not isinstance(row, str) for row in ids):
+        raise InputError(f"{definition.relative_to(root)}: expected a non-empty list of row ids")
+    selected = [row for row in rows if row.id in ids]
+    if len(ids) != len(set(ids)) or {row.id for row in selected} != set(ids):
+        raise InputError(f"{definition.relative_to(root)}: duplicate or unknown Phase 6 row")
+    required_files = config.get("requiredFiles", {})
+    if (not isinstance(required_files, dict) or any(row not in ids or not isinstance(files, list)
+            or not files or any(not isinstance(file, str) for file in files) or len(set(files)) != len(files)
+            for row, files in required_files.items())):
+        raise InputError(f"{definition.relative_to(root)}: invalid requiredFiles coverage")
+    pending = {row.id: {t: GroupedState("pending", ["phase-5"], pending=["phase-5"])
+                        for t in topologies} for row in selected}
+    newest = newest_report(groups)
+    if newest is None or phase5_problems(root, [("earlier-phase row coverage", newest)]):
+        return Phase5Coverage(pending)
+    platform_hash, _ = load_platform_hash(root)
+    data = find_distribution(root, newest["distribution"]["sha256"])
+    wanted = platform_hash(data, root, 5)
+    for path in phase5_reports(root):
+        gate = read_json(path, "the Phase 5 gate result")
+        if not gate.get("passed"):
+            continue
+        distribution = find_distribution(root, gate["distribution"]["sha256"])
+        if platform_hash(distribution, root, 5) != wanted:
+            continue
+        runs = gate_runs(gate)
+        list_at_tests_commit(root, 5, gate)
+        commit = tests_commit(gate["commits"])
+        # Only tracked suite READMEs at the exact tested commit can map its cases.
+        try:
+            names = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", commit, "--", "acceptance"],
+                                   capture_output=True, check=True, timeout=GIT_TIMEOUT, text=True).stdout.splitlines()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise InputError(f"cannot list acceptance READMEs at {short(commit)}: {error}") from error
+        from extract_acceptance import extract as extract_acceptance
+
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            for name in names:
+                if re.fullmatch(r"acceptance/[^/]+/README\.md", name):
+                    readme = checkout / name
+                    readme.parent.mkdir(parents=True, exist_ok=True)
+                    readme.write_bytes(git_show(root, commit, name))
+            maps = mapping_items(extract_acceptance(checkout), ("kn-dev:",), f"acceptance READMEs at {short(commit)}")
+        states = row_states(selected, maps, runs)
+        for row, files in required_files.items():
+            mapped = [m for m in maps if row in m.rows]
+            for topology, pair in runs.items():
+                state = states[row][topology]
+                for file in files:
+                    if any(not any(c.get("gate") and c.get("file") == file and any(m.covers(c) for m in mapped)
+                                   for c in run.get("cases") or []) for run in pair):
+                        state.not_passed.append(f"{file}: required mapped case coverage missing from a Phase 5 run")
+                        state.state = "red"
+        inherited = {row.id: {t: GroupedState(state.state, ["phase-5"], state.gate_cases, state.not_passed)
+                              for t, state in states[row.id].items()} for row in selected}
+        return Phase5Coverage(inherited, path.relative_to(root).as_posix(), commit)
+    return Phase5Coverage(pending)
 
 
 def main_ungrouped(root: Path, phase: int, check: bool, exit_: bool) -> int:
