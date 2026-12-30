@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-preview.v1.schema.json",
+  "title": "Report preview v1 (kn-dev spec p11/01 R24)",
+  "description": "A creation resource that is not stored: checks a definition and runs it as the caller. The answer's attributes are a `report-result.v1`.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-previews"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "definition"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "definition": {
+              "type": "object",
+              "description": "A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`."
+            },
+            "parameters": {
+              "type": "object",
+              "maxProperties": 20,
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "description": "The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none.",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json#/$defs/dateRange"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "An IANA zone. Default: the caller's own, then `UTC`."
+            },
+            "datasets": {
+              "type": "array",
+              "description": "Runs only these, and what they blend.",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$defs": {
+    "response": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-previews"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A fresh id. Nothing is stored under it."
+            },
+            "attributes": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json"
+            }
+          }
+        }
+      }
+    }
+  }
+}

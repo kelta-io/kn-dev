@@ -1287,6 +1287,114 @@ export type FormulaCheckRequestResponse = {
 } & JsonApiDocumentResourceDocument;
 
 /**
+ * Report definition v1
+ *
+ * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `layout`, `summary` and `paper` are not members yet.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json`.
+ */
+export type ReportDefinition = {
+  schemaVersion: 1;
+  /** What a reader may choose (R10). `key` is unique. */
+  parameters?: ReportDefinitionParameter[];
+  /** The tables. `key` is unique; the result keeps this order. */
+  datasets: ReportDefinitionDataset[];
+};
+
+/**
+ * Report check v1 (kn-dev spec p11/01 R19)
+ *
+ * A creation resource that is not stored: is this definition sound, for the caller? It reads no records and says nothing about how many there are (R22).
+ *
+ * Source: `schemas/reporting/report-check.v1.schema.json`.
+ */
+export type ReportCheckRequest = {
+  data: {
+    type: "report-checks";
+    attributes: {
+      /** A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`. */
+      definition: Record<string, unknown>;
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/response`. */
+export type ReportCheckRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-checks";
+    /** A fresh id. Nothing is stored under it. */
+    id: string;
+    attributes: {
+      /** False when a problem is an `error`. */
+      valid: boolean;
+      problems: ReportCheckRequestProblem[];
+      /** The datasets that could be read, in the definition's order. */
+      datasets: ReportCheckRequestDatasetShape[];
+    };
+  };
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report preview v1 (kn-dev spec p11/01 R24)
+ *
+ * A creation resource that is not stored: checks a definition and runs it as the caller. The answer's attributes are a `report-result.v1`.
+ *
+ * Source: `schemas/reporting/report-preview.v1.schema.json`.
+ */
+export type ReportPreviewRequest = {
+  data: {
+    type: "report-previews";
+    attributes: {
+      /** A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`. */
+      definition: Record<string, unknown>;
+      /** The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none. */
+      parameters?: { [key: string]: (string | number | boolean | (string | number | boolean)[] | ReportDefinitionDateRange | null) };
+      /** An IANA zone. Default: the caller's own, then `UTC`. */
+      timeZone?: string;
+      /** Runs only these, and what they blend. */
+      datasets?: string[];
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-preview.v1.schema.json#/$defs/response`. */
+export type ReportPreviewRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-previews";
+    /** A fresh id. Nothing is stored under it. */
+    id: string;
+    attributes: ReportResult;
+  };
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report result v1 (kn-dev spec p11/01 R34)
+ *
+ * What a run answers: one entry per dataset asked for. Decimals are text and amounts `{amount, currency}` (K6). A dataset that could not run says so in `status` and does not fail the others. `cells[row][column][value]` follows `rows`, `columns` and `values`. No columns is one column of kind `total`; no rows is one row of kind `total`.
+ *
+ * Source: `schemas/reporting/report-result.v1.schema.json`.
+ */
+export type ReportResult = {
+  ranAt: string;
+  timeZone: string;
+  /** The values used, by key, defaults included; `null` is no value. A date range also has its resolved `from` and `to`. */
+  parameters: Record<string, unknown>;
+  datasets: ((ReportResultTable | ReportResultList | ReportResultStopped))[];
+};
+
+/**
  * JSON:API 1.1 document
  *
  * Every document an API route answers (kn-dev spec p2/40 → The rule, as checks): JSON:API 1.1 (https://jsonapi.org/format/1.1/) as Kelta Next serves it, always `Content-Type: application/vnd.api+json` with no parameter. Top level: `data` or `errors`, never both; optional `meta` and `links`; `included` only with `data`; `jsonapi` `{"version": "1.1"}` on every document; no other member. A resource has string `type` and `id`, and `links.self` unless it has no read URL (an operation with `x-kn-no-location`); no attribute or relationship is named `type` or `id`, and no name is both an attribute and a relationship (the conformance checker tests that rule, which JSON Schema cannot express). Links are strings: path-absolute references with the tenant slug (`/{slug}/api/…`), percent-encoded. An OpenAPI response under `/api/**` `$ref`s or `allOf`s `$defs/resourceDocument`, `$defs/collectionDocument` or `$defs/errorDocument` (`scripts/jsonapi-lint.mjs`).
@@ -8619,6 +8727,449 @@ export type FormulaCheckRequestRequest = {
     version: "1.1";
   };
   meta?: Record<string, unknown>;
+};
+
+/**
+ * A name inside the definition. It is what `sort`, `calc`, `blend` and the result use.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/key`.
+ */
+export type ReportDefinitionKey = string;
+
+/**
+ * Text, or a `$message` key of `core.ui-messages`. Absent: the field's own label.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/label`.
+ */
+export type ReportDefinitionLabel = (string | {
+  $message: string;
+});
+
+/**
+ * A field of the dataset's collection (`stage`, `amount.currency`, `details.taxId`), or one reached through at most `reports.max-path-depth` to-one references (`account.region`) (R4). A path to child records is refused: start the dataset from the child.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/path`.
+ */
+export type ReportDefinitionPath = string;
+
+/**
+ * A literal: text, a number (a decimal may be text), or a boolean. A date is `YYYY-MM-DD`, an instant RFC 3339, a reference a record id.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/literal`.
+ */
+export type ReportDefinitionLiteral = string | number | boolean;
+
+/**
+ * A range of dates or instants, `to` exclusive.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/dateRange`.
+ */
+export type ReportDefinitionDateRange = ({
+  /** A key of `ui/date-range-presets.json`. */
+  preset: string;
+} | {
+  from: ReportDefinitionMoment;
+  to: ReportDefinitionMoment;
+});
+
+/**
+ * `YYYY-MM-DD`, or an RFC 3339 instant.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/moment`.
+ */
+export type ReportDefinitionMoment = string;
+
+/**
+ * The value of a parameter. A condition whose parameter has no value is left out.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/param`.
+ */
+export type ReportDefinitionParam = {
+  param: ReportDefinitionKey;
+};
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/parameter`. */
+export type ReportDefinitionParameter = {
+  key: ReportDefinitionKey;
+  type: "dateRange" | "date" | "number" | "text" | "boolean" | "choice" | "reference";
+  label: ReportDefinitionLabel;
+  /** Without a value and without a default, a run answers `400 REPORT_PARAMETER_REQUIRED`. */
+  required?: boolean;
+  /** Takes a list of values, for an `in` condition. Not for `dateRange` or `boolean`. */
+  multiple?: boolean;
+  /** `choice` only: the values to choose from. */
+  options?: {
+    value: string;
+    label?: ReportDefinitionLabel;
+  }[];
+  /** `choice` only, instead of `options`: a picklist's own options. */
+  field?: {
+    collection: string;
+    field: ReportDefinitionPath;
+  };
+  /** `reference` only: the collection the chosen record is in. */
+  collection?: string;
+  /** The value used when the reader gives none: a literal, a list of them with `multiple`, or a date range. */
+  default?: (ReportDefinitionLiteral | ReportDefinitionLiteral[] | ReportDefinitionDateRange);
+};
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/condition`. */
+export type ReportDefinitionCondition = {
+  field: ReportDefinitionPath;
+  /** A list operator the field's type admits (`docs/query.md`), or `within`: inside a date range. */
+  op: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "in" | "contains" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "containsAny" | "containsAll" | "ancestorsOf" | "descendantOf" | "within";
+  /** `in`, `containsAny` and `containsAll` take a list; `isnull` a boolean; `within` a date range. A relative value stands where a list view's may (`ui/relative-value.v1`). */
+  value: (ReportDefinitionLiteral | ReportDefinitionLiteral[] | ReportDefinitionDateRange | ReportDefinitionParam | RelativeValue);
+};
+
+/**
+ * `all` or `any` of its parts, nested at most 3 deep, at most 50 conditions (R9).
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/filter`.
+ */
+export type ReportDefinitionFilter = ({
+  all: ReportDefinitionFilterPart[];
+} | {
+  any: ReportDefinitionFilterPart[];
+});
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/filterPart`. */
+export type ReportDefinitionFilterPart = (ReportDefinitionCondition | ReportDefinitionFilter);
+
+/**
+ * One key: what the rows or columns are split by (R5). It takes what `_aggregate`'s `groupBy` takes.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/reportKey`.
+ */
+export type ReportDefinitionReportKey = {
+  key: ReportDefinitionKey;
+  field: ReportDefinitionPath;
+  label?: ReportDefinitionLabel;
+  format?: ValueFormat;
+  /** A date: a calendar unit in the run's time zone, or `auto`. A number: rising edges, which give one group below the first, one between each pair and one from the last up. */
+  bucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | "auto" | {
+    /** Rising numbers; a decimal may be text. */
+    edges: (number | string)[];
+  });
+};
+
+/**
+ * One number per group (R6): a function, a metric or a calculation.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/value`.
+ */
+export type ReportDefinitionValue = (ReportDefinitionFunctionValue | ReportDefinitionMetricValue | ReportDefinitionCalcValue);
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/functionValue`. */
+export type ReportDefinitionFunctionValue = {
+  key: ReportDefinitionKey;
+  label?: ReportDefinitionLabel;
+  format?: ValueFormat;
+  fn: "count" | "countDistinct" | "sum" | "avg" | "min" | "max" | "median" | "percentile";
+  field?: ReportDefinitionPath;
+  /** `percentile` only: the nearest-rank percentile, always a value that occurs. */
+  p?: number;
+  /** Narrows this value alone. */
+  filter?: ReportDefinitionFilter;
+};
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/metricValue`. */
+export type ReportDefinitionMetricValue = {
+  key: ReportDefinitionKey;
+  label?: ReportDefinitionLabel;
+  format?: ValueFormat;
+  /** A metric over the dataset's collection: its measure and its filter (R8). */
+  metric: string;
+};
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/calcValue`. */
+export type ReportDefinitionCalcValue = {
+  key: ReportDefinitionKey;
+  label?: ReportDefinitionLabel;
+  format?: ValueFormat;
+  calc: ReportDefinitionCalc;
+};
+
+/**
+ * Worked out from the dataset's other values after they are totalled (R12). An empty operand, a division by zero or mixed currencies give an empty cell (R13).
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/calc`.
+ */
+export type ReportDefinitionCalc = ({
+  /** A formula whose names are the keys of other values: `won / decided`. */
+  expression: string;
+} | {
+  fn: "shareOf";
+  value: ReportDefinitionKey;
+  of: "row" | "column" | "total";
+} | {
+  fn: "runningTotal";
+  value: ReportDefinitionKey;
+} | {
+  fn: "change";
+  value: ReportDefinitionKey;
+} | {
+  fn: "changeRatio";
+  value: ReportDefinitionKey;
+} | {
+  fn: "rank";
+  value: ReportDefinitionKey;
+} | {
+  fn: "movingAverage";
+  value: ReportDefinitionKey;
+  window: number;
+});
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/sort`. */
+export type ReportDefinitionSort = ({
+  /** A row key, or a value: its total over the columns. */
+  by: ReportDefinitionKey;
+  dir?: "asc" | "desc";
+})[];
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/dataset`. */
+export type ReportDefinitionDataset = (ReportDefinitionGroups | ReportDefinitionRecords | ReportDefinitionBlend);
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/title`. */
+export type ReportDefinitionTitle = string;
+
+/**
+ * Records counted and measured per group (R3). Without rows and columns it answers one total.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/groups`.
+ */
+export type ReportDefinitionGroups = {
+  key: ReportDefinitionKey;
+  title?: ReportDefinitionTitle;
+  kind?: "groups";
+  /** The root: the user collection whose records are counted. */
+  collection: string;
+  filter?: ReportDefinitionFilter;
+  rows?: ReportDefinitionReportKey[];
+  columns?: ReportDefinitionReportKey[];
+  values: ReportDefinitionValue[];
+  /** Runs the dataset again over the range before, or a year before (R11). It needs exactly one `within` condition, at the top level of the filter's `all`. */
+  compare?: "previous" | "previous-year";
+  /** Default: a bucket by time, a picklist by option order, else the first value, largest first. */
+  sort?: ReportDefinitionSort;
+  /** The first groups of the outermost row key (R16). */
+  limit?: {
+    rows: number;
+    /** Adds one row for the groups left out. */
+    other?: boolean;
+  };
+  /** `rows` adds a last row that totals the rows, `columns` a last column that totals the columns, `subtotals` a row after each group of an outer row key. Each is computed from the records (R17). */
+  totals?: ("rows" | "columns" | "subtotals")[];
+};
+
+/**
+ * Rows of one collection (R14), each with its record's id.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/records`.
+ */
+export type ReportDefinitionRecords = {
+  key: ReportDefinitionKey;
+  title?: ReportDefinitionTitle;
+  kind: "records";
+  collection: string;
+  filter?: ReportDefinitionFilter;
+  fields: {
+    key: ReportDefinitionKey;
+    field: ReportDefinitionPath;
+    label?: ReportDefinitionLabel;
+    format?: ValueFormat;
+  }[];
+  /** `by` is the key of one of `fields`. Default: newest first. */
+  sort?: ReportDefinitionSort;
+  /** At most `reports.max-records` in any case. */
+  limit?: {
+    rows: number;
+  };
+};
+
+/**
+ * Datasets joined after each is totalled (R15): no record of one is joined to a record of another.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/blend`.
+ */
+export type ReportDefinitionBlend = {
+  key: ReportDefinitionKey;
+  title?: ReportDefinitionTitle;
+  kind: "blend";
+  /** The `groups` datasets put side by side. Each has rows and no columns. */
+  of: ReportDefinitionKey[];
+  /** The rows that belong together: each entry names one row key of every dataset of `of`, in that order. Every row key is matched once. */
+  on: ReportDefinitionKey[][];
+  /** `first` keeps only the rows of the first dataset. */
+  join?: "all" | "first";
+  values: (({
+    key: ReportDefinitionKey;
+    label?: ReportDefinitionLabel;
+    format?: ValueFormat;
+    from: {
+      dataset: ReportDefinitionKey;
+      value: ReportDefinitionKey;
+    };
+  } | ReportDefinitionCalcValue))[];
+};
+
+/** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/problem`. */
+export type ReportCheckRequestProblem = {
+  /** A JSON pointer into the definition; `` is the definition itself. */
+  pointer: string;
+  /** A code of `report-problems.json`. */
+  code: string;
+  severity: "error" | "warning" | "notice";
+  detail: string;
+  hint?: string;
+};
+
+/**
+ * One key, value or field, as a client prints it.
+ *
+ * Source: `schemas/reporting/report-check.v1.schema.json#/$defs/column`.
+ */
+export type ReportCheckRequestColumn = {
+  key: string;
+  /** In the caller's language. */
+  label: string;
+  type: "text" | "number" | "money" | "boolean" | "date" | "datetime" | "picklist" | "reference" | "other";
+  format?: ValueFormat;
+  /** The unit used, never `auto`, or the edges. */
+  bucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | {
+    edges: string[];
+  });
+  /** `reference` only: the collection of the record. */
+  collection?: string;
+};
+
+/** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/datasetShape`. */
+export type ReportCheckRequestDatasetShape = {
+  key: string;
+  kind: "groups" | "records" | "blend";
+  rowKeys: ReportCheckRequestColumn[];
+  columnKeys: ReportCheckRequestColumn[];
+  /** The values; a `records` dataset's fields. */
+  values: ReportCheckRequestColumn[];
+};
+
+/**
+ * One key, value or field, as a client prints it.
+ *
+ * Source: `schemas/reporting/report-result.v1.schema.json#/$defs/column`.
+ */
+export type ReportResultColumn = {
+  key: string;
+  /** In the caller's language. */
+  label: string;
+  type: "text" | "number" | "money" | "boolean" | "date" | "datetime" | "picklist" | "reference" | "other";
+  format?: ValueFormat;
+  /** The unit used, never `auto`, or the edges. */
+  bucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | {
+    edges: string[];
+  });
+  /** `reference` only: the collection of the record. */
+  collection?: string;
+};
+
+/**
+ * How many keys and values the caller may not read, and were left out (R30). Never which.
+ *
+ * Source: `schemas/reporting/report-result.v1.schema.json#/$defs/hidden`.
+ */
+export type ReportResultHidden = {
+  rows: number;
+  columns: number;
+  values: number;
+};
+
+/**
+ * `RELATED_RECORDS_NOT_ALL_READABLE`: a filter reads related records of which the caller sees only a part (R29). `COMPARISON_LEFT_OUT`: the comparison's range has no value, so there is none. `CURRENCIES_MIXED`: a total spans currencies and is left empty.
+ *
+ * Source: `schemas/reporting/report-result.v1.schema.json#/$defs/note`.
+ */
+export type ReportResultNote = "RELATED_RECORDS_NOT_ALL_READABLE" | "COMPARISON_LEFT_OUT" | "CURRENCIES_MIXED";
+
+/**
+ * Text, a decimal as text, an amount, a boolean, or `null`.
+ *
+ * Source: `schemas/reporting/report-result.v1.schema.json#/$defs/datum`.
+ */
+export type ReportResultDatum = (string | boolean | null | {
+  amount: string;
+  currency: string;
+} | string[]);
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/keyValue`. */
+export type ReportResultKeyValue = ({
+  value: ReportResultDatum;
+  label?: string;
+  /** A number range's exclusive end; `value` is its start, `null` below the first edge. */
+  to?: string | null;
+} | {
+  state: "noAccess";
+});
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/member`. */
+export type ReportResultMember = {
+  kind: "group" | "subtotal" | "other" | "total";
+  /** One per key; a subtotal, an `other` or a total has only those it stands for. */
+  keys: ReportResultKeyValue[];
+};
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/cell`. */
+export type ReportResultCell = (null | {
+  value: ReportResultDatum;
+  previous?: ReportResultDatum;
+});
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/table`. */
+export type ReportResultTable = {
+  key: string;
+  title?: string;
+  kind: "groups" | "blend";
+  status: "ok";
+  rowKeys: ReportResultColumn[];
+  columnKeys: ReportResultColumn[];
+  values: ReportResultColumn[];
+  rows: ReportResultMember[];
+  columns: ReportResultMember[];
+  cells: ReportResultCell[][][];
+  hidden: ReportResultHidden;
+  notes: ReportResultNote[];
+  /** `true`: a limit left groups out, and the totals count them all the same (R17). */
+  totalsCoverAll?: boolean;
+};
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/list`. */
+export type ReportResultList = {
+  key: string;
+  title?: string;
+  kind: "records";
+  status: "ok";
+  fields: ReportResultColumn[];
+  rows: {
+    id: string;
+    cells: ReportResultKeyValue[];
+  }[];
+  /** There are more records than these (R39). */
+  more: boolean;
+  hidden: ReportResultHidden;
+  notes: ReportResultNote[];
+};
+
+/** Source: `schemas/reporting/report-result.v1.schema.json#/$defs/stopped`. */
+export type ReportResultStopped = {
+  key: string;
+  title?: string;
+  kind: "groups" | "records" | "blend";
+  /** `refused`: a field the caller cannot read decides what the table holds (`reason`). `noAccess`: the collection is not theirs to read. `tooLarge`: more groups than `reports.max-groups`. `timedOut`: the run's time ended first. */
+  status: "refused" | "noAccess" | "tooLarge" | "timedOut";
+  reason?: "HIDDEN_FIELD_DECIDES";
+  hint?: string;
+  meta?: {
+    limit?: number;
+  };
 };
 
 /**

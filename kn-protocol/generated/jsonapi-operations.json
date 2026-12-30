@@ -6687,6 +6687,52 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-checks",
+      "operationId": "checkReport",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/reports.yaml",
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a report definition; stores nothing and reads no records.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        },
+        "toolset": "reports"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-previews",
+      "operationId": "previewReport",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/reports.yaml",
+      "noLocation": "Nonpersisted run; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Runs a report definition as you and answers its tables; stores nothing.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        },
+        "toolset": "reports"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/setting-choices",
       "operationId": "listSettingChoices",

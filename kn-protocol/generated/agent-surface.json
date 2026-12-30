@@ -2866,6 +2866,34 @@
       "toolset": "records"
     },
     {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-checks",
+      "operationId": "checkReport",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Checks a report definition; stores nothing and reads no records.",
+      "gate": {
+        "system": "CREATE_REPORTS"
+      },
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-previews",
+      "operationId": "previewReport",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Runs a report definition as you and answers its tables; stores nothing.",
+      "gate": {
+        "system": "CREATE_REPORTS"
+      },
+      "toolset": "reports"
+    },
+    {
       "area": "core/sandboxes",
       "server": "/{tenantSlug}",
       "method": "GET",

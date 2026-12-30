@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-check.v1.schema.json",
+  "title": "Report check v1 (kn-dev spec p11/01 R19)",
+  "description": "A creation resource that is not stored: is this definition sound, for the caller? It reads no records and says nothing about how many there are (R22).",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-checks"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "definition"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "definition": {
+              "type": "object",
+              "description": "A `report.v1` document (`reporting/report.v1.schema.json`). A definition that breaks the format is answered with its problems, never with a `400`."
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$defs": {
+    "response": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-checks"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A fresh id. Nothing is stored under it."
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "valid",
+                "problems",
+                "datasets"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "valid": {
+                  "type": "boolean",
+                  "description": "False when a problem is an `error`."
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/problem"
+                  }
+                },
+                "datasets": {
+                  "type": "array",
+                  "description": "The datasets that could be read, in the definition's order.",
+                  "items": {
+                    "$ref": "#/$defs/datasetShape"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "required": [
+        "pointer",
+        "code",
+        "severity",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "description": "A JSON pointer into the definition; `` is the definition itself."
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "A code of `report-problems.json`."
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "notice"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "description": "One key, value or field, as a client prints it.",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "label": {
+          "type": "string",
+          "description": "In the caller's language."
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "boolean",
+            "date",
+            "datetime",
+            "picklist",
+            "reference",
+            "other"
+          ]
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "bucket": {
+          "description": "The unit used, never `auto`, or the edges.",
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "edges"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edges": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "description": "`reference` only: the collection of the record."
+        }
+      }
+    },
+    "datasetShape": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "rowKeys",
+        "columnKeys",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "records",
+            "blend"
+          ]
+        },
+        "rowKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "columnKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "values": {
+          "type": "array",
+          "description": "The values; a `records` dataset's fields.",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        }
+      }
+    }
+  }
+}

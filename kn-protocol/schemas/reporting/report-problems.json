@@ -1,0 +1,208 @@
+{
+  "$comment": "The closed list of report problems (kn-dev spec p11/01 R23). `detail` and `hint` are the English texts; a name in braces is filled in. Texts name labels, never SQL or type names. The two `…_UNAVAILABLE` problems about a field and a collection say the same whether the name does not exist or the caller may not see it (R21), so they are warnings: the report still runs, without what the caller cannot see (R30-R32).",
+  "problems": [
+    {
+      "code": "REPORT_MEMBER_UNKNOWN",
+      "severity": "error",
+      "detail": "\"{name}\" is not part of a report definition",
+      "hint": "Remove it, or check its spelling"
+    },
+    {
+      "code": "REPORT_MEMBER_REQUIRED",
+      "severity": "error",
+      "detail": "\"{name}\" is missing"
+    },
+    {
+      "code": "REPORT_MEMBER_INVALID",
+      "severity": "error",
+      "detail": "This must be {expected}"
+    },
+    {
+      "code": "REPORT_DEFINITION_TOO_LARGE",
+      "severity": "error",
+      "detail": "The definition is larger than {limit} bytes"
+    },
+    {
+      "code": "REPORT_LIMIT_EXCEEDED",
+      "severity": "error",
+      "detail": "At most {limit} {things} are allowed here"
+    },
+    {
+      "code": "REPORT_KEY_DUPLICATE",
+      "severity": "error",
+      "detail": "The key \"{name}\" is used twice",
+      "hint": "Give each one its own key"
+    },
+    {
+      "code": "REPORT_KEY_UNKNOWN",
+      "severity": "error",
+      "detail": "There is no {thing} with the key \"{name}\""
+    },
+    {
+      "code": "REPORT_COLLECTION_UNAVAILABLE",
+      "severity": "warning",
+      "detail": "The collection \"{name}\" is not available to you",
+      "hint": "Check the name, or ask an administrator for access"
+    },
+    {
+      "code": "REPORT_COLLECTION_NOT_SUPPORTED",
+      "severity": "error",
+      "detail": "Reports cannot start from \"{name}\"",
+      "hint": "Start from one of your own collections"
+    },
+    {
+      "code": "REPORT_FIELD_UNAVAILABLE",
+      "severity": "warning",
+      "detail": "The field \"{name}\" is not available to you",
+      "hint": "Check the name, or ask an administrator for access"
+    },
+    {
+      "code": "REPORT_PATH_INVALID",
+      "severity": "error",
+      "detail": "\"{name}\" cannot be followed: each step must be a field that points to one record of one collection"
+    },
+    {
+      "code": "REPORT_PATH_TOO_LONG",
+      "severity": "error",
+      "detail": "\"{name}\" goes through more than {limit} related records"
+    },
+    {
+      "code": "REPORT_PATH_TO_MANY",
+      "severity": "error",
+      "detail": "\"{name}\" leads to many records, so a total would count rows more than once",
+      "hint": "Start the dataset from \"{name}\" and follow its field back"
+    },
+    {
+      "code": "REPORT_FIELD_COMPUTED",
+      "severity": "error",
+      "detail": "\"{name}\" is worked out after the records are read, so a report cannot use it here",
+      "hint": "Use a calculation over the values it is made from"
+    },
+    {
+      "code": "REPORT_FIELD_PROTECTED",
+      "severity": "error",
+      "detail": "\"{name}\" is kept protected, so a report cannot use it"
+    },
+    {
+      "code": "REPORT_FIELD_NOT_GROUPABLE",
+      "severity": "error",
+      "detail": "Records cannot be grouped by \"{name}\"",
+      "hint": "Use a field that holds one plain value"
+    },
+    {
+      "code": "REPORT_FIELD_NOT_LISTABLE",
+      "severity": "error",
+      "detail": "\"{name}\" cannot be shown in a list of records"
+    },
+    {
+      "code": "REPORT_BUCKET_INVALID",
+      "severity": "error",
+      "detail": "This bucket does not fit \"{name}\"",
+      "hint": "Dates take a calendar unit, numbers take rising edges"
+    },
+    {
+      "code": "REPORT_FUNCTION_TYPE",
+      "severity": "error",
+      "detail": "\"{fn}\" cannot be worked out from \"{name}\"",
+      "hint": "Totals and averages need a number; the smallest and largest also take a date"
+    },
+    {
+      "code": "REPORT_CURRENCY_OPEN",
+      "severity": "error",
+      "detail": "\"{name}\" holds amounts in more than one currency, and they cannot be added",
+      "hint": "Split by its currency, or filter to one currency"
+    },
+    {
+      "code": "REPORT_METRIC_UNAVAILABLE",
+      "severity": "warning",
+      "detail": "The metric \"{name}\" is not available to you",
+      "hint": "Check the name, or ask an administrator for access"
+    },
+    {
+      "code": "REPORT_METRIC_COLLECTION",
+      "severity": "error",
+      "detail": "The metric \"{name}\" measures another collection",
+      "hint": "Put it in a dataset of its own and blend the two"
+    },
+    {
+      "code": "METRIC_TIME_FIELD_DIFFERS",
+      "severity": "warning",
+      "detail": "The metric \"{name}\" is normally counted by \"{field}\", and this dataset's range is on another date",
+      "hint": "Put the range on \"{field}\" to match the metric elsewhere"
+    },
+    {
+      "code": "METRIC_DIMENSION_NOT_DECLARED",
+      "severity": "notice",
+      "detail": "The metric \"{name}\" is not normally split by \"{field}\""
+    },
+    {
+      "code": "REPORT_OPERATOR_INVALID",
+      "severity": "error",
+      "detail": "\"{op}\" cannot be used with \"{name}\""
+    },
+    {
+      "code": "REPORT_OPERATOR_PATH",
+      "severity": "error",
+      "detail": "\"{op}\" works only on a field of the dataset's own collection"
+    },
+    {
+      "code": "REPORT_VALUE_INVALID",
+      "severity": "error",
+      "detail": "This value does not fit \"{name}\""
+    },
+    {
+      "code": "REPORT_PARAMETER_TYPE",
+      "severity": "error",
+      "detail": "The parameter \"{param}\" does not fit \"{name}\""
+    },
+    {
+      "code": "REPORT_COMPARE_RANGE",
+      "severity": "error",
+      "detail": "A comparison needs exactly one date range, directly in the filter's \"all\"",
+      "hint": "Add one condition with \"within\""
+    },
+    {
+      "code": "REPORT_CALC_INVALID",
+      "severity": "error",
+      "detail": "This calculation does not work: {problem}"
+    },
+    {
+      "code": "REPORT_CALC_CYCLE",
+      "severity": "error",
+      "detail": "This calculation depends on itself"
+    },
+    {
+      "code": "REPORT_CALC_COMPARE",
+      "severity": "error",
+      "detail": "\"{fn}\" needs a comparison",
+      "hint": "Add \"compare\" to the dataset"
+    },
+    {
+      "code": "REPORT_LIMIT_ROWS",
+      "severity": "error",
+      "detail": "A limit needs a row key"
+    },
+    {
+      "code": "REPORT_LIMIT_BY_CALC",
+      "severity": "notice",
+      "detail": "Every group is read before this limit applies, because it follows a calculation",
+      "hint": "Sort by a plain value to rank more groups"
+    },
+    {
+      "code": "REPORT_TOTALS_INVALID",
+      "severity": "error",
+      "detail": "\"{name}\" needs {expected}"
+    },
+    {
+      "code": "REPORT_BLEND_MEMBER",
+      "severity": "error",
+      "detail": "\"{name}\" cannot be blended: it must be a dataset of groups with rows, no columns and no row for the rest"
+    },
+    {
+      "code": "REPORT_BLEND_KEYS",
+      "severity": "error",
+      "detail": "These row keys cannot be matched",
+      "hint": "Match every row key once, with one of the same type and bucket"
+    }
+  ]
+}
