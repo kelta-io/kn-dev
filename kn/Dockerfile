@@ -9,10 +9,17 @@
 #   docker build -f kn/Dockerfile -t kn .
 # CI's Images job builds it on `push: main` when its inputs changed (monorepo/affects.yaml).
 #
-# One workspace means one feature-unified graph: `-p kn` keeps the image to its own package's
-# features (T5, root test monorepo::release_binaries_have_no_test_features).
+# CI builds every Rust service here, in one Cargo run: the `build` target exports the binaries
+# named in BINS, and each service's own Dockerfile packages its binary from that directory
+# (`--build-context build=<dir>` replaces its `build` stage; spec ops/monorepo D8).
+#
+# One workspace means one feature-unified graph. The build always selects these eight packages and
+# only BINS varies, so a binary's features never depend on which others were built with it. They
+# are `kn`'s own: it links them all (T5, root test
+# monorepo::release_binaries_have_no_test_features).
 
-FROM rust:1.99.1-alpine@sha256:7e9e2d068a107a2adafd19930011178d14a78326053cd4c3a9f7ad3fd049557d AS build
+FROM rust:1.99.1-alpine@sha256:7e9e2d068a107a2adafd19930011178d14a78326053cd4c3a9f7ad3fd049557d AS compile
+ARG BINS=kn
 WORKDIR /src
 COPY . .
 # The target cache is locked for the whole build-and-copy step, and every input is touched first,
@@ -23,8 +30,15 @@ RUN --mount=type=cache,id=kn-cargo-registry,target=/usr/local/cargo/registry,sha
     --mount=type=cache,id=kn-target,target=/src/target,sharing=locked \
     set -eu; \
     find . -path ./target -prune -o -type f -exec touch {} +; \
-    cargo build --release --locked -p kn --bin kn \
-    && cp target/release/kn /kn
+    cargo build --release --locked \
+      -p kn -p kn-core -p kn-edge -p kn-files -p kn-identity -p kn-mcp -p kn-notify -p kn-observability \
+      $(printf -- '--bin %s ' $BINS); \
+    mkdir /out; \
+    for bin in $BINS; do cp "target/release/$bin" /out/; done
+
+# The binaries alone: what CI exports, and what it replaces with that export when it packages.
+FROM scratch AS build
+COPY --from=compile /out/ /
 
 # busybox's static wget, run by the compose healthcheck: the image has no shell, and Kubernetes
 # probes need nothing inside it.

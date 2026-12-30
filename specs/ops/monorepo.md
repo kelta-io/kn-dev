@@ -203,10 +203,12 @@ today.
   - The **module SDK crates** (every crate under `kn-sdk-rust/crates/`) carry their own `version`,
     all equal, bumped together by the SDK release (D9). A test asserts they are equal.
 - **Feature unification.** Resolver 3 keeps dev-dependency features (`testing`) out of normal
-  builds. A workspace build still unifies features across members, though. So every release image
-  builds with `cargo build --locked --release -p <bin>`, never `--workspace`. A root test runs
-  `cargo tree -p <bin> -e features` for every image binary. It fails if a `testing` feature is
-  present.
+  builds. A workspace build still unifies features across members, though. So a release build
+  selects the image packages with `-p`, never `--workspace`. The Rust services are compiled in one
+  run that always selects all eight packages (D8), so each gets the same features whichever
+  binaries are built; they are `kn`'s own, which links every service. A root test runs `cargo tree
+  -e features` for every image binary alone and for all of them together. It fails if a `testing`
+  feature is present.
 - **SDK boundary.** A root test reads `cargo metadata`. It fails if any `kn-sdk-rust/` crate depends
   on a crate outside `kn-sdk-rust/`, except crates.io. This is what keeps the mirror (D13) buildable.
 - **`sqlx` offline data** stays per crate (`.sqlx/`). `SQLX_OFFLINE=true` in CI, as today.
@@ -280,7 +282,8 @@ and `workflow_dispatch`. Its jobs:
 | `Formula WASM` | `kelta-medium` | `core-formula-wasm` or `@kn/formula` affected: builds the WASM, runs the 365 vectors and diffs it against `kn-sdk-web/packages/formula/wasm/` (D6) |
 | `CLI binaries` | `kelta-medium` | `kn-cli` affected: kn-cli's three Bun targets, the smokes and the darwin signature (p5/19 C21) |
 | `GitHub stand-in`, `Clock provider` | `kelta-medium` | their directories (and `compose/postgres/**` for the clock) changed: their tests and image smokes; `Images` pushes them |
-| `Image (<image>)` | `kelta-medium` matrix | `main` only, not on pull requests: each image whose inputs are affected (D8) |
+| `Images (Rust services)` | `kelta-medium` | `main` only, not on pull requests: the affected Rust services, compiled once and packaged one image each (D8) |
+| `Image (<image>)` | `kelta-medium` matrix | `main` only, not on pull requests: each other image whose inputs are affected (D8) |
 | `Re-tag unchanged images` | `kelta-small` | `push: main`, unless everything ran: every other image's previous `:<commit>` gets this commit's tag (D8) |
 | `Quality Gate` | `kelta-small` | always: `needs` every job. A skipped job passes; a failed or cancelled job fails. |
 
@@ -483,9 +486,17 @@ list would run cases the pinned images were never built for (`gate.sh`'s `phase_
     from `clock-provider/`). Compose files and staging name them. `affects.toml`'s `[images.*]`
     lists each one with its Dockerfile, its package (Rust or pnpm) and, for the stand-in and the
     clock, its own build context; every other image builds with the repo root as context (D10).
-  - **On every `push: main`** (and a dispatch on main), the `Image (<image>)` matrix builds each
-    image whose inputs are affected (D7.1: its package is affected, a `[[path]]` rule names it, or
-    its Dockerfile or `.dockerignore` changed) and pushes `:<commit>`.
+  - **On every `push: main`** (and a dispatch on main), CI builds each image whose inputs are
+    affected (D7.1: its package is affected, a `[[path]]` rule names it, or its Dockerfile or
+    `.dockerignore` changed) and pushes `:<commit>`.
+  - **The Rust services build together** (2026-12-29): the eight images marked `service = true` in
+    `affects.toml` share almost all of their crates, and a job each compiled `kn-core` six times
+    over. `Images (Rust services)` compiles the affected binaries in one Cargo run (the `build`
+    target of `kn/Dockerfile`, `BINS`), then packages each with its own Dockerfile, whose `build`
+    stage it replaces with the compiled binaries (`--build-context`), starts it once (`--help`) and
+    pushes it. A compile error keeps back all of them; a packaging or push error, only its own
+    image. Each Dockerfile still builds alone, for compose and local use. Every other image has an
+    `Image (<image>)` matrix job.
   - **An image whose inputs did not change is not rebuilt.** The `Re-tag unchanged images` job
     gives its previous main commit's `:<commit>` the new `:<commit>` too (`docker buildx
     imagetools create`), so **every main commit has a complete image set**, and `affected.py`

@@ -1,6 +1,6 @@
 // The approval record actions on the record page (kn-dev spec p3/12 C2).
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   approvalApi as api,
   APPROVAL_COPY_EN as COPY,
@@ -55,6 +55,16 @@ const writesOf = (requests: readonly ApiRequest[]) =>
  * a loaded CI runner they pass the default 5 s and time out.
  */
 const LOOP_TIMEOUT_MS = 30_000;
+
+/**
+ * The first record page of the file also loads its lazy chunks and the shared core, which on a
+ * loaded CI runner takes longer than a query waits. Load them before any test is timed.
+ */
+beforeAll(async () => {
+  const shell = renderShell(RECORD, { rows: ROUTES, api: api(NOTHING_PENDING), messages: COPY });
+  await screen.findByTestId('field-values', {}, { timeout: LOOP_TIMEOUT_MS });
+  shell.unmount();
+}, LOOP_TIMEOUT_MS);
 
 describe('approval actions (kn-dev spec p3/12 C2)', () => {
   it('each action is visible from meta.approval', async () => {

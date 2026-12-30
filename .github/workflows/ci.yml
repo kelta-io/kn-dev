@@ -85,8 +85,8 @@ jobs:
       apple: ${{ steps.affected.outputs.job_apple }}
       ui_core_wasm: ${{ steps.affected.outputs.job_ui_core_wasm }}
       mcp_view: ${{ steps.affected.outputs.job_mcp_view }}
+      images_services: ${{ steps.affected.outputs.images_services }}
       images_matrix: ${{ steps.affected.outputs.images_matrix }}
-      images: ${{ steps.affected.outputs.images }}
       images_kept: ${{ steps.affected.outputs.images_kept }}
       lock_changed: ${{ steps.lock.outputs.changed }}
     steps:
@@ -1610,13 +1610,84 @@ jobs:
     if: needs.changes.outputs.migration == 'true'
     uses: ./.github/workflows/migration-acceptance.yml
 
+  # The Rust services share most of their crates, so one Cargo run compiles every affected one and
+  # each image is then packaged from its binary (spec ops/monorepo D8).
+  service-images:
+    name: Images (Rust services)
+    needs: [changes, guards, rust-lint, rust-tests, typescript, stand-in, clock]
+    # On main only, as `images` below.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.changes.outputs.images_services != '[]'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: kelta-medium
+    timeout-minutes: 85
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SERVICES: ${{ needs.changes.outputs.images_services }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Compile the services
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          DOCKER_BUILDKIT=1 docker build --pull -f kn/Dockerfile --target build \
+            --build-arg "BINS=$(jq -r 'map(.image) | join(" ")' <<< "$SERVICES")" \
+            --output "type=local,dest=$RUNNER_TEMP/services" .
+          echo "Compiled $(jq length <<< "$SERVICES") services in $(( $(date +%s) - start ))s." | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l "$RUNNER_TEMP/services"
+      - name: Package and push :${{ env.IMAGE_TAG_PREFIX }}<commit>
+        timeout-minutes: 15
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          failed=()
+          while read -r image dockerfile; do
+            ref="ghcr.io/$OWNER/$image:$IMAGE_TAG_PREFIX$SHA"
+            # Built and checked under its final tag; one failure does not keep back the others.
+            if ! DOCKER_BUILDKIT=1 docker build --pull \
+              --build-context "build=$RUNNER_TEMP/services" \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --label "org.opencontainers.image.revision=$SHA" \
+              -f "$dockerfile" -t "$ref" . \
+              || ! docker run --rm --network none "$ref" --help > /dev/null; then
+              echo "::error::$image: the image does not build or its binary does not start."
+              failed+=("$image")
+            elif docker push "$ref"; then
+              digest=$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -m 1 "^${ref%:*}@" || true)
+              echo "Pushed $ref (${digest:-digest unknown})." | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ -n "$IMAGE_TAG_PREFIX" ]; then
+              # The rehearsal: the package grants this repository no Write yet (a package setting).
+              echo "::warning::${ref%:*}: push refused; built only. Grant this repository Write in the package's Manage Actions access."
+            else
+              echo "::error::$image: push failed."
+              failed+=("$image")
+            fi
+            docker rmi -f "$ref" > /dev/null 2>&1 || true
+          done < <(jq -r '.[] | "\(.image) \(.dockerfile)"' <<< "$SERVICES")
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Failed: ${failed[*]}"
+            exit 1
+          fi
+
   images:
     name: Image (${{ matrix.image }})
     needs: [changes, guards, rust-lint, rust-tests, typescript, stand-in, clock]
     # Main proves every Dockerfile (D8); pull requests build none. A dispatch on main does too.
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-      && needs.changes.outputs.images != '[]'
+      && fromJSON(needs.changes.outputs.images_matrix).include[0] != null
       && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: kelta-medium
     timeout-minutes: 60
@@ -1688,10 +1759,11 @@ jobs:
 
   retag:
     name: Re-tag unchanged images
-    needs: [changes, images]
+    needs: [changes, service-images, images]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name == 'push'
       && needs.changes.outputs.everything != 'true' && needs.images.result != 'failure'
+      && needs.service-images.result != 'failure'
     runs-on: kelta-small
     timeout-minutes: 80
     permissions:
@@ -1760,6 +1832,7 @@ jobs:
       - clock
       - acceptance
       - migration-acceptance
+      - service-images
       - images
       - retag
     if: always()
