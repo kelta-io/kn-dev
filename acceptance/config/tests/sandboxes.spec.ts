@@ -7,6 +7,7 @@
  * `quota.max-sandboxes` (default 3), but its name and slug stay taken, so names are unique per run.
  */
 import { expect, test } from '@playwright/test';
+import { wire } from '../../support/wire';
 import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, show, type ApiResult } from '../support/api';
 import { createCollection, dropCollection, type Built } from '../support/fixtures';
 import { platformAdmin, tenantSlug } from '../support/platform';
@@ -87,7 +88,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const operator = platformAdmin ?? admin;
       const created = await activeSandbox(request);
       made.push(created.id);
-      const tenant = await call(request, 'GET', `/api/admin/tenants/${String(created.attributes.sandboxTenantId)}`, undefined, operator);
+      const tenant = await call(request, 'GET', `/api/admin/tenants/${wire('tnt', String(created.attributes.sandboxTenantId))}`, undefined, operator);
       expect(tenant.status, show(tenant)).toBe(200);
       const attributes = isRecord(tenant.body.data) && isRecord(tenant.body.data.attributes) ? tenant.body.data.attributes : {};
       expect(attributes).toMatchObject({ slug: created.attributes.slug, status: 'ACTIVE' });
@@ -103,7 +104,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const children = await call(request, 'GET', `/api/admin/tenants?filter[parentTenantId][eq]=${parent}&page[size]=200`, undefined, operator);
       expect(children.status, show(children)).toBe(200);
       const ids = (Array.isArray(children.body.data) ? children.body.data.filter(isRecord) : []).map((row) => row.id);
-      expect(ids).toContain(created.attributes.sandboxTenantId);
+      expect(ids).toContain(wire('tnt', String(created.attributes.sandboxTenantId)));
     });
 
     test('a new sandbox plans empty against the parent', async ({ request }) => {
@@ -366,7 +367,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       errorWithCode(await refreshPlanRaw(request, created.id), 409, 'SANDBOX_ARCHIVED');
       errorWithCode(await archiveRaw(request, created.id), 409, 'SANDBOX_ARCHIVED');
       if (platformAdmin !== null) {
-        const tenant = await call(request, 'GET', `/api/admin/tenants/${String(created.attributes.sandboxTenantId)}`, undefined, platformAdmin);
+        const tenant = await call(request, 'GET', `/api/admin/tenants/${wire('tnt', String(created.attributes.sandboxTenantId))}`, undefined, platformAdmin);
         expect(isRecord(tenant.body.data) && isRecord(tenant.body.data.attributes) ? tenant.body.data.attributes.status : null).toBe('DECOMMISSIONED');
       }
     });
