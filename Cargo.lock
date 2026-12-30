@@ -1815,6 +1815,7 @@ dependencies = [
  "kn-rate",
  "kn-service",
  "kn-settings",
+ "kn-wire-id",
  "sea-query",
  "sea-query-sqlx",
  "serde",

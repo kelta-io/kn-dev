@@ -14,6 +14,7 @@ pub mod node_guards;
 pub mod nodes;
 pub mod oidc_clients;
 mod own;
+pub mod public_media;
 pub mod quota;
 pub mod resources;
 /// The JSON Schema subset (spec p1/04), shared with the field-type catalog (spec p2/05 D16).

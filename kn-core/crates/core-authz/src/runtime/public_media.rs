@@ -1,0 +1,626 @@
+//! P6/15 B2: resolve a policy against one current authorization/schema bundle. The caller
+//! supplies the durable revision read in its own tenant transaction. This code never opens a
+//! second connection, guesses a Guest principal, or loads an authorization bundle on demand.
+
+use core_metadata::hooks::{DeleteEffect, EffectHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use core_metadata::store::{Record, Tx};
+use core_metadata::{FieldError, WriteError};
+use core_model::spec::{Kind, Tenancy};
+use core_model::{AuthorizationVersion, Collection};
+use core_settings::public_media::{self, Policy};
+use futures::future::BoxFuture;
+use kn_db::{TenantId, TenantTx};
+use kn_outbox::PendingReceipt;
+use kn_settings::SETTING_VALUES;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use uuid::Uuid;
+
+use super::{Action, Bundle, Subject, TenantAuthorization};
+use crate::access::Visibility;
+
+/// Both collections and the catalog reference are resolved by stable id in the same bundle.
+/// The receipt capability uses this stamp again for the ordinary record pipeline.
+#[derive(Clone, Debug)]
+pub struct Binding {
+    /// The exact current authorization and metadata stamp.
+    pub stamp: AuthorizationVersion,
+    /// The resolved active media collection.
+    pub media: Collection,
+    /// The resolved active catalog collection.
+    pub catalog: Collection,
+    /// The current name of the fixed lookup field.
+    pub catalog_field: String,
+}
+
+/// The result of a closed policy binding or unavailable authoritative state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingError {
+    /// The current authorization or setting head cannot be verified.
+    Unavailable,
+    /// A current policy binding or admission does not hold.
+    Invalid {
+        /// The offending configuration member.
+        field: &'static str,
+        /// The bounded explanation.
+        detail: &'static str,
+    },
+}
+
+fn invalid(field: &'static str, detail: &'static str) -> BindingError {
+    BindingError::Invalid { field, detail }
+}
+
+fn collection<'a>(bundle: &'a Bundle, id: Uuid, field: &'static str) -> Result<&'a Collection, BindingError> {
+    bundle
+        .served
+        .values()
+        .find(|(candidate, collection)| {
+            *candidate == id
+                && collection.identity.as_ref().is_some_and(|identity| identity.id == id)
+                && collection.origin == core_model::registry::Origin::User
+                && collection.spec.tenancy == Tenancy::Tenant
+                && collection.spec.kind == Kind::Data
+        })
+        .map(|(_, collection)| collection)
+        .ok_or(invalid(field, "must name an active tenant-owned data collection"))
+}
+
+fn binding(bundle: &Bundle, policy: &Policy) -> Result<Binding, BindingError> {
+    let media = collection(bundle, policy.collection_id, "collectionId")?;
+    let catalog = collection(bundle, policy.catalog_collection_id, "catalogCollectionId")?;
+    let field = media
+        .fields
+        .iter()
+        .find(|field| field.id == Some(policy.catalog_reference_field_id) && field.companion_of.is_none())
+        .ok_or(invalid(
+            "catalogReferenceFieldId",
+            "must name a field of the media collection",
+        ))?;
+    if field.spec.type_key != "LOOKUP"
+        || field.target() != Some(catalog.name())
+        || field.spec.server_only
+        || field.spec.system_maintained
+        || field.spec.encrypted
+        || field.audit
+        || field.spec.formula.is_some()
+        || field.derive.is_some()
+        || media.spec.row_owner_fields().any(|name| name == field.name())
+    {
+        return Err(invalid(
+            "catalogReferenceFieldId",
+            "must be a writable LOOKUP to the selected catalog, without an owner, computed or internal binding",
+        ));
+    }
+    if policy.guest_read_enabled || policy.guest_intake_enabled {
+        let Some(profile) = bundle.compiled.guest_profile() else {
+            return Err(invalid(
+                "guestReadEnabled",
+                "the current tenant must have Guest admission enabled",
+            ));
+        };
+        let profile_fields = bundle.fields.profile(profile).ok_or(BindingError::Unavailable)?;
+        let access = profile_fields.access(media.name());
+        let allows = |collection, action| {
+            bundle
+                .compiled
+                .decide(Subject::Guest, collection, action)
+                .map(|decision| decision.allows())
+                .map_err(|_| BindingError::Unavailable)
+        };
+        if !bundle.compiled.held(profile).contains("API_ACCESS") || !allows(policy.catalog_collection_id, Action::Read)?
+        {
+            return Err(invalid(
+                "catalogCollectionId",
+                "Guest must have API access and catalog read",
+            ));
+        }
+        if (policy.guest_read_enabled && !allows(policy.collection_id, Action::Read)?)
+            || access.visibility(field.name()) == Visibility::Hidden
+        {
+            return Err(invalid(
+                "guestReadEnabled",
+                "Guest must be able to read the media record and its catalog binding",
+            ));
+        }
+        if media.fields.iter().any(|other| {
+            !other.audit
+                && !other.spec.server_only
+                && other.name() != field.name()
+                && access.visibility(other.name()) != Visibility::Hidden
+        }) || media
+            .to_many
+            .iter()
+            .any(|relationship| access.visibility(&relationship.name) != Visibility::Hidden)
+        {
+            return Err(invalid(
+                "collectionId",
+                "Guest may see only the catalog binding and ordinary audit metadata",
+            ));
+        }
+        if policy.guest_intake_enabled {
+            if !allows(policy.collection_id, Action::Create)?
+                || access.visibility(field.name()) != Visibility::Visible
+                || access
+                    .admission(policy.guest_read_enabled)
+                    .closes(core_metadata::admission::Write::Create)
+            {
+                return Err(invalid(
+                    "guestIntakeEnabled",
+                    "Guest must have create and catalog binding write access",
+                ));
+            }
+            // Only the lookup is supplied. Every other required field must be generated by the
+            // ordinary pipeline or have a declared non-null default. The actual create still
+            // checks the defaults, constraints, validation, reference and row rules.
+            if media.fields.iter().any(|other| {
+                other.required
+                    && !other.audit
+                    && other.companion_of.is_none()
+                    && other.name() != field.name()
+                    && other.spec.default.as_ref().is_none_or(Value::is_null)
+                    && other.spec.type_key != "AUTO_NUMBER"
+                    && other.spec.formula.is_none()
+                    && other.derive.is_none()
+                    && other.spec.rollup.is_none()
+            }) {
+                return Err(invalid(
+                    "guestIntakeEnabled",
+                    "fixed Guest intake cannot satisfy a required media field",
+                ));
+            }
+        }
+    }
+    Ok(Binding {
+        stamp: bundle.metadata.version,
+        media: media.clone(),
+        catalog: catalog.clone(),
+        catalog_field: field.name().to_owned(),
+    })
+}
+
+impl TenantAuthorization {
+    /// Check the exact durable head against a usable snapshot with no request-side rebuild.
+    pub fn public_media_binding(&self, tenant: TenantId, head: i64, policy: &Policy) -> Result<Binding, BindingError> {
+        if !self.guest_converged(tenant, head) {
+            return Err(BindingError::Unavailable);
+        }
+        self.snapshots
+            .with_usable(tenant, |bundle, _| {
+                if u64::try_from(head).ok() != Some(bundle.metadata.version.generation) {
+                    return Err(BindingError::Unavailable);
+                }
+                binding(bundle, policy)
+            })
+            .unwrap_or(Err(BindingError::Unavailable))
+    }
+}
+
+/// The setting validator participates in the normal write pipeline. A missing bundle or a changed
+/// generation closes new bindings/activation. A withdrawal or unchanged disabled binding remains
+/// possible even if the referenced data definition has since been removed.
+struct ValidatePolicies(Option<Arc<TenantAuthorization>>);
+
+/// Bind the private policy validator and transactional head effects to settings writes.
+pub fn bind(builder: HooksBuilder, authorization: Option<&Arc<TenantAuthorization>>) -> HooksBuilder {
+    builder
+        .validator(
+            SETTING_VALUES,
+            "public-media-bindings",
+            Arc::new(ValidatePolicies(authorization.cloned())),
+        )
+        .effect(SETTING_VALUES, "public-media-policy-head", Arc::new(PolicyHeadEffect))
+        .delete_effect(
+            SETTING_VALUES,
+            "public-media-policy-withdrawal",
+            Arc::new(PolicyHeadEffect),
+        )
+}
+
+fn unavailable() -> WriteError {
+    WriteError::Unavailable {
+        code: "SERVICE_UNAVAILABLE",
+        /// The safe bounded explanation.
+        detail: "Public media authorization is unavailable".to_owned(),
+        retry_after_secs: 1,
+    }
+}
+
+impl ValidatorHook for ValidatePolicies {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        Box::pin(async move {
+            if after.get("key").and_then(Value::as_str) != Some(public_media::KEY) {
+                return Ok(Vec::new());
+            }
+            let Some(value) = after.get("value") else {
+                return Ok(Vec::new());
+            };
+            let policies = match public_media::parse(value) {
+                Ok(policies) => policies,
+                Err(problems) => {
+                    return Ok(problems
+                        .into_iter()
+                        .map(|problem| {
+                            FieldError::new(&format!("value{}", problem.path), problem.code, problem.message)
+                        })
+                        .collect());
+                }
+            };
+            if policies.is_empty() {
+                return Ok(Vec::new());
+            }
+            let previous = before
+                .and_then(|record| record.get("value"))
+                .and_then(|value| public_media::parse(value).ok())
+                .unwrap_or_default();
+            let checks: Vec<_> = policies
+                .iter()
+                .enumerate()
+                .filter(|(_, policy)| {
+                    policy.guest_read_enabled
+                        || policy.guest_intake_enabled
+                        || !previous.iter().any(|old| {
+                            old.collection_id == policy.collection_id
+                                && old.catalog_collection_id == policy.catalog_collection_id
+                                && old.catalog_reference_field_id == policy.catalog_reference_field_id
+                        })
+                })
+                .collect();
+            if checks.is_empty() {
+                return Ok(Vec::new());
+            }
+            let authorization = self.0.as_ref().ok_or_else(unavailable)?;
+            let tenant = tx.tenant().ok_or_else(unavailable)?;
+            let query =
+                sqlx::query_scalar::<_, i64>("SELECT revision FROM authz_revision WHERE tenant_id = $1 FOR SHARE")
+                    .bind(tenant.as_uuid());
+            let head = match tx {
+                Tx::Tenant(tx) => query.fetch_one(tx.conn()).await?,
+                Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.fetch_one(tx.conn()).await?,
+            };
+            let mut problems = Vec::new();
+            for (index, policy) in checks {
+                match authorization.public_media_binding(tenant, head, policy) {
+                    Ok(_) => {}
+                    Err(BindingError::Unavailable) => return Err(unavailable()),
+                    Err(BindingError::Invalid { field, detail }) => {
+                        problems.push(FieldError::new(&format!("value/{index}/{field}"), "crossCheck", detail))
+                    }
+                }
+            }
+            Ok(problems)
+        })
+    }
+
+    fn reads(&self, _: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::AnyUpdate, SETTING_VALUES, &["key", "value"])
+    }
+}
+
+/// Independent monotonic policy and publication epochs in the authoritative setting write.
+/// `authorization` is the exact current durable metadata/grant revision, not a configuration hash.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Revision {
+    /// The generation that fences uncommitted intents.
+    pub policy: i64,
+    /// The generation that fences structural and read-revoked publication receipts.
+    pub publication: i64,
+    /// The durable tenant authorization revision.
+    pub authorization: u64,
+}
+
+/// A checked policy, its stable binding, and current durable revisions.
+#[derive(Clone, Debug)]
+pub struct CurrentPolicy {
+    tenant: TenantId,
+    /// The parsed authoritative policy.
+    pub policy: Policy,
+    /// The policy index in the guarded setting.
+    pub index: usize,
+    /// The currently resolved data and lookup binding.
+    pub binding: Binding,
+    /// The exact current durable epochs.
+    pub revision: Revision,
+}
+
+impl CurrentPolicy {
+    /// The tenant from which both durable heads were read.
+    pub fn tenant(&self) -> TenantId {
+        self.tenant
+    }
+}
+
+fn digest(value: &Value) -> [u8; 32] {
+    let mut canonical = value.clone();
+    canonical.sort_all_objects();
+    Sha256::digest(canonical.to_string().as_bytes()).into()
+}
+
+// No generated receipt can survive deletion/recreation of a policy. `present` is a tombstone,
+// and the publication epoch separately fences a revoked read or a changed structural binding.
+const ADVANCE: &str = "INSERT INTO public_media_policy_head \
+    (id, tenant_id, collection_id, catalog_collection_id, catalog_reference_field_id, \
+     configuration_digest, present, guest_read_enabled, generation, publication_generation) \
+    VALUES ($1,$2,$3,$4,$5,$6,true,$7,1,1) \
+    ON CONFLICT (tenant_id, collection_id) DO UPDATE SET \
+      generation = public_media_policy_head.generation + 1, \
+      publication_generation = public_media_policy_head.publication_generation + CASE \
+        WHEN NOT public_media_policy_head.present \
+          OR public_media_policy_head.catalog_collection_id <> EXCLUDED.catalog_collection_id \
+          OR public_media_policy_head.catalog_reference_field_id <> EXCLUDED.catalog_reference_field_id \
+          OR (public_media_policy_head.guest_read_enabled AND NOT EXCLUDED.guest_read_enabled) THEN 1 ELSE 0 END, \
+      catalog_collection_id = EXCLUDED.catalog_collection_id, \
+      catalog_reference_field_id = EXCLUDED.catalog_reference_field_id, \
+      configuration_digest = EXCLUDED.configuration_digest, present = true, \
+      guest_read_enabled = EXCLUDED.guest_read_enabled, updated_at = now() \
+    WHERE NOT public_media_policy_head.present OR public_media_policy_head.configuration_digest <> EXCLUDED.configuration_digest";
+
+const WITHDRAW: &str = "UPDATE public_media_policy_head SET present = false, guest_read_enabled = false, \
+    generation = generation + 1, publication_generation = publication_generation + 1, updated_at = now() \
+    WHERE tenant_id = $1 AND present AND NOT (collection_id = ANY($2))";
+
+async fn synchronize_heads(tx: &mut Tx<'_, '_>, value: &Value) -> Result<(), WriteError> {
+    let tenant = tx.tenant().ok_or_else(unavailable)?;
+    if matches!(tx, Tx::Tenant(tx) if !tx.is_root()) {
+        return Err(WriteError::Forbidden(
+            "Media policies require root setup authority".to_owned(),
+        ));
+    }
+    let policies =
+        public_media::parse(value).map_err(|_| WriteError::Internal("stored media policy is invalid".into()))?;
+    let entries = value.as_array().ok_or_else(unavailable)?;
+    let ids: Vec<_> = policies.iter().map(|policy| policy.collection_id).collect();
+    for (policy, entry) in policies.iter().zip(entries) {
+        let query = sqlx::query(ADVANCE)
+            .bind(Uuid::now_v7())
+            .bind(tenant.as_uuid())
+            .bind(policy.collection_id)
+            .bind(policy.catalog_collection_id)
+            .bind(policy.catalog_reference_field_id)
+            .bind(digest(entry).to_vec())
+            .bind(policy.guest_read_enabled);
+        match tx {
+            Tx::Tenant(tx) => {
+                query.execute(tx.conn()).await?;
+            }
+            Tx::PlatformFor(tx, _) | Tx::Platform(tx) => {
+                query.execute(tx.conn()).await?;
+            }
+        }
+    }
+    let query = sqlx::query(WITHDRAW).bind(tenant.as_uuid()).bind(ids);
+    match tx {
+        Tx::Tenant(tx) => {
+            query.execute(tx.conn()).await?;
+        }
+        Tx::PlatformFor(tx, _) | Tx::Platform(tx) => {
+            query.execute(tx.conn()).await?;
+        }
+    }
+    Ok(())
+}
+
+struct PolicyHeadEffect;
+
+fn media_setting(record: &Record) -> bool {
+    record.get("key").and_then(Value::as_str) == Some(public_media::KEY)
+}
+
+impl EffectHook for PolicyHeadEffect {
+    fn after_write<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async move {
+            if media_setting(stored) {
+                synchronize_heads(tx, stored.get("value").ok_or_else(unavailable)?).await?;
+            } else if previous.is_some_and(media_setting) {
+                synchronize_heads(tx, &serde_json::json!([])).await?;
+            }
+            Ok(Vec::new())
+        })
+    }
+}
+
+impl DeleteEffect for PolicyHeadEffect {
+    fn after_delete<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        deleted: &'a Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if media_setting(deleted) {
+                synchronize_heads(tx, &serde_json::json!([])).await?;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// The current setting and both heads are selected together. A capability performing a mutating
+/// operation uses `lock = true` to hold the setting, policy and authz revisions through commit.
+/// A read-only operation verifies the current head again on any subsequent read transaction.
+/// No old intent can choose the head, collection or catalog relation to authorize against.
+pub async fn current_policy(
+    tx: &mut TenantTx<'_>,
+    authorization: &TenantAuthorization,
+    collection_id: Uuid,
+    lock: bool,
+) -> Result<CurrentPolicy, BindingError> {
+    if !tx.is_root() {
+        return Err(invalid("collectionId", "public media requires root tenant scope"));
+    }
+    const READ: &str = "SELECT s.value, h.configuration_digest, h.generation, h.publication_generation, a.revision, t.status, h.catalog_collection_id, h.catalog_reference_field_id, h.guest_read_enabled \
+        FROM public_media_policy_head h JOIN setting_value s ON s.tenant_id = h.tenant_id AND s.scope = 'tenant' AND s.key = $3 \
+        JOIN authz_revision a ON a.tenant_id = h.tenant_id JOIN tenant t ON t.id = h.tenant_id \
+        WHERE h.tenant_id = $1 AND h.collection_id = $2 AND h.present";
+    // Identical SQL in both cases; locking is selected only by native code, never request data.
+    let statement = if lock {
+        format!("{READ} FOR SHARE OF h, s, a, t")
+    } else {
+        READ.to_owned()
+    };
+    type Row = (Value, Vec<u8>, i64, i64, i64, String, Uuid, Uuid, bool);
+    let row: Option<Row> = sqlx::query_as(&statement)
+        .bind(tx.tenant().as_uuid())
+        .bind(collection_id)
+        .bind(public_media::KEY)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|_| BindingError::Unavailable)?;
+    let Some((
+        value,
+        configuration_digest,
+        generation,
+        publication_generation,
+        authz_head,
+        status,
+        catalog,
+        field,
+        read_enabled,
+    )) = row
+    else {
+        return Err(invalid("collectionId", "media policy is absent"));
+    };
+    if status != "ACTIVE" {
+        return Err(invalid("collectionId", "tenant is unavailable"));
+    }
+    let policies = public_media::parse(&value).map_err(|_| BindingError::Unavailable)?;
+    let (index, policy) = policies
+        .into_iter()
+        .enumerate()
+        .find(|(_, policy)| policy.collection_id == collection_id)
+        .ok_or(BindingError::Unavailable)?;
+    let entry = value.get(index).ok_or(BindingError::Unavailable)?;
+    if digest(entry).as_slice() != configuration_digest.as_slice()
+        || policy.catalog_collection_id != catalog
+        || policy.catalog_reference_field_id != field
+        || policy.guest_read_enabled != read_enabled
+    {
+        return Err(BindingError::Unavailable);
+    }
+    let binding = authorization.public_media_binding(tx.tenant(), authz_head, &policy)?;
+    let revision = Revision {
+        policy: generation,
+        publication: publication_generation,
+        authorization: u64::try_from(authz_head).map_err(|_| BindingError::Unavailable)?,
+    };
+    Ok(CurrentPolicy {
+        tenant: tx.tenant(),
+        policy,
+        index,
+        binding,
+        revision,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+    use kn_db::migrate::Migrations;
+    use kn_db::testing::TestDatabase;
+    use kn_db::{DbOptions, NodeBinding, SchemaName, TenantScope};
+    use serde_json::json;
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    fn wire(kind: &str, id: Uuid) -> String {
+        core_model::Prefixes::of([("fixture", kind)]).wire("fixture", &id.to_string())
+    }
+
+    async fn read_head(tx: &mut TenantTx<'_>, collection: Uuid) -> (i64, i64, bool) {
+        sqlx::query_as(
+            "SELECT generation, publication_generation, present FROM public_media_policy_head WHERE collection_id = $1",
+        )
+        .bind(collection)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn policy_tombstones_fence_reenable_and_binding_round_trips(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let migrations = Migrations::new("core", sqlx::migrate!("../kn-core/migrations"));
+        kn_db::migrate::run(&tdb.database(), &[migrations], &[], &DbOptions::default())
+            .await
+            .unwrap();
+        let db = tdb.db();
+        let tenant = TenantId::generate();
+        let other = TenantId::generate();
+        let scope =
+            |id: TenantId| TenantScope::new(id, SchemaName::parse(&format!("t_{}", id.as_uuid().simple())).unwrap());
+        let mut platform = db.begin_platform("test: public media policy heads").await.unwrap();
+        for id in [tenant, other] {
+            sqlx::query("INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES ($1,$2,$3,'Test media','PROFESSIONAL','ACTIVE',now())")
+                .bind(id.as_uuid()).bind(format!("t-{}", id.as_uuid().simple())).bind(format!("t_{}",id.as_uuid().simple()))
+                .execute(platform.conn()).await.unwrap();
+        }
+        platform.commit().await.unwrap();
+        let collection = Uuid::now_v7();
+        let catalog = Uuid::now_v7();
+        let field = Uuid::now_v7();
+        let enabled = json!([{
+            "collectionId": wire("col", collection), "catalogCollectionId": wire("col", catalog),
+            "catalogReferenceFieldId": wire("fld", field), "guestReadEnabled": true, "guestIntakeEnabled": true,
+            "publicationMode": "moderated", "allowedTypes": ["image/png"], "maxObjectBytes": 4096,
+            "maxPending": 200, "maxDailyAttempts": 100, "maxDailyBytes": 409600, "moderationTtlSeconds": 1209600
+        }]);
+        let scope = scope(tenant);
+        let mut tx = db
+            .begin_tenant(&scope, NodeBinding::root("test: media head"))
+            .await
+            .unwrap();
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (1, 1, true));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (1, 1, true));
+        let mut intake_closed = enabled.clone();
+        intake_closed[0]["guestIntakeEnabled"] = json!(false);
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &intake_closed)
+            .await
+            .unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (2, 1, true));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (3, 1, true));
+        let mut changed = enabled.clone();
+        changed[0]["catalogReferenceFieldId"] = json!(wire("fld", Uuid::now_v7()));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &changed).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (4, 2, true));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (5, 3, true));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &json!([])).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (6, 4, false));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (7, 5, true));
+        tx.commit().await.unwrap();
+        let other_scope = TenantScope::new(
+            other,
+            SchemaName::parse(&format!("t_{}", other.as_uuid().simple())).unwrap(),
+        );
+        let mut foreign = db
+            .begin_tenant_read(&other_scope, NodeBinding::root("test: foreign media head"))
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM public_media_policy_head WHERE collection_id = $1")
+            .bind(collection)
+            .fetch_one(foreign.conn())
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        foreign.rollback().await.unwrap();
+    }
+}

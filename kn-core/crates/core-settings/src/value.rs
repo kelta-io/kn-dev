@@ -59,7 +59,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 17] = [
+pub const CHECKS: [&str; 18] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -73,6 +73,7 @@ pub const CHECKS: [&str; 17] = [
     "git-ref-name",
     "passive-media-types",
     "attachment-media-types",
+    "public-media-policies",
     "window-of",
     "at-least-twice",
     "holds",
@@ -230,6 +231,7 @@ pub fn check(definition: &Definition, value: &Value, scope: Scope, view: &View, 
         match definition.schema.get(CHECK_ANNOTATION).and_then(Value::as_str) {
             Some("response-header-profiles") => violations.extend(response_header_profiles(value)),
             Some("oidc-clients") => violations.extend(crate::oidc_clients::problems(value)),
+            Some("public-media-policies") => violations.extend(crate::public_media::problems(value, scope, view)),
             _ => violations.extend(annotated(definition, value, scope, view)),
         }
     }

@@ -390,7 +390,7 @@ impl ValidatorHook for ValueValidator {
         &'a self,
         context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
-        _before: Option<&'a Record>,
+        before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         Box::pin(async move {
@@ -449,6 +449,21 @@ impl ValidatorHook for ValueValidator {
                 Ok(definition) => service::tenant_credential_types(&definition.schema),
                 Err(failure) => return Ok(field_errors(context.registry.prefixes(), &failure)),
             };
+            if key == crate::public_media::KEY {
+                let previous = before
+                    .filter(|record| record.get("key").and_then(Value::as_str) == Some(key))
+                    .and_then(|record| record.get("value"));
+                let violations = crate::public_media::transition(previous, &value);
+                if !violations.is_empty() {
+                    return Ok(field_errors(
+                        context.registry.prefixes(),
+                        &SettingsFailure::Invalid {
+                            key: key.to_owned(),
+                            violations,
+                        },
+                    ));
+                }
+            }
             // Kn-dev spec p4/11 → Limits: a write's wasm budget never outlives its request or its
             // transaction, whichever of the three values is written.
             if let Some(refusal) = budget_cross_check(&view, key, &value) {

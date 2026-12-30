@@ -16,6 +16,8 @@ use crate::field_access::{self, FieldAccess, FieldTable};
 use crate::snapshot::{Generation, MetadataVersion, RecoveryTicket, Snapshots};
 use crate::tenant_edge::PolicyDocument;
 
+pub mod public_media;
+
 /// How often [`TenantAuthorization::settled_definition_view`] looks at the bundle again.
 const SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 

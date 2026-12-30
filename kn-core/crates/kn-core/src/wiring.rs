@@ -240,6 +240,7 @@ fn bind_authorization(
     let builder = core_metadata::field_types::FieldTypeRules::bind_delete_guard(SystemDefinitionGuard::bind(builder));
     let builder = references.bind_delete_guards(builder, registry);
     let builder = core_settings::hooks::bind(builder, settings);
+    let builder = core_authz::runtime::public_media::bind(builder, authorization);
     // Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for.
     let modules = crate::distribution_module_ids();
     // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
