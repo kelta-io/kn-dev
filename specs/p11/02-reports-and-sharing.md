@@ -1,6 +1,6 @@
 # P11.02 — Reports: save, share, open, explore
 
-> **Status:** ⚪ Draft (extractor, 2026-12-30). Waits for Craig's review and the reviewer bot. Two questions are open (§5).
+> **Status:** 🟡 Approved by Craig for building once p11/01 is merged, 2026-12-30. Not built. The reviewer bot has not read it yet. §5 Q1 and Q2 are built as recommended unless Craig says otherwise. Amended the same day, after the approval, to keep the MCP tools small (R43, R44), and for p11/04: how a block reads a data set (R41), the block list (R24) and the UI core's size (R46).
 > **Plan:** [`README.md`](README.md), slice R2. **Design:** [Kelta reporting designs](https://claude.ai/artifact/6kL65YJSDet6kLQEgrT44U), screens Library, Report, Drill through, Share, On a phone and Report (dark). Where this spec and the plan disagree, this spec wins (§3 "Differences from the plan").
 > **Depends on:** [`01-report-engine.md`](01-report-engine.md) (must be merged), p2/22 and p2/28 (personal rows), p2/29 and p2/46 (views and the shared UI core), p3/01 (jobs), p8/22 (pickers), p8/28 (drawer), p9/03, p9/05 and p9/07 (org tree).
 > **Security slice:** it adds a new way for one person to open another person's row, a people lookup, and a job that runs as a person. The build touches `core-authz/`, `core-query/src/{scope,grammar,sql,eval}.rs`, `core-model/src/prefixes.rs` and `kn-apple/`. Craig reviews this spec and the PR; neither merges on its own (root `CLAUDE.md` rule 10).
@@ -95,7 +95,7 @@ messages (R6), reports on record pages and Home, from lists, in flows and in pac
 
 | # | Rule | Visible? | Why |
 |---|---|---|---|
-| R24 | **`report.v1` gains `layout`**: `{nodes}` of `view.v1`, at most 60, whose sources are `{kind: "report", dataset}` only. Blocks are those that draw data or text: `kn.stat`, `kn.chart`, `kn.data-table`, `kn.pivot`, text, card, grid, tabs. No input, form, action or module block. With no layout, the core makes one: a stat for a dataset with no keys, a chart for one time bucket, a pivot for the rest. | yes | A shared page must not be able to do anything. An assistant's first draft needs no layout to be useful |
+| R24 | **`report.v1` gains `layout`**: `{nodes}` of `view.v1`, at most 60, whose sources are `{kind: "report", dataset}` only. Blocks are those that draw data or text: `kn.stat`, `kn.chart`, `kn.data-table`, `kn.pivot`, `kn.card`, `kn.grid`, `kn.section`, `kn.tabs` with `kn.tab`, and, from p11/04, `kn.text` (the runtime has no text block today). No input, form, action or module block. With no layout, the core makes one: a stat for a dataset with no keys, a chart for one time bucket, a pivot for the rest. | yes | A shared page must not be able to do anything. An assistant's first draft needs no layout to be useful |
 | R25 | **What a reader gets.** `GET /api/reports/{id}` serves `page` for everyone who may open it: title, parameters, layout and dataset titles, made for this caller, without the parts R30 and R31 of the engine remove. It serves `definition` when nothing in it is hidden from the caller; else `definition` is `null` and `meta.definitionWithheld` is `true`, for an editor too. Lists serve neither. | yes | A definition names fields and filter values ("salary over 200,000") its reader may not see |
 | R26 | **`POST /api/report-runs`** `{report, parameters?, timeZone?, datasets?, mode?}` runs the saved definition as the caller through the engine. `mode: live` (default) answers `201` with the run and, included, its `report-results` document; the figures are not kept. No permission is needed beyond opening the report. | yes | |
 | R27 | **Background.** `mode: background` answers `202` and queues `core.report.run`. The job runs with the caller's own identity and binding (`RecordGate::bound_run_identity`), read again when it starts, and never as an owner or an administrator. It may take `reports.max-background-seconds`. A caller may have `reports.background.max-per-user` waiting or running (`429 REPORT_BUSY`). `PATCH {status: cancelled}` stops their own. | yes | A long question should not need the page to stay open |
@@ -119,16 +119,17 @@ Copy is message keys with the words below. Layout, spacing and states follow the
 | R38 | **On a phone** (compact size class) a pivot becomes a list of its outer rows with the first value, opening one level at a time; parameters collapse into one row of chips that opens a sheet; stats go two across. | yes | A sideways-scrolling table is not reading |
 | R39 | **Drilling** opens a `kn.drawer` with the cell's name, its figure, its comparison and the records, then Open as a list. The figure in the drawer is the cell's, from the same definition; if the data moved in between, the drawer shows both and says it was updated. | yes | |
 | R40 | **Share** is a dialog: "Only me", "People I choose", "Everyone in <workspace>" (only with `PUBLISH_REPORTS`; it states that the report will belong to the workspace and that the present list of people is removed). Under "People I choose": one search field over people, profiles and org nodes (R18), the list with Can open, Can edit and Remove, and a line that is always there: "Sharing gives away the report, not your data. Each person sees it built from the records and fields they can already open." Each change saves at once. Copy link copies the address with no parameters. | yes | |
-| R41 | **`view.v1` gains the source `{kind: "report", dataset}`**, valid only in a report's layout; the core reads nothing for it, since the page's one run fills it. A saved report on another page (`kn.report`) is R7. The corpus gains accepted and refused cases. | yes | |
+| R41 | **`view.v1` gains the source `{kind: "report", dataset}`**, valid only in a report's layout; the core reads nothing for it, since the page's one run fills it. **What a block's paths point into** is the data set in block form, made by the core: `{rows, total}`. `rows` has one entry per group (row keys with column keys; no totals or subtotals), `{<key>: {value, label, state?}, <value>: number, previous: {<value>: number}}`; `total` has the same values for the whole. So a chart takes `rows: "rows"`, `x: "month.value"`, `seriesBy: "region.value"` and a measure `bookings`, and a stat takes `total.bookings`. A `records` data set gives one entry per record. `kn.pivot` takes the result itself. A saved report on another page (`kn.report`) is R7. The corpus gains accepted and refused cases. | yes | |
 | R42 | **Accessible and themed.** Every chart in a report has its legend or direct labels and a data table (`kn.chart` has it). The pages pass axe in light and dark, work by keyboard alone, and at 200% zoom. | yes | Plan §9 "Color" |
 
 ### E. Agents
 
 | # | Rule | Visible? | Why |
 |---|---|---|---|
-| R43 | **Collections**: `reports` is `agent {read: true, write: direct}`, and kn-mcp's manifest lists it in `permissions.delegated.objects` with read, create and edit, never delete, as `record-entries` is (`catalog::agent_writes`). `reports` is the first config type granted that way, so that function's comment changes with it. So an assistant saves and changes its person's own report with `create_record` and `update_record`. A delegated write of a workspace report is refused there (`403`); that goes through the config tools. `report-folders` and `report-shares` are `write: plan`; `report-runs` is `write: never` (`platform`). | yes | R4 adds the friendlier tools |
-| R44 | **Operations** in the toolset `reports`: `runReport` and `drillReport` are tier `read`; `shareReport` and `transferReport` are tier `plan`: the assistant drafts, the person approves in Kelta. `listReportGrantees` is tier `read`. `listReportRegistrations` is `never` (`refused`: its permission is not delegation grantable). `report-runs` and `report-drills` join `COMPUTE_ONLY`; a run's log row is not a change to anyone's data. | yes | No assistant shares or publishes by itself (plan §7.1) |
+| R43 | **Collections**: `reports` is `agent {read: true, write: direct}`, and kn-mcp's manifest lists it in `permissions.delegated.objects` with read, create and edit, never delete, as `record-entries` is (`catalog::agent_writes`). `reports` is the first config type granted that way, so that function's comment changes with it. So an assistant saves and changes its person's own report with `create_record` and `update_record`. A delegated write of a workspace report is refused there (`403`); that goes through the config tools. `report-folders` and `report-shares` are `write: plan`; `report-runs` is `write: never` (`platform`). | yes | `describe_report_format` (p11/01 R47) tells the model what goes in `definition`, so no typed tool is needed beside these two |
+| R44 | **Operations** in the toolset `reports`: `runReport` and `drillReport` are tier `read`; `shareReport` is tier `plan`: the assistant drafts, the person approves in Kelta. `listReportGrantees` is tier `read`. `transferReport` is tier `plan` without a toolset, so it gets no tool: giving a report away is rare, and is done in Kelta. A `definition` in a request is a plain object and each tool fits the size of p11/01 R47a. `listReportRegistrations` is `never` (`refused`: its permission is not delegation grantable). `report-runs` and `report-drills` join `COMPUTE_ONLY`; a run's log row is not a change to anyone's data. | yes | No assistant shares or publishes by itself (plan §7.1) |
 | R45 | **Tree tags.** `reports`, `report-shares` and `report-runs` are `root-write` with their owner column as the personal column, so kn-db's three `org_root_write_*` policies let a node write only owned rows. `report-shares.ownerId` and `report-runs.user` are never empty. Runs, drills and results are `scope: reach`; folders are `root-write`; registrations are `root-only`. | no | p9/05 R26 |
+| R46 | **Room in the UI core.** `kn_ui_core_wasm_bg.wasm` is 4,174,310 bytes against p2/46 R56's 4 MiB (4,194,304), so the report page and `kn.pivot` do not fit. This slice's PR raises the raw limit to 4.5 MiB, in R56, the `UI core WASM` check and its sibling in kn-shell. The brotli limit, which is what people download (1,045,559 of 1.2 MiB), stays. | no | The same step p8 took when it passed 3.5 MiB. R3 and R4 stay inside it |
 
 ### Differences from the plan
 
@@ -151,6 +152,8 @@ Copy is message keys with the words below. Layout, spacing and states follow the
 | Public links | Not in this phase | plan §1 |
 
 ## 5. Open questions
+
+The spec was approved with both recommendations, and Craig gave no separate answers.
 
 - **Q1. May any member who can share look people up by name?** Members cannot read the user list today. Sharing with people needs
   a lookup. *Recommendation:* yes, as R18 has it: name and email of active people, by typing at least two letters, limited to the
@@ -202,10 +205,11 @@ tests is written yet.
 | R38 | `report-page.spec.ts › compact`; fixtures with `sizeClass: compact` | browser, unit |
 | R39 | `report-page.spec.ts › drill in a drawer` | browser |
 | R40 | `report-share.spec.ts › the three choices`, `each change saves` | browser |
-| R41 | `view-corpus.v1.json` cases `report source *` | shared |
+| R41 | `view-corpus.v1.json` cases `report source *`; kn-ui-core `report::tests::block_form` | shared, unit |
 | R42 | the story harness (axe, keyboard, light, dark); `report-page.spec.ts › 200% zoom` | browser |
-| R43, R44 | `mcp-operations.spec.ts › P11.02 reports` (saves its own, cannot delete, cannot write a workspace one); kn-protocol `jsonapi-lint`; `delegated::tests::compute_only_paths` | black-box, unit |
+| R43, R44 | `mcp-operations.spec.ts › P11.02 reports` (saves its own, cannot delete, cannot write a workspace one, no transfer tool); kn-mcp `operations_tests::report_tools_are_small`; kn-protocol `jsonapi-lint`; `delegated::tests::compute_only_paths` | black-box, unit |
 | R45 | kn-db `check_catalog`; DB `a_node_writes_only_owned_rows` | DB |
+| R46 | `UI core WASM` (the size check) | CI |
 
 ## 7. Contracts touched
 

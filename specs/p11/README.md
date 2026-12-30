@@ -1,8 +1,13 @@
 # Phase 11 — Reporting
 
-> **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). Slice R1,
+> **Status:** 🟡 Plan accepted by Craig, 2026-12-30, with all seven recommendations (§16). R1,
 > [`01-report-engine.md`](01-report-engine.md), is built and waits for Craig's review of the PR; the spec of R2,
-> [`02-reports-and-sharing.md`](02-reports-and-sharing.md), waits for review. A different session builds each slice.
+> [`02-reports-and-sharing.md`](02-reports-and-sharing.md), is approved for building once R1 is merged; the spec of
+> R4, [`03-ai.md`](03-ai.md), is approved for building once R2 is merged; the spec of R3, [`04-builder.md`](04-builder.md),
+> is approved for building once R4 is merged; the spec of R5, [`05-paper-and-files.md`](05-paper-and-files.md), is approved for
+> building once R3 is merged; the spec of R6, [`06-delivery.md`](06-delivery.md), is approved for building once R5 is merged;
+> the spec of R7, [`07-everywhere.md`](07-everywhere.md), is approved for building once R6 is merged.
+> A different session builds each slice.
 > **Design:** [Kelta reporting designs](https://claude.ai/artifact/6kL65YJSDet6kLQEgrT44U) (sixteen screens, private to Craig).
 > **Source checked:** kn-dev `main` at `e49a5b55f`, read only; nothing was run. Where a slice spec and this plan disagree,
 > the spec wins and this file is fixed in the same PR.
@@ -187,7 +192,7 @@ ordinary record list. It runs as the reader, so the list can never show more tha
 | `report-folders` | name, parent, order | Folders sort; they never grant access |
 | `report-shares` | report, one grantee (user, profile or org node), `open` or `edit` | An org node may include the ones below it |
 | `report-runs` | who, when, parameters, status, duration, size, stored result or files | Kept 90 days (setting) |
-| `report-subscriptions` | report, owner, schedule, condition, recipients, formats, channels, on or off | §8 |
+| `report-schedules` | report, owner, schedule, condition, recipients, formats, channels, on or off | §8 |
 | `report-deliveries` | run, recipient, channel, status, reason | |
 
 Each gets `x-kn-tree`, `x-kn-caller` and `x-kn-agent` tags like any other. A report published to the whole workspace is in the
@@ -227,29 +232,31 @@ domains an admin listed; the list is empty by default. A setting can suppress gr
 
 ### 7.1 Over MCP (any assistant)
 
-A new toolset `reports` in `kn-protocol/schemas/agent/toolsets.json`. Tools are generated from the API, as all others are:
+The spec is [`03-ai.md`](03-ai.md); where it differs from this section, it wins. A new toolset `reports` in
+`kn-protocol/schemas/agent/toolsets.json`. Tools are generated from the API, as nearly all others are:
 
 | Tool | Does | Tier |
 |---|---|---|
-| `describe_report_format` | The definition format with worked examples, and the metrics and collections the person may use | read |
-| `check_report`, `preview_report` | Checks a definition; checks it and runs it without saving. Both arrive with R1 | read |
-| `create_own_report`, `update_own_report` | Saves a private report | write |
-| `list_reports`, `get_report`, `run_report` | Those the person can open | read |
+| `describe_report_format` | The definition format with worked examples (R1); with a collection, what it offers this person (R4) | read |
+| `preview_report` | Checks a definition and runs it without saving (R1) | read |
+| `create_record` and `update_record` on `reports` | Saves a private report | write |
+| `list_records` and `get_record` on `reports`, `run_report`, `drill_report` | Those the person can open; no second tool for a job one already does | read |
+| `explain_report_change` | What moved one figure | read |
 | `show_report` | Draws it in the chat; the app loads the rows itself, so they do not pass through the model | read |
 | `draft_share_report` | A plan the person confirms: who, and what they will be able to do | plan |
-| `create_report_schedule` | Saves a schedule, always switched off until the person turns it on in Kelta | write |
+| `create_report_schedule` (R6) | Saves a schedule, always switched off until the person turns it on in Kelta | write |
 
 "Make me a report of overdue invoices by account manager, save it" is: read the format, `preview_report`, fix any problems,
-`create_own_report`, `show_report`. An assistant acts as the person, so it can never report on more than they can see, and it can
-never publish, send or start anything by itself. Copies are not offered over MCP. That is eleven tools; kn-mcp's budget is 140,
-and R4 checks the count.
+`create_record`, `show_report`. An assistant acts as the person, so it can never report on more than they can see, and it can
+never publish, send or start anything by itself. Copies are not offered over MCP. The toolset has eight
+tools of at most 4 KB each: a definition is a plain object there, and its format is read once, when it is needed.
 
 ### 7.2 Inside Kelta
 
-- **Ask.** `POST /api/report-drafts {question, report?}` returns a definition, what it assumed ("I read *bookings* as won
-  opportunities by close date") and any questions back. The same call with a report edits it ("split it by owner").
+- **Ask.** `POST /api/report-drafts {question, report?}` starts a job that returns a definition, what it assumed ("I read
+  *bookings* as won opportunities by close date") and any questions back. The same call with a report edits it ("split it by owner").
 - **Summary.** Two to four sentences above the figures. The model returns text with references such as
-  `{won.bookings[region=APAC].change}`; the server fills in the value. Text with a bare number or a reference that does not
+  `{f12.change}`, codes of figures the server worked out; the page fills in the value. Text with a bare number or a reference that does not
   resolve is refused and retried once, then the summary is left out. A summary is marked as written by AI.
 - **What changed.** Extends the metric driver results (p8/09) to any value of a report.
 
@@ -300,7 +307,8 @@ kn-notify gains attachments (it has none): references to stored files, fetched a
 | CSV | One dataset, same escaping |
 
 **Charts are drawn once.** Chart geometry is TypeScript today (`blocks/src/chart/layout.ts`), so paper cannot use it. It moves
-to Rust in `kn-ui-core`, used by the web, Apple and Typst, with the existing pictures as the proof that nothing moved.
+to Rust in `kn-ui-core`, used by the web and Typst, with the existing pictures as the proof that nothing moved. Apple keeps
+Swift Charts over the same model ([R3](04-builder.md) R31).
 
 **New blocks:** `kn.pivot` (sticky headers, subtotals, shading, keyboard grid), `kn.report` (a saved report on any page), and on
 `kn.chart`: 100% stacked, scatter, share (six parts at most) and a reference line. No charts with two vertical axes.
@@ -356,23 +364,21 @@ New in `kn-protocol/`, before code (rule 9), JSON:API throughout:
 ## 13. Slices
 
 One PR each, in the order of the table: R4 comes before R3 (Q7). "Security" means Craig reviews the spec and the PR (rule 10).
-Specs: [R1](01-report-engine.md), [R2](02-reports-and-sharing.md); the others are not written yet.
+Specs: [R1](01-report-engine.md), [R2](02-reports-and-sharing.md), [R4](03-ai.md), [R3](04-builder.md),
+[R5](05-paper-and-files.md), [R6](06-delivery.md), [R7](07-everywhere.md).
 
 | Slice | What it delivers | You can then | Needs | Security |
 |---|---|---|---|---|
 | **R1 Engine** | `report.v1`, checker, extended `core-query`, shaping, calculations, previews, benchmark | Run any report through the API | — | yes: related-record access |
 | **R2 Reports** | Collections, sharing, permissions, runs, library and reader screens, parameters, drill through, `kn.pivot` | Open, share and explore reports | R1 | yes: sharing |
 | **R4 AI** | MCP toolset, Ask, summaries, the question test set | Ask for one, in Kelta or any assistant | R2 | yes: MCP, model input |
-| **R3 Builder** | Data and layout screens, new chart kinds, chart geometry in Rust, versions | Build one by hand | R2 | no |
+| **R3 Builder** | Data and layout screens, new chart kinds, chart geometry in Rust, versions | Build one by hand | R2, R4's source card | in part: versions, listed paths |
 | **R5 Paper and files** | PDF, Excel, CSV, notify attachments | Print and download | R2, R3's geometry | yes: files, notify |
-| **R6 Delivery** | Subscriptions, conditions, copies, history, alerts | Get it every Monday | R5 | yes: runs as others |
-| **R7 Everywhere** | Record tab, Home, lists, flow tool, packages, CLI, Apple, admin setup | Use reports across Kelta | R2; the flow tool needs R5 and p8/39 | flow tool only |
+| **R6 Delivery** | Schedules, conditions, copies, history, alerts | Get it every Monday | R5 | yes: runs as others |
+| **R7 Everywhere** | Record tab, Home, lists, flow tool, packages, CLI, Apple, admin setup | Use reports across Kelta | R6 | in part: flow tools, packages |
 
 ```text
-R1 -> R2 -> R4
-         \-> R3 -> R5 -> R6
-         |           \-> R7 (flow tool)
-         \-> R7 (the rest)
+R1 -> R2 -> R4 -> R3 -> R5 -> R6 -> R7
 ```
 
 R4 does not wait for the builder, so asking an assistant for a report works before the hand-built path is finished. Limits and
