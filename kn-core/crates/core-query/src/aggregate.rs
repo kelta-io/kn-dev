@@ -441,7 +441,9 @@ fn column(name: &str) -> Expr {
 
 /// A value as the row JSON carries it: a decimal column as its text (spec p2/05 D9).
 fn as_json_value(collection: &Collection, field: &QueryField, expr: Expr) -> Expr {
-    if decimal_column(collection, &field.column) {
+    // A defined key's column is the whole stored object, so its own type says what it is.
+    let defined_decimal = field.defined.is_some() && field.storage == StorageType::Decimal;
+    if defined_decimal || decimal_column(collection, &field.column) {
         Func::cast_as(expr, Alias::new("text")).into()
     } else {
         expr
@@ -474,13 +476,13 @@ pub fn select(
     for (i, key) in query.group_by.iter().enumerate() {
         let value = match (&bucket_key, i) {
             (Some(bin), 0) => bin.clone(),
-            _ => as_json_value(collection, key, column(&key.column)),
+            _ => as_json_value(collection, key, sql::field_expr(key)),
         };
         pairs.push((key_member(i), value));
     }
     for (measure, fields) in &query.measures {
         for (j, field) in fields.iter().enumerate() {
-            let value = column(&field.column);
+            let value = sql::field_expr(field);
             let expr: Expr = match measure {
                 Measure::Sum => as_json_value(collection, field, Func::sum(value).into()),
                 // The exact average as text: `numeric`, rounded by the caller (C18).
@@ -522,7 +524,7 @@ pub fn select(
             .enumerate()
             .map(|(i, k)| match (&binned, i) {
                 (Some(bin), 0) => bin.clone(),
-                _ => column(&k.column),
+                _ => sql::field_expr(k),
             })
             .collect();
         select.add_group_by(keys);
@@ -535,10 +537,10 @@ pub fn select(
             // Text keys in byte order (collation `C`), whatever the database's collation.
             let order: Expr = if matches!(key.storage, StorageType::String | StorageType::Text) {
                 Func::cust(Alias::new("convert_to"))
-                    .args([column(&key.column), Expr::val("UTF8")])
+                    .args([sql::field_expr(key), Expr::val("UTF8")])
                     .into()
             } else {
-                column(&key.column)
+                sql::field_expr(key)
             };
             select.order_by_expr_with_nulls(order, Order::Asc, NullOrdering::Last);
         }
@@ -568,7 +570,7 @@ fn bucket_expr(query: &AggregateQuery) -> Option<Expr> {
     Some(
         Func::cust(Alias::new("width_bucket"))
             .args([
-                column(&field.column),
+                sql::field_expr(field),
                 Func::cast_as(Expr::val(array), Alias::new(kind)).into(),
             ])
             .into(),

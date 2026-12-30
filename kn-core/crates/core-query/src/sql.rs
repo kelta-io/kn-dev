@@ -156,7 +156,7 @@ fn text_of(typed: &Typed) -> &str {
 /// The expression a field's value is read from: its column, or, for a declared key of a
 /// `DEFINED_VALUES` field, the key's expression, written as its expression index writes it (kn-dev
 /// spec p10/11 R34). The key and the column come from the definition, never from the request text.
-fn field_expr(field: &QueryField) -> Expr {
+pub(crate) fn field_expr(field: &QueryField) -> Expr {
     match &field.defined {
         None => column_of(&field.column),
         Some(defined) => {

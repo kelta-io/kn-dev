@@ -80,6 +80,8 @@ mod node_quotas;
 mod atomic;
 mod ledger;
 mod number_series;
+// Kn-dev spec p11/01.
+mod reports;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
