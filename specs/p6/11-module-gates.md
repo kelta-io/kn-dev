@@ -45,8 +45,8 @@ expected conformance outcomes (C6) and the inbound-route cases C8 adds to the mo
 
 Slices 08 (campaigns) and 09 (bulk jobs) are built (README → Status: Craig un-parked them on
 2026-11-23). C9 kept their room, and each joined as a group of its own on 2026-12-08 (`campaigns`,
-`bulk-jobs`; §10 → C9's groups), with no change to the groups before them. Slice 12 (documents) waits
-in `notGated:` until a tenant needs it at its move.
+`bulk-jobs`; §10 → C9's groups), with no change to the groups before them. Documents waited in `notGated:` until Craig approved
+the existing document, form and layout-block gate on 2026-12-30 (C16).
 
 ### Terms
 
@@ -163,13 +163,14 @@ R4, R10):
 | C13 | **Parity v6** (`parity.py --phase 6`). Phase 6's list is not cumulative, so its report is not either: it covers the `target.phase: 6` rows and the visible changes of `specs/p6/`, and links `reports/p5-parity.md` for the rows through Phase 5. Its inputs are every committed `reports/p6-<group>-gate.json`, each checked against its group's current hash, and the mapping frozen once as `reports/p6-acceptance-tests.json` and `p6-acceptance-meta.json` at each exit. A row's state per topology is that of the groups whose entries run its `kn-dev:` tests (`environments.sandboxes`: `sandboxes`; `support.*`: `support`); a row whose group has not exited is `pending` with the group's name, and `--exit` refuses a `pending`, red or untested row. Phases 1–5's reports stay byte-stable. | no | R10 |
 | C14 | **Exit, per group.** When a group passed on both topologies in one workflow run, and Q1's Phase 5 condition holds: (1) `verdict.mjs merge --group <name>` writes `reports/p6-<group>-gate.json`; (2) `parity.py --phase 6` regenerates `reports/p6-parity.md`; (3) one kn-dev PR commits them and turns the group's rows green in the inventory, and notes the group in ROADMAP's Phase 6 status and in [`README.md`](README.md)'s status. When the last group exits, that PR also sets README row 11 and ROADMAP's Phase 6 to ✅, records Phase 6's pass in `.claude/docs/gate.md`, and its merge commit is tagged `phase-6`. | no | README → The gate → Exit |
 | C15 | **Later inventory rows already exercised by Phase 5 (approved 2026-12-30).** The explicit row list in `specs/p6/phase5-coverage.json` names the late core and UI additions whose cases are in the cumulative Phase 5 list. For each of these rows with no Phase 6 group coverage, parity v6 reads the passing Phase 5 report on the same platform hash as its newest committed Phase 6 group report. It verifies the sealed topology pairs and checked list at the Phase 5 report’s exact tests commit, extracts that commit’s acceptance README mappings, and evaluates every mapped applicable case on both topologies. It records the proof path and tests commit. A missing proof is pending, an absent mapped case is untested, and a missing or failed required case is red. No Phase 6 group result is replaced by this proof. The UI-core mapping requires an applicable mapped case in each of its five named runtime, record-page, chart and control files on every run of both topologies; the earlier published Phase 5 report and mapping remain frozen. | no | R10, Q1; p2/46 C2, C6 |
+| C16 | **Documents group (approved 2026-12-30).** Move p6/12, p6/17 and p6/18 part A from `notGated:` to a `documents` group, using `acceptance/automation` and its existing `kn-automation` fixture, selecting `@p6-12\|@p6-17\|@p6-18` (92 discovered cases). The group has no dependency on another group. The separate planned `documents.form-layouts` row (p6/18 part B, generated PDF source for a form template) moves to `later` with no assigned phase. Every built document/form and layout-block case remains required and the seven built document inventory rows must be green. | no | R2, R10, C9; Craig’s 2026-12-30 decision |
 
 ## 4. Not ported
 
 | What | Why | Evidence |
 |---|---|---|
 | A cumulative Phase 6 list (every Phase 1–5 entry again) | Craig decided per-module groups without Phases 1–5 (README Q3); the Phase 5 gate covers those cases | README → Decisions |
-| A gate for 12 (documents) | Built, and gated when a tenant needs it at its move (Craig, 2026-11-24); it waits in `notGated:`. 08 and 09 joined through C9 (2026-12-08) | README → Status |
+| A gate for 12 (documents) | Initially deferred (Craig, 2026-11-24); the existing document/form group has since joined by Craig’s 2026-12-30 decision (C16). | README → Status |
 | Gates for kn-telehealth, kn-analytics, kn-ai, SCIM | Not planned, or no slice in Phase 6 | README → Decisions, Q2; Craig 2026-11-17, 2026-11-19 |
 | A per-group list file (`p6-<group>.yaml`) | One list keeps one `KN_PHASE`, one fixture set and one `exclude`, and C3's group hash gives each group independent evidence | D1 |
 | A gate against real SES, S3, SNS or a real poller | MinIO, the SNS fixture and the suites' own HMAC sender and poller app stand in (R6) | README design call 11 |

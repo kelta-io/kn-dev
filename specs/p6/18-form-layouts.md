@@ -1,7 +1,7 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
 > **Status:** 🟡 Part A (R1–R11, R23's grid tools in the document editor) is built, 2026-12-30: spike S1 is a **go** (§4), and §10 lists what the
-> build changed in this spec. Part B (R12–R22, R24–R27) is the next PR and is not built. §5 is decided (Craig, 2026-12-30). The security reviewer bot
+> build changed in this spec. Part B (R12–R22, R24–R27) is planned for a later phase by Craig’s 2026-12-30 decision; the existing forms and layouts enter the Phase 6 gate. §5 is decided (Craig, 2026-12-30). The security reviewer bot
 > reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits) and reviewed the fixes (6 should-fix, 4 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.

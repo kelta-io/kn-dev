@@ -995,7 +995,10 @@ only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
 - Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–11, their
   order and design calls. Sandboxes, bulk jobs, API operations and documents are core features, not modules;
-  alerting, support and campaigns are out-of-tree module repos. Q1–Q4 wait for Craig:
+  alerting, support and campaigns are out-of-tree module repos. The existing document templates, PDF forms,
+  and layout blocks join the Phase 6 gate by Craig’s 2026-12-30 decision. The separate planned
+  enhancement for generating a signed form’s source PDF from a designed layout (p6/18 part B) is deferred.
+  Q1–Q4 wait for Craig:
   which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
 
 **Phase 7 — Tenant migration, one tenant at a time** (it starts once a tenant's used features

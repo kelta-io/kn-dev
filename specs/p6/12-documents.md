@@ -450,7 +450,9 @@ Q1–Q3 are decided as recommended (Craig, 2026-11-24: "accept all three recomme
 - **Q1. When is it built: as Phase 6 slice 12, or in Phase 8?** No tenant due to move uses document
   generation today (the reference has none), so it holds no tenant's move either way.
   **Decided as recommended** (Craig, 2026-11-24): Phase 6 slice 12, built now, as 08 and 09 are. It
-  stays in `notGated:` of `acceptance/gate/p6.yaml` until a tenant needs it at its move.
+  originally waited in `notGated:` of `acceptance/gate/p6.yaml` until a tenant needed it at its move.
+  **Amended 2026-12-30 (Craig):** include it in the `documents` group for the existing document and
+  form capabilities, along with p6/17 and p6/18 part A (spec p6/11 C16).
 - **Q2. A raw Typst mode for advanced templates?** It would let an admin write Typst directly for
   layouts the block tree cannot express, at the cost of an editor that is a code editor for those
   templates and of templates that are programs. **Decided as recommended** (Craig, 2026-11-24): not
