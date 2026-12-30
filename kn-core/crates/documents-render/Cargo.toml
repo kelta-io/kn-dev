@@ -7,7 +7,7 @@
 [package]
 name = "documents-render"
 description = "kn's document renderer: the world kn:render/renderer on Typst, as a WebAssembly component (kn-dev spec p6/12)."
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"

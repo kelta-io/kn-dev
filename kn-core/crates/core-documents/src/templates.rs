@@ -9,7 +9,10 @@
 //! 2. **The root collection**: a tenant's own collection of kind `data`
 //!    (`documentCollectionNotAllowed`); an unknown name is the reference guard's `reference`.
 //! 3. **The size**: at most `documents.templates.max-blocks` nodes and depth 16
-//!    (`documentTooComplex`, `meta.reason` `blocks` or `depth`).
+//!    (`documentTooComplex`, `meta.reason` `blocks` or `depth`); a `grid`'s rows and cells are nodes
+//!    too (spec p6/18 R10).
+//!    **The grids** (spec p6/18 R2): each one's cells, spans counted, cover its columns exactly
+//!    (`documentGridInvalid`, `meta.reason` `gap`, `overlap` or `span`).
 //! 4. **Every path** (C5): each hop a to-one reference field or a to-many inverse name; outside a
 //!    table every hop is to-one, a table's `source` ends in exactly one to-many hop, and a cell's
 //!    path starts at the row and is to-one only (`documentPathUnknown`, `documentPathNotAllowed`);
@@ -18,7 +21,7 @@
 //!    encrypted field, or a formula or rollup whose dependencies reach one, with `meta.reason`
 //!    `protected`), its `format` fits the type (`documentFormatInvalid`), a `richText` path is a
 //!    `RICH_TEXT` field, and each condition's operator applies to its field
-//!    (`documentConditionInvalid`).
+//!    (`documentConditionInvalid`), a `checkbox`'s `when` included.
 //! 6. **The assets** (C9): each key names a `document-assets` item (`reference`), at most
 //!    `documents.templates.max-assets` distinct ones whose decoded bytes total at most
 //!    `documents.templates.max-asset-bytes`; and the render input (the template, its assets, its
@@ -64,6 +67,8 @@ pub const CONDITION_INVALID: &str = "documentConditionInvalid";
 pub const TOO_COMPLEX: &str = "documentTooComplex";
 /// `400`: a root collection that is not a tenant collection of kind `data`.
 pub const COLLECTION_NOT_ALLOWED: &str = "documentCollectionNotAllowed";
+/// `400`: a grid whose cells do not cover its columns exactly; `meta.reason` (spec p6/18 R2).
+pub const GRID_INVALID: &str = "documentGridInvalid";
 /// The reference guard's code: an asset key that names no item.
 pub const REFERENCE: &str = "reference";
 
@@ -275,6 +280,8 @@ struct Walked {
     assets: Vec<(String, String)>,
     /// `(pointer, format)` of every `generatedAt` inline that has one.
     generated: Vec<(String, Value)>,
+    /// `(pointer, reason)` of the first cell or row of each grid that does not fit (p6/18 R2).
+    grids: Vec<(String, &'static str)>,
 }
 
 impl Walked {
@@ -339,6 +346,11 @@ impl Walked {
                 Some("generatedAt") => {
                     if let Some(format) = inline.get("format") {
                         self.generated.push((format!("{at}/format"), format.clone()));
+                    }
+                }
+                Some("checkbox") => {
+                    if let Some(when) = inline.get("when") {
+                        self.condition(when, &format!("{at}/when"), start, depth + 1);
                     }
                 }
                 _ => {}
@@ -407,6 +419,7 @@ impl Walked {
                 }
             }
             Some("table") => self.table(block, at, start, child),
+            Some("grid") => self.grid(block, at, start, child),
             Some("columns") => {
                 for (index, column) in block
                     .get("columns")
@@ -441,6 +454,23 @@ impl Walked {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A static grid (spec p6/18): its rows and cells are nodes, and a cell's blocks start where
+    /// the grid does.
+    fn grid(&mut self, block: &Value, at: &str, start: &Start, depth: usize) {
+        if let Some((pointer, reason)) = uncovered(block) {
+            self.grids.push((format!("{at}{pointer}"), reason));
+        }
+        for (r, row) in members(block, "rows").enumerate() {
+            self.node(depth);
+            for (c, cell) in members(row, "cells").enumerate() {
+                self.node(depth + 1);
+                if let Some(blocks) = cell.get("blocks") {
+                    self.blocks(blocks, &format!("{at}/rows/{r}/cells/{c}/blocks"), start, depth + 2);
+                }
+            }
         }
     }
 
@@ -502,6 +532,46 @@ impl Walked {
             }
         }
     }
+}
+
+/// The items of `value`'s array `name`.
+fn members<'v>(value: &'v Value, name: &str) -> impl Iterator<Item = &'v Value> {
+    value.get(name).and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Where a grid's cells do not cover its columns exactly, and why (spec p6/18 R2). Each cell
+/// takes the first columns of its row that no cell above spans into, as the renderer places it.
+fn uncovered(grid: &Value) -> Option<(String, &'static str)> {
+    let columns = members(grid, "columns").count();
+    let rows = members(grid, "rows").count();
+    let mut covered = vec![vec![false; columns]; rows];
+    for (y, row) in members(grid, "rows").enumerate() {
+        for (i, cell) in members(row, "cells").enumerate() {
+            let span = |name: &str| {
+                let span = cell.get(name).and_then(Value::as_u64).unwrap_or(1);
+                usize::try_from(span).unwrap_or(usize::MAX)
+            };
+            let (across, down) = (span("colSpan"), span("rowSpan"));
+            let at = || format!("/rows/{y}/cells/{i}");
+            let Some(x) = covered[y].iter().position(|taken| !taken) else {
+                return Some((at(), "span"));
+            };
+            if across > columns - x || down > rows - y {
+                return Some((at(), "span"));
+            }
+            let area = &mut covered[y..y + down];
+            if area.iter().any(|row| row[x..x + across].contains(&true)) {
+                return Some((at(), "overlap"));
+            }
+            for row in area {
+                row[x..x + across].fill(true);
+            }
+        }
+        if covered[y].contains(&false) {
+            return Some((format!("/rows/{y}/cells"), "gap"));
+        }
+    }
+    None
 }
 
 // ---- The checks ------------------------------------------------------------------------------
@@ -811,6 +881,16 @@ fn problems(
     }
     if walked.depth > MAX_DEPTH {
         errors.push(too_complex("body", "depth", MAX_DEPTH as u64));
+    }
+    for (pointer, reason) in &walked.grids {
+        let message = match *reason {
+            "gap" => "The row's cells leave a column uncovered; an empty cell is {\"blocks\": []}",
+            "overlap" => "The cell runs into a cell that spans from a row above",
+            _ => "The cell passes the grid's last column or row",
+        };
+        let mut meta = Map::new();
+        meta.insert("reason".into(), json!(reason));
+        errors.push(error(pointer, GRID_INVALID, message).with_meta(meta));
     }
     // Each table's row collection, by its source's pointer.
     let mut rows: BTreeMap<String, Option<&Collection>> = BTreeMap::new();

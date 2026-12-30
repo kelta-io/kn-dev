@@ -1,0 +1,25 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "grid",
+      "columns": [
+        {
+          "fr": 1,
+          "mm": 3
+        }
+      ],
+      "rows": [
+        {
+          "cells": [
+            {
+              "blocks": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

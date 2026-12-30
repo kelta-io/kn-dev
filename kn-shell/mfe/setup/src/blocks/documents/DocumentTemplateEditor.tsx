@@ -117,7 +117,7 @@ function Editor({
   const t = useT();
   const navigation = useNavigation();
   const [selected, setSelected] = useState<Path | null>(null);
-  const [target, setTarget] = useState<Path>(['body']);
+  const [chosen, setTarget] = useState<Path>(['body']);
   const [tab, setTab] = useState('design');
   const [previewProblems, setPreviewProblems] = useState<readonly Problem[]>([]);
   const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
@@ -125,6 +125,8 @@ function Editor({
     useTemplateDraft(DOCUMENT_TEMPLATES, initial, (by) => {
       if (by === 'reload') setSelected(null);
     });
+  // A grid's rows and columns go with their cells: a list that is gone is no place to add to.
+  const target = chosen.length === 1 || Array.isArray(getAt(draft, chosen)) ? chosen : ['body'];
   const collection = typeof draft.collection === 'string' ? draft.collection : '';
   const paths = useCollectionPaths(collection);
 
@@ -160,6 +162,7 @@ function Editor({
       const block = getAt(draft, path);
       // A block that holds blocks targets its first list, so the palette adds inside it.
       if (isObject(block) && block.type === 'columns') setTarget([...path, 'columns', 0, 'blocks']);
+      else if (isObject(block) && block.type === 'grid') setTarget([...path, 'rows', 0, 'cells', 0, 'blocks']);
       else if (isObject(block) && block.type === 'if') setTarget([...path, 'then']);
     }
   };

@@ -1,0 +1,15 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "checkbox"
+        }
+      ]
+    }
+  ]
+}

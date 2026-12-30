@@ -55,5 +55,35 @@
   },
   "image-svg-url": {
     "pointer": "/body/0/asset"
+  },
+  "grid-25-columns": {
+    "pointer": "/body/0/columns"
+  },
+  "grid-width-two-units": {
+    "pointer": "/body/0/columns/0"
+  },
+  "grid-row-height-number": {
+    "pointer": "/body/0/rows/0/height"
+  },
+  "grid-fill-string": {
+    "pointer": "/body/0/rows/0/cells/0/fill"
+  },
+  "grid-border-too-thin": {
+    "pointer": "/body/0/rows/0/cells/0/borders/top/width"
+  },
+  "grid-cell-without-blocks": {
+    "pointer": "/body/0/rows/0/cells/0"
+  },
+  "grid-with-a-source": {
+    "pointer": "/body/0"
+  },
+  "text-size-too-large": {
+    "pointer": "/body/0/content/0/size"
+  },
+  "checkbox-without-condition": {
+    "pointer": "/body/0/content/0"
+  },
+  "checkbox-in-file-name": {
+    "pointer": "/fileName/0"
   }
 }

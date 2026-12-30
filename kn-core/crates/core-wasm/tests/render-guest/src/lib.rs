@@ -68,7 +68,10 @@ impl Guest for Probe {
                     .map(|n| Page { number: n, width: 1, height: 1, png: vec![n as u8] })
                     .collect(),
                 values: vec![PlacedValue { pointer: "/body/0".to_owned(), text: "x".to_owned() }],
-                warnings: vec![Warning { code: WarningCode::MissingGlyphs, count: 2 }],
+                warnings: vec![
+                    Warning { code: WarningCode::MissingGlyphs, count: 2 },
+                    Warning { code: WarningCode::CellOverflow, count: 3 },
+                ],
             }),
             _ => panic!("no such behavior"),
         }

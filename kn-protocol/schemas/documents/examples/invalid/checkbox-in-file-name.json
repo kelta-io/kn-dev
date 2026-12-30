@@ -1,0 +1,25 @@
+{
+  "key": "x",
+  "label": "X",
+  "collection": "invoices",
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ]
+    }
+  ],
+  "fileName": [
+    {
+      "type": "checkbox",
+      "when": {
+        "path": "approved",
+        "op": "isNull"
+      }
+    }
+  ]
+}

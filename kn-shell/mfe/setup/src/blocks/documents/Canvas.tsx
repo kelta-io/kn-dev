@@ -5,6 +5,7 @@
 import { Button, Icon, useT } from '@kn/ui';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEditor } from './editors.tsx';
+import { columnsOf, placedCells } from './grid.ts';
 import {
   BLOCK_TYPES,
   type BlockType,
@@ -34,7 +35,11 @@ export function summaryOf(block: JsonObject): string {
                   ? `{${String(inline.path ?? '')}}`
                   : inline.type === 'lineBreak'
                     ? ' '
-                    : `{${String(inline.type)}}`
+                    : inline.type === 'checkbox'
+                      ? '☐'
+                      : inline.type === 'leader'
+                        ? '…'
+                        : `{${String(inline.type)}}`
               : '',
           )
           .join('')
@@ -145,7 +150,9 @@ function BlockList({
                 <Icon name="trash" />
               </Button>
             </div>
-            {childLists(block, path).length === 0 ? null : (
+            {block.type === 'grid' ? (
+              <GridCells item={item} block={block} path={path} props={props} />
+            ) : childLists(block, path).length === 0 ? null : (
               <div className={block.type === 'columns' ? 'flex gap-1' : 'flex flex-col gap-1'}>
                 {childLists(block, path)
                   .filter((child) => child.label !== 'setup.documents.else' || block.else !== undefined)
@@ -159,6 +166,46 @@ function BlockList({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** A grid's cells where they stand, each the list of its blocks. */
+function GridCells({
+  item,
+  block,
+  path,
+  props,
+}: {
+  readonly item: JsonObject;
+  readonly block: JsonObject;
+  readonly path: Path;
+  readonly props: CanvasProps;
+}): ReactNode {
+  const t = useT();
+  return (
+    <div
+      className="grid gap-1"
+      style={{ gridTemplateColumns: `repeat(${columnsOf(block).length}, minmax(0, 1fr))` }}
+      data-testid="document-editor-grid"
+    >
+      {placedCells(block).map((place) => (
+        <div
+          key={`${place.row}/${place.index}`}
+          className="min-w-0"
+          style={{
+            gridColumn: `${place.x + 1} / span ${place.across}`,
+            gridRow: `${place.y + 1} / span ${place.down}`,
+          }}
+        >
+          <BlockList
+            item={item}
+            listPath={[...path, 'rows', place.row, 'cells', place.index, 'blocks']}
+            label={t('setup.documents.grid.cellBlocks', { row: place.row + 1, cell: place.index + 1 })}
+            props={props}
+          />
+        </div>
+      ))}
     </div>
   );
 }

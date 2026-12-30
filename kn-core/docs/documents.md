@@ -16,7 +16,7 @@ templates and assets). Their save checks live in `core-documents`:
   each table source, then each path (`documentPathUnknown`, `documentPathNotAllowed`), each
   `field` inline's type and protection (`documentFieldNotMergeable`, `meta.reason: protected` for
   an encrypted, server-only or secret field, its companions, and a formula or rollup that reads
-  one), each `format` (`documentFormatInvalid`), each condition (`documentConditionInvalid`), the
+  one), each grid's cover (`documentGridInvalid`, below), each `format` (`documentFormatInvalid`), each condition (`documentConditionInvalid`), the
   assets (count and decoded bytes) and the render input bound (`wasm.render.max-input-bytes`,
   `meta.reason: inputBytes`). A path starts at the record, or at the row inside a table's cells,
   `sort` and `where`; a to-many hop may only be a table's source. A missing asset is the
@@ -32,16 +32,46 @@ The settings (`documents.*`, C35) are seeded in `core_settings::seed`; the two p
 `GENERATE_DOCUMENTS` and `DELETE_DOCUMENTS` (C34), and the audit events `document.generated`,
 `.downloaded`, `.viewed`, `.deleted` (C36) are in core's package and kn-audit's catalog.
 
+## Layout blocks (spec p6/18, part A)
+
+A template can be as closely ruled as a printed form. kn-protocol's `document-template.v1` holds the
+shapes, and `examples/valid/ruled.json` is a small one.
+
+- **`grid`** is a static block: 1–24 column widths (`mm` or `fr`) and rows of cells, each cell a list
+  of any blocks. A cell takes the first free column of its row; `colSpan` and `rowSpan` count. Every
+  row must cover each column once: `documentGridInvalid` with `meta.reason` `overlap` or `span` at the
+  cell, or `gap` at the row's `cells`. One problem per grid, the first in reading order. Rows count
+  one node and one level of depth, and so do cells.
+- **What a cell sets** is written out by the compiler, never left to Typst: `size` and `lineHeight`
+  from the enclosing cell, else the template (1.35), `padding` 1 mm, `spacing` 0, `align` start,
+  `verticalAlign` top. Text blocks (paragraph, heading, list) keep the line's own gap between them,
+  and `spacing` is added to it.
+- **Two grids in a row touch.** Rules are drawn as lines over the grid, so an edge two cells name is
+  drawn once, as the later cell says, and corners close.
+- **Row height**: absent (its content's), `{min}` or `{exact}`. Only a row with no height may break
+  across pages. A `pageBreak` inside a cell is a layout error at its pointer.
+- **`checkbox`** is an inline square with a cross when its `when` holds: p6/12's condition, read from
+  the root record or, in a `table` cell, from the row. A null value ticks it only through `isNull`
+  or `not`. **`leader`** fills the rest of its line with dots.
+- **`size`** on `text` and `field` (4–72 pt), and the font **`arimo`** (Arial's widths).
+
+**Nothing is cut silently** (R3). `documents-render`'s `extent` walks the laid-out pages and measures
+what was drawn against the cell that holds it, its outer edge plus 0.1 pt, and against the page: a
+text by the outlines of its glyphs, an image by its bounds, a rule by its centre line. A body cell
+past the body area, which would lie over the footer, counts too. What does not fit is drawn whole and counted
+once per node in the warning `cellOverflow`, on the preview and on the document. Only grids are
+measured: a template without one pays nothing.
+
 ## The renderer
 
 | Part | Where |
 |---|---|
 | Source: Typst 0.15.1, the block-tree compiler, the ICU4X formatter, the `World` | `crates/documents-render/` (its own workspace, [`BUILD.md`](../crates/documents-render/BUILD.md)) |
-| The contract: three exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.1.0`) |
+| The contract: three exports (`render`; `render-form` and `inspect` for official PDF forms, spec p6/17), no import | kn-protocol `wit/kn-render/render.wit` (`kn:render/renderer@1.2.0`) |
 | The build, reproducible | `scripts/build-renderer.sh build` (CI: `Wasm renderer`, two builds, one digest) |
 | The vendored component and its digest | `crates/core-documents/engine/kn-render.wasm`, `.sha256` (CI: `Guards`) |
 | The committed digest the source builds | `crates/documents-render/kn-render.wasm.sha256` |
-| The fonts, each pinned | `crates/core-documents/fonts/`, `fonts.json`, `OFL.txt` |
+| The fonts, each pinned (Noto Sans, Noto Serif, Noto Sans Mono and, spec p6/18 R9, Arimo; a render gets only the faces its template uses) | `crates/core-documents/fonts/`, `fonts.json`, `OFL.txt`, `OFL-Arimo.txt` |
 
 **No value is ever Typst source** (C19). The compiler writes source from the tree's structure;
 every text the template authored and every value of the record is an entry of `sys.inputs.s`,
@@ -246,6 +276,12 @@ paragraph holding the name, then opens the editor; spec p6/17 R36) and `core.doc
 `template: {"$route": "id"}`). Assets have no page of their own: the generic config page
 (`/config/document-assets`) lists them, and the editor's image picker uploads one.
 
+**Grid tools** (spec p6/18 R23). A selected `grid` shows a map of its cells beside the canvas. A click or
+an arrow key selects a cell, Shift extends, and the tools change every selected cell: add and remove
+rows and columns, merge and split, widths and heights, border presets (none, all, outside, bottom),
+fill, padding, alignment and text size. The map is one tab stop, so all of it works by keyboard. The rules
+are pure functions in kn-shell's `grid.ts`: every change writes rows that cover their columns.
+
 The editor reads the template with `GET /api/document-templates/{id}` and saves one `PATCH` of the
 changed members with `If-Match`; the server's save validator (C6) is the only judge, and its `400`
 pointers mark their blocks. The preview pane posts the working copy as `definition` to
@@ -312,6 +348,24 @@ config types; spec p6/12's build notes record each):
 the spec asked for a build without it. It stays, unreachable: a plugin needs a `.wasm` file, and
 the `World` serves none (only sniffed PNG and JPEG assets), and the compiler never writes `plugin`.
 Leaving it out would need a Typst fork.
+
+## Spike S1: answer boxes and overflow in the sandbox (spec p6/18)
+
+**Go**, 2026-12-30, in the sandboxed component (built on an Apple M-series Mac, the spike's code included), not natively.
+
+| Measured | Result |
+|---|---|
+| 14 answer boxes (answer, signature, date, marks), two grids deep, in columns, on page 1 and after a page break: the reported place against the cell as drawn and against `render-form`'s frame | at most 0.275 pt apart (limit 0.5), under a pixel at 200 dpi |
+| The same marks with the place moved 1 pt, as a control | 0 pixels differ in place, 49–70 when moved |
+| The two-page form | 0.63 G fuel of 80 G, 20 MiB, 27 ms |
+| Spec p6/18 §3's example, one page | 0.32 G fuel, 18 MiB, 15 ms, no overflow |
+| `render-form` drawing the 14 frames at 200 dpi | 10.9 G fuel, 72 MiB |
+| The guest | 38,581,549 bytes with the spike's code, 38,513,692 before |
+| Overflow | every case of the spec's list is reported, a header taller than its margin and a word off the page outside any cell included |
+
+The answer boxes are part B's and are not in the renderer yet. The cases that need only a grid stay as
+tests: `documents_render::tests::overflow_is_named_in_both_directions` and, in the component,
+`a_grid_reports_what_leaves_its_cell`.
 
 ## Spike S1: official PDF pages in the renderer (spec p6/17)
 

@@ -10,8 +10,18 @@ import { detailOf } from '../flows/model.ts';
 import { base64Of } from './base64.ts';
 import { ConditionEditor, InlinesEditor, NumberInput, ProblemsAt, useEditor } from './editors.tsx';
 import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
+import { GridInspector } from './GridInspector.tsx';
 import { CheckField, Labeled } from './labels.tsx';
-import { DEFAULT_MARGIN, FONTS, isObject, type Json, type JsonObject, PAGE_SIZES, type Path } from './model.ts';
+import {
+  DEFAULT_MARGIN,
+  FILE_NAME_INLINES,
+  FONTS,
+  isObject,
+  type Json,
+  type JsonObject,
+  PAGE_SIZES,
+  type Path,
+} from './model.ts';
 
 const ALIGNS = ['start', 'center', 'end'] as const;
 const TEXT_ALIGNS = ['start', 'center', 'end', 'justify'] as const;
@@ -237,6 +247,7 @@ export function PageSetup({
         path={['fileName']}
         value={item.fileName}
         collection={collection}
+        types={FILE_NAME_INLINES}
       />
       <ProblemsAt path={['page']} />
       <ProblemsAt path={['style']} />
@@ -635,6 +646,7 @@ export function BlockInspector({
           />
         </>
       ) : null}
+      {type === 'grid' ? <GridInspector block={block} path={path} /> : null}
       {type === 'image' ? (
         <>
           <AssetPicker path={[...path, 'asset']} value={typeof block.asset === 'string' ? block.asset : ''} />

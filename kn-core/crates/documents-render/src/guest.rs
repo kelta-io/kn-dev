@@ -47,7 +47,7 @@ impl Guest for Renderer {
                 .into_iter()
                 .map(|(pointer, text)| PlacedValue { pointer, text })
                 .collect(),
-            warnings: warnings(output.missing_glyphs),
+            warnings: warnings(output.missing_glyphs, output.cell_overflow),
         })
     }
 
@@ -68,7 +68,7 @@ impl Guest for Renderer {
             page_count: output.page_count,
             pages: pages(output.pages),
             overflow: output.overflow,
-            warnings: warnings(output.missing_glyphs),
+            warnings: warnings(output.missing_glyphs, 0),
         })
     }
 
@@ -117,14 +117,15 @@ fn pages(pages: Vec<PageImage>) -> Vec<Page> {
         .collect()
 }
 
-fn warnings(missing_glyphs: u32) -> Vec<Warning> {
-    if missing_glyphs == 0 {
-        return Vec::new();
-    }
-    vec![Warning {
-        code: WarningCode::MissingGlyphs,
-        count: missing_glyphs,
-    }]
+fn warnings(missing_glyphs: u32, cell_overflow: u32) -> Vec<Warning> {
+    [
+        (WarningCode::MissingGlyphs, missing_glyphs),
+        (WarningCode::CellOverflow, cell_overflow),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(code, count)| Warning { code, count })
+    .collect()
 }
 
 fn field(field: PdfField) -> WitPdfField {

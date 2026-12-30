@@ -6431,6 +6431,7 @@ export type DocumentTemplateText = {
   color?: DocumentTemplateColor;
   /** An `https:` or `mailto:` URL only. */
   link?: string;
+  size?: DocumentTemplateTextSize;
 };
 
 /**
@@ -6446,6 +6447,7 @@ export type DocumentTemplateField = {
   empty?: string;
   marks?: DocumentTemplateMarks;
   color?: DocumentTemplateColor;
+  size?: DocumentTemplateTextSize;
 };
 
 /**
@@ -6486,7 +6488,7 @@ export type DocumentTemplateLineBreak = {
 };
 
 /** Source: `schemas/documents/document-template.v1.schema.json#/$defs/inline`. */
-export type DocumentTemplateInline = (DocumentTemplateText | DocumentTemplateField | DocumentTemplatePageNumber | DocumentTemplatePageCount | DocumentTemplateGeneratedAt | DocumentTemplateLineBreak);
+export type DocumentTemplateInline = (DocumentTemplateText | DocumentTemplateField | DocumentTemplatePageNumber | DocumentTemplatePageCount | DocumentTemplateGeneratedAt | DocumentTemplateLineBreak | DocumentTemplateCheckbox | DocumentTemplateLeader);
 
 /** Source: `schemas/documents/document-template.v1.schema.json#/$defs/inlines`. */
 export type DocumentTemplateInlines = DocumentTemplateInline[];
@@ -6673,7 +6675,7 @@ export type DocumentTemplatePageBreakBlock = {
 };
 
 /** Source: `schemas/documents/document-template.v1.schema.json#/$defs/block`. */
-export type DocumentTemplateBlock = (DocumentTemplateHeadingBlock | DocumentTemplateParagraphBlock | DocumentTemplateListBlock | DocumentTemplateFieldsBlock | DocumentTemplateTableBlock | DocumentTemplateColumnsBlock | DocumentTemplateImageBlock | DocumentTemplateRichTextBlock | DocumentTemplateIfBlock | DocumentTemplateSpacerBlock | DocumentTemplateDividerBlock | DocumentTemplatePageBreakBlock);
+export type DocumentTemplateBlock = (DocumentTemplateHeadingBlock | DocumentTemplateParagraphBlock | DocumentTemplateListBlock | DocumentTemplateFieldsBlock | DocumentTemplateTableBlock | DocumentTemplateColumnsBlock | DocumentTemplateImageBlock | DocumentTemplateRichTextBlock | DocumentTemplateIfBlock | DocumentTemplateSpacerBlock | DocumentTemplateDividerBlock | DocumentTemplatePageBreakBlock | DocumentTemplateGridBlock);
 
 /**
  * Page setup; default A4 portrait with 20 mm margins.
@@ -6707,7 +6709,7 @@ export type DocumentTemplatePage = {
  * Source: `schemas/documents/document-template.v1.schema.json#/$defs/style`.
  */
 export type DocumentTemplateStyle = {
-  font?: "noto-sans" | "noto-serif" | "noto-sans-mono";
+  font?: "noto-sans" | "noto-serif" | "noto-sans-mono" | "arimo";
   /** Points. */
   size?: number;
   color?: DocumentTemplateColor;
@@ -6747,6 +6749,120 @@ export type DocumentTemplateTimeZone = {
 export type DocumentTemplateFirstPage = {
   header?: boolean;
   footer?: boolean;
+};
+
+/**
+ * Points; default the size of the text around it (kn-dev spec p6/18 R6).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/textSize`.
+ */
+export type DocumentTemplateTextSize = number;
+
+/**
+ * A drawn square, crossed when the condition holds (kn-dev spec p6/18 R7). Its paths start where a `field` in the same place starts.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/checkbox`.
+ */
+export type DocumentTemplateCheckbox = {
+  type: "checkbox";
+  when: DocumentTemplateCondition;
+  /** The square's side in points; default 8. */
+  size?: number;
+};
+
+/**
+ * Dots that fill the rest of the line; two on one line share the space (kn-dev spec p6/18 R8).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/leader`.
+ */
+export type DocumentTemplateLeader = {
+  type: "leader";
+};
+
+/**
+ * A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/gridBlock`.
+ */
+export type DocumentTemplateGridBlock = {
+  type: "grid";
+  /** The columns' widths. */
+  columns: DocumentTemplateGridWidth[];
+  /** Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2). */
+  rows: DocumentTemplateGridRow[];
+};
+
+/**
+ * A column's width: millimetres, or a fraction of what the others leave.
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/gridWidth`.
+ */
+export type DocumentTemplateGridWidth = ({
+  /** Millimetres. */
+  mm: number;
+} | {
+  /** A fraction (fr). */
+  fr: number;
+});
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/gridRow`. */
+export type DocumentTemplateGridRow = {
+  cells: DocumentTemplateGridCell[];
+  /** Default as tall as its content, and only such a row breaks across pages (R3). */
+  height?: ({
+    /** At least this, in millimetres. */
+    min: number;
+  } | {
+    /** This, in millimetres. Content that does not fit is the warning `cellOverflow`. */
+    exact: number;
+  });
+};
+
+/**
+ * A cell; an empty one is `{"blocks": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).
+ *
+ * Source: `schemas/documents/document-template.v1.schema.json#/$defs/gridCell`.
+ */
+export type DocumentTemplateGridCell = {
+  blocks: DocumentTemplateBlocks;
+  /** Columns covered; default 1. */
+  colSpan?: number;
+  /** Rows covered; default 1. */
+  rowSpan?: number;
+  /** The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4). */
+  borders?: {
+    top?: DocumentTemplateGridBorder;
+    right?: DocumentTemplateGridBorder;
+    bottom?: DocumentTemplateGridBorder;
+    left?: DocumentTemplateGridBorder;
+  };
+  /** Millimetres; default 1 on each side. */
+  padding?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  };
+  /** Its background. */
+  fill?: {
+    color: DocumentTemplateColor;
+  };
+  align?: DocumentTemplateAlign;
+  /** Default `top`. */
+  verticalAlign?: "top" | "middle" | "bottom";
+  size?: DocumentTemplateTextSize;
+  /** A multiple of the font size. */
+  lineHeight?: number;
+  /** Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines. */
+  spacing?: number;
+};
+
+/** Source: `schemas/documents/document-template.v1.schema.json#/$defs/gridBorder`. */
+export type DocumentTemplateGridBorder = {
+  /** Points. */
+  width: number;
+  /** Default the text's colour. */
+  color?: DocumentTemplateColor;
 };
 
 /**

@@ -1,5 +1,5 @@
 // The document renderer's contract (kn-dev spec p6/12 C17, C18; spec p6/17 R27): the WIT package
-// `kn:render@1.1.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
+// `kn:render@1.2.0` parses, its world `renderer` imports nothing (no WASI, no host function, not
 // even a types interface) and exports exactly `render`, `render-form` and `inspect`; the values of
 // a request and the items of a form request validate.
 import assert from 'node:assert/strict'
@@ -25,10 +25,10 @@ test('the world `renderer` imports nothing and exports its three functions', asy
   ])
 })
 
-test('every WIT file is in the package kn:render@1.1.0', () => {
+test('every WIT file is in the package kn:render@1.2.0', () => {
   const files = readdirSync(WIT_DIR).sort()
   assert.deepEqual(files, ['render.wit'])
-  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.1\.0;\n/, file)
+  for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:render@1\.2\.0;\n/, file)
 })
 
 test('the error kinds are closed and carry no text', () => {

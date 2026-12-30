@@ -1,6 +1,7 @@
 # P6.12 — Documents: PDF templates, generation and the template editor (security)
 
 > **Amended by [p6/17](17-form-documents.md) (2026-12-28):** C6 and C24 (a form's encrypted prefill), C18 (two more guest exports), C22 (`kind`, `keepUntil`), C28 (kept documents).
+> **Amended by [p6/18](18-form-layouts.md) (2026-12-30), its part A:** C4 (the blocks and inlines `grid`, `checkbox`, `leader`, and `size` on text), C6 (`documentGridInvalid`), C15 (a checkbox's paths), C18 (the warning `cell-overflow`, WIT 1.2.0), C20 (the font `arimo`), C32 (the grid tools).
 > **Amended by [p10/09](../p10/09-wire-ids.md) (2026-12-29):** every id of the documents API and of `document.generate` is a wire id, a document's `gdo_…`; a bare UUID is refused (p10/09, "Wire ids in the documents API"). The suite's `CURRENCY` field is `MONEY` (p10/03); it has 40 cases, which passed twice on a local test stack on 2026-12-29.
 > **Status:** 🟢 Built, 2026-11-24: the contracts (kelta-io/kn-dev#838), the renderer (§10, B1, kelta-io/kn-dev#839) and the render entry point (§10, B2), the config types (§10, C1), the documents routes (§10, C2), template options, preview, the cascade and retention (§10, C2b) the flow tool (§10, C3), the record page block `kn.documents` (§10, D1) and the template editor `kn.document-template-editor` (§10, D2) are built, and the 39 cases of `acceptance/automation/tests/documents.spec.ts` pass on a local test stack (§10, E); not gated until a tenant needs it at its move. Amended 2026-12-28 by spec p6/17 R36: the New page is the block `kn.document-template-new` (§10, D3). Drafted 2026-11-23; §5 decided 2026-11-24. Craig asked for business documents (invoices, quotes, letters)
 > as PDFs from tenant records, with a WYSIWYG template editor in the shell. This spec is the
@@ -126,7 +127,7 @@ user`, so a module package may ship templates of its own collections (keys prefi
 | `timeZone` | object | `{source: tenant \| generator \| field \| fixed, field?: path, value?: IANA zone}`. Default `{source: tenant}` (C14). |
 | `theme` | reference or null | A `ui-themes` item whose colour tokens the template may name (C9); the PDF uses its light map (spec p2/23). Default: the tenant's `ui.theme.active`. |
 | `page` | object | `{size: A3 \| A4 \| A5 \| LETTER \| LEGAL \| {width, height}, orientation: portrait \| landscape, margin: {top, right, bottom, left}}`; lengths in millimetres, a custom size 50–1000, a margin 0–100. Default A4 portrait, 20 mm margins. |
-| `style` | object | `{font: noto-sans \| noto-serif \| noto-sans-mono, size: 6–24 (pt), color, lineHeight: 1.0–2.0}`. Default Noto Sans 10 pt, colour `text`. |
+| `style` | object | `{font: noto-sans \| noto-serif \| noto-sans-mono \| arimo, size: 6–24 (pt), color, lineHeight: 1.0–2.0}`. Default Noto Sans 10 pt, colour `text`. |
 | `header`, `footer` | block list | Repeated on every page; `firstPage: {header?: bool, footer?: bool}` (default both `true`) turns them off on page 1. |
 | `body` | block list | Required, 1 block at least. |
 

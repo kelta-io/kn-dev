@@ -179,10 +179,16 @@ async fn a_request_crosses_and_an_output_comes_back() {
     assert_eq!(output.values[0].pointer, "/body/0");
     assert_eq!(
         output.warnings,
-        [Warning {
-            code: WarningCode::MissingGlyphs,
-            count: 2
-        }]
+        [
+            Warning {
+                code: WarningCode::MissingGlyphs,
+                count: 2
+            },
+            Warning {
+                code: WarningCode::CellOverflow,
+                count: 3
+            }
+        ]
     );
 }
 
