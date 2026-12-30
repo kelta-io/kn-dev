@@ -203,7 +203,8 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 - **No merge queue, not strict.** Two green PRs can still make `main` red; the main push runs the
   affected set against the previous commit and catches it. A red main is fixed first.
 - **`nightly.yml`** (03:37 UTC and on demand): every Rust test of the workspace, the `#[ignore]`d
-  ones too (`--run-ignored all`), in `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
+  ones too (`--run-ignored all`; not the migration rehearsals' targets, which need its artifact), in
+  `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
   and `UI core benches` (`cargo bench -p kn-ui-core --bench core`, spec p2/46 R57/R58, thresholds
   enforced, the timings in the step summary; it has no pass marker, since the runner's timing is
   what it measures), and the `UI runtime` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`) and runs the migration

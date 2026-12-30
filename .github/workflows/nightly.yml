@@ -112,9 +112,15 @@ jobs:
           PARTITION: ${{ matrix.partition }}
         run: |
           set -euo pipefail
-          # The comparison runs alone in ci.yml against both server versions.
+          # The comparison runs alone in ci.yml against both server versions. The phase7_ tests are the
+          # migration rehearsals' targets: they need its artifact, so only `Migration acceptance` runs
+          # them (scripts/test_migration_target_artifact.py checks this list).
           args=(--locked --no-tests=pass --no-fail-fast --run-ignored all
-                -E 'not test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)')
+                -E 'not (test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)
+                  | test(=tenancy::it::phase7_migration_artifact_to_target)
+                  | test(=tenancy::it::phase7_migration_rejects_physical_artifact)
+                  | test(=tenancy::it::identity_migration::phase7_identity_artifact_to_target)
+                  | test(=authz_it::data_import::phase7_data_import_target))')
           [ -z "$PARTITION" ] || args+=(--partition "$PARTITION")
           # PACKAGES is a list of `-p <name>` arguments, split on purpose.
           # shellcheck disable=SC2086

@@ -765,8 +765,8 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
     }
     const docker = readFileSync(path.join(fake.dir, "docker.log"), "utf8");
     for (const i of [1, 2]) {
-      assert.match(docker, new RegExp(`^compose -p kn-gate-p5-test -f compose\\.split\\.yaml run --name kn-gate-oidf-secret-[0-9]+-${i} --no-deps -T kn-bootstrap identity-client-secret kn-gate-oidf-${i} --out /tmp/kn-gate-oidf-secret$`, "m"));
-      assert.match(docker, new RegExp(`^docker rm -f kn-gate-oidf-secret-[0-9]+-${i}$`, "m"), "the container goes");
+      assert.match(docker, new RegExp(`^compose -p kn-gate-p5-test -f compose\\.split\\.yaml run --name kn-gate-oidf-secret-[0-9a-f]{12}-${i} --no-deps -T kn-bootstrap identity-client-secret kn-gate-oidf-${i} --out /tmp/kn-gate-oidf-secret$`, "m"));
+      assert.match(docker, new RegExp(`^docker rm -f kn-gate-oidf-secret-[0-9a-f]{12}-${i}$`, "m"), "the container goes");
       assert.equal(values[`GATE_OIDF_CLIENT_${i}_ID`], `kn-gate-oidf-${i}`);
       assert.equal(values[`GATE_OIDF_CLIENT_${i}_SECRET`], `oidf-secret-${i}-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ`);
     }
