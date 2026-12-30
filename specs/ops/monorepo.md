@@ -284,13 +284,15 @@ and `workflow_dispatch`. Its jobs:
 | `GitHub stand-in`, `Clock provider` | `kelta-medium` | their directories (and `compose/postgres/**` for the clock) changed: their tests and image smokes; `Images` pushes them |
 | `Images (Rust services)` | `kelta-medium` | `main` only, not on pull requests: the affected Rust services, compiled once and packaged one image each (D8) |
 | `Image (<image>)` | `kelta-medium` matrix | `main` only, not on pull requests: each other image whose inputs are affected (D8) |
+| `kn for macOS` | GitHub's `xcode-27` | `main`, when `kn` is affected; a pull request only when everything runs: the darwin-arm64 `kn` (D8, Main binaries) |
 | `Re-tag unchanged images` | `kelta-small` | `push: main`, unless everything ran: every other image's previous `:<commit>` gets this commit's tag (D8) |
-| `Quality Gate` | `kelta-small` | always: `needs` every job. A skipped job passes; a failed or cancelled job fails. |
+| `Quality Gate` | `kelta-small` | always: `needs` every job but `Main binaries`. A skipped job passes; a failed or cancelled job fails. |
+| `Main binaries (<product>)` | `kelta-small` | `main` only, after a green `Quality Gate`, when `kn` or `kn-cli` is affected: their GitHub prereleases (D8) |
 
 The pools are the three shared ARC sizes (D7.3). `SDK mirror` and `acceptance` call reusable
 workflows, which pick their own pools. Every job and step keeps a `timeout-minutes` (R11), and
 every job narrows its token to `contents: read` except `Changes` (`actions: read`, for the pass
-markers) and the image jobs (`packages: write`).
+markers), the image jobs (`packages: write`) and `Main binaries` (`contents: write`).
 
 **D7.1 Affected set.** `scripts/affected.py` is Python, like the rest of kn-dev's tooling, with
 unit tests (`scripts/test_affected.py`, run by `Guards`):
@@ -505,6 +507,29 @@ list would run cases the pinned images were never built for (`gate.sh`'s `phase_
     `.source` is `https://github.com/kelta-io/kn-dev`. A re-tagged image keeps its build revision
     label, and the distribution records both (below).
   - **Pull requests** build no images. Main proves every Dockerfile, as kn-core's CI already does.
+- **Main binaries** (2026-12-29): every green main commit that affects `kn` or `kn-cli` publishes
+  that product's command as a GitHub prerelease of kn-dev, for a machine that runs no container.
+
+  | Release (and tag) | Archives, with `SHA256SUMS` |
+  |---|---|
+  | `kn/main` | `kn-linux-x64.tar.gz`, `kn-darwin-arm64.tar.gz` |
+  | `kn-cli/main` | `kelta-linux-x64.tar.gz`, `kelta-linux-arm64.tar.gz`, `kelta-darwin-arm64.tar.gz` |
+
+  - **One rolling prerelease per product**, replaced in place: main takes 10–20 commits a day, so a
+    release each would bury the platform's. The download URLs never change; the notes name the
+    commit. A pinned build is a platform release's image.
+  - **Nothing is built twice.** The Linux `kn` and every `kelta` are the files of the commit's own
+    images. Only the darwin-arm64 `kn` is a new build (`kn for macOS`), on GitHub's hosted Mac with
+    no cache: the self-hosted Mac keeps its `target/` across pull requests' runs, and a published
+    binary must not come from it.
+  - **After the gate.** `Main binaries` needs a green `Quality Gate`, so a red commit publishes
+    nothing. A failure to publish turns the run red (staging does not deploy it until it is rerun)
+    but not the required check.
+  - **An older run never replaces a newer build**: the job compares its commit with the one the
+    notes name, and publishes only when it is ahead or the same.
+  - **Not notarized.** The macOS binaries carry an ad-hoc signature; one downloaded by a browser is
+    quarantined, one downloaded by `curl` or `gh` runs.
+  - `kelta update` and `install.sh` are unchanged: they take the build their platform serves.
 - **`distribution.yaml` becomes** (written by `distribution.py pin`, never by hand):
 
   ```yaml
@@ -906,6 +931,8 @@ weaker proof.
 | T15 | CODEOWNERS equals the generated file, the errors API is empty, and every path matches a file | `Guards` job |
 | T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR: passed 2026-11-17. The first mirror releases are sdk-rust `v0.40.0` and sdk-web `v0.12.0`. kn-billing#9 re-pinned to sdk-rust `v0.40.0`, and its CI and Conformance are green on main, as is its `v0.2.2` tag's CI. |
 | T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist: passed 2026-11-17, after Craig's yes. The listed secrets and deploy keys are gone from kn-dev and the old repos. kn-sdk-rust keeps the kn-billing CI and kn-dev SDK mirror deploy keys, and kn-billing keeps its own key and secret. `allow_auto_merge` is off on every old repo. |
+| T18 | The darwin-arm64 `kn` starts, is signed and links only system libraries | `kn for macOS` job |
+| T19 | A main run publishes `kn/main` and `kn-cli/main`; each archive matches `SHA256SUMS`, and the notes name the commit | the first main run after the merge |
 
 ## 7. Contracts touched
 

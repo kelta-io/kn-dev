@@ -95,7 +95,8 @@ targets, the smoke on `linux-x64` and on `linux-arm64` under QEMU (it registers 
 when the node has none), and darwin-arm64's signature. On a push to main its `Images` job pushes
 the image as `ghcr.io/kelta-io/kn-cli:<commit>`.
 
-kn-cli has no tags or releases of its own. The platform release (kn-dev `release.yml`) pins the
+kn-cli has no versioned tags or releases of its own; `ci.yml` keeps the rolling prerelease
+`kn-cli/main` of the image's binaries (root `.claude/docs/ci.md` → Main binaries). The platform release (kn-dev `release.yml`) pins the
 image by digest in `distribution.yaml`, with the binaries' files. The image's build runs
 `binaries.ts --release`, so every image is a release build: its version is the commit's own,
 `0.<YYYYMMDD>.<HHMMSS>` of the committer time in UTC (`releaseVersion`, C28). Any other build

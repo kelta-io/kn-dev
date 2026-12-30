@@ -14,6 +14,13 @@ The installer reads the platform's manifest, downloads the binary for this machi
 installs it as `$KN_INSTALL_DIR/kelta` (default `~/.local/bin`). It refuses an `http` origin
 unless the host is loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`).
 
+Without a platform to install from, the newest main build for macOS and Linux is kn-dev's GitHub
+prerelease `kn-cli/main` (`kelta-darwin-arm64`, `kelta-linux-arm64` or `kelta-linux-x64`):
+
+```bash
+curl -fsSL https://github.com/kelta-io/kn-dev/releases/download/kn-cli/main/kelta-darwin-arm64.tar.gz | tar -xz
+```
+
 `kelta update` installs the build the platform of the active profile serves: newer or older, it
 is the version that matches that platform's API. `kelta update --check` only reports. When a
 command runs on a terminal, the CLI checks once a day whether the platform serves another build

@@ -6,7 +6,7 @@ trust the code and fix this file in the same PR.
 Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC sizes named in
 `runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo `arc/README.md` → kelta-io
 sizes). The one exception is Apple's: Xcode needs macOS, so the `Apple` job runs on kn-dev's own
-Mac (`kelta-macos`, below) and `apple-release.yml` on GitHub's hosted `xcode-27` image. Every job
+Mac (`kelta-macos`, below), and `apple-release.yml` and `kn for macOS` on GitHub's hosted `xcode-27` image. Every job
 and run step has a `timeout-minutes`.
 
 ## The monorepo's CI (`ci.yml`)
@@ -14,7 +14,7 @@ and run step has a `timeout-minutes`.
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (spec ops/monorepo D7) runs on every
 pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 
-- **One required check: `Quality Gate`.** It `needs` every other job. A skipped job passes it; a
+- **One required check: `Quality Gate`.** It `needs` every other job but `Main binaries`, which publishes after it. A skipped job passes it; a
   failed or cancelled job fails it.
 - **`Changes`** runs `scripts/affected.py` (unit tests: `scripts/test_affected.py`) on the diff
   from the merge base: a PR's base, or on a push the previous main commit. A dispatch has no base,
@@ -173,6 +173,14 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `packages: write`. Before the build, `git repack -a -d` copies into the checkout's `.git` the
   objects it borrows from the runner node's git mirror (`GIT_ALTERNATE_OBJECT_DIRECTORIES`): the
   Docker build sees neither the variable nor the mirror, and kn-cli's image runs `git show HEAD`.
+- **Main binaries** (spec ops/monorepo D8): on `main`, `kn for macOS` builds the darwin-arm64 `kn`
+  beside the tests when `kn` is affected (a pull request builds it only when everything runs, as
+  a change to `ci.yml` does). After a green `Quality Gate`, `Main binaries (kn)` and `Main binaries
+  (kn-cli)` replace the rolling prereleases `kn/main` and `kn-cli/main`, each only when its product
+  is affected. The Linux `kn` and every `kelta` are copied out of the commit's own images. A run
+  whose commit is behind the published one (named in the release's notes) publishes nothing. Only
+  this job gets `contents: write`. Download one with
+  `curl -fsSL https://github.com/kelta-io/kn-dev/releases/download/kn/main/kn-darwin-arm64.tar.gz | tar -xz`.
 - **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript`, `Browser` or `Apple` that
   passes uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the
   key hashes the unit's inputs (`affected.py --markers`; for `Cargo.lock`, the packages it
