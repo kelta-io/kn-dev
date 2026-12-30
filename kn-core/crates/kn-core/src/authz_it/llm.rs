@@ -162,6 +162,39 @@ pub(crate) mod bodies {
         assert!(!a.to_string().contains("secret-model-key"));
     }
 
+    /// R1: a temperature goes to the provider only when the step, the prompt or the model sets one.
+    pub(crate) async fn a_temperature_is_sent_only_when_set(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        publish(&f, "p", json!({})).await;
+        publish(&f, "warm", json!({"parameters": {"temperature": 0.5}})).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"hello"}"#, 1, 1));
+        let with = |prompt: &str, temperature: Option<f64>| {
+            let mut p = params();
+            p["prompt"]["name"] = json!(prompt);
+            if let Some(t) = temperature {
+                p["temperature"] = json!(t);
+            }
+            p
+        };
+        let cases = [
+            ("unset", with("p", None), None),
+            ("prompt", with("warm", None), Some(0.5)),
+            ("step", with("warm", Some(0.0)), Some(0.0)),
+        ];
+        for (n, (name, parameters, expected)) in cases.into_iter().enumerate() {
+            let flow = flow(&f, name, parameters).await;
+            let run = f.ended(&f.launch(&flow, json!({})).await).await;
+            assert_eq!(run["status"], "SUCCEEDED", "{name}: {run}");
+            let seen = f.api.seen_at_least(n + 1).await;
+            let body: Value = serde_json::from_str(&seen[n].body).unwrap();
+            assert_eq!(
+                body.get("temperature").and_then(Value::as_f64),
+                expected,
+                "{name}: {body}"
+            );
+        }
+    }
+
     /// R35-R36: a real job executes in a child assignment. The root and origin can read
     /// its call, while the sibling and a different tenant cannot.
     pub(crate) async fn a_child_node_owns_its_call_and_siblings_cannot_read_it(
@@ -597,6 +630,7 @@ macro_rules! cases {
 
 cases!(
     a_call_answers_and_is_recorded,
+    a_temperature_is_sent_only_when_set,
     a_child_node_owns_its_call_and_siblings_cannot_read_it,
     the_call_budget_defers_without_an_attempt,
     a_tenant_without_the_switch_is_refused,

@@ -80126,7 +80126,7 @@
           }
         },
         {
-          "description": "{temperature 0-2 (default 0), maxOutputTokens, topP?}.",
+          "description": "{temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}.",
           "name": "defaults",
           "type": "JSON"
         },
