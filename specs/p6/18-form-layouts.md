@@ -1,7 +1,7 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
 > **Status:** ⚪ Draft (2026-12-30), for Craig's review. Nothing is built. §5 is decided (Craig, 2026-12-30). The security reviewer bot
-> reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
+> reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits) and reviewed the fixes (6 should-fix, 4 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-core/`, `kn-shell/`, `acceptance/`, `inventory/` ·
@@ -53,7 +53,7 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 |---|---|
 | R1 | **`grid` is a block** of fixed columns and rows: `{type: grid, columns, rows}`. It holds the template's own cells and never repeats per record; `table` stays the block for related records. `columns` is 1–24 widths, each `{mm}` or `{fr}`. A row is `{cells, height?}`. A cell is `{blocks, colSpan?, rowSpan?, borders?, padding?, fill?, align?, verticalAlign?, size?, lineHeight?, spacing?}`, and its `blocks` are any blocks, a grid included. |
 | R2 | **Cells fill the columns exactly.** Counting spans, every row covers each column once: a gap, an overlap or a span past the last column or row is `400 documentGridInvalid` at the cell, with `meta.reason` `gap`, `overlap` or `span`. An empty cell is written, as `{"blocks": []}`. |
-| R3 | **Row height** is absent (as tall as its content), `{min: mm}` (at least this) or `{exact: mm}`. A row never breaks across pages unless its height is absent. **Content that does not fit is never lost silently.** The renderer reports every node of a grid whose drawn frame leaves its cell, in either direction, or leaves its page. In a document that is the warning `cellOverflow` with the count, on the preview and on the generated document, as `missingGlyphs` is: the content is drawn whole, but may lie over or under its neighbours. In a form layout it refuses the save (R16). |
+| R3 | **Row height** is absent (as tall as its content), `{min: mm}` (at least this) or `{exact: mm}`. A row never breaks across pages unless its height is absent. **Content that does not fit is never lost silently.** The renderer reports every node of a grid whose **drawn extent** leaves its cell, in either direction, or leaves its page. The drawn extent is what is on the page, read from the laid-out page's items: a text run by its advance width and its font's ascent and descent, an image, a shape or an answer box by its bounds. It is never a paragraph's or a line's own frame, which Typst caps at the width it was given, so a long word would not show. A cell is measured to its outer edge, padding included, with 0.1 pt of tolerance. In a document that is the warning `cellOverflow` with the count, on the preview and on the generated document, as `missingGlyphs` is: the content is drawn whole, but may lie over or under its neighbours. In a form layout it refuses the save (R16). |
 | R4 | **Borders, padding, fill.** `borders` has `top`, `right`, `bottom`, `left`, each `{width, color?}`, 0.25–6 pt, default none and the text colour. Where two cells share an edge and both name it, the later cell in reading order wins, so an edge is drawn once. `padding` is per side, 0–50 mm, default 1 mm. `fill` is `{color}`. Every colour is a theme token or `#rrggbb` under the key `color`, the only key core resolves tokens in (`core-documents/src/prepare.rs`). |
 | R5 | **Two grids in a row touch.** A `grid` has no space above or below it; a `spacer` adds some. A form is a stack of grids with different columns, and any gap between them would break its rules. |
 | R6 | **Text size.** `text` and `field` inlines take `size`, 4–72 pt. A cell takes `size`, `lineHeight` (1.0–2.0) and `spacing` (between its blocks, 0–50 mm) for everything in it. **Defaults in a cell:** `size` and `lineHeight` are the enclosing cell's, else the template's (`lineHeight` 1.35 when it sets none, today's spacing of lines); `spacing` 0; `align` start; `verticalAlign` top. The compiler writes them all, so none is left to Typst. The template's own `style.size` keeps its 6–24. |
@@ -70,13 +70,13 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 | R12 | **One source.** A `form-templates` item has exactly one of `source` (p6/17 R2) and `layout`: both or neither is `400 formSourceRequired`. `layout` has `page`, `style`, `theme`, `header`, `footer`, `firstPage` and `body`; its blocks and inlines are its own closed definitions (Contract). `theme` is a reference to `ui-themes`, as a document template's is. Unlike `source` it is shown in history, diffs and exports as what it is, structured JSON. A template may change from one to the other: a new version, which touches no form already started (p6/17 R7). |
 | R13 | **A layout is the same for everyone.** It may hold `heading`, `paragraph`, `list`, `image`, `grid`, `columns`, `spacer`, `divider`, `pageBreak`, `text`, `lineBreak`, `pageNumber`, `pageCount`, `leader` and the answer boxes of R14. Nothing that depends on a record, the reader or the time is in its schema: no `field`, `fields`, `table`, `richText`, `if`, `checkbox` or `generatedAt`. Nor is `link`, which a signed form cannot carry (p6/17 R20). Each is `400 schema` at its pointer. A record's value reaches the page as a form field with a `prefill`, `locked` when the signer may not change it, so it is frozen, checked and signed with the rest. |
 | R14 | **Answer boxes.** `answer` (block): `{field, height, width?, border?}`, in mm, as wide as its cell by default. `border` is p6/17's `none`, `box` or `comb` (one cell per character). The field's own `align` places the text in it. `answerMark` (inline): `{field, option?, size?}`, a drawn square of 4–40 pt (default 8), for a `checkbox` or one option of a `choice`. `signature` and `signedOn` (blocks): `{height, width?}`. `statement` (inline): the template's `signature.statement`, so the page and the evidence hold the same words. Lines and boxes are otherwise the grid's. An answer box is never split across pages. |
-| R15 | **Each thing has its one place.** Every field has exactly one `answer`, or one `answerMark` for a checkbox, or one `answerMark` per option of a choice; `signature` appears once, `signedOn` at most once, `statement` once. None may be in the header or footer, which repeat. Otherwise `400 formLayoutInvalid` with `meta.reason`: `unknownField`, `unknownOption`, `notPlaced`, `placedTwice`, `wrongKind`, `repeated`. With a `layout`, a field, an option and `signature` may not carry `place`, `datePlace` or `pdfField` (`placeNotAllowed`). With a `source`, a missing `place` that p6/17 requires is `400 formPlaceInvalid` with `meta.reason: missing`: the schema can no longer require it, and an answer without a place would silently never be drawn. |
-| R16 | **The save lays it out** and refuses what a signer could not see. After R15's checks core draws the layout in the sandbox, in a preview slot, and answers: more pages than `documents.forms.max-pages` or a PDF over `documents.forms.max-source-bytes`, `400 formSourceTooLarge` at `layout`; **any** node, static text and the `statement` included, whose frame leaves its cell, its margin (a header or footer) or its page, `400 formLayoutOverflow` at the node, `meta.reason` `cell`, `margin` or `page`; two answer boxes that intersect, `400 formLayoutInvalid`, `meta.reason: overlaps`; characters the font cannot draw, `400 formLayoutGlyphs` with their count; a layout the renderer cannot draw, `400 formLayoutNotDrawable`, `meta.reason` `limit` (fuel, memory or time), `image` or `layout`, at the node the renderer names, else at `layout`; a busy renderer, `503`, as for a `source`. Then it draws the blank form of p6/17 R25 over the result. **The render is the same for every reader:** the template's locale when it is `fixed`, else `en_US`; UTC; the template's label as the title. Never a record's or a person's. |
-| R17 | **What was checked is what is signed.** The save keeps the laid-out source, each box's place, the page sizes and a digest of what was drawn (`layout`, `fields`, `signature`, the images' bytes, the theme's colours), in the save's transaction. A later save redraws only when that digest changes. The first start of a version draws no layout: it reads the template and its kept drawing in one statement, so a save in between cannot mix two versions, and copies the kept source into the revision of p6/17 R7, with its SHA-256, and a definition in which every field, option and the signature carry their `place` in PDF points. So a later edit of an image or theme, or a new renderer or font, neither moves a line of a started form nor stops a start. The definition keeps `layout` for history only. |
+| R15 | **Each thing has its one place.** Every field has exactly one `answer`, or one `answerMark` for a checkbox, or one `answerMark` per option of a choice; `signature` appears once, `signedOn` at most once, `statement` once. None may be in the header or footer, which repeat. Otherwise `400 formLayoutInvalid` with `meta.reason`: `unknownField`, `unknownOption`, `notPlaced`, `placedTwice`, `wrongKind`, `repeated`. With a `layout`, a field, an option and `signature` may not carry `place`, `datePlace` or `pdfField`: the same code, `meta.reason: placeNotAllowed`. A `comb` on a field that is not text with a `maxLength` is `combNeedsLength`, at the `answer`. With a `source`, a missing `place` that p6/17 requires is `400 formPlaceInvalid` with `meta.reason: missing`: the schema can no longer require it, and an answer without a place would silently never be drawn. |
+| R16 | **The save lays it out** and refuses what a signer could not see. After R15's checks core draws the layout in the sandbox, in a preview slot, and answers: more pages than `documents.forms.max-pages` or a PDF over `documents.forms.max-source-bytes`, `400 formSourceTooLarge` at `layout`; **any** node, static text and the `statement` included, whose drawn extent (R3) leaves its cell, its margin (a header or footer) or its page, `400 formLayoutOverflow` at the node, `meta.reason` `cell`, `margin` or `page`; two answer boxes that intersect, `400 formLayoutInvalid`, `meta.reason: overlaps`; characters the font cannot draw, `400 formLayoutGlyphs` with their count; a layout the renderer cannot draw, `400 formLayoutNotDrawable`, `meta.reason` `limit` (fuel, memory or time), `image` or `layout`, at the node the renderer names, else at `layout`; a busy renderer, `503`, as for a `source`. Then it draws the blank form of p6/17 R25 over the result. **The render is the same for every reader:** the template's locale when it is `fixed`, else `en_US`; UTC; one constant title. Never a record's or a person's. |
+| R17 | **What was checked is what is signed.** The save keeps its drawing: the laid-out source, each box's place, the page sizes and a digest of the render request. **It draws when, and only when, the write changes `layout`, `fields`, `signature` or `locale`** (or creates the template). Each is a tracked attribute, so a new drawing always comes with a new version, and one version never has two. A write that changes none of them, such as one that switches the template off, never calls the renderer and cannot be refused by it. The first start of a version draws no layout: in the one snapshot it reads the template and its version in, it reads the kept drawing, and copies the source into the revision of p6/17 R7, with its SHA-256, and a definition in which every field, option and the signature carry their `place` in PDF points. So a later edit of an image or theme, or a new renderer or font, neither moves a line of a started form nor stops a start. A template without its drawing is a fault of the platform, logged, and the start is `422 FORM_TEMPLATE_UNAVAILABLE`. The definition keeps `layout` for history only. |
 | R18 | **After the revision, one path.** Prefill, answers, hints, review, content, digest, signature, writes, reading, keeping, audit and erasure are p6/17 R8–R35, unchanged and with no branch on where the source came from. The content's source SHA-256 (p6/17 R17) covers the wording, because the laid-out source holds all of it. |
 | R27 | **Order, and failing closed.** `place` is optional in the parsed form, so every reader takes one of two paths. A save parses the item, checks it, lays it out and adds the places. A start and a preview add the places to the item, then pin it (p6/17 R7, which marks protected and currency fields). Pinning an item that does not parse is an error, not a definition without its marks, as `forms::pin` returns today: a field that lost its `protected` mark would be served and drawn in full, against p6/17 R13 and R38. |
 | R19 | **The app sees no difference.** `include=form` answers the same `form-definitions`, places and page sizes included, and never says which kind of source the form has. `layout` is not in it; the blank PDF is. |
-| R20 | **References.** An image in a layout is a reference to `document-assets`, with p6/12's asset limits and delete guard, which now counts `form-templates` too. Editing an asset or a theme makes no new version of the template, and shows only after the template is next saved with a change (R17). The editor compares the digest and says when the kept drawing is older than its images or theme. |
+| R20 | **References.** An image in a layout is a reference to `document-assets`, with p6/12's asset limits and delete guard, which now counts `form-templates` too. Editing an asset or a theme changes no template and no drawing. To take the edit up, an admin redraws: `layout.redraw` is an optional whole number that means nothing but "draw again"; the editor's **Redraw** raises it, and so may a config change. It makes a version, as any change of the layout does. The preview of a saved `template` answers `drawingCurrent`, false when its render request (images and theme colours included) no longer has the kept digest, and the editor then says that people still get the drawing of the last save. A new renderer or font alone does not count. |
 | R21 | **Values are drawn in Noto Sans**, as on an uploaded form (p6/17). What the organization wrote and what the person entered stay easy to tell apart. |
 
 ### C. Setup screens (kn-shell)
@@ -96,7 +96,7 @@ Written before any code (rule 9): `document-template.v1.schema.json` gains `grid
 
 **The layout's schema is its own.** `document-template.v1` is closed, so a cell using its `block` could hold no answer box, and adding
 one there would admit it in every invoice. `form-template.v1` therefore defines `layoutBlock` and `layoutInline`, closed lists of
-R13's and R14's nodes, whose cells and columns hold `layoutBlock`s; leaf definitions (`page`, `style`, `color`, `text`, borders) are
+R13's and R14's nodes, whose cells and columns hold `layoutBlock`s. Its `text` is its own, without `link`; `page`, `style`, `color`, `marks` and borders are
 shared by `$ref`. `place` leaves the `required` lists of `field`, `option` and `signature`, and core asks for it (R15). The invalid
 example `text-without-place` moves from the schema's vectors to kn-core's tests.
 
@@ -133,18 +133,21 @@ example `text-without-place` moves from the schema's vectors to kn-core's tests.
 ```
 
 **The renderer.** `render` answers two more lists: `boxes`, each `{pointer, page, x, y, width, height}` in points from the page's top
-left, for every answer box and the `statement`; and `overflows`, each `{pointer, reason}` with R16's `cell`, `margin` or `page`. A
+left, for every answer box; and `overflows`, each `{pointer, reason}` with R16's `cell`, `margin` or `page`. A
 document template is asked only about its grids (R3), a layout about every node. A layout is a `render` with no values; its result goes to `render-form` as `source`. The guest still imports
 nothing and gains no export. `warning-code` gains `cell-overflow`.
 
 **Storage.** `form_template` gains `layout jsonb`, `source` becomes nullable, and a check holds exactly one of them. A new table
 `form_template_drawing` (`tenant_id`, forced RLS and `tenant_isolation`; one row per template with a layout, deleted with it) holds
-R17's source, places, page sizes and digest. It holds no answer and no record's value, so nothing in it is sealed. It is derived, and no config read
+R17's source, places, page sizes and digest. **An effect hook on `form-templates` owns it** (`EffectHook`, core-metadata's stage 10b: after the row is
+stored, in its transaction, with refusals as field errors). It draws once, refuses with R16's codes, which rolls the write back,
+and writes the row; it removes the row when a template turns to a `source`. R15's checks stay in the validator, before any render.
+A config apply and a revert go through the same hook. The build confirms that no path writes `form_template` around it. It holds no answer and no record's value, so nothing in it is sealed. It is derived, and no config read
 or export shows it. `form_template_revision` keeps its columns: `source` holds the laid-out source, and `layout` joins the members
-its definition keeps. `form-definitions` leaves `layout` out by name.
+its definition keeps. `form-definitions` is built from a fixed list of members that `layout` does not join.
 
 **Field error codes** (new): `documentGridInvalid`, `formSourceRequired`, `formLayoutInvalid`, `formLayoutOverflow`,
-`formLayoutGlyphs`, `formLayoutNotDrawable`; `formPlaceInvalid` gains the reason `missing`. No new top-level code, route, permission, event or setting. A layout is bounded by
+`formLayoutGlyphs`, `formLayoutNotDrawable`; `formPlaceInvalid` gains the reason `missing`. No new top-level code, route, permission, event or setting; the preview's answer gains `drawingCurrent`. A layout is bounded by
 `documents.templates.max-blocks` and `max-assets`, and by p6/17's `documents.forms.*`.
 
 ## 4. Design calls, and what is not built
@@ -157,7 +160,7 @@ its definition keeps. `form-definitions` leaves `layout` out by name.
 | D4 | **A static `grid` beside `table`.** | `table` is one row per related record, with a header that repeats. Merged cells, exact heights and borders per side make no sense for it, and a table that is sometimes static would be two blocks with one name. |
 | D5 | **Exact heights exist, and overflow is always named.** | Ruled forms need them. The prototype showed the danger: a caption one word too long was drawn over the next row, and only a person looking would have seen it. |
 | D6 | **Arimo, not Arial or Helvetica.** | Those are not free to vendor. The build confirms the licence of the exact files it pins. |
-| D7 | **The drawing is kept at the save, not made at the first start.** | An earlier draft drew it at the start. An edited logo could then stop every start of an active template, with one answer for every cause and nothing shown to the admin. It also left a gap between what the save checked and what people sign. The cost is one derived row per template. |
+| D7 | **The drawing is kept at the save, not made at the first start.** | An earlier draft drew it at the start. An edited logo could then stop every start of an active template, with one answer for every cause and nothing shown to the admin. It also left a gap between what the save checked and what people sign. The cost is one derived row per template. Redrawing by a digest of images and themes was tried on paper and dropped: a save that only switched a template off could redraw and be refused, and a save that changed nothing could replace a drawing under the same version. |
 
 **What a prototype showed** (2026-12-30; a scratch copy of `documents-render` at `a88f9543a`, not in the repository):
 
@@ -171,7 +174,8 @@ its definition keeps. `form-definitions` leaves `layout` out by name.
 The prototype used a Mac's Arial in place of Arimo, page 1 only, and no answer boxes, exact-overflow check or editor. **Spike S1**,
 before any other code: in the sandboxed component, lay out a two-page form with every kind of answer box, nested two grids deep and
 after a page break; compare each reported box with where `render-form` then draws a frame (within 0.5 pt); show that each of these is
-reported: a row taller than the page, a column, image, nested grid or answer wider than its cell, a header taller than its margin;
+reported: a row taller than the page, a column, image, nested grid or answer wider than its cell, a single word wider than its cell, a last line's descenders at padding 0, a header
+taller than its margin;
 render the example of §3; and measure fuel, memory and the guest's size with the change. No-go is a box whose reported place is wrong
 in any nesting, or one of those cases going unreported.
 
@@ -216,16 +220,16 @@ Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` 
 | R10 | `documents_render::compile::tests::no_input_text_reaches_source` (extended to every new node); `D › templates › an unknown path inside a cell is refused at its pointer`; `core_documents::templates::tests::grid_nodes_count` |
 | R11 | `D › templates › an encrypted field cannot be merged inside a grid` |
 | R12 | `F › layouts › exactly one of a PDF and a layout`; `› changing a template from a PDF to a layout leaves a started form as it was` |
-| R13 | kn-protocol's invalid examples, one per refused node; `F › layouts › a record value in the text is refused` |
+| R13 | kn-protocol's invalid examples, one per refused node and one for `text` with a `link`; `F › layouts › a record value in the text is refused` |
 | R14, R15 | `core_documents::forms::tests::{every_box_once, a_place_belongs_to_a_source}` (each `meta.reason`); `F › layouts › an unplaced field is refused at the field` |
 | R16 | `F › layouts › too many pages, an overflowing row and an unknown character are refused`; `› a statement off the page is refused`; `› overlapping answer boxes are refused`; `documents_render::tests::every_way_off_the_page_is_named` (S1's cases, kept); `core_documents::forms::tests::each_render_failure_has_its_code`; `kn_core::authz_it::form_documents::{a_layout_save_with_no_slot_is_busy, a_layout_is_drawn_in_one_locale}` |
-| R17, R20 | `kn_core::authz_it::form_documents::{a_revision_copies_the_kept_drawing, an_edited_asset_stops_no_start, an_edited_asset_redraws_at_the_next_save, a_used_asset_is_not_deleted, a_start_races_a_save}`, on the fake renderer extended to answer boxes and to vary with its input; `documents_render::tests::boxes_match_where_a_form_draws` (S1's comparison, kept) |
+| R17, R20 | `kn_core::authz_it::form_documents::{a_revision_copies_the_kept_drawing, an_edited_asset_stops_no_start, redraw_makes_a_version_and_an_unchanged_save_does_not, switching_off_never_renders, a_locale_change_redraws, a_refused_drawing_rolls_the_save_back, a_config_apply_keeps_a_drawing, turning_to_a_source_drops_the_drawing, a_used_asset_is_not_deleted, a_start_races_a_save}`, on the fake renderer extended to answer boxes and to vary with its input; `documents_render::tests::boxes_match_where_a_form_draws` (S1's comparison, kept) |
 | R27 | `F › layouts › an encrypted prefill is a hint in the form and dots in the preview`; `core_documents::forms::tests::an_item_that_does_not_parse_is_not_pinned` |
-| R18 | `F › layouts › a form with a layout is prefilled, answered, reviewed, signed, written and downloaded` (an encrypted field and a write included); `F › sign › the signed PDF has no form fields, scripts or links` (a layout too); `kn_core::scans::form_paths_do_not_read_layout` (only the save, the preview and the start's copy name it) |
+| R18 | `F › layouts › a form with a layout is prefilled, answered, reviewed, signed, written and downloaded` (an encrypted field and a write included); `F › sign › the signed PDF has no form fields, scripts or links` (a layout too); `kn_core::scans::form_paths_do_not_read_layout` (only the save's check and hook, the preview and the start's copy name it) |
 | R19 | `F › layouts › the form definition is the same shape for both sources` |
 | R21 | `documents_render::tests` of p6/17, unchanged |
 | R22–R24, R26 | `F › layouts › the New page's first layout saves as it is`; kn-shell unit (`document-template-new.test.tsx`, `form-template-editor.test.tsx`, `grid-editor.test.tsx`: merge and split, keyboard only, place a choice, an unplaced field, no upload offered); `form-template-setup.spec.ts › setup › a form designed from scratch opens in its editor` |
-| R25 | `F › layouts › a preview of an unsaved layout stores nothing and hides protected values` |
+| R20, R25 | `F › layouts › a preview says when an image changed since the drawing`; `› a preview of an unsaved layout stores nothing and hides protected values` |
 
 ## 7. Contracts touched
 
@@ -246,7 +250,7 @@ Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` 
 | A layout's text becomes Typst source | R10: text is an input, and the property test covers every new node |
 | The page says one thing, the evidence another | R14's `statement`; the content's digest covers the laid-out source (R18) |
 | Wording changes after a person starts | R17: the revision keeps the drawn PDF, not the recipe |
-| The statement or other wording is off the page | R16: every node's frame is checked, not only answer boxes |
+| The statement or other wording is off the page | R3, R16: every node's drawn extent is checked, not only answer boxes |
 | A protected mark is lost on the new path | R27: pinning fails closed |
 | An answer drawn over the wrong box | R15, R16, and S1's comparison as a standing test |
 | Text hidden under other text | R3, R16: a node outside its cell refuses a form's save, so no cell can cover another. White text on white, or 4 pt text, is still possible, as in any uploaded PDF: the author is an admin with `CUSTOMIZE_APPLICATION`, and history names them |
@@ -261,11 +265,11 @@ this status line.
 
 ## 9. The review, and what each finding changed
 
-Reviewer bot, 2026-12-30, on kelta-io/kn-dev#1276. All 17 findings are accepted.
+Reviewer bot, 2026-12-30, on kelta-io/kn-dev#1276. All 17 findings of the first review are accepted.
 
 | Finding | Answer |
 |---|---|
-| B1 wording off the page or covered | R3, R16: every node's frame is checked against its cell, margin and page; answer boxes may not intersect; both are in S1 |
+| B1 wording off the page or covered | R3, R16: every node is checked against its cell, margin and page; answer boxes may not intersect; both are in S1 |
 | S1 `pin` fails open | R27 |
 | S2 schema and unreachable codes | Contract (own definitions), R13, R15 |
 | S3 no answer when a layout fails to draw | R16, `formLayoutNotDrawable` |
@@ -282,3 +286,18 @@ Reviewer bot, 2026-12-30, on kelta-io/kn-dev#1276. All 17 findings are accepted.
 | N5 where a revision keeps `layout` | Contract, Storage |
 | N6 rules without a real test | §6 |
 | N7 small gaps | R12, R13, R14 |
+
+The second review checked these answers and found 10 more, all accepted. The fixes to them have had no review of their own.
+
+| Finding | Answer |
+|---|---|
+| S1 a "frame" hides wide text and descenders | R3 and R16 measure the drawn extent; both cases join spike S1 |
+| S2 an edited image can stop a template being switched off | R17: only a change of a drawn attribute renders |
+| S3 a redraw without a version | R17: every drawing comes with a version; `layout.redraw` (R20) |
+| S4 the locale is not in the digest | R17: `locale` redraws; the digest covers the render request; the title is constant (R16) |
+| S5 a shared `text` admits `link` | Contract: the layout's own `text` |
+| S6 no home for storing the drawing, or for the editor's warning | Storage: an effect hook; R20: `drawingCurrent` |
+| N1 a comb without `maxLength` | R15: `combNeedsLength` |
+| N2 "in one statement" | R17: one snapshot, and what a missing drawing answers |
+| N3 a box for the `statement` | Contract: dropped; R16 checks it as any text |
+| N4 `layout` left out by name | Storage |
