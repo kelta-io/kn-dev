@@ -181,6 +181,8 @@ pub fn parse(value: &Value) -> Result<Vec<Policy>, Vec<Violation>> {
 pub struct EffectiveLimits {
     /// The minimum of the current object ceilings.
     pub object_bytes: u64,
+    /// The current tenant-wide storage ceiling, including original and derivative reservations.
+    pub tenant_bytes: u64,
     /// The policy attempt bound after checking the tenant budget.
     pub daily_attempts: u64,
     /// The policy byte bound after checking the tenant storage budget.
@@ -257,6 +259,7 @@ impl Policy {
         }
         Ok(EffectiveLimits {
             object_bytes,
+            tenant_bytes,
             daily_attempts: self.max_daily_attempts,
             daily_bytes: self.max_daily_bytes,
             upload_ttl_seconds,

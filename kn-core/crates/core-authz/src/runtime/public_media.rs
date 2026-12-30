@@ -584,7 +584,10 @@ mod tests {
         let scope =
             |id: TenantId| TenantScope::new(id, SchemaName::parse(&format!("t_{}", id.as_uuid().simple())).unwrap());
         let mut platform = db.begin_platform("test: public media policy heads").await.unwrap();
-        for id in [tenant, other] {
+        let mut ids = [tenant, other];
+        ids.sort_by_key(|id| id.as_uuid());
+        for id in ids {
+            platform.security_metadata_exclusive(id).await.unwrap();
             sqlx::query("INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES ($1,$2,$3,'Test media','PROFESSIONAL','ACTIVE',now())")
                 .bind(id.as_uuid()).bind(format!("t-{}", id.as_uuid().simple())).bind(format!("t_{}",id.as_uuid().simple()))
                 .execute(platform.conn()).await.unwrap();
