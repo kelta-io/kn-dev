@@ -881,6 +881,19 @@ pub fn source_problems(document: &Value, source: Source) -> Vec<Problem> {
             });
         }
     }
+    // P6/15 B4: only the native Files platform distribution may claim this capability.
+    // A public route declaration or an external module cannot gain Guest media authority.
+    if document.get("publicMedia").and_then(Value::as_bool) == Some(true)
+        && (source != Source::Seed
+            || document.get("id").and_then(Value::as_str) != Some("kn-files")
+            || tier != Tier::Platform
+            || document.get("baseUrl").is_some()
+            || !all_native(document))
+    {
+        problems.push(Problem::RuntimeNotAllowed {
+            pointer: "/publicMedia".to_owned(),
+        });
+    }
     // Kn-dev spec p6/08 C16: only the operator's registration adds a platform limit; a
     // distribution module ships its quota definitions as package platform content.
     if source != Source::Registered
