@@ -840,12 +840,7 @@ async fn a_check_runs_no_query_on_records(pool: PgPoolOptions, connect: PgConnec
         .chain(&ROOTS)
         .map(|t| format!("\"{schema}\".{t}"))
         .collect();
-    let mut holder = h.tdb.admin().await;
-    let lock = format!("BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE", tables.join(", "));
-    sqlx::raw_sql(sqlx::AssertSqlSafe(lock))
-        .execute(&mut holder)
-        .await
-        .unwrap();
+    let _holder = h.tdb.hold_tables(&tables).await;
     let datasets: Vec<Value> = shapes()
         .iter()
         .take(8)

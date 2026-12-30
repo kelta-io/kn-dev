@@ -517,14 +517,7 @@ async fn finished_datasets_survive_a_timeout(pool: PgPoolOptions, connect: PgCon
         {"key": "late", "collection": "deals", "values": [{"key": "n", "fn": "count"}]},
     ]);
     // Another transaction holds the second dataset's table: its statement waits until the run ends.
-    let mut holder = h.tdb.admin().await;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
-        stored_table(&h, &world.all["budgets"])
-    )))
-    .execute(&mut holder)
-    .await
-    .unwrap();
+    let _holder = h.tdb.hold_tables(&[stored_table(&h, &world.all["budgets"])]).await;
     let started = std::time::Instant::now();
     let result = preview(&h, &datasets).await;
     let took = started.elapsed();

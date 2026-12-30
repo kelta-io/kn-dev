@@ -7805,6 +7805,8 @@
                   "last-month",
                   "this-quarter",
                   "last-quarter",
+                  "this-half",
+                  "last-half",
                   "this-year",
                   "last-year"
                 ],
@@ -7881,12 +7883,14 @@
                     "last-month",
                     "this-quarter",
                     "last-quarter",
+                    "this-half",
+                    "last-half",
                     "this-year",
                     "last-year"
                   ],
                   "type": "string"
                 },
-                "maxItems": 16,
+                "maxItems": 18,
                 "title": "Presets",
                 "type": "array",
                 "uniqueItems": true,
@@ -7974,7 +7978,7 @@
             ],
             "root": "kn-date-range"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
