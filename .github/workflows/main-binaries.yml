@@ -1,0 +1,208 @@
+name: main-binaries
+
+# The rolling GitHub prereleases `kn/main` and `kn-cli/main`: the `kn` and `kelta` commands of the
+# newest green main commit, for macOS and Linux (spec ops/monorepo D8, Main binaries).
+#
+# It runs after `ci` passed on a push to main, and apart from it: staging-deploy waits for the whole
+# `ci` run, so a slow, replaced or offline Mac there would hold staging back.
+#
+# Each product is compared with the commit it was last published from, not with the previous main
+# commit: a build that failed or was replaced in the queue is caught up by the next run.
+#
+# Trust: `kn for macOS` builds main's commits only, on a runner of its own, `kelta-macos-release`.
+# `kelta-macos`, on the same Mac, runs pull requests' code and must never build a published binary.
+# GitHub does not enforce this: a repo runner takes any job that names its label. What enforces it
+# is that no other workflow names the label; .github/ is a security path, so a change needs review.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: What to publish
+    # `branches` matches a fork's branch named main too: only a push is this repository's main.
+    if: >-
+      github.repository == 'kelta-io/kn-dev'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+    runs-on: kelta-small
+    timeout-minutes: 20
+    outputs:
+      kn: ${{ steps.plan.outputs.kn }}
+      kn-cli: ${{ steps.plan.outputs.kn-cli }}
+    steps:
+      # The whole history: the affected set needs the published commit.
+      - uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - id: plan
+        name: Compare with each published commit
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          for product in kn kn-cli; do
+            base=""
+            if grep -qxF "$product/main" <<< "$tags"; then
+              base=$(gh release view "$product/main" --json body \
+                --jq '.body | capture("kn-dev@(?<sha>[0-9a-f]{40})").sha')
+              if git merge-base --is-ancestor "$SHA" "$base"; then
+                echo "$product: $base is published, and $SHA is not newer." | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "$product=false" >> "$GITHUB_OUTPUT"
+                continue
+              fi
+            fi
+            # An empty base (nothing published yet) affects everything.
+            out=$(mktemp)
+            python3 scripts/affected.py --base "$base" --github-output "$out" > /dev/null
+            affected=false
+            ! grep -E '^images_(services|matrix)=' "$out" | grep -qF "\"image\": \"$product\"" || affected=true
+            echo "$product: affected since ${base:-nothing was published}: $affected" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "$product=$affected" >> "$GITHUB_OUTPUT"
+          done
+
+  kn-macos:
+    name: kn for macOS
+    needs: plan
+    if: needs.plan.outputs.kn == 'true'
+    # kn-dev's second runner on its own Mac: its own non-admin user, no GUI session, no sudo and no
+    # Homebrew (.claude/docs/ci.md → Main binaries).
+    runs-on: [self-hosted, macOS, ARM64, kelta-macos-release]
+    timeout-minutes: 90
+    # One build at a time. A newer commit replaces a waiting one; a running build finishes.
+    concurrency:
+      group: main-binaries-kn-macos
+      cancel-in-progress: false
+    env:
+      # Not the selected Xcode: the Apple job's `xcode-select -s` is machine-wide and could switch
+      # the toolchain in the middle of a build.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+      # The oldest macOS the binary runs on, for its C code as well as its Rust.
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Cargo's target stays on the Mac
+        # actions/checkout cleans the checkout, so target/ is a link to one kept directory. Cargo
+        # never deletes old artifacts: past 30 GiB (one build is about 5) it starts over.
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          kept="$HOME/.cache/kn-dev-release-target"
+          mkdir -p "$kept"
+          size=$(( $(du -sk "$kept" | cut -f1) / 1024 / 1024 ))
+          echo "$kept holds $size GiB; $(df -h "$kept" | awk 'NR==2 {print $4}') free on its disk."
+          if [ "$size" -ge 30 ]; then
+            echo "::notice::Emptied $kept at $size GiB: this build is cold."
+            rm -rf "$kept" && mkdir -p "$kept"
+          fi
+          rm -rf target && ln -s "$kept" target
+      - name: Build
+        timeout-minutes: 70
+        run: |
+          set -euo pipefail
+          # Only rustup and the system's tools, whatever PATH the runner has.
+          export PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          # Half the cores, at low priority: the Apple job's UI tests may run on this Mac now.
+          jobs=$(( $(sysctl -n hw.ncpu) / 2 ))
+          start=$(date +%s)
+          rustup toolchain install
+          nice -n 15 cargo build --release --locked --jobs "$jobs" -p kn --bin kn
+          echo "Built kn for darwin-arm64 in $(( $(date +%s) - start ))s with $jobs jobs." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: It starts, is signed ad hoc and links only the system's libraries
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          bin=target/release/kn
+          [ "$(lipo -archs "$bin")" = arm64 ]
+          "$bin" --help > /dev/null
+          codesign --verify --strict "$bin"
+          otool -L "$bin"
+          if otool -L "$bin" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+            echo "::error::kn links a library that a Mac does not have."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        timeout-minutes: 10
+        with:
+          name: kn-darwin-arm64
+          path: target/release/kn
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-kn:
+    name: Publish kn
+    needs: [plan, kn-macos]
+    runs-on: kelta-small
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: read
+    concurrency:
+      group: main-binaries-publish-kn
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        timeout-minutes: 5
+        with:
+          name: kn-darwin-arm64
+          path: ${{ runner.temp }}/macos
+      - uses: ./.github/actions/publish-main-binaries
+        timeout-minutes: 20
+        with:
+          product: kn
+          commit: ${{ github.event.workflow_run.head_sha }}
+          token: ${{ github.token }}
+
+  # Apart from kn's: it neither waits for the Mac nor fails with it.
+  publish-kn-cli:
+    name: Publish kn-cli
+    needs: plan
+    if: needs.plan.outputs.kn-cli == 'true'
+    runs-on: kelta-small
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: read
+    concurrency:
+      group: main-binaries-publish-kn-cli
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/publish-main-binaries
+        timeout-minutes: 20
+        with:
+          product: kn-cli
+          commit: ${{ github.event.workflow_run.head_sha }}
+          token: ${{ github.token }}

@@ -6,7 +6,8 @@ trust the code and fix this file in the same PR.
 Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC sizes named in
 `runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo `arc/README.md` → kelta-io
 sizes). The one exception is Apple's: Xcode needs macOS, so the `Apple` job runs on kn-dev's own
-Mac (`kelta-macos`, below), and `apple-release.yml` and `kn for macOS` on GitHub's hosted `xcode-27` image. Every job
+Mac (`kelta-macos`, below), `kn for macOS` on that Mac's second runner (`kelta-macos-release`, Main
+binaries below) and `apple-release.yml` on GitHub's hosted `xcode-27` image. Every job
 and run step has a `timeout-minutes`.
 
 ## The monorepo's CI (`ci.yml`)
@@ -14,7 +15,7 @@ and run step has a `timeout-minutes`.
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (spec ops/monorepo D7) runs on every
 pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
 
-- **One required check: `Quality Gate`.** It `needs` every other job but `Main binaries`, which publishes after it. A skipped job passes it; a
+- **One required check: `Quality Gate`.** It `needs` every other job. A skipped job passes it; a
   failed or cancelled job fails it.
 - **`Changes`** runs `scripts/affected.py` (unit tests: `scripts/test_affected.py`) on the diff
   from the merge base: a PR's base, or on a push the previous main commit. A dispatch has no base,
@@ -173,14 +174,25 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `packages: write`. Before the build, `git repack -a -d` copies into the checkout's `.git` the
   objects it borrows from the runner node's git mirror (`GIT_ALTERNATE_OBJECT_DIRECTORIES`): the
   Docker build sees neither the variable nor the mirror, and kn-cli's image runs `git show HEAD`.
-- **Main binaries** (spec ops/monorepo D8): on `main`, `kn for macOS` builds the darwin-arm64 `kn`
-  beside the tests when `kn` is affected (a pull request builds it only when everything runs, as
-  a change to `ci.yml` does). After a green `Quality Gate`, `Main binaries (kn)` and `Main binaries
-  (kn-cli)` replace the rolling prereleases `kn/main` and `kn-cli/main`, each only when its product
-  is affected. The Linux `kn` and every `kelta` are copied out of the commit's own images. A run
-  whose commit is behind the published one (named in the release's notes) publishes nothing. Only
-  this job gets `contents: write`. Download one with
+- **Main binaries** (`main-binaries.yml`, spec ops/monorepo D8): after a green `ci` run of a push to
+  main, it replaces the rolling prereleases `kn/main` and `kn-cli/main`, each only when its product
+  is affected since the commit its release notes name. It is not part of `ci.yml`, because
+  `staging-deploy.yml` waits for the whole `ci` run. The Linux `kn` and every `kelta` are copied out
+  of the commit's own images (`.github/actions/publish-main-binaries`); `kn for macOS` builds the
+  darwin-arm64 `kn`. Only the publish jobs get `contents: write`. Download one with
   `curl -fsSL https://github.com/kelta-io/kn-dev/releases/download/kn/main/kn-darwin-arm64.tar.gz | tar -xz`.
+  - **The runner `kelta-macos-release`** is kn-dev's second runner on the Mac Studio: a LaunchDaemon
+    under its own non-admin user, with no GUI session, no sudo and no Homebrew on its `PATH`. It
+    needs the Command Line Tools (`/Library/Developer/CommandLineTools`; the job sets
+    `DEVELOPER_DIR`, since the Apple job's `xcode-select -s` is machine-wide) and, for that user,
+    `rustup` in `~/.cargo/bin`.
+  - **Trust.** Only main's commits build there, never on `kelta-macos`, which runs pull requests'
+    code. Our workflow files enforce the label, not GitHub: any job that names it gets the runner,
+    a pull request's edited workflow included. Never name it in another workflow.
+  - Its Rust target directory is `~/.cache/kn-dev-release-target`; a build that finds it at 30 GiB or
+    more empties it first. The build takes half the cores under `nice`, and `CARGO_INCREMENTAL=0`.
+  - While the runner is offline, the build waits (GitHub fails it after 24 hours) and `kn/main` keeps
+    its last build. `kn-cli/main`, `ci` and staging do not wait for it.
 - **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript`, `Browser` or `Apple` that
   passes uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the
   key hashes the unit's inputs (`affected.py --markers`; for `Cargo.lock`, the packages it
@@ -212,7 +224,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml` (manual diagnostics),
   `sdk-web-release-check.yml` (on `sdk-web/v*` tags), `security-paths.yml` (the `security` label),
   `distribution.yml`, `gate.yml`, `parity.yml`, `release.yml`, `sdk-release.yml`, `apple-release.yml`,
-  `staging-mirror.yml`, `staging-deploy.yml` (after a green `ci` on main: that commit's images to
+  `staging-mirror.yml`, `main-binaries.yml` (above), `staging-deploy.yml` (after a green `ci` on main: that commit's images to
   staging, spec ops/homelab-staging S11), `config.yml`, `config-staging.yml`.
 - **Before every push** of a kn-core change, run `kn-core/scripts/precheck.sh` (fmt, the two
   wiring greps, clippy, the `fast` profile; a few minutes, no Docker) until green, and the tests of

@@ -22,8 +22,8 @@ not affect it re-tags the previous commit's image. Pull requests build no image.
 `kn/Dockerfile.dockerignore` admits only the workspace's Rust inputs, and the build needs no SSH
 key and no token: `docker build -f kn/Dockerfile -t kn .`.
 
-**The `kn` binary for macOS and Linux**: every green main commit that affects `kn` replaces the
-GitHub prerelease `kn/main` (`kn-darwin-arm64.tar.gz`, `kn-linux-x64.tar.gz`; [`ci.md`](ci.md) →
+**The `kn` binary for macOS and Linux**: after a green main `ci`, `main-binaries.yml` replaces
+the GitHub prerelease `kn/main` (`kn-darwin-arm64.tar.gz`, `kn-linux-x64.tar.gz`; [`ci.md`](ci.md) →
 Main binaries).
 
 **`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,

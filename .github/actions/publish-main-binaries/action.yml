@@ -1,0 +1,87 @@
+name: Publish main binaries
+description: >-
+  Replaces a product's rolling GitHub prerelease `<product>/main` with one main commit's binaries
+  (spec ops/monorepo D8, Main binaries). The Linux `kn` and every `kelta` are the files of that
+  commit's own images, not a second build: what is published is what the platform runs and serves.
+inputs:
+  product:
+    description: kn or kn-cli
+    required: true
+  commit:
+    description: the main commit, whose `ci` run passed
+    required: true
+  token:
+    description: a token with contents write and packages read
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Collect the binaries
+      shell: bash
+      env:
+        PRODUCT: ${{ inputs.product }}
+        IMAGE: ghcr.io/${{ github.repository_owner }}/${{ inputs.product }}:${{ inputs.commit }}
+        ACTOR: ${{ github.actor }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+        cid=""
+        trap 'docker rm -f "$cid" > /dev/null 2>&1 || true; docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+        cid=$(docker create --pull always --platform linux/amd64 "$IMAGE")
+        mkdir -p "$RUNNER_TEMP/assets"
+        # One executable per archive, under the command's name: a bare download loses its mode.
+        pack() { # <command> <target> <file>
+          dir=$(mktemp -d)
+          install -m 0755 "$3" "$dir/$1"
+          tar -C "$dir" --owner=0 --group=0 -czf "$RUNNER_TEMP/assets/$1-$2.tar.gz" "$1"
+        }
+        if [ "$PRODUCT" = kn ]; then
+          docker cp "$cid:/usr/local/bin/kn" "$RUNNER_TEMP/kn-linux-x64"
+          pack kn linux-x64 "$RUNNER_TEMP/kn-linux-x64"
+          pack kn darwin-arm64 "$RUNNER_TEMP/macos/kn"
+        else
+          docker cp "$cid:/usr/share/nginx/html/cli" "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli/releases/$(jq -r .version "$RUNNER_TEMP/cli/manifest.json")"
+          sha256sum -c ../../SHA256SUMS
+          for file in kelta-*; do pack kelta "${file#kelta-}" "$file"; done
+        fi
+        cd "$RUNNER_TEMP/assets"
+        sha256sum -- *.tar.gz | tee SHA256SUMS
+    - name: Replace the prerelease
+      shell: bash
+      env:
+        PRODUCT: ${{ inputs.product }}
+        SHA: ${{ inputs.commit }}
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        tag="$PRODUCT/main"
+        title="$PRODUCT: latest main build"
+        printf 'Built from kn-dev@%s by [main-binaries](%s/%s/actions/runs/%s).\n\n' \
+          "$SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/notes.md"
+        printf 'Replaced as main moves. SHA256SUMS lists the archives. The macOS build is not notarized: download it with curl or gh, not a browser.\n' \
+          >> "$RUNNER_TEMP/notes.md"
+        cd "$RUNNER_TEMP/assets"
+        existing=$(gh release list --limit 200 --json tagName --jq "any(.[]; .tagName == \"$tag\")")
+        if [ "$existing" != true ]; then
+          gh release create "$tag" --target "$SHA" --prerelease --latest=false \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" -- *
+          echo "Created $tag from $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        # Main runs are not serialized: a late older run must not replace a newer build.
+        published=$(gh release view "$tag" --json body --jq '.body | capture("kn-dev@(?<sha>[0-9a-f]{40})").sha')
+        status=$(gh api "repos/$GH_REPO/compare/$published...$SHA" --jq .status)
+        if [ "$status" != ahead ] && [ "$status" != identical ]; then
+          echo "$tag holds $published, and $SHA is $status: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        gh release upload "$tag" --clobber -- *
+        gh release edit "$tag" --prerelease --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+        # GitHub refuses this token a tag on a commit whose workflow files differ from main's head.
+        # The notes name the commit either way.
+        gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$SHA" -F force=true > /dev/null \
+          || echo "::warning::$tag still points at an older commit; its notes and files are $SHA's."
+        echo "Published $SHA as $tag." | tee -a "$GITHUB_STEP_SUMMARY"

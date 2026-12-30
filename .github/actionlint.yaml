@@ -5,5 +5,7 @@ self-hosted-runner:
     - kelta-large
     # kn-dev's own Mac (the Apple job, spec p8/02 R61; .claude/docs/ci.md → Apple).
     - kelta-macos
+    # A second runner on that Mac, for main's commits only (main-binaries.yml, spec ops/monorepo D8).
+    - kelta-macos-release
     # GitHub-hosted, but newer than actionlint 1.7.12's label list (the Apple job, spec p8/02 R61).
     - xcode-27
