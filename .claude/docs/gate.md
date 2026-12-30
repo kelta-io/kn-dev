@@ -105,8 +105,13 @@ phase's filenames, rows and visible spec changes accumulate through n, and later
 must identify the exact kn-dev tests commit. The default Phase 1 report remains byte-stable.
 The parity workflow checks every committed phase report/gate and rejects an orphan report.
 Phase 2's gate passed on 2026-11-11 (run 42879191033): `reports/p2-gate.json`, `p2-parity.md`.
-Phase 3 was closed by Craig's decision on 2026-11-12 without a passing gate run: there is no
-`reports/p3-*` file, and the Phase 4 gate re-runs every Phase 3 case (spec p3/16 §9).
+Phases 3 and 4 were closed by Craig’s decisions on 2026-11-12 and 2026-11-15. Phase 5’s
+[formal gate](https://github.com/kelta-io/kn-dev/actions/runs/52630593919) passed on 2026-12-30,
+with 3,207/3,207 all-in-one and 3,309/3,309 split cases in each of two fresh runs.
+It is the first passing paired proof of Phases 3 and 4. `reports/p5-gate.json`, the frozen
+acceptance mapping and `reports/p5-parity.md` record the exit; 169 rows are green per topology.
+The Phase 5 platform hash is `1fbf89f94b4c1f2dc880047a96a59e222db8ff26d1e574b1b61c307f0eee192d`.
+Subsequent formal gates must match their release to passing Phase 5 evidence.
 
 The Phase 1 gate (spec p1/12): the gate list `acceptance/gate/p1.yaml` against
 `distribution.yaml`'s platform, both topologies, twice in a row each. The suites are this
