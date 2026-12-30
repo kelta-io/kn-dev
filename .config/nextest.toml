@@ -40,6 +40,12 @@ filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=setting
 priority = -100
 threads-required = "num-test-threads"
 
+# The report benchmark (nightly, spec p11/01 R53) times queries over a million records.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=records_it::reports::benchmark)'
+priority = -100
+threads-required = "num-test-threads"
+
 # This test also checks an absolute one-second read budget during repeated rebuilds.
 [[profile.default.overrides]]
 filter = 'package(kn-core) & test(=authz_it::lifecycle_builds::a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall)'

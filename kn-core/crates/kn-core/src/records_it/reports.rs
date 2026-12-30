@@ -5,6 +5,7 @@ use core_query::{EngineError, Fresh};
 use core_reporting::run::Answer;
 use core_reporting::testing::{self, World, property};
 use core_reporting::{Labels, Reads, Stopped};
+use sea_query_sqlx::SqlxBinder as _;
 
 use super::defined_fields::{field_id, publish, workers};
 use super::*;
@@ -540,5 +541,256 @@ async fn finished_datasets_survive_a_timeout(pool: PgPoolOptions, connect: PgCon
         datasets[1]["hint"].is_string() && datasets[1].get("cells").is_none(),
         "{result}"
     );
+    h.stop().await;
+}
+
+/// [`Stored`], and the plan of each statement, asked for before it runs.
+struct Explained<'a, 't> {
+    stored: Stored<'a, 't>,
+    plans: Vec<String>,
+}
+
+impl Explained<'_, '_> {
+    async fn explain(&mut self, name: &str, select: &sea_query::SelectStatement) {
+        let (text, values) = select.build_sqlx(sea_query::PostgresQueryBuilder);
+        let lines: Vec<String> =
+            sqlx::QueryBuilder::<sqlx::Postgres>::with_arguments(format!("EXPLAIN {text}"), values)
+                .build_query_scalar()
+                .persistent(false)
+                .fetch_all(self.stored.tx.conn())
+                .await
+                .unwrap();
+        // The shape alone: a condition holds the caller's ids, and a target list says nothing here.
+        let shape = lines
+            .iter()
+            .filter(|line| line.contains("(cost=") || line.contains("Index Cond"));
+        self.plans
+            .push(format!("{name}\n{}", shape.cloned().collect::<Vec<_>>().join("\n")));
+    }
+}
+
+macro_rules! explained {
+    ($($name:ident: $statement:ty => $answer:ty),+ $(,)?) => {$(
+        fn $name<'a>(&'a mut self, statement: &'a $statement) -> Answer<'a, $answer, EngineError> {
+            Box::pin(async move {
+                let sources = statement.relation.sources(self.stored.tx).unwrap();
+                self.explain(stringify!($name), &statement.select(&sources)).await;
+                self.stored.$name(statement).await
+            })
+        }
+    )+};
+}
+
+impl Reads for Explained<'_, '_> {
+    type Error = EngineError;
+
+    explained! {
+        extent: Extent => Vec<Option<(String, String)>>,
+        top: Top => Vec<Pick>,
+        groups: Groups => Vec<Group>,
+        records: Records => Vec<Row>,
+    }
+
+    fn labels<'a>(&'a mut self, labels: &'a [Labels]) -> Answer<'a, Vec<Vec<String>>, EngineError> {
+        self.stored.labels(labels)
+    }
+}
+
+const DEALS: u32 = 1_000_000;
+const ACCOUNTS: u32 = 50_000;
+
+/// The reference reports of the benchmark, each one dataset over the deals.
+fn reference_reports() -> [(&'static str, Value); 5] {
+    let revenue = json!({"key": "revenue", "fn": "sum", "field": "amount.amount"});
+    let count = json!({"key": "n", "fn": "count"});
+    [
+        (
+            "Revenue by month, beside the year before",
+            json!({
+                "rows": [{"key": "month", "field": "closedOn", "bucket": "month"}],
+                "values": [revenue, count, {"key": "change", "calc": {"fn": "changeRatio", "value": "revenue"}}],
+                "filter": {"all": [{"field": "closedOn", "op": "within", "value": {"from": "2025-07-01", "to": "2026-07-01"}}]},
+                "compare": "previous-year", "totals": ["rows"],
+            }),
+        ),
+        (
+            "Revenue by the account's region and the stage, with subtotals",
+            json!({
+                "rows": [{"key": "region", "field": "account.region"}, {"key": "stage", "field": "stage"}],
+                "values": [revenue, count], "totals": ["rows", "subtotals"],
+            }),
+        ),
+        (
+            "The ten accounts that bring the most, and the rest",
+            json!({
+                "rows": [{"key": "account", "field": "account"}],
+                "values": [revenue, {"key": "share", "calc": {"fn": "shareOf", "of": "total", "value": "revenue"}}],
+                "sort": [{"by": "revenue", "dir": "desc"}], "limit": {"rows": 10, "other": true}, "totals": ["rows"],
+            }),
+        ),
+        (
+            "Median, 90th percentile and distinct accounts by region and quarter",
+            json!({
+                "rows": [{"key": "region", "field": "account.region"}],
+                "columns": [{"key": "quarter", "field": "closedOn", "bucket": "quarter"}],
+                "values": [
+                    {"key": "median", "fn": "median", "field": "score"},
+                    {"key": "p90", "fn": "percentile", "p": 90, "field": "score"},
+                    {"key": "accounts", "fn": "countDistinct", "field": "account"},
+                ],
+                "filter": {"all": [{"field": "closedOn", "op": "within", "value": {"from": "2025-07-01", "to": "2026-07-01"}}]},
+                "totals": ["rows", "columns"],
+            }),
+        ),
+        (
+            "The latest hundred open deals of the north",
+            json!({
+                "kind": "records",
+                "fields": [
+                    {"key": "name", "field": "name"}, {"key": "account", "field": "account"},
+                    {"key": "seen", "field": "seenAt"}, {"key": "amount", "field": "amount"},
+                ],
+                "filter": {"all": [{"field": "stage", "op": "eq", "value": "open"}, {"field": "account.region", "op": "eq", "value": "north"}]},
+                "sort": [{"by": "seen", "dir": "desc"}], "limit": {"rows": 100},
+            }),
+        ),
+    ]
+}
+
+/// R53: the reference reports over a million deals and fifty thousand accounts, as a caller who
+/// owns a hundredth of both and as one who reads all, each inside `reports.max-live-seconds`.
+/// `KN_UPDATE_DOCS=1` writes the timings and plans to `reports/p11/engine-benchmark.md`.
+#[sqlx::test(migrations = false)]
+#[ignore = "loads a million records (nightly)"]
+#[allow(clippy::print_stdout, reason = "a benchmark prints its measurements")]
+async fn benchmark(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let base: Value = serde_json::from_str(testing::SALES).unwrap();
+    let collections = define_world(&h, &base).await;
+    let mut bare = base.clone();
+    bare.as_object_mut().unwrap().remove("records");
+    let world = World::over(&bare, collections.clone());
+    let table = |name: &str| stored_table(&h, &world.all[name]);
+    let column = |collection: &str, field: &str| world.all[collection].field(field).unwrap().column.clone();
+    let currency = core_metadata::store::currency_column(world.all["deals"].field("amount").unwrap());
+    let tenant = h.scope.id();
+    let id =
+        |kind: u8, number: &str| format!("('00000000-0000-4000-8000-{kind}' || lpad(({number})::text, 11, '0'))::uuid");
+    // Owner 1 of a hundred is the owner-scoped caller; a deal and its account have one owner.
+    h.tdb
+        .try_as_superuser(&format!(
+            "SET session_replication_role = replica;
+             INSERT INTO {accounts} (id, tenant_id, org_node_id, created_at, updated_at, {name}, {region}, {owned})
+             SELECT {account}, '{tenant}', '{tenant}', now(), now(), 'Account ' || g,
+                    (ARRAY['north', 'south', 'east'])[1 + g % 3], {owner}
+             FROM generate_series(1, {ACCOUNTS}) g;
+             INSERT INTO {deals} (id, tenant_id, org_node_id, created_at, updated_at,
+                                  {d_name}, {stage}, {amount}, {currency}, {score}, {closed}, {seen}, {d_account}, {d_owned})
+             SELECT {deal}, '{tenant}', '{tenant}', now(), now(), 'Deal ' || g,
+                    (ARRAY['open', 'won', 'lost'])[1 + g % 7 % 3], (hashint4(g)::bigint & 1048575), 'USD', abs(hashint4(g) % 100),
+                    date '2024-07-01' + (g % 730), timestamptz '2024-07-01' + g * interval '1 minute',
+                    {of_account}, {owner}
+             FROM generate_series(1, {DEALS}) g;
+             ANALYZE {accounts}; ANALYZE {deals};",
+            accounts = table("accounts"),
+            deals = table("deals"),
+            name = column("accounts", "name"),
+            region = column("accounts", "region"),
+            owned = column("accounts", "ownedBy"),
+            d_name = column("deals", "name"),
+            stage = column("deals", "stage"),
+            amount = column("deals", "amount"),
+            score = column("deals", "score"),
+            closed = column("deals", "closedOn"),
+            seen = column("deals", "seenAt"),
+            d_account = column("deals", "account"),
+            d_owned = column("deals", "ownedBy"),
+            account = id(1, "g"),
+            deal = id(2, "g"),
+            of_account = id(1, &format!("1 + (g - 1) % {ACCOUNTS}")),
+            owner = id(3, "g % 100"),
+        ))
+        .await
+        .unwrap();
+
+    let limit = h
+        .settings
+        .tenant(h.scope.id())
+        .await
+        .unwrap()
+        .u64_or("reports.max-live-seconds", 0);
+    assert!(limit > 0);
+    let owner = world.all["users"]
+        .prefixes
+        .wire("users", "00000000-0000-4000-8000-300000000001");
+    let owner = json!({"rows": {"ownedBy": {"eq": owner}}});
+    let callers = [
+        ("reads everything", json!({}), "1000000"),
+        (
+            "reads what they own",
+            json!({"scopes": {"deals": owner, "accounts": owner}}),
+            "10000",
+        ),
+    ];
+    let (mut timings, mut plans, mut late) = (String::new(), String::new(), Vec::new());
+    for (caller, scopes, total) in callers {
+        let mut json = bare.clone();
+        testing::merge(&mut json, &scopes);
+        let world = World::over(&json, collections.clone());
+        assert_eq!(
+            shown(&h, &world, &json!({})).await.last().unwrap(),
+            &format!("total: {total}")
+        );
+        for (name, dataset) in reference_reports() {
+            let definition = testing::one(&dataset);
+            let mut runs = Vec::new();
+            for _ in 0..3 {
+                let started = std::time::Instant::now();
+                let result = run_stored(&h, &world, &definition, &json!({})).await.unwrap();
+                runs.push(started.elapsed());
+                assert_eq!(result["datasets"][0]["status"], "ok", "{name}: {result}");
+            }
+            runs.sort();
+            let shown: Vec<String> = runs.iter().map(|run| format!("{:.2}", run.as_secs_f64())).collect();
+            timings.push_str(&format!("| {name} | {caller} | {} |\n", shown.join(" | ")));
+            if runs[2] >= Duration::from_secs(limit) {
+                late.push(format!("{name}, {caller}: {:?}", runs[2]));
+            }
+            let mut tx =
+                h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
+            let mut reads = Explained {
+                stored: Stored { tx: &mut tx },
+                plans: Vec::new(),
+            };
+            world.run_with(&definition, &json!({}), &mut reads).await.unwrap();
+            plans.push_str(&format!(
+                "\n### {name}: a caller who {caller}\n\n```\n{}\n```\n",
+                reads.plans.join("\n\n")
+            ));
+        }
+    }
+    println!("{timings}{plans}");
+    if std::env::var_os("KN_UPDATE_DOCS").is_some() {
+        let version: String = sqlx::query_scalar("SHOW server_version")
+            .fetch_one(&mut h.tdb.admin().await)
+            .await
+            .unwrap();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../reports/p11/engine-benchmark.md");
+        std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+        let text = format!(
+            "# The report engine over a million records (p11/01 R53)\n\n\
+             Written by `records_it::reports::benchmark` in kn-core with `KN_UPDATE_DOCS=1`; the nightly job runs the\n\
+             test and fails when a run takes `reports.max-live-seconds` ({limit} s) or more. {DEALS} deals point at {ACCOUNTS}\n\
+             accounts; the owner-scoped caller owns a hundredth of both. PostgreSQL {version}, row-level security on, a\n\
+             debug build of core on a laptop: read the numbers against each other, not as a promise.\n\n\
+             ## Seconds for one run, three runs sorted\n\n\
+             | Report | A caller who | Fastest | Middle | Slowest |\n|---|---|---:|---:|---:|\n{timings}\n\
+             ## Plans\n\nEach statement's plan without its conditions, which hold the caller's ids.\n{plans}"
+        );
+        std::fs::write(path, text).unwrap();
+    }
+    assert!(late.is_empty(), "past {limit} s:\n{}", late.join("\n"));
     h.stop().await;
 }
