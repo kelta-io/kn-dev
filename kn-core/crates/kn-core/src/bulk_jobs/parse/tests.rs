@@ -484,22 +484,20 @@ fn declare_size(zip: &mut [u8], name: &str, size: u32) {
     assert_eq!(rewritten, 2, "the local header and the central directory entry");
 }
 
+/// One cell at the sheet's last position, and the limits it is parsed with:
+/// `tests/bulk_parse_allocation.rs` counts what refusing it allocates.
+#[allow(dead_code)] // unused in the library's own test build
+pub(crate) fn far_corner() -> (Vec<u8>, Limits) {
+    let far = workbook(&sheet(&[&inline("A1", "title"), &inline("XFD1048576", "x")]), &[]);
+    (far, LIMITS)
+}
+
 #[test]
-fn xlsx_far_corner_is_refused_before_allocating() {
+fn xlsx_positions_past_the_limits_are_refused() {
     let too_large = Err(ParseError::Invalid {
         row: None,
         reason: "too-large",
     });
-    // One cell at the sheet's last position: refused by its position, before any row or column
-    // storage up to it exists (`rows` and `header` grow only for admitted positions).
-    let far = workbook(&sheet(&[&inline("A1", "title"), &inline("XFD1048576", "x")]), &[]);
-    let before = super::alloc_probe::allocated();
-    assert_eq!(xlsx_with(&far, LIMITS), too_large);
-    let used = super::alloc_probe::allocated().saturating_sub(before);
-    // The archive check's buffer and calamine's reader buffers are a few hundred KiB; a dense
-    // rectangle to XFD1048576 would be gigabytes.
-    assert!(used < 8 * 1024 * 1024, "{used} bytes allocated");
-
     // One cell past bulk.max-columns, in the header row.
     let limits = Limits {
         max_columns: 3,

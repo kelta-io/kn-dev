@@ -323,11 +323,11 @@ impl Snapshot {
 }
 
 /// The loaded rows, for ownership checks.
-struct LoadedRows<'a>(&'a HashMap<(String, String), Record>);
+struct LoadedRows<'a>(&'a HashMap<(String, String), &'a Record>);
 
 impl Rows for LoadedRows<'_> {
     fn get(&self, collection: &str, id: &str) -> Option<&Record> {
-        self.0.get(&(collection.to_owned(), id.to_owned()))
+        self.0.get(&(collection.to_owned(), id.to_owned())).copied()
     }
 }
 
@@ -349,8 +349,13 @@ pub fn source<'a>(
 
 /// The walker's annotations of item form `content` of `kind`.
 pub fn walk(types: &ConfigTypes, kind: &str, content: &Map<String, Value>, source: &SchemaSource<'_>) -> Vec<Found> {
+    walk_form(types, kind, &Value::Object(content.clone()), source)
+}
+
+/// [`walk`] over an item form already held as a value.
+fn walk_form(types: &ConfigTypes, kind: &str, form: &Value, source: &SchemaSource<'_>) -> Vec<Found> {
     match types.get(kind) {
-        Some(t) => schema::walk_prepared(&t.schema, &Value::Object(content.clone()), source, t.resources.clone()),
+        Some(t) => schema::walk_prepared(&t.schema, form, source, t.resources.clone()),
         None => Vec::new(),
     }
 }
@@ -592,12 +597,12 @@ pub fn build(
         }
     }
     let keys = keys_of(types, &rows);
-    let by_id: HashMap<(String, String), Record> = rows
+    let by_id: HashMap<(String, String), &Record> = rows
         .iter()
         .flat_map(|(kind, records)| {
             records.iter().filter_map(move |r| {
                 let id = r.get("id")?.as_str()?.to_owned();
-                Some(((kind.clone(), id), r.clone()))
+                Some(((kind.clone(), id), r))
             })
         })
         .collect();
@@ -608,7 +613,9 @@ pub fn build(
         .filter_map(|((kind, id), key)| Some(((kind.as_str(), key.as_str()), Uuid::parse_str(id).ok()?)))
         .collect();
     // Item forms first: an `x-kn-schema-from` walk reads another item's form.
-    let mut forms: BTreeMap<NodeId, (Uuid, Record, Map<String, Value>)> = BTreeMap::new();
+    // Every row of the tenant passes through here on each plan and apply, so the rows and forms
+    // are borrowed, and each is copied or moved into its item once.
+    let mut forms: BTreeMap<NodeId, (Uuid, &Record, Value)> = BTreeMap::new();
     for (kind, records) in &rows {
         let Some(collection) = types.collection(kind) else {
             continue;
@@ -624,7 +631,7 @@ pub fn build(
             let content = item_form(collection, record, &mut |target, id| {
                 keys.get(&(target.to_owned(), id.to_owned())).cloned()
             });
-            forms.insert(NodeId::new(kind, key), (uuid, record.clone(), content));
+            forms.insert(NodeId::new(kind, key), (uuid, record, Value::Object(content)));
         }
     }
     let item = |kind: &str, value: &str, by_id: bool| -> Option<Value> {
@@ -633,17 +640,20 @@ pub fn build(
         } else {
             value.to_owned()
         };
-        forms
-            .get(&NodeId::new(kind, &key))
-            .map(|(_, _, c)| Value::Object(c.clone()))
+        forms.get(&NodeId::new(kind, &key)).map(|(_, _, form)| form.clone())
     };
     let source = source(platform, &item);
-    let mut items = BTreeMap::new();
+    let mut judged = Vec::with_capacity(forms.len());
     let mut edges = Vec::new();
-    for (node, (id, record, content)) in &forms {
-        let found = walk(types, &node.kind, content, &source);
+    for (node, (id, record, form)) in &forms {
+        let Value::Object(content) = form else {
+            unreachable!("an item form is an object");
+        };
+        let found = walk_form(types, &node.kind, form, &source);
         edges.extend(item_edges(types, node, &found, content));
-        edges.extend(lookup_edges(types, node, content, &|n| forms.get(n).map(|(_, _, c)| c)));
+        edges.extend(lookup_edges(types, node, content, &|n| {
+            forms.get(n).and_then(|(_, _, form)| form.as_object())
+        }));
         let collection = types.collection(&node.kind);
         let mut package_update = false;
         let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {
@@ -683,32 +693,50 @@ pub fn build(
                 .row_owner_fields()
                 .any(|f| record.get(f).is_some_and(|v| !v.is_null()))
         });
-        items.insert(
-            node.clone(),
-            Item {
+        // Spec p2/08 Tree membership, p2/31 R7: a tree names only what a plan may write, so a
+        // `readOnly` type's rows stay out even when a seed change reads them `modified`.
+        let in_tree = in_tree(&provenance, modified, personal)
+            && collection.is_some_and(|c| !c.spec.read_only)
+            && !platform.platform_managed(&node.kind, record);
+        judged.push((
+            provenance,
+            ownership,
+            modified,
+            package_update,
+            personal,
+            in_tree,
+            found,
+        ));
+    }
+    drop(source);
+    let items: BTreeMap<NodeId, Item> = forms
+        .into_iter()
+        .zip(judged)
+        .map(|((node, (id, record, form)), judged)| {
+            let (provenance, ownership, modified, package_update, personal, in_tree, found) = judged;
+            let Value::Object(content) = form else {
+                unreachable!("an item form is an object");
+            };
+            let item = Item {
                 node: node.clone(),
-                id: *id,
+                id,
                 record: record.clone(),
-                content: content.clone(),
-                // Spec p2/08 Tree membership, p2/31 R7: a tree names only what a plan may write, so a
-                // `readOnly` type's rows stay out even when a seed change reads them `modified`.
-                in_tree: in_tree(&provenance, modified, personal)
-                    && collection.is_some_and(|c| !c.spec.read_only)
-                    && !platform.platform_managed(&node.kind, record),
+                content,
                 provenance,
                 ownership,
                 modified,
                 package_update,
                 personal,
+                in_tree,
                 found,
-            },
-        );
-    }
+            };
+            (node, item)
+        })
+        .collect();
     let graph = Graph::new(items.keys().cloned(), edges, &|to| {
         platform.row(&to.kind, &to.key).is_some()
     })
     .with_type_order(types.apply_after());
-    drop(source);
     Snapshot { items, graph, keys }
 }
 
