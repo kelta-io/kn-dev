@@ -1806,6 +1806,12 @@ pub(crate) async fn sandbox_apply(
             return Ok(SandboxApplied::Applied(id));
         }
     }
+    let initial_invitation = match request.sandbox.as_ref().and_then(|copy| copy.create_run) {
+        Some(run) => {
+            crate::sandboxes::initial_copy_invitation(&mut tx, run, owner.principal.user_id, &platform_admins).await?
+        }
+        None => None,
+    };
     let admitted = Admitted {
         platform_admins,
         admissions,
@@ -1828,11 +1834,18 @@ pub(crate) async fn sandbox_apply(
         installed: None,
     };
     match apply_in(&admitted, &mut tx, &mut started).await {
-        Ok(None) => {
-            tx.rollback().await?;
-            Ok(SandboxApplied::NoChanges)
-        }
-        Ok(Some(pending)) => {
+        Ok(pending) => {
+            let applied = pending.is_some();
+            let mut pending = pending.unwrap_or_default();
+            if let Some(permit) = initial_invitation
+                && let Some(receipt) = crate::sandboxes::finish_initial_copy_invitation(state, &mut tx, permit).await?
+            {
+                pending.push(receipt);
+            }
+            if !applied && pending.is_empty() {
+                tx.rollback().await?;
+                return Ok(SandboxApplied::NoChanges);
+            }
             let receipts = state
                 .pipeline
                 .emitter()
@@ -1841,7 +1854,11 @@ pub(crate) async fn sandbox_apply(
                 .await
                 .map_err(|e| past_deadline(ApiError::internal(&e), deadline))?;
             state.echo(&receipts).await;
-            Ok(SandboxApplied::Applied(started.apply_id))
+            Ok(if applied {
+                SandboxApplied::Applied(started.apply_id)
+            } else {
+                SandboxApplied::NoChanges
+            })
         }
         Err(error) => {
             let error = past_deadline(error, deadline);

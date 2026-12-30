@@ -48,6 +48,24 @@ The final exact same-tenant manager permission versus nonplatform target stronge
 
 First-admin and ordinary-create progress expose the same work type. Superseded generation and false auto-invite decisions are real committed decisions, not mailbox absence. Cross-tenant platform creator can observe the exact first-admin work through caller-issuer targeting above without credentials in the new tenant. Tenant manager sees own allowed work only; knows no secret from possessing W.
 
+## Sandbox initial-copy finalization (approved 2026-12-30)
+
+P6/03 creates a sandbox administrator before copying configuration in a separate tenant
+transaction. Source creation persists an immutable, single operation authority tied to the
+sandbox, parent row, original subject generation, initial provision run, user and initiating
+credential. A sandbox without an initial copy uses the ordinary creation transaction trigger.
+
+Capture the original authority in the initial copy's exclusive metadata guard before writing
+any security effects. Finalize the normal P2/17 creation receipt and outbox against the current
+subject generation in that same copy transaction, including an empty plan. The user and grant
+epochs, assigned profile, tenant incarnation, recipient and eligibility must remain unchanged;
+only the copied tenant/profile metadata can advance the generation. The initial operation id
+is reused exactly once. A terminal copy failure commits a private unschedulable follow-up job
+with the parent's failed row. The job requires the original parent, row, requester and current
+original generation in the separate labelled target transaction. Existing receipts and stale
+authorities cannot produce a second invitation. Identity's PAT prohibition, producer receipt
+checks, delivery and redemption generation fences all continue to apply.
+
 ## Approved first-admin policy
 
 Craig approved Q3 on2026-11-03: eligible trusted runtime first-admin work sends independently

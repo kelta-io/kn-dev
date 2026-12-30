@@ -1214,6 +1214,37 @@
       "since": "p6/03"
     },
     {
+      "key": "core.sandboxes.first-admin",
+      "displayName": "Finalize a sandbox first-admin invitation",
+      "description": "Finalizes the immutable initial invitation authority after a terminal initial-copy failure (kn-dev spec p6/03). Enqueued only when the parent provision run records FAILED; no schedule scope.",
+      "owner": "core",
+      "scopes": [],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sandboxId"
+        ],
+        "properties": {
+          "sandboxId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 900,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 60
+      },
+      "since": "p6/03"
+    },
+    {
       "key": "core.operation-plans.sweep",
       "displayName": "Operation plan sweep",
       "description": "Ends lapsed operation plans (kn-dev spec p8/06 R12, R14): pending plans past expiresAt become expired, and reserved plans with no outcome after operations.plans.reservation-seconds become unknown, each audited.",

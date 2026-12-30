@@ -1205,6 +1205,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     core_authz::sandboxes::ARCHIVE_KIND,
                     Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
                 ),
+                (
+                    core_authz::sandboxes::FIRST_ADMIN_KIND,
+                    Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
+                ),
                 // Kn-dev spec p9/10 R15: a just-activated custom host's first certificate.
                 (
                     certificates::ACTIVATED_KIND,
