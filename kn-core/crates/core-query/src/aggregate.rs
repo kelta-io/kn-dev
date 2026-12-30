@@ -188,7 +188,7 @@ impl Limits {
 }
 
 /// A bound of the bucketed field in `filters`: the tightest `gte`/`gt` and `lt`/`lte` (R3).
-fn bounds_of(filters: &[Condition], field: &QueryField) -> Option<Bounds> {
+pub fn bounds_of(filters: &[Condition], field: &QueryField) -> Option<Bounds> {
     let point = |value: &grammar::Typed| match value {
         grammar::Typed::Instant(text) => text.parse::<Timestamp>().ok().map(Point::Instant),
         grammar::Typed::Date(text) => text.parse::<Date>().ok().map(Point::Date),
@@ -440,7 +440,7 @@ fn column(name: &str) -> Expr {
 }
 
 /// A value as the row JSON carries it: a decimal column as its text (spec p2/05 D9).
-fn as_json_value(collection: &Collection, field: &QueryField, expr: Expr) -> Expr {
+pub(crate) fn as_json_value(collection: &Collection, field: &QueryField, expr: Expr) -> Expr {
     // A defined key's column is the whole stored object, so its own type says what it is.
     let defined_decimal = field.defined.is_some() && field.storage == StorageType::Decimal;
     if defined_decimal || decimal_column(collection, &field.column) {
@@ -589,7 +589,7 @@ pub struct Group {
 }
 
 /// A value of `field` as its record values are rendered.
-fn rendered(collection: &Collection, field: &QueryField, value: Value) -> Value {
+pub(crate) fn rendered(collection: &Collection, field: &QueryField, value: Value) -> Value {
     if value.is_null() {
         return value;
     }

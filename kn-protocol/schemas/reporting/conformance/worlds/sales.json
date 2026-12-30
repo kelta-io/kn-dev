@@ -1,0 +1,456 @@
+{
+  "collections": [
+    {
+      "name": "accounts",
+      "displayName": "Accounts",
+      "table": "account",
+      "fields": [
+        {
+          "name": "name",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "region",
+          "type": "PICKLIST",
+          "picklist": {
+            "values": [
+              {
+                "value": "north"
+              },
+              {
+                "value": "south"
+              },
+              {
+                "value": "east"
+              }
+            ]
+          }
+        },
+        {
+          "name": "grade",
+          "type": "STRING"
+        },
+        {
+          "name": "staff",
+          "type": "INTEGER"
+        },
+        {
+          "name": "parent",
+          "type": "LOOKUP",
+          "reference": {
+            "collection": "accounts"
+          }
+        },
+        {
+          "name": "ownedBy",
+          "type": "LOOKUP",
+          "reference": {
+            "collection": "users"
+          }
+        }
+      ]
+    },
+    {
+      "name": "deals",
+      "displayName": "Deals",
+      "table": "deal",
+      "fields": [
+        {
+          "name": "name",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "stage",
+          "type": "PICKLIST",
+          "picklist": {
+            "values": [
+              {
+                "value": "open"
+              },
+              {
+                "value": "won"
+              },
+              {
+                "value": "lost"
+              }
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": "MONEY",
+          "money": {
+            "currency": {
+              "mode": "fixed",
+              "code": "USD"
+            }
+          }
+        },
+        {
+          "name": "fee",
+          "type": "MONEY",
+          "money": {
+            "currency": {
+              "mode": "variable"
+            }
+          }
+        },
+        {
+          "name": "discount",
+          "type": "PERCENT"
+        },
+        {
+          "name": "score",
+          "type": "INTEGER"
+        },
+        {
+          "name": "closedOn",
+          "type": "DATE"
+        },
+        {
+          "name": "seenAt",
+          "type": "DATETIME"
+        },
+        {
+          "name": "renewal",
+          "type": "BOOLEAN"
+        },
+        {
+          "name": "notes",
+          "type": "TEXT"
+        },
+        {
+          "name": "account",
+          "type": "LOOKUP",
+          "reference": {
+            "collection": "accounts",
+            "inverseName": "deals"
+          }
+        },
+        {
+          "name": "ownedBy",
+          "type": "LOOKUP",
+          "reference": {
+            "collection": "users"
+          }
+        }
+      ]
+    },
+    {
+      "name": "budgets",
+      "displayName": "Budgets",
+      "table": "budget",
+      "fields": [
+        {
+          "name": "name",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "region",
+          "type": "PICKLIST",
+          "picklist": {
+            "values": [
+              {
+                "value": "north"
+              },
+              {
+                "value": "south"
+              },
+              {
+                "value": "east"
+              }
+            ]
+          }
+        },
+        {
+          "name": "month",
+          "type": "DATE"
+        },
+        {
+          "name": "planned",
+          "type": "MONEY",
+          "money": {
+            "currency": {
+              "mode": "fixed",
+              "code": "USD"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "records": {
+    "accounts": [
+      {
+        "id": "00000000-0000-4000-8000-0000000000a1",
+        "name": "Acme",
+        "region": "north",
+        "grade": "a",
+        "staff": 10,
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1"
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000a2",
+        "name": "Birch",
+        "region": "south",
+        "grade": "b",
+        "staff": 200,
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "parent": "00000000-0000-4000-8000-0000000000a1"
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000a3",
+        "name": "Cedar",
+        "region": "east",
+        "grade": "a",
+        "staff": 30,
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1"
+      },
+      {
+        "id": "00000000-0000-4000-8000-0000000000a4",
+        "name": "Dune",
+        "grade": "c",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2"
+      }
+    ],
+    "deals": [
+      {
+        "id": "00000000-0000-4000-8000-000000000101",
+        "name": "Deal 1",
+        "stage": "won",
+        "amount": {
+          "amount": "100.00",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "10.00",
+          "currency": "EUR"
+        },
+        "discount": "0.1",
+        "score": 10,
+        "closedOn": "2026-01-15",
+        "seenAt": "2026-01-15T09:00:00Z",
+        "renewal": true,
+        "account": "00000000-0000-4000-8000-0000000000a1",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-01T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000102",
+        "name": "Deal 2",
+        "stage": "won",
+        "amount": {
+          "amount": "250.50",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "5.00",
+          "currency": "EUR"
+        },
+        "discount": "0.25",
+        "score": 30,
+        "closedOn": "2026-01-31",
+        "seenAt": "2026-01-31T23:30:00Z",
+        "renewal": false,
+        "account": "00000000-0000-4000-8000-0000000000a2",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "createdAt": "2026-06-02T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000103",
+        "name": "Deal 3",
+        "stage": "lost",
+        "amount": {
+          "amount": "80.00",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "7.50",
+          "currency": "USD"
+        },
+        "score": 20,
+        "closedOn": "2026-02-10",
+        "seenAt": "2026-02-10T12:00:00Z",
+        "renewal": false,
+        "account": "00000000-0000-4000-8000-0000000000a1",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-03T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000104",
+        "name": "Deal 4",
+        "stage": "won",
+        "amount": {
+          "amount": "40.25",
+          "currency": "USD"
+        },
+        "discount": "0.05",
+        "score": 10,
+        "closedOn": "2026-03-05",
+        "seenAt": "2026-03-05T08:00:00Z",
+        "renewal": true,
+        "account": "00000000-0000-4000-8000-0000000000a3",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-04T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000105",
+        "name": "Deal 5",
+        "stage": "open",
+        "amount": {
+          "amount": "500.00",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "1.00",
+          "currency": "USD"
+        },
+        "discount": "0.5",
+        "closedOn": "2026-05-20",
+        "account": "00000000-0000-4000-8000-0000000000a2",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "createdAt": "2026-06-05T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000106",
+        "name": "Deal 6",
+        "stage": "won",
+        "amount": {
+          "amount": "60.00",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "2.00",
+          "currency": "EUR"
+        },
+        "discount": "0",
+        "score": 50,
+        "closedOn": "2026-05-31",
+        "seenAt": "2026-05-31T22:30:00Z",
+        "renewal": true,
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-06T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000107",
+        "name": "Deal 7",
+        "stage": "won",
+        "score": 40,
+        "seenAt": "2026-06-01T00:00:00Z",
+        "renewal": false,
+        "account": "00000000-0000-4000-8000-0000000000a4",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "createdAt": "2026-06-07T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000108",
+        "name": "Deal 8",
+        "stage": "lost",
+        "amount": {
+          "amount": "20.00",
+          "currency": "USD"
+        },
+        "fee": {
+          "amount": "3.00",
+          "currency": "USD"
+        },
+        "discount": "-0.1",
+        "score": -5,
+        "closedOn": "2026-06-02",
+        "seenAt": "2026-06-02T10:00:00Z",
+        "renewal": false,
+        "account": "00000000-0000-4000-8000-0000000000a3",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "createdAt": "2026-06-08T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000109",
+        "name": "Deal 9",
+        "stage": "won",
+        "amount": {
+          "amount": "90.00",
+          "currency": "USD"
+        },
+        "discount": "0.2",
+        "score": 25,
+        "closedOn": "2025-01-20",
+        "seenAt": "2025-01-20T10:00:00Z",
+        "renewal": true,
+        "account": "00000000-0000-4000-8000-0000000000a1",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-09T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000110",
+        "name": "Deal 10",
+        "stage": "won",
+        "amount": {
+          "amount": "30.00",
+          "currency": "USD"
+        },
+        "discount": "0.2",
+        "score": 15,
+        "closedOn": "2025-03-02",
+        "seenAt": "2025-03-02T10:00:00Z",
+        "renewal": false,
+        "account": "00000000-0000-4000-8000-0000000000a2",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b2",
+        "createdAt": "2026-06-10T00:00:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000111",
+        "name": "Deal 11",
+        "amount": {
+          "amount": "10.00",
+          "currency": "USD"
+        },
+        "score": 0,
+        "closedOn": "2025-12-31",
+        "seenAt": "2025-12-31T23:59:59Z",
+        "account": "00000000-0000-4000-8000-0000000000a3",
+        "ownedBy": "00000000-0000-4000-8000-0000000000b1",
+        "createdAt": "2026-06-11T00:00:00Z"
+      }
+    ],
+    "budgets": [
+      {
+        "id": "00000000-0000-4000-8000-000000000201",
+        "name": "B1",
+        "region": "north",
+        "month": "2026-01-01",
+        "planned": {
+          "amount": "120.00",
+          "currency": "USD"
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000202",
+        "name": "B2",
+        "region": "south",
+        "month": "2026-01-01",
+        "planned": {
+          "amount": "200.00",
+          "currency": "USD"
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000203",
+        "name": "B3",
+        "region": "south",
+        "month": "2026-02-01",
+        "planned": {
+          "amount": "50.00",
+          "currency": "USD"
+        }
+      }
+    ]
+  },
+  "clock": {
+    "now": "2026-06-15T10:00:00Z",
+    "timeZone": "UTC",
+    "user": "00000000-0000-4000-8000-0000000000b1"
+  }
+}

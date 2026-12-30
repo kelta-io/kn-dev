@@ -1736,6 +1736,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-reporting"
+version = "0.0.0"
+dependencies = [
+ "core-catalogs",
+ "core-formula",
+ "core-metadata",
+ "core-model",
+ "core-query",
+ "core-reporting",
+ "core-views",
+ "futures",
+ "jiff",
+ "rust_decimal",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "core-search"
 version = "0.0.0"
 dependencies = [

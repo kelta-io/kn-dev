@@ -1,0 +1,32 @@
+[package]
+name = "core-reporting"
+license = "Apache-2.0"
+description = "The report engine (kn-dev spec p11/01), the pure part: the definition, the one checker, the plan, the tables, the calculations and blends. No I/O: the statements are core-query's `report`, run behind the trait `Reads`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The in-memory evaluator and its fixtures (spec R48): dev-dependencies only.
+testing = ["core-query/testing"]
+
+[dependencies]
+core-catalogs.workspace = true
+core-formula.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-query.workspace = true
+core-views.workspace = true
+futures.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+core-reporting = { path = ".", features = ["testing"] }

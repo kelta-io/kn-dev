@@ -251,7 +251,7 @@ fn lower(expr: Expr) -> Expr {
 }
 
 /// The `WHERE` term of one condition.
-fn condition(condition: &Condition) -> Expr {
+pub(crate) fn condition(condition: &Condition) -> Expr {
     match condition {
         Condition::Nothing => Expr::val(false),
         Condition::Any(conditions) => conditions
@@ -408,7 +408,7 @@ pub fn tie_direction(sort: &[SortKey]) -> Order {
 /// options. A value outside them and a null have none, so they come after every option, ascending,
 /// and the value itself, the next order term, puts null last. Descending is the reverse; a related
 /// key keeps null last in both directions, as before.
-fn option_place(value: Expr, options: &[String]) -> Expr {
+pub(crate) fn option_place(value: Expr, options: &[String]) -> Expr {
     Func::cust(Alias::new("array_position"))
         .arg(Expr::val(options.to_vec()).cast_as(Alias::new("text[]")))
         .arg(value.cast_as(Alias::new("text")))
