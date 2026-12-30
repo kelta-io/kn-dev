@@ -61,6 +61,25 @@ test('core.modules.routes is a declared route with the module-routes handler (C9
   assert.equal(declared({ ...row, target: { handler: 'modules' } }), false)
 })
 
+test('only the exact derived native media route carries media admission and the public profile', () => {
+  const content = {
+    ...webhook,
+    id: 'module.kn-files.public-media-content', owner: 'module:kn-files',
+    path: '/modules/kn-files/public-media/*/content', methods: ['GET'],
+    maxBodyBytes: 1024, guestMedia: true, responseHeaders: 'module-public-media',
+    timeouts: { readMs: 20000, idleMs: 86400000 },
+  }
+  assert.equal(route(content), true, JSON.stringify(route.errors))
+  for (const changes of [
+    { owner: 'module:other' }, { auth: 'required' }, { methods: ['POST'] },
+    { path: '/modules/kn-files/public-media/*/approvals' }, { responseHeaders: 'module' },
+    { guestMedia: false }, { forwardCredentials: true }, { tree: 'public' },
+  ]) assert.equal(route({ ...content, ...changes }), false, JSON.stringify(changes))
+  const { owner: _owner, ...row } = content
+  assert.equal(declared(row), false)
+  assert.equal(route({ ...webhook, responseHeaders: 'module-public-media' }), false)
+})
+
 test('a tenant document without moduleRoutes still validates, and one with it carries edge routes (C8)', () => {
   const [example] = read('schemas/internal/tenant-edge-route-policies.v1.schema.json').examples
   const { moduleRoutes, ...before } = example

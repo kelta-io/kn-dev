@@ -60,6 +60,7 @@
         "ui": { "type": "string", "format": "uri", "maxLength": 2048, "pattern": "^https?://[^?#]+$", "description": "(kn-dev spec p4/12 C33) The tenant's shell base: `platform.ui-base-url` (else `platform.public-base-url`) joined with `/{slug}`, with no trailing slash, query or fragment: the base the caller's browser has the shell on, which can differ from the API's origin. A module that sends the caller's browser somewhere and back (a hosted checkout) joins its own return path to it, so the caller never chooses a return URL. On every route call from a core that has it; a module that needs it refuses a call without it." },
         "settings": { "type": "object", "description": "(kn-dev spec p4/12 C8, C9, C14) The install's resolved settings: each key of the installed version's `module-settings.json` with the install's value, else the definition's default, the same object an action's envelope carries (kn-dev spec p4/04 C21). Present exactly when the installed version declares settings. It is signed, so a caller cannot choose it: a route reads its settings here and never from the request." },
         "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." },
+        "guestMediaAdmission": { "enum": ["intake", "completion", "list", "content"], "description": "P6/15 B3: the verified exact native kn-files route Guest debit, copied from the edge assertion by core." },
         "deadline": { "type": "integer", "minimum": 0, "description": "(kn-dev spec p5/14 C18) The call's absolute deadline, in Unix epoch milliseconds: the call's start plus the route's `timeoutMs`. A module ends its work there, and its platform client's deadline is the least of its own timeout and the time left to it. Optional: a verifier accepts the claim with and without it." },
         "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C10, C20) Present exactly when the matched route declares `actsFor: \"caller\"`: the call's `Kn-Access-Token` (bound by `ath`) is then a delegated token for `caller` (`auth_method` `delegated`, `act.sub` the install's principal), not the principal token. A module refuses (`401`) an acting route's call without it and a call with it on a route it does not mark acting." }
       }
@@ -70,6 +71,20 @@
       "additionalProperties": false,
       "description": "`tenant_id` and `tenant_slug` are on every call but one: a native module's platform-scope credential test (kn-dev spec p4/07 C15, C23), which has `scope: \"platform\"` and neither. On a native base (`aud` `kn-native://<id>`) `sub` is either the module's id (a native module's own call, kn-dev spec p4/07 C15: no `ath`) or a UUID, the install id of an installed native version's route call (kn-dev spec p5/14 C2, C3: `ath` and the tenant claims required, as on an `http` install's call). A verifier tells them apart by comparing `sub` with the module id of its own native base, so each kind fails the other's check.",
       "allOf": [
+        {
+          "if": { "required": ["route"], "properties": { "route": { "required": ["guestMediaAdmission"] } } },
+          "then": {
+            "properties": { "aud": { "const": "kn-native://kn-files" }, "sub": { "const": "kn-files" }, "route": { "required": ["client"], "not": { "required": ["actsFor"] } } },
+            "required": ["tenant_id", "tenant_slug"],
+            "oneOf": [
+              { "properties": { "htm": { "const": "POST" }, "route": { "properties": { "key": { "const": "public-media-uploads" }, "guestMediaAdmission": { "const": "intake" } } } } },
+              { "properties": { "htm": { "const": "POST" }, "route": { "properties": { "key": { "const": "public-media-completions" }, "guestMediaAdmission": { "const": "completion" } } } } },
+              { "properties": { "htm": { "const": "GET" }, "route": { "properties": { "key": { "const": "public-media-list" }, "guestMediaAdmission": { "const": "list" } } } } },
+              { "properties": { "htm": { "const": "GET" }, "route": { "properties": { "key": { "const": "public-media-content" }, "guestMediaAdmission": { "const": "content" } } } } }
+            ],
+            "not": { "anyOf": [{ "required": ["caller"] }, { "required": ["ath"] }, { "required": ["pth"] }, { "required": ["scope"] }] }
+          }
+        },
         {
           "if": { "required": ["pth"] },
           "then": { "required": ["route", "ath"], "properties": { "route": { "required": ["actsFor"] } } }

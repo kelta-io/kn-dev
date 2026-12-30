@@ -31,6 +31,8 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use kn_jose::guest_media::GuestMediaAdmission;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, Method, Uri};
@@ -171,6 +173,8 @@ pub struct Assertion {
     pub host_node: Option<Uuid>,
     /// Present only on the signed browser enrollment route.
     pub web_enrollment: Option<web_enrollment::Proof>,
+    /// Durable Guest debit on the exact native public-media request (p6/15 B3).
+    pub guest_media_admission: Option<GuestMediaAdmission>,
 }
 
 /// A verified edge call (kn-dev spec p9/10 R18).
@@ -790,6 +794,18 @@ impl Verifier {
             Some(hnid) => Some(Uuid::try_parse(hnid).map_err(|_| AssertionError::Malformed("hnid is not a UUID"))?),
         };
 
+        let guest_media_admission = claims.guest_media_admission;
+        if guest_media_admission.is_some_and(|operation| {
+            &*self.audience != "kn-core"
+                || subject.is_some()
+                || host_node.is_some_and(|node| node != tenant)
+                || client_ip.is_none()
+                || operation.edge_target(method.as_str(), target).is_none()
+                || claims.jti.is_some()
+        }) {
+            return Err(AssertionError::Malformed("invalid public-media Guest admission"));
+        }
+
         // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3), with the
         // binding's node when there is one (kn-dev spec p9/06 R62).
         let span = tracing::Span::current();
@@ -816,6 +832,7 @@ impl Verifier {
             client_ip,
             host_node,
             web_enrollment,
+            guest_media_admission,
         })
     }
 }
@@ -867,6 +884,8 @@ struct Claims {
         deserialize_with = "web_enrollment::present_proof"
     )]
     web_enrollment: Option<web_enrollment::Proof>,
+    #[serde(default, rename = "guestMediaAdmission")]
+    guest_media_admission: Option<GuestMediaAdmission>,
 }
 
 fn decode_part(part: &str) -> Result<Vec<u8>, AssertionError> {
@@ -1462,6 +1481,42 @@ mod tests {
     }
 
     #[test]
+    fn guest_media_admission_is_bound_to_anonymous_core_and_exact_target() {
+        let (signer, verifier) = setup();
+        let target = "/acme/modules/kn-files/public-media-uploads/id/completions";
+        let valid = json!({
+            "iss": ISSUER, "aud": AUD, "iat": NOW, "exp": NOW + 30,
+            "tid": tenant().to_string(), "htm": "POST", "htu": target,
+            "cip": "203.0.113.7", "guestMediaAdmission": "completion"
+        });
+        let check = |claims: Value| {
+            verifier.verify_at(
+                &headers(&signer.sign_claims(&claims)),
+                &Method::POST,
+                &target.parse().unwrap(),
+                NOW,
+            )
+        };
+        assert_eq!(
+            check(valid.clone()).unwrap().guest_media_admission,
+            Some(GuestMediaAdmission::Completion)
+        );
+        for (key, value) in [
+            ("guestMediaAdmission", json!("intake")),
+            ("guestMediaAdmission", json!("publish")),
+            ("hnid", json!(user().to_string())),
+            ("aud", json!("kn-notify")),
+        ] {
+            assert!(check(with(valid.clone(), key, value)).is_err());
+        }
+        let mut member = valid;
+        for key in ["sub", "amr", "nid", "aid"] {
+            member[key] = claims()[key].clone();
+        }
+        assert!(check(member).is_err());
+    }
+
+    #[test]
     fn a_valid_assertion_is_accepted() {
         let (signer, verifier) = setup();
         let assertion = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
@@ -1485,6 +1540,7 @@ mod tests {
                 app: None,
                 host_node: None,
                 web_enrollment: None,
+                guest_media_admission: None,
             }
         );
     }

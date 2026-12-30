@@ -4533,6 +4533,7 @@ name = "kn-rate"
 version = "0.48.1"
 dependencies = [
  "form_urlencoded",
+ "kn-jose",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4572,6 +4573,7 @@ name = "kn-routes"
 version = "0.48.1"
 dependencies = [
  "cedar-policy",
+ "kn-jose",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -4588,6 +4590,7 @@ dependencies = [
  "http",
  "http-body",
  "kn-config",
+ "kn-jose",
  "kn-jsonapi",
  "kn-telemetry",
  "opentelemetry",

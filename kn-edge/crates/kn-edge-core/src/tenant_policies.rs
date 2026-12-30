@@ -1107,12 +1107,13 @@ impl TenantPolicies {
     /// unauthenticated flood must hold no connection open and drive no `authz-head` call, and a
     /// grant that has not arrived yet refuses, the safe direction.
     pub fn guest_gate(&self, platform: &Policies, route: &Route, tenant: Uuid) -> GuestGate {
+        let media = kn_routes::guest_media_operation(route).is_some();
         let connected = self.connected();
         let Ok(state) = self.state.read() else {
-            return GuestGate::Refuse;
+            return if media { GuestGate::Closed } else { GuestGate::Refuse };
         };
         let entry = state.tenants.get(&tenant);
-        let closed = if entry.and_then(|entry| entry.guest_last_known) == Some(true) {
+        let closed = if media || entry.and_then(|entry| entry.guest_last_known) == Some(true) {
             GuestGate::Closed
         } else {
             GuestGate::Refuse

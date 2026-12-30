@@ -64,6 +64,30 @@ const FORBIDDEN: [&str; 5] = [
 ];
 const FORBIDDEN_PREFIXES: [&str; 2] = ["kn-", "access-control-"];
 
+/// The native media profile is compiled, independent of operator-edited profiles.
+fn public_media_headers() -> &'static [(HeaderName, HeaderValue)] {
+    static HEADERS: OnceLock<Vec<(HeaderName, HeaderValue)>> = OnceLock::new();
+    HEADERS.get_or_init(|| {
+        [
+            (
+                "content-security-policy",
+                "sandbox; default-src 'none'; frame-ancestors 'none'",
+            ),
+            ("x-content-type-options", "nosniff"),
+            ("x-frame-options", "DENY"),
+            ("strict-transport-security", "max-age=31536000; includeSubDomains"),
+            ("referrer-policy", "no-referrer"),
+            ("permissions-policy", "camera=(), microphone=(), geolocation=()"),
+            ("cross-origin-resource-policy", "cross-origin"),
+            ("cache-control", "no-store"),
+            ("pragma", "no-cache"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (HeaderName::from_static(name), HeaderValue::from_static(value)))
+        .collect()
+    })
+}
+
 /// The values of the placeholders filled once per settings snapshot.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fills {
@@ -105,6 +129,9 @@ pub fn check(value: &Value) -> Vec<String> {
         return vec!["must be an object of profiles".into()];
     };
     for (profile, headers) in profiles {
+        if profile == kn_routes::module::PUBLIC_MEDIA_PROFILE {
+            problems.push(format!("{profile}: the native media profile is fixed"));
+        }
         let Some(headers) = headers.as_object() else {
             problems.push(format!("{profile}: must be an object of headers"));
             continue;
@@ -176,6 +203,9 @@ impl Profiles {
     /// the [`DEFAULT_PROFILE`]'s headers (fail closed: the strictest seeded set), and logs once
     /// per call site.
     pub fn headers(&self, profile: &str) -> &[(HeaderName, HeaderValue)] {
+        if profile == kn_routes::module::PUBLIC_MEDIA_PROFILE {
+            return public_media_headers();
+        }
         if let Some(list) = self.headers.get(profile) {
             return list;
         }
@@ -198,11 +228,11 @@ impl Profiles {
 
     /// Whether the parsed value holds `profile` itself (no fallback).
     pub fn contains(&self, profile: &str) -> bool {
-        self.headers.contains_key(profile)
+        profile == kn_routes::module::PUBLIC_MEDIA_PROFILE || self.headers.contains_key(profile)
     }
 
     fn known<'a>(&self, profile: &'a str) -> &'a str {
-        if self.headers.contains_key(profile) {
+        if self.contains(profile) {
             profile
         } else {
             DEFAULT_PROFILE

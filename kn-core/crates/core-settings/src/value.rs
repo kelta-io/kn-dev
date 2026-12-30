@@ -356,6 +356,9 @@ fn response_header_profiles(value: &Value) -> Vec<Violation> {
     };
     for (profile, headers) in profiles {
         let at = format!("/{}", pointer_token(profile));
+        if profile == "module-public-media" {
+            violations.push(Violation::new(&at, "format", "the native media profile is fixed"));
+        }
         if !is_profile_name(profile) {
             violations.push(Violation::new(
                 &at,

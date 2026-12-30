@@ -191,6 +191,7 @@ mod tests {
             client_ip: None,
             host_node: None,
             web_enrollment: None,
+            guest_media_admission: None,
             resource: None,
             app: None,
             binding: Some(kn_service::assertion::testing::default_binding(tenant, user)),

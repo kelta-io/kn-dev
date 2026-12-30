@@ -374,6 +374,76 @@ mod tests {
         assert!(fixture.builder.ledger.debits()[1].create, "a POST is a create attempt");
     }
 
+    async fn media_fixture(enabled: bool) -> Fixture {
+        let mut fixture = Fixture::new(enabled).await;
+        let mut feed = guest_routes();
+        let routes = feed["routes"].as_array_mut().unwrap();
+        for (key, method, path, cap) in [
+            ("public-media-uploads", "POST", "/public-media-uploads", 16384),
+            (
+                "public-media-completions",
+                "POST",
+                "/public-media-uploads/*/completions",
+                2048,
+            ),
+            ("public-media-list", "GET", "/public-media", 1024),
+            ("public-media-content", "GET", "/public-media/*/content", 1024),
+        ] {
+            routes.push(json!({
+                "id": format!("module.kn-files.{key}"), "owner": "module:kn-files", "base": "root",
+                "tenant": true, "path": format!("/modules/kn-files{path}"), "methods": [method],
+                "target": {"service": "kn-core"}, "auth": "public", "guestMedia": true,
+                "maxBodyBytes": cap, "responseHeaders": if key == "public-media-content" { "module-public-media" } else { "module" },
+                "timeouts": if key == "public-media-content" { json!({"idleMs": 1000}) } else { json!({}) }
+            }));
+        }
+        fixture.builder.core.set_routes(feed);
+        fixture.edge = fixture.builder.build_loaded().await;
+        fixture.warm().await;
+        fixture
+    }
+
+    #[tokio::test]
+    async fn native_media_admits_anonymous_even_with_a_credential_and_debits_only_one_create() {
+        let fixture = media_fixture(true).await;
+        for (method, path, operation) in [
+            ("POST", "/public-media-uploads", "intake"),
+            ("POST", "/public-media-uploads/id/completions", "completion"),
+            ("GET", "/public-media?catalogKey=some-key", "list"),
+            ("GET", "/public-media/id/content", "content"),
+        ] {
+            let target = format!("/acme/modules/kn-files{path}");
+            let head = testing::authorized(&fixture.builder, method, &target, &[]);
+            let Decision::Forward(plan) = fixture.edge.decide(&head, Phase::Ready).await else {
+                panic!("media operation was not forwarded: {operation}");
+            };
+            let claims = assertion_claims(&plan);
+            assert_eq!(claims["guestMediaAdmission"], operation);
+            assert!(claims.get("sub").is_none());
+            assert_eq!(claims["htu"], target);
+            assert!(plan.remove.contains(&http::header::AUTHORIZATION));
+        }
+        let debits = fixture.builder.ledger.debits();
+        assert_eq!(debits.len(), 4);
+        assert_eq!(
+            debits.iter().map(|debit| debit.create).collect::<Vec<_>>(),
+            vec![true, false, false, false]
+        );
+    }
+
+    #[tokio::test]
+    async fn disabled_guest_media_is_404_without_a_debit_and_closed_snapshot_is_503() {
+        let fixture = media_fixture(false).await;
+        let head = testing::head("GET", "/acme/modules/kn-files/public-media", &[]);
+        let refused = reply(fixture.edge.decide(&head, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        assert!(fixture.builder.ledger.debits().is_empty());
+        fixture.edge.tenant_policies().follower_lost();
+        let refused = reply(fixture.edge.decide(&head, Phase::Ready).await);
+        assert_retry_503(&refused, "SERVICE_UNAVAILABLE");
+        assert!(fixture.builder.ledger.debits().is_empty());
+    }
+
     #[tokio::test]
     async fn closed_snapshot_after_enabled_is_503_with_no_wait() {
         let fixture = Fixture::new(true).await;

@@ -1238,6 +1238,7 @@ mod tests {
                 settings: None,
                 acts_for: principal.then_some(kn_jose::call::ActsFor::Caller),
                 deadline: None,
+                guest_media_admission: None,
             },
             delegation: None,
             headers: Vec::new(),

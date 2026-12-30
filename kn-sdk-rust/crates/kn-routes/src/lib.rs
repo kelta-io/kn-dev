@@ -125,6 +125,7 @@ impl DeclaredRoute {
             acts_for: None,
             oauth_resource: false,
             delegated_callers: false,
+            guest_media: false,
             tree: None,
             timeouts: self.timeouts,
             max_body_bytes: self.max_body_bytes,
@@ -194,6 +195,9 @@ pub struct Route {
     /// routes loads on an edge that predates the member.
     #[serde(default, skip_serializing_if = "is_false")]
     pub delegated_callers: bool,
+    /// Derived only from the native distribution kn-files capability (p6/15 B3).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub guest_media: bool,
     /// A module's derived route's own org-tree scope (kn-dev spec p9/06 R44, R45): `reach`,
     /// `self`, `root-only` or `public`, as its `module-routes.json` declares it; absent means
     /// `root-only`. The gates read it only for a module owner with no entry in kn-protocol's
@@ -260,6 +264,48 @@ fn is_false(value: &bool) -> bool {
 
 fn default_profile() -> String {
     "api".to_owned()
+}
+
+/// The exact flagged derived route and its Guest operation. A malformed marker never grants
+/// admission, even if a caller constructs a Route without running the table validator.
+pub fn guest_media_operation(route: &Route) -> Option<kn_jose::guest_media::GuestMediaAdmission> {
+    use kn_jose::guest_media::{GuestMediaAdmission, MODULE, PREFIX};
+    let key = route.id.strip_prefix("module.kn-files.")?;
+    let operation = GuestMediaAdmission::for_key(key)?;
+    let body_limit = match operation {
+        GuestMediaAdmission::Intake => 16 * 1024,
+        GuestMediaAdmission::Completion => 2 * 1024,
+        GuestMediaAdmission::List | GuestMediaAdmission::Content => module::MAX_BODY_BYTES,
+    };
+    let content = operation == GuestMediaAdmission::Content;
+    (route.guest_media
+        && route.owner == module::owner(MODULE)
+        && route.base == Base::Root
+        && route.tenant
+        && route.path == format!("{PREFIX}{}", operation.pattern())
+        && route.methods.as_deref() == Some(Method::parse(operation.method()).as_slice())
+        && route.target == Target::Service(Service::Core)
+        && route.auth == Auth::Public
+        && route.permission.is_none()
+        && route.tags.is_empty()
+        && route.kind == Kind::Http
+        && route.acts_for.is_none()
+        && !route.oauth_resource
+        && !route.delegated_callers
+        && matches!(route.tree, None | Some(tree::Scope::RootOnly))
+        && route
+            .max_body_bytes
+            .is_some_and(|bytes| (1..=body_limit).contains(&bytes))
+        && !route.forward_credentials
+        && route.cors == Cors::Edge
+        && route.timeouts.idle_ms.is_some() == content
+        && route.response_headers
+            == if content {
+                module::PUBLIC_MEDIA_PROFILE
+            } else {
+                module::PROFILE
+            })
+    .then_some(operation)
 }
 
 impl Route {

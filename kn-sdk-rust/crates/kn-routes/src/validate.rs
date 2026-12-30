@@ -147,6 +147,14 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
                     .into(),
             );
         }
+        if (route.guest_media || route.response_headers == module::PUBLIC_MEDIA_PROFILE)
+            && crate::guest_media_operation(route).is_none()
+        {
+            one(
+                route,
+                "guestMedia is restricted to the four exact native kn-files public routes".into(),
+            );
+        }
         // Kn-dev spec p8/07 C3: cors public goes with the protected-resource-metadata handler and
         // only with it.
         let metadata = route.target == Target::Handler(Handler::ProtectedResourceMetadata);

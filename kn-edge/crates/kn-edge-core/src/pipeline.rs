@@ -210,6 +210,14 @@ impl ResponseEdits {
         if !self.upstream_allow_origin && upstream.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN) {
             edits.remove.push(ACCESS_CONTROL_ALLOW_ORIGIN);
         }
+        if self.profile == kn_routes::module::PUBLIC_MEDIA_PROFILE {
+            edits.remove.extend(
+                upstream
+                    .keys()
+                    .filter(|name| name.as_str().starts_with("access-control-") || **name == http::header::SET_COOKIE)
+                    .cloned(),
+            );
+        }
         let hashes = if self.script_hashes {
             headers::script_hashes(&self.profile, upstream)
         } else {
@@ -1506,8 +1514,19 @@ impl Edge {
         // An anonymous request on a `guest` route never waits on a cold tenant view (kn-dev spec
         // p2/18 → Guest budget, step 2): a miss is unknown and loads in the background. A tenant
         // that would not admit a guest keeps the ordinary load, so its `401` stays a `401`.
-        let anonymous_guest = route.auth == Auth::Guest
-            && !headers.contains_key(AUTHORIZATION)
+        let guest_media = kn_routes::guest_media_operation(route);
+        if route.guest_media && guest_media.is_none() {
+            return self.refuse(&answer, &not_found);
+        }
+        if guest_media.is_some()
+            && custom
+                .as_ref()
+                .is_some_and(|host| tenant.as_ref().is_none_or(|(_, doc)| host.org_node_id != doc.id))
+        {
+            return self.refuse(&answer, &not_found);
+        }
+        let anonymous_guest = (guest_media.is_some()
+            || (route.auth == Auth::Guest && !headers.contains_key(AUTHORIZATION)))
             && !cors::is_preflight(&head.method, &headers);
         let values = match &tenant {
             None => platform.clone(),
@@ -1528,6 +1547,13 @@ impl Edge {
         // 8. CORS.
         let mut upstream_preflight = false;
         match route.cors {
+            Cors::Edge if guest_media == Some(kn_service::assertion::GuestMediaAdmission::Content) => {
+                // Images can be embedded without a credentialed cross-origin fetch. This route
+                // never emits CORS headers, including when the request sends Origin.
+                if cors::is_preflight(&head.method, &headers) {
+                    return self.refuse(&answer, &not_found);
+                }
+            }
             Cors::Edge => match cors::decide(&head.method, &headers, scheme, &values.cors_origins(), &parsed.cors) {
                 CorsOutcome::NotCors => {}
                 CorsOutcome::Allowed(origin) => answer.cors = Some(cors::response_headers(&origin, &parsed.cors)),
@@ -1624,18 +1650,22 @@ impl Edge {
         }
         // A `guest` route with no credential: guest admission, then the budgets (kn-dev spec
         // p2/25). A sent credential was checked above, as on a `required` route.
-        let guest_slot = if route.auth == Auth::Guest && verified.is_none() && !upstream_preflight {
-            match self
-                .admit_guest(route, tenant.as_ref(), &values, method, &rest)
-                .instrument(tracing::info_span!("edge.guest"))
-                .await
-            {
-                Ok(slot) => Some(Arc::new(slot)),
-                Err(error) => return self.refuse(&answer, &error),
-            }
-        } else {
-            None
-        };
+        let guest_slot =
+            if (route.auth == Auth::Guest || guest_media.is_some()) && verified.is_none() && !upstream_preflight {
+                match self
+                    .admit_guest(route, tenant.as_ref(), &values, method, &rest)
+                    .instrument(tracing::info_span!("edge.guest"))
+                    .await
+                {
+                    Ok(slot) => Some(Arc::new(slot)),
+                    Err(EdgeError::MissingAuthorization) if guest_media.is_some() => {
+                        return self.refuse(&answer, &not_found);
+                    }
+                    Err(error) => return self.refuse(&answer, &error),
+                }
+            } else {
+                None
+            };
 
         // 13. The edge-local handler, or forward.
         let service = match route.target {
@@ -1764,12 +1794,12 @@ impl Edge {
                 // Kn-dev spec p9/10 R23: the custom host's org node, on custom-host requests only.
                 host_node: custom.as_ref().map(|c| c.org_node_id),
             };
-            let Some(assertion) = self
-                .inner
-                .signer
-                .sign(&claims)
-                .and_then(|a| HeaderValue::from_str(&a).ok())
-            else {
+            let signed = match guest_media {
+                Some(operation) if guest_slot.is_some() => self.inner.signer.sign_guest_media(&claims, operation),
+                Some(_) => None,
+                None => self.inner.signer.sign(&claims),
+            };
+            let Some(assertion) = signed.and_then(|a| HeaderValue::from_str(&a).ok()) else {
                 tracing::error!(route = %route.id, "the assertion could not be signed");
                 return self.refuse(&answer, &EdgeError::UNAVAILABLE);
             };
@@ -1948,17 +1978,18 @@ impl Edge {
         let Some(slot) = self.inner.guest_slots.acquire(id, cap) else {
             return Err(EdgeError::RateLimitExceeded);
         };
+        let path = relative_path(rest);
         let debit = GuestDebit {
             tenant: id,
             calls_per_day,
             records_per_day,
-            create: method == Method::Post,
+            create: kn_rate::guest_create_attempt(method.as_str(), Surface::App, &path),
             policy,
             request: TenantRequest {
                 tenant: id,
                 method: method.as_str().to_owned(),
                 surface: Surface::App,
-                path: relative_path(rest),
+                path,
             },
         };
         match self.inner.guest_ledger.debit(debit).await {

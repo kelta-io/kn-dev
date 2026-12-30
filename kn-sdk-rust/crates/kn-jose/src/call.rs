@@ -224,6 +224,9 @@ pub struct RouteClaim {
     /// start plus the route's `timeoutMs`. A module stops its work and its platform calls there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline: Option<i64>,
+    /// Exact native public-media Guest admission, after the edge's durable debit (p6/15 B3).
+    #[serde(rename = "guestMediaAdmission", default, skip_serializing_if = "Option::is_none")]
+    pub guest_media_admission: Option<crate::guest_media::GuestMediaAdmission>,
 }
 
 /// Whom a route call acts for (kn-dev spec p5/01 C1): one value, `caller`.
@@ -907,6 +910,7 @@ mod tests {
             settings: None,
             acts_for: None,
             deadline: None,
+            guest_media_admission: None,
         };
         let subject = |route: Option<RouteClaim>| CallSubject {
             issuer: "https://platform.example.com/api/modules",

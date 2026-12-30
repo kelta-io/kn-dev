@@ -1179,6 +1179,7 @@ impl TestPlatform {
                     settings: None,
                     acts_for: None,
                     deadline: None,
+                    guest_media_admission: None,
                 });
             }
             Fault::TamperMethod => {
@@ -1690,6 +1691,7 @@ impl TestPlatform {
             settings: (!options.settings.is_empty()).then(|| options.settings.clone()),
             acts_for: options.acts_for.then_some(kn_jose::call::ActsFor::Caller),
             deadline: options.route_deadline,
+            guest_media_admission: None,
         };
         let mut call = SignedCall::new(method, format!("/routes{path}")).route(route);
         if let Some(query) = query {

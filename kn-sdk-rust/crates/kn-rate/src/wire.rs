@@ -208,7 +208,7 @@ pub struct Guest {
     pub policy_revision: String,
     /// The call's whole deadline.
     pub timeout_ms: u64,
-    /// The method; it alone decides the key set.
+    /// The method; together with surface and path it decides the record-attempt debit.
     pub method: String,
     /// `app`.
     pub surface: Surface,

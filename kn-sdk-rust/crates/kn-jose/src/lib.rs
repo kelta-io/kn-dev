@@ -26,6 +26,7 @@
 pub mod cache;
 pub mod call;
 pub mod grant;
+pub mod guest_media;
 pub mod jwk;
 pub mod jws;
 pub mod system_call;

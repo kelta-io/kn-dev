@@ -674,6 +674,7 @@ pub(crate) fn route_claim(
         settings,
         acts_for: acts_for.then_some(kn_jose::call::ActsFor::Caller),
         deadline: None,
+        guest_media_admission: None,
     }
 }
 
@@ -726,6 +727,7 @@ pub(crate) fn call_of<'a>(
             // Kn-dev spec p5/14 C18: the call's absolute deadline, the call's start plus the
             // route's timeout, so a module gives up on the platform before core gives up on it.
             deadline: Some(deadline_of(kn_revocation::now_ms(), admission.timeout)),
+            guest_media_admission: admission.identity.guest_media_admission(),
             ..route_claim(
                 &admission.key,
                 &admission.public_base,
@@ -959,6 +961,21 @@ impl ModuleRoutes {
                 .ok_or_else(missing)?;
             (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
+        // P6/15 B3: mixed releases and replay of an ordinary anonymous route proof both
+        // fail closed. Only the exact current platform-derived route accepts the debit.
+        let media = kn_routes::guest_media_operation(&route).filter(|_| platform_module);
+        let expected = kn_jose::guest_media::GuestMediaAdmission::for_key(&key)
+            .filter(|_| module_id == kn_jose::guest_media::MODULE);
+        if media != expected
+            || identity.guest_media_admission() != media
+            || media.is_some_and(|operation| {
+                gate.subject(&identity).is_some()
+                    || !core_api::records::Gate::at_root(gate, &identity)
+                    || operation.edge_target(head.method.as_str(), head.uri.path()) != Some(tenant.slug.as_str())
+            })
+        {
+            return Err(missing());
+        }
         // Kn-dev spec p9/06 R45: below the root, the matched route's tag decides: kn-protocol's
         // entry for an in-tree module (the tree gate already asked it), else the route's own
         // `tree`, where only `self` passes and a route without one stays refused.
@@ -1255,7 +1272,11 @@ impl ModuleRoutes {
         }
         let tenant = admission.identity.tenant().clone();
         let path = format!("{}{}", kn_jose::call::ROUTES_PATH, admission.rest);
-        let call = call_of(&admission, head, &path, false, Vec::new(), None);
+        let client = admission
+            .identity
+            .guest_media_admission()
+            .and_then(|_| self.inner.gate.client_ip(&admission.identity).map(|ip| ip.to_string()));
+        let call = call_of(&admission, head, &path, false, Vec::new(), client);
         let content_type = call.content_type.unwrap_or("application/octet-stream");
         let body = (!call.body.is_empty() || call.content_type.is_some()).then(|| core_modules::call::Body {
             content_type,
@@ -1281,10 +1302,24 @@ impl ModuleRoutes {
             // Kn-dev spec p4/16: a platform module's download (kn-files' content route), streamed.
             let started = Instant::now();
             let limits = download_limits(&admission, true);
-            let answer = native
+            let mut answer = native
                 .send_streaming(request, limits)
                 .await
                 .map_err(|e| Refusal::from(e).capped(limits.max_body))?;
+            if admission.identity.guest_media_admission() == Some(kn_jose::guest_media::GuestMediaAdmission::Content)
+                && answer.status.is_success()
+            {
+                if answer.status != StatusCode::OK
+                    || !answer
+                        .headers
+                        .get(header::CONTENT_TYPE)
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|mime| matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/webp"))
+                {
+                    return Err(Refusal::invalid(Invalid::ContentType));
+                }
+                answer.headers.remove(header::CONTENT_DISPOSITION);
+            }
             let Admission {
                 route,
                 limits,
