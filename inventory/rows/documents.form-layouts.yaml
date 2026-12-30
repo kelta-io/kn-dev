@@ -1,0 +1,17 @@
+id: documents.form-layouts
+name: "Forms designed from scratch"
+area: documents
+decision: change
+decisionSource: reviewed
+why: "new job (Craig, 2026-12-30): a form template takes a layout in place of an uploaded PDF, and is prefilled, answered, reviewed and signed as any form document; a record's value has its own box, never running text (spec p6/18 R12-R27)"
+target: { repo: kn-core, phase: 6 }
+status: planned
+owns: []
+docs:
+  - "kn-dev:specs/p6/18-form-layouts.md"
+tests:
+  - "kn-dev:acceptance/automation/tests/form-documents.spec.ts"
+  - "kn-dev:acceptance/automation/tests/form-template-setup.spec.ts"
+notes: |
+  planned: slice p6/18, its second PR
+  Not in today's Kelta.

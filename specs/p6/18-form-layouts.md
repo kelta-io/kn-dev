@@ -1,6 +1,6 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
-> **Status:** ⚪ Draft (2026-12-30), for Craig's review. Nothing is built. §5 has four questions. The security reviewer bot
+> **Status:** ⚪ Draft (2026-12-30), for Craig's review. Nothing is built. §5 is decided (Craig, 2026-12-30). The security reviewer bot
 > reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.
@@ -16,7 +16,7 @@ this spec's.
 
 ## 1. Scope
 
-Inventory rows: new `documents.layout-blocks` and `documents.form-layouts` (§8).
+Inventory rows: `documents.layout-blocks` (part A) and `documents.form-layouts` (part B), both new.
 
 **The job.** An organization must collect and keep a signed form, and nobody hands it a usable PDF: the form is its own, or it
 wants its own version of a known one. It designs the form in Kelta Next, as closely ruled and boxed as an official form, and the
@@ -186,17 +186,19 @@ in any nesting, or one of those cases going unreported.
 | Tenant fonts | C20 and p6/12 §4. |
 | Accessible (tagged) output | As p6/17 §4: the app's form is the accessible path. |
 
-## 5. Questions for Craig
+## 5. Questions, decided (Craig, 2026-12-30)
 
-- **Q1. One slice or two?** Part A alone improves every invoice and letter. **Recommendation:** one spec, two PRs: A with the
-  document editor's grid tools, then B. B needs all of A's renderer work.
-- **Q2. May a form's running text hold a record's value ("I, Jordan Sample, agree…")?** R13 says no: a value has its own box.
-  Contracts need it. **Recommendation:** not in this slice. It becomes possible by laying out one source per form document in place
-  of one per version, at start. That is worth its own spec, with contract signing (p6/17 §4).
-- **Q3. Should a layout be allowed for a form an authority publishes?** Kelta Next cannot tell. **Recommendation:** no check and no
-  warning in the product; the setup guide says to upload the official PDF where one exists.
-- **Q4. Arimo adds four font files to kn-core's binary (the four Noto Sans files are 1.7 MB together). Accept?** Without it, forms use Noto Sans, which is wider, so text set
-  for Arial needs a smaller size to fit. **Recommendation:** yes.
+Each was decided as recommended.
+
+- **Q1. One slice or two?** Part A alone improves every invoice and letter. **Decided:** one spec, two PRs: A with the document
+  editor's grid tools, then B. B needs all of A's renderer work.
+- **Q2. May a form's running text hold a record's value ("I, Jordan Sample, agree…")?** Contracts need it. **Decided: not in this
+  slice.** A value has its own box (R13). It becomes possible by laying out one source per form document in place of one per
+  version, which is a spec of its own, with contract signing (p6/17 §4).
+- **Q3. Should a layout be allowed for a form an authority publishes?** Kelta Next cannot tell. **Decided:** no check and no warning
+  in the product. The setup guide says to upload the official PDF where one exists.
+- **Q4. May Arimo's four font files join kn-core's binary?** The four Noto Sans files are 1.7 MB together. Without Arimo, forms use
+  Noto Sans, which is wider, so text set for Arial needs a smaller size to fit. **Decided: yes.**
 
 ## 6. Test map
 
@@ -255,7 +257,7 @@ Black-box cases of part A go in `acceptance/automation/tests/documents.spec.ts` 
 
 With the build: `kn-core/docs/documents.md` (blocks, form layouts, the spike), `config-types.md`, `errors.md`, `schema.md`;
 `kn-core/CLAUDE.md` and `kn-shell/CLAUDE.md` where they list blocks; the status lines of p6/12 and p6/17; the inventory rows of §1;
-this status line. The inventory rows are added once §5 is decided, not with this draft.
+this status line.
 
 ## 9. The review, and what each finding changed
 
