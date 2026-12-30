@@ -224,6 +224,32 @@ fn rules_by_source() {
     assert_eq!(manifest.package.path, "kn-package.json");
 }
 
+/// P6/15 B4: even another distribution module cannot claim the native public-media capability.
+#[test]
+fn public_media_capability_is_native_files_only() {
+    let mut files = base("platform");
+    files["id"] = json!("kn-files");
+    files["publicMedia"] = json!(true);
+    assert!(problems(&files, Source::Seed).is_empty());
+    let refusal = Problem::RuntimeNotAllowed {
+        pointer: "/publicMedia".into(),
+    };
+    for source in [Source::Registered, Source::Fetched] {
+        assert!(problems(&files, source).contains(&refusal));
+    }
+    for (key, value) in [
+        ("id", json!("kn-notify")),
+        ("tier", json!("tenant")),
+        ("baseUrl", json!("https://other.example")),
+    ] {
+        let mut foreign = files.clone();
+        foreign[key] = value;
+        assert!(problems(&foreign, Source::Seed).contains(&refusal), "{key}");
+    }
+    files["publicMedia"] = json!(false);
+    assert!(!problems(&files, Source::Registered).contains(&refusal));
+}
+
 /// C7: a `kn-` id is the platform's: refused only on a tenant fetch.
 #[test]
 fn kn_prefix_is_platform_only() {

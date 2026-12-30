@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/public-media-requests.v1.schema.json",
+  "title": "Native Files public media write requests v1",
+  "description": "Exact incoming JSON:API request shapes (p6/15 B3 and B5). Tenant, creator, store key, publication state and target ids are derived by the native capability. These definitions alone expose no route.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/intake"
+    },
+    {
+      "$ref": "#/$defs/completion"
+    },
+    {
+      "$ref": "#/$defs/publication"
+    },
+    {
+      "$ref": "#/$defs/approval"
+    }
+  ],
+  "$defs": {
+    "intake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-media-uploads"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection",
+                "catalogKey",
+                "name",
+                "contentType",
+                "size",
+                "sha256"
+              ],
+              "properties": {
+                "collection": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "maxLength": 100
+                },
+                "catalogKey": {
+                  "type": "string",
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384,
+                  "description": "The request is body-bounded. The current attachment-name cleaning rule imposes 255 characters after cleaning."
+                },
+                "contentType": {
+                  "type": "string",
+                  "enum": [
+                    "image/png",
+                    "image/jpeg",
+                    "image/gif",
+                    "image/webp"
+                  ]
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 26214400
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "caption": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 280
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-media-completions"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "completionSecret"
+              ],
+              "properties": {
+                "completionSecret": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-media-publications"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection",
+                "record",
+                "attachmentId"
+              ],
+              "properties": {
+                "collection": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "maxLength": 100
+                },
+                "record": {
+                  "type": "string",
+                  "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "from-type"
+                },
+                "attachmentId": {
+                  "type": "string",
+                  "pattern": "^att_[0-9A-Za-z]{22}$",
+                  "x-kn-id-prefix": "att"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-media-approvals"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "decision"
+              ],
+              "properties": {
+                "decision": {
+                  "enum": [
+                    "approve",
+                    "reject"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

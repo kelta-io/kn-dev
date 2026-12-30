@@ -64,6 +64,11 @@
       "default": false,
       "description": "The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`)."
     },
+    "publicMedia": {
+      "type": "boolean",
+      "default": false,
+      "description": "The closed native Files public-media capability (kn-dev spec p6/15 B4). Only the native kn-files platform distribution may declare true; registered, fetched and other distribution manifests are refused at /publicMedia. This declaration alone enables no public route."
+    },
     "actorKind": {
       "enum": ["integration", "agent"],
       "default": "integration",

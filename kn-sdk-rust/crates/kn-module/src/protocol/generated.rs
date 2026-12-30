@@ -1281,6 +1281,9 @@ pub mod manifest {
         ///The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`).
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub provides: ::std::vec::Vec<Provided>,
+        ///The closed native Files public-media capability (kn-dev spec p6/15 B4). Only the native kn-files platform distribution may declare true; registered, fetched and other distribution manifests are refused at /publicMedia. This declaration alone enables no public route.
+        #[serde(rename = "publicMedia", default)]
+        pub public_media: bool,
         ///The platform limits the module meters (kn-dev spec p6/08 C16). Keys are unique (`unique`). Registering the version (the `registered` source) upserts, per entry, the platform setting definition `<id>.quota.<key>`: category `quota`, `quota` `{counter: period, period}`, schema `{"type": ["integer", "null"], "minimum": 0}`, allowed scopes platform, tier and tenant, `protected`, exposure `admin`, owner `module:<id>`. The operator sets its tier values as for any quota; the module consumes it as its install's principal with `POST /api/module-quota-consumptions`. A tenant admin's fetch (the `fetched` source) or a distribution seed that declares any is `INVALID_MANIFEST` at `/quotas` with constraint `quotasNeedRegistry`: only the operator adds a platform limit this way, and a distribution module ships its quota definitions as its package's platform content.
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub quotas: ::std::vec::Vec<Quota>,

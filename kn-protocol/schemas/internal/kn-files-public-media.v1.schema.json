@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/kn-files-public-media.v1.schema.json",
+  "title": "Native Files internal public media request v1",
+  "description": "Closed operation union for POST /internal/modules/kn-files/public-media (p6/15 B4). The verified native assertion binds tenant, exact operation route, request method, URL and signed body. Schema validity alone is never admission. The runtime enforces stored receipt identity and current policy/record permissions.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/reserve"
+    },
+    {
+      "$ref": "#/$defs/commit"
+    },
+    {
+      "$ref": "#/$defs/registerPublication"
+    },
+    {
+      "$ref": "#/$defs/reviewIntent"
+    },
+    {
+      "$ref": "#/$defs/approvePublication"
+    },
+    {
+      "$ref": "#/$defs/readPublishedParent"
+    },
+    {
+      "$ref": "#/$defs/cancel"
+    },
+    {
+      "$ref": "#/$defs/compensatePristine"
+    },
+    {
+      "$ref": "#/$defs/revokePublication"
+    }
+  ],
+  "$defs": {
+    "reserve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "attachmentId",
+        "publicId",
+        "body"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "reserve"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "attachmentId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "publicId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "receiptId",
+        "verified"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "commit"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "receiptId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "verified": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "attachmentId",
+            "size",
+            "sha256",
+            "contentType",
+            "etag"
+          ],
+          "properties": {
+            "attachmentId": {
+              "type": "string",
+              "format": "uuid",
+              "x-kn-internal-id": true
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 26214400
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "contentType": {
+              "type": "string",
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/gif",
+                "image/webp"
+              ]
+            },
+            "etag": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "registerPublication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "publicId",
+        "attachmentId",
+        "collection",
+        "record",
+        "catalogKey",
+        "body"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "registerPublication"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "publicId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "attachmentId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "maxLength": 100
+        },
+        "record": {
+          "type": "string",
+          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "from-type"
+        },
+        "catalogKey": {
+          "type": "string",
+          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "from-type"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "reviewIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadIds"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "reviewIntent"
+        },
+        "uploadIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "x-kn-internal-id": true
+          }
+        }
+      }
+    },
+    "approvePublication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "receiptId",
+        "body"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "approvePublication"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "receiptId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "readPublishedParent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "publicIds"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "readPublishedParent"
+        },
+        "publicIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "x-kn-internal-id": true,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "receiptId"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "cancel"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "receiptId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 21846,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Base64url exact originally signed body, at most 16 KiB decoded; the runtime verifies the decoded bound and signed digest."
+        }
+      }
+    },
+    "compensatePristine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "uploadId",
+        "receiptId"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "compensatePristine"
+        },
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        },
+        "receiptId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true
+        }
+      }
+    },
+    "revokePublication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assertion",
+        "operation",
+        "publicId"
+      ],
+      "properties": {
+        "assertion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "operation": {
+          "const": "revokePublication"
+        },
+        "publicId": {
+          "type": "string",
+          "format": "uuid",
+          "x-kn-internal-id": true,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    }
+  }
+}

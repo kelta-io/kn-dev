@@ -821,6 +821,8 @@ export type ModuleManifest = {
   quotas?: ModuleManifestQuota[];
   /** The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`). */
   recordAccess?: boolean;
+  /** The closed native Files public-media capability (kn-dev spec p6/15 B4). Only the native kn-files platform distribution may declare true; registered, fetched and other distribution manifests are refused at /publicMedia. This declaration alone enables no public route. */
+  publicMedia?: boolean;
   /** (kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time. */
   actorKind?: "integration" | "agent";
 };
