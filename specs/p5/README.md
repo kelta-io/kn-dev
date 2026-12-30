@@ -6,8 +6,9 @@ rows are the 47 `target.phase: 5` rows of `inventory/features.yaml`. Each maps t
 below, or is moved out with its reason (→ Rows moved out). Each row's `planned: slice p5/<n>`
 note names its slice. The two rows moved out (Q2, Q3) are `later` rows.
 
-**Status (2026-12-03):** 🔵 Slices 01–22 are built and merged; 23, the gate, is built and has no
-passing run yet. Slice list approved by Craig (2026-11-14), with Q1–Q6 decided as recommended
+**Status (2026-12-30):** ✅ Complete. Slices 01–23 are built; the [formal gate](https://github.com/kelta-io/kn-dev/actions/runs/52630593919)
+passed both fresh runs on each topology. See the [gate evidence](../../reports/p5-gate.json)
+and [parity report](../../reports/p5-parity.md) for the exact tested release and 169 green rows per topology. Slice list approved by Craig (2026-11-14), with Q1–Q6 decided as recommended
 (→ Decisions). Craig's instruction of 2026-11-17,
 "approve everything and continue on the plan", approves the Phase 5 specs as they are written
 (each spec's status line quotes it). Security PRs still follow rule 10 as written (Q5): Craig's
@@ -99,7 +100,7 @@ All of it green twice in a row on **both** topologies, from fresh volumes, on on
 | 20 | kn-cli configuration commands: `kelta config <type> list`, `get`, `schema`, `apply` and `delete`, generated from the config-type list and schemas at run time. Every write is a plan and an apply through the engine's new items form (one-item trees the server places, and merge deletes), which slice 15 reuses. Whole trees stay `kn config` (spec D1: one tree client, no `kelta metadata`). | kn-cli, kn-core, kn-protocol, kn-dev | `cli.schema-commands`, `cli.ui-commands`, `cli.metadata-commands` | 19 | [✅ Built](20-cli-config-commands.md) ([#652](https://github.com/kelta-io/kn-dev/pull/652)) |
 | 21 | kn-cli records, flows and admin commands: records (from collection schemas), flow runs, users and invites, tokens, quotas, tenants (platform admin) and audit, all as API calls. | kn-cli, kn-dev | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` | 19 | [✅ Built](21-cli-records-flows-admin.md) ([#654](https://github.com/kelta-io/kn-dev/pull/654)) |
 | 22 | kn-cli agent ergonomics. A command manifest with examples, and `docs`. `mcp install` writes a client's config for the tenant's kn-mcp. `mcp serve` is a stdio proxy to kn-mcp. `sdk types` runs `@kn/sdk/codegen` with the CLI's session (spec p2/10). The created-token dialog's "use with" snippet (spec p2/01). | kn-cli, kn-shell, kn-protocol, kn-dev | `cli.agent-ergonomics` | 14, 20 | [✅ Built](22-cli-agent-ergonomics.md) ([#678](https://github.com/kelta-io/kn-dev/pull/678)) |
-| 23 | Gate run: `acceptance/gate/p5.yaml`, the Phase 1–5 suites on both topologies, twice in a row. Parity report v5. kn-mcp, kn-observability, Keycloak and the telemetry backends in the gate stacks. The OIDF plans, `kn-conformance` and the CLI and MCP smoke probes. | kn-dev | — | all | [🟡 Built (#686, #687, #688, #722); the gate is open](23-gate-run.md) |
+| 23 | Gate run: `acceptance/gate/p5.yaml`, the Phase 1–5 suites on both topologies, twice in a row. Parity report v5. kn-mcp, kn-observability, Keycloak and the telemetry backends in the gate stacks. The OIDF plans, `kn-conformance` and the CLI and MCP smoke probes. | kn-dev | — | all | [✅ Built; formal gate passed](23-gate-run.md) |
 
 **Security slices:** 01–11. They touch rule 10 paths: kn-identity, kn-edge, kn-core's authz and
 module-host paths, and kn-shell `src/auth/**`. Each spec gets the reviewer bot before Craig's

@@ -1,21 +1,27 @@
 # P5.23 — The Phase 5 gate: the cumulative list, the Phase 5 stacks, OIDF, conformance and smoke probes, parity v5
 
-> **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's instruction of
+> **Status:** ✅ Built; formal exit passed 2026-12-30. [Workflow 52630593919](https://github.com/kelta-io/kn-dev/actions/runs/52630593919)
+> passed all-in-one 3,207/3,207 twice and split 3,309/3,309 twice, with sealed fixture,
+> digest, secret-scan and cleanup checks on every run. [Gate evidence](../../reports/p5-gate.json)
+> and [parity](../../reports/p5-parity.md) record C14, including the first paired proof of
+> Phases 3 and 4. Tests commit `507a2290b13a84b143469cc8d0b2f11b7dcebd90`, platform commit `7636097f4b41756c448a4d54a7d764f032c35838`,
+> distribution SHA-256 `cbba826215cd53ce6db09caca43e9aae5186b6eaac10d0e2d4394559969f9c3f` and Phase 5 platform hash `1fbf89f94b4c1f2dc880047a96a59e222db8ff26d1e574b1b61c307f0eee192d`.
+>
+> **Earlier implementation:** Spec drafted 2026-11-19. Approved as written under Craig's instruction of
 > 2026-11-17 ("approve everything and continue on the plan"); Craig answered Q1–Q3 (§5) on
 > 2026-11-19 with the recommendations. §10 PR 1 (split wiring) merged as kn-dev #686, PR 2
 > (runner and list) as #687, PR 3 (probes) as #688. The diagnostic 1 fix for the OIDF probe
 > (D2's decision, #722) adds one security path, `compose/oidf/` (the TLS front's test-only CA and
-> leaf). Open: the gate itself (§10 PR 4's diagnostics, then PR 5, the pair and exit, C14):
-> `reports/p5-gate.json` is not committed yet.
-> **Exit recheck (2026-12-25):** the current green platform `fd39cc7c` was pinned by #1142
+> leaf). The gate diagnostics and paired exit followed (§10 PR 4 and PR 5, C14).
+> **Historical exit recheck (2026-12-25):** the current green platform `fd39cc7c` was pinned by #1142
 > (`distribution.yaml`, phase 9). The [initial Phase 5 pair](https://github.com/kelta-io/kn-dev/actions/runs/51803457559)
 > stopped on all-in-one during fixture sign-in after the refresh-client helper removed the registered gate clients.
 > #1144 fixed that fixture and added a regression test. The [retried pair](https://github.com/kelta-io/kn-dev/actions/runs/51806211341),
 > tests commit `88a293bc5753d54197d2bf3ea59c81959e4f17ad`, passed preflight and the refresh-client setup on both topologies,
 > then failed in tenant-user fixture setup after the kn-mcp install. Split received 503 reading the Standard User profile
 > (core logged `authorization is converging`); all-in-one received 503 creating the connected-app delegate profile.
-> No acceptance suite ran in either topology of the retry, and no passing pair was produced. C14's exit remains open;
-> resolve the post-install authorization convergence failure and rerun the pair before closing this phase.
+> No acceptance suite ran in either topology of that retry, and no passing pair was produced.
+> The subsequent repairs and the passing 2026-12-30 pair resolved that exit blocker.
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and

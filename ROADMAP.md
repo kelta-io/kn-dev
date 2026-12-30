@@ -948,8 +948,9 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
   all-in-one run 1 passed 1927 of 1927 twice (runs 43074360992 and
   [43122099218](https://github.com/kelta-io/kn-dev/actions/runs/43122099218)), and split run 1
   passed 1928 of 1928 once (run 43023081834). No run passed twice in a row on both topologies, so
-  Phase 3 has no parity report. The Phase 4 gate re-runs every Phase 3 case; the open defects are
-  Phase 4 follow-ups (spec [p3/16](specs/p3/16-gate.md) §9).
+  Phase 3 has no standalone parity report. The [cumulative Phase 5 gate](reports/p5-gate.json)
+  passed on 2026-12-30 and provides the first passing paired proof of Phase 3
+  ([parity](reports/p5-parity.md); spec [p3/16](specs/p3/16-gate.md) §9).
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.
@@ -965,6 +966,8 @@ Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarati
   decisions (2026-11-11): tenants install modules by URL with consent, and a URL-installed
   module's UI runs isolated; Phase 4 is auto-approved like Phase 3; the tenant-built module is
   rebuilt by its owner on `kn-module`.
+- **Status: closed 2026-11-15 by Craig’s decision.** The [Phase 5 gate](reports/p5-gate.json)
+  passed on 2026-12-30 and provides the first passing paired proof of Phase 4.
 
 **Phase 5 — Platform modules**: identity complete (sign-in methods, MFA, federation and JIT,
 password recovery and policy, magic link + portal, connected apps and consent, revocation);
@@ -979,6 +982,12 @@ against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
   Decisions section): kn-files, kn-webhooks and SAML are `later` (kn-ai: not planned, 2026-11-17); the identity baseline is
   built, without SMS OTP; no formal OIDF certification; security PRs follow rule 10 as written;
   kn-cli ships for Linux and macOS without code signing.
+- **Status: ✅ complete (2026-12-30).** The [formal gate](https://github.com/kelta-io/kn-dev/actions/runs/52630593919)
+  passed two fresh runs per topology (all-in-one: 3,207/3,207 each; split: 3,309/3,309 each).
+  [Gate evidence](reports/p5-gate.json) and [parity](reports/p5-parity.md) record 169 green
+  inventory rows on both topologies, including Phases 3 and 4. The certified release uses
+  platform commit `7636097f4b41756c448a4d54a7d764f032c35838` and tests commit `507a2290b13a84b143469cc8d0b2f11b7dcebd90`.
+  Later releases require their matching Phase 5 platform hash for subsequent formal gates.
 
 **Phase 6 — Tenant modules (parallel)**: ~~telehealth~~ (`kn-telehealth` is not planned, 2026-11-19), alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
 planned, 2026-11-17), SCIM (waits for a tenant that uses it, 2026-11-19), environments, data-ops, external data, documents (asked for 2026-11-23). Default to declarative views; a custom component
@@ -994,7 +1003,8 @@ exist, from the end of Phase 3 at the earliest)
 - **Before the first tenant with real users moves:** an external security review of identity and
   edge (OWASP ASVS L2), and ops readiness: runbooks, alerts, Grafana dashboards, backups.
 - **Before the first tenant moves:** a passing Phase 5 gate (both topology pairs, `reports/p5-gate.json`;
-  Craig, 2026-11-19, spec p5/23 Q3). Phases 3 and 4 closed without one.
+  Craig, 2026-11-19, spec p5/23 Q3). This passed on 2026-12-30 for the pinned release recorded
+  in [Phase 5 parity](reports/p5-parity.md). Match the actual migration release to accepted Phase 5 evidence.
 - `kn-migrate-from-kelta` works per tenant. It requires a tagged source version (it checks
   `flyway_schema_history`). It exports the tenant's metadata (packages) and data, converts them
   to Kelta Next's shapes, and imports them. Module collections import vertical data.
