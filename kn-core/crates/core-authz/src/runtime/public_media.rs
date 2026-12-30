@@ -221,7 +221,6 @@ pub fn bind(builder: HooksBuilder, authorization: Option<&Arc<TenantAuthorizatio
 fn unavailable() -> WriteError {
     WriteError::Unavailable {
         code: "SERVICE_UNAVAILABLE",
-        /// The safe bounded explanation.
         detail: "Public media authorization is unavailable".to_owned(),
         retry_after_secs: 1,
     }
@@ -462,18 +461,20 @@ pub async fn current_policy(
     if !tx.is_root() {
         return Err(invalid("collectionId", "public media requires root tenant scope"));
     }
-    const READ: &str = "SELECT s.value, h.configuration_digest, h.generation, h.publication_generation, a.revision, t.status, h.catalog_collection_id, h.catalog_reference_field_id, h.guest_read_enabled \
+    macro_rules! read_policy_sql {
+        () => { "SELECT s.value, h.configuration_digest, h.generation, h.publication_generation, a.revision, t.status, h.catalog_collection_id, h.catalog_reference_field_id, h.guest_read_enabled \
         FROM public_media_policy_head h JOIN setting_value s ON s.tenant_id = h.tenant_id AND s.scope = 'tenant' AND s.key = $3 \
         JOIN authz_revision a ON a.tenant_id = h.tenant_id JOIN tenant t ON t.id = h.tenant_id \
-        WHERE h.tenant_id = $1 AND h.collection_id = $2 AND h.present";
-    // Identical SQL in both cases; locking is selected only by native code, never request data.
+        WHERE h.tenant_id = $1 AND h.collection_id = $2 AND h.present" };
+    }
+    // Identical literal SQL in both cases; locking is selected by native code, not request data.
     let statement = if lock {
-        format!("{READ} FOR SHARE OF h, s, a, t")
+        concat!(read_policy_sql!(), " FOR SHARE OF h, s, a, t")
     } else {
-        READ.to_owned()
+        read_policy_sql!()
     };
     type Row = (Value, Vec<u8>, i64, i64, i64, String, Uuid, Uuid, bool);
-    let row: Option<Row> = sqlx::query_as(&statement)
+    let row: Option<Row> = sqlx::query_as(statement)
         .bind(tx.tenant().as_uuid())
         .bind(collection_id)
         .bind(public_media::KEY)
