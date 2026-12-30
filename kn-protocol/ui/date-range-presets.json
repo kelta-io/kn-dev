@@ -84,6 +84,19 @@
       "offset": -1
     },
     {
+      "key": "this-half",
+      "label": "kn.date-range.preset.this-half",
+      "calendar": "half",
+      "offset": 0,
+      "toDate": true
+    },
+    {
+      "key": "last-half",
+      "label": "kn.date-range.preset.last-half",
+      "calendar": "half",
+      "offset": -1
+    },
+    {
       "key": "this-year",
       "label": "kn.date-range.preset.this-year",
       "calendar": "year",

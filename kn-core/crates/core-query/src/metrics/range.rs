@@ -129,18 +129,30 @@ pub fn resolve_preset(
     let preset = preset(key)?;
     let now = Timestamp::from_second(now.as_second()).ok()?;
     let (current, previous) = if let Some(unit) = preset.get("calendar").and_then(Value::as_str) {
-        let unit = Unit::parse(unit)?;
+        // Kn-dev spec p11/01 R18: a half year is two quarters. It is a preset's unit only, never a
+        // bucket's.
+        let half = unit == "half";
+        let (unit, size) = if half {
+            (Unit::Quarter, 2)
+        } else {
+            (Unit::parse(unit)?, 1)
+        };
         let offset = preset.get("offset").and_then(Value::as_i64)?;
         if offset > 0 {
             return None;
         }
         let to_date = preset.get("toDate") == Some(&Value::Bool(true));
         let start = buckets::floor(now, unit, zone, week_start);
-        let local = zone.to_datetime(start).date();
-        let from = midnight(zone, buckets::shift_date(local, unit, offset));
-        let previous_from = midnight(zone, buckets::shift_date(local, unit, offset - 1));
+        let mut local = zone.to_datetime(start).date();
+        if half {
+            local = Date::new(local.year(), if local.month() < 7 { 1 } else { 7 }, 1).ok()?;
+        }
+        let from = midnight(zone, buckets::shift_date(local, unit, offset * size));
+        let previous_from = midnight(zone, buckets::shift_date(local, unit, (offset - 1) * size));
         let to = if to_date {
             now
+        } else if half {
+            midnight(zone, buckets::shift_date(local, unit, (offset + 1) * size))
         } else {
             buckets::next(from, unit, zone, week_start)
         };
@@ -148,7 +160,7 @@ pub fn resolve_preset(
             let local_now = zone.to_datetime(now);
             buckets::instant_of(
                 zone,
-                buckets::shift_date(local_now.date(), unit, -1).to_datetime(local_now.time()),
+                buckets::shift_date(local_now.date(), unit, -size).to_datetime(local_now.time()),
             )
         } else {
             from

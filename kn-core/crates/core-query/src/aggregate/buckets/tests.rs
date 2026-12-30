@@ -37,6 +37,11 @@ fn matches_date_range_vectors() {
         let Some(unit) = case["preset"]["calendar"].as_str() else {
             continue;
         };
+        // Kn-dev spec p11/01 R18: a half year is a preset's unit, never a bucket's.
+        if unit == "half" {
+            assert_eq!(Unit::parse(unit), None);
+            continue;
+        }
         let unit = Unit::parse(unit).unwrap();
         let offset = case["preset"]["offset"].as_i64().unwrap();
         let to_date = case["preset"]["toDate"].as_bool().unwrap_or(false);
