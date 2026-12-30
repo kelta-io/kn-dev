@@ -14,6 +14,7 @@ pub mod components;
 pub mod config;
 pub mod config_schema;
 pub mod config_tools;
+pub mod describe;
 pub mod metrics;
 pub mod migrate;
 pub mod open;
@@ -22,7 +23,9 @@ pub mod package;
 pub mod parts;
 pub mod platform;
 pub mod resources;
+pub mod results;
 pub mod schema_deref;
+pub mod servers;
 pub mod settings;
 pub mod tools;
 pub mod transport;
@@ -148,7 +151,10 @@ mod tests {
 
     /// Every route this binary has ever served: key, path, methods, kind. A release may add to
     /// it, never change or drop an entry (spec C1: one binary serves every installed version).
-    const SERVED: &[(&str, &str, &[&str], &str)] = &[("mcp", "/", &["GET", "POST"], "sse")];
+    const SERVED: &[(&str, &str, &[&str], &str)] = &[
+        ("mcp", "/", &["GET", "POST"], "sse"),
+        ("mcp-admin", "/admin", &["GET", "POST"], "sse"),
+    ];
 
     /// C6, C7: the version files the module serves pack to kn-protocol's package, and the
     /// manifest and routes are kn-protocol's.
@@ -160,9 +166,24 @@ mod tests {
         assert_eq!(packed.manifest()["package"], registered["package"]);
         let routes = packed.module_routes().unwrap().unwrap();
         let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
-        assert_eq!(keys, ["mcp"]);
-        // kn-dev spec p8/07 C18: the endpoint is an OAuth protected resource.
-        assert!(routes.routes[0].oauth_resource);
+        assert_eq!(keys, ["mcp", "mcp-admin"]);
+        // kn-dev spec p8/07 C18: each endpoint is an OAuth protected resource.
+        assert!(routes.routes.iter().all(|route| route.oauth_resource));
+        // Kn-dev spec p8/41 R14, R27: the admin address is the user address's twin but for its
+        // key, path, permission and title.
+        let [user, admin] = routes.routes.as_slice() else {
+            unreachable!()
+        };
+        let mut twin = user.clone();
+        "mcp-admin".clone_into(&mut twin.key);
+        "/admin".clone_into(&mut twin.path);
+        twin.access = kn_routes::module::Access::Required {
+            permission: "KN_MCP__ADMIN".to_owned(),
+        };
+        twin.title = Some("workspace setup".to_owned());
+        assert_eq!(*admin, twin);
+        assert_eq!(user.title, None);
+        assert_eq!(user.permission(), Some("KN_MCP__USE"));
         // Kn-dev spec p8/12 C4: core forwards the version and the two 2026 routing headers, and
         // no `Mcp-Param-*` (no tool marks a parameter `x-mcp-header`).
         let forwarded: Vec<&str> = routes.routes[0]
@@ -278,7 +299,7 @@ mod tests {
     }
 
     /// Spec p5/14 C17, p5/15 C13, p5/16 C9, p8/05 C7: the package's `module-settings.json` passes
-    /// core's checks (module-settings.v1), with its fourteen settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// core's checks (module-settings.v1), with its settings. The keys are kebab-case: module-settings.v1's key pattern has no
     /// upper case.
     #[test]
     fn module_settings_parse() {
@@ -304,7 +325,9 @@ mod tests {
                 "max-view-relays-in-flight",
                 "max-view-open-reads",
                 "view-open-wait-ms",
-                "max-listed-collection-names"
+                "max-listed-collection-names",
+                "max-listed-tool-bytes",
+                "max-model-result-bytes"
             ]
         );
         // Kn-dev spec p8/37 C5: the package's defaults are the ones `Settings::of` falls back to,
@@ -343,6 +366,31 @@ mod tests {
                 })),
                 ends
             );
+        }
+        // Kn-dev spec p8/41 R1, R18: the two bounds, each with its range and default, read by
+        // `Settings::of` at both ends.
+        let read = |values: Value| {
+            let s = crate::transport::Settings::of(values.as_object().unwrap());
+            (s.max_listed_tool_bytes, s.max_model_result_bytes)
+        };
+        assert_eq!(read(serde_json::json!({})), (6_144, 49_152));
+        assert_eq!(read(serde_json::json!(packaged)), (6_144, 49_152));
+        for (key, ends) in [
+            ("max-listed-tool-bytes", (2_048, 65_536)),
+            ("max-model-result-bytes", (16_384, 4_194_304)),
+        ] {
+            let d = definitions.iter().find(|d| d.key == key).unwrap();
+            assert_eq!(
+                (&d.schema["minimum"], &d.schema["maximum"]),
+                (&serde_json::json!(ends.0), &serde_json::json!(ends.1)),
+                "{key}"
+            );
+        }
+        for (listed, result) in [(2_048, 16_384), (65_536, 4_194_304)] {
+            let values = serde_json::json!({
+                "max-listed-tool-bytes": listed, "max-model-result-bytes": result
+            });
+            assert_eq!(read(values), (listed, result));
         }
         // Kn-dev spec p8/12 C7, Q3: 0–3600000 ms, a minute by default, as `Settings::of` reads it;
         // its presence makes the install a 2026 one (C11).
@@ -397,7 +445,7 @@ mod tests {
             defaults["operation-toolsets"],
             serde_json::json!(*crate::operations::TOOLSET_NAMES)
         );
-        assert_eq!(defaults["max-operation-tools"], 100);
+        assert_eq!(defaults["max-operation-tools"], 200);
         let toolsets = definitions
             .iter()
             .find(|d| d.key == "operation-toolsets")
@@ -453,12 +501,82 @@ mod tests {
         assert_eq!(read, crate::transport::Settings::default());
     }
 
-    /// Kn-dev spec p8/17 R7: the instructions name `describe_view_components` and the views guide.
+    /// Kn-dev spec p8/17 R7: the instructions of the address that writes views name
+    /// `describe_view_components` and the views guide.
     #[test]
     fn instructions_name_describe_view_components() {
-        let text = crate::transport::INSTRUCTIONS;
+        let text = crate::transport::INSTRUCTIONS_ADMIN;
         assert!(text.contains("describe_view_components"));
         assert!(text.contains("kn://docs/views"));
+    }
+
+    /// Kn-dev spec p8/41 R13, R28: a client may cut longer instructions; each address's name
+    /// `describe_tool`, the other address and only documents their address has.
+    #[test]
+    fn instructions_fit_4096_characters() {
+        use crate::servers::Address;
+        for (address, text, other) in [
+            (
+                Address::User,
+                crate::transport::INSTRUCTIONS,
+                ["Kelta MCP: workspace setup", "followed by /admin"],
+            ),
+            (
+                Address::Admin,
+                crate::transport::INSTRUCTIONS_ADMIN,
+                ["everyday server, \"Kelta MCP\"", "without /admin"],
+            ),
+        ] {
+            assert!(
+                text.chars().count() < 4_096,
+                "{address:?}: {} characters",
+                text.chars().count()
+            );
+            assert!(text.contains("describe_tool"), "{address:?}");
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            for name in other {
+                assert!(text.contains(name), "{address:?}: {name}");
+            }
+            let documents = crate::resources::list(address);
+            for word in text.split(|c: char| c.is_whitespace() || "`,;()".contains(c)) {
+                let word = word.trim_end_matches('.');
+                if word.starts_with("kn://docs/") {
+                    assert!(
+                        documents.iter().any(|d| d["uri"] == word),
+                        "{address:?}: {word}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Kn-dev spec p8/41 R25: the admin address's permission is a system administrator's unless a
+    /// workspace grants it, is no setup permission, and is not the user address's.
+    #[test]
+    fn the_package_grants_admin_to_system_administrator_only() {
+        let records = |file: &str| -> Vec<Value> {
+            let doc: Value = serde_json::from_str(crate::package::file(file)).unwrap();
+            doc["records"].as_array().unwrap().clone()
+        };
+        let permissions = records("records/permissions.json");
+        let admin = permissions
+            .iter()
+            .find(|p| p["name"] == "KN_MCP__ADMIN")
+            .expect("the permission");
+        assert_eq!(admin["setupGrade"], false);
+        assert_eq!(admin["platformOnly"], false);
+        let holders = |permission: &str| -> Vec<String> {
+            records("records/profile-system-permissions.json")
+                .iter()
+                .filter(|g| g["permissionName"] == permission)
+                .map(|g| g["profileId"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(holders("KN_MCP__ADMIN"), ["System Administrator"]);
+        assert_eq!(
+            holders("KN_MCP__USE"),
+            ["System Administrator", "Standard User"]
+        );
     }
 
     /// C17: the largest settings object fits the signed `route.settings` bound. The widest
@@ -480,6 +598,13 @@ mod tests {
             "max-view-bytes": 262_144,
             "max-listed-views": 200,
             "list-ttl-ms": 3_600_000,
+            "max-in-flight-per-caller": 64,
+            "max-view-relays-in-flight": 16,
+            "max-view-open-reads": 100,
+            "view-open-wait-ms": 10_000,
+            "max-listed-collection-names": 2000,
+            "max-listed-tool-bytes": 65_536,
+            "max-model-result-bytes": 4_194_304,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();

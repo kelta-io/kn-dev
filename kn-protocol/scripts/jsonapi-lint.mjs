@@ -26,7 +26,10 @@
 //                   is not tier `write`; a tier needs a `gate` (`none`, a system permission of
 //                   core's or a module's catalog, or a collection action; spec p8/05 C4), a
 //                   `toolset` is one of schemas/agent/toolsets.json (C7), and `destructive` is
-//                   only on tier `write`. The rule also covers every openapi/modules/*.yaml
+//                   only on tier `write`. `about` (spec p8/41 R13) is what the operation's tool
+//                   says in place of its summary and description: an operation with a toolset
+//                   needs one when those two are over 500 characters together or name our own
+//                   documents, and it names none itself. The rule also covers every openapi/modules/*.yaml
 //                   operation, which the other rules do not lint. A `plan` operation (kn-dev spec
 //                   p8/06 R16) has no request or success-response member that is `writeOnly`,
 //                   `x-kn-secret` or named in schemas/agent/secret-members.json, and every
@@ -137,8 +140,20 @@ export function securityAreaOf(file, path, areas = securityAreas()) {
   )
 }
 
+/** The addresses of kn-mcp a toolset is on (spec p8/41 R15). */
+export const SERVERS = ['user', 'admin']
+
+/** The problems of the toolsets document: each toolset is on one address of kn-mcp (spec p8/41 R15). */
+export function toolsetProblems(sets) {
+  return sets
+    .filter((set) => !SERVERS.includes(set.server))
+    .map((set) => `${TOOLSETS}: toolset ${set.name} needs a server, ${SERVERS.join(' or ')} (kn-dev spec p8/41 R15), got ${set.server}`)
+}
+
+const toolsetsDocument = () => JSON.parse(readFileSync(join(root, TOOLSETS), 'utf8')).toolsets
+
 /** The toolset names (spec p8/05 C7), in order. */
-export const toolsets = () => JSON.parse(readFileSync(join(root, TOOLSETS), 'utf8')).toolsets.map((t) => t.name)
+export const toolsets = () => toolsetsDocument().map((t) => t.name)
 
 /**
  * Every permission name a gate may name (spec p8/05 C4): core's permission catalog (the core
@@ -160,6 +175,27 @@ export function permissionNames() {
   }
   return names
 }
+
+/** What a tool says of its operation is at most this many characters (spec p8/41 R13). */
+export const MAX_ABOUT = 500
+
+/**
+ * Words of our own documents, which say nothing to an agent: a kn-dev spec, a rule's id (`(C24)`,
+ * `R9–R14`) and a Rust path.
+ */
+const OWN_DOCUMENTS = [
+  /\bkn-dev\b/i,
+  /\bspecs?\s+(?:p\d|ops\b)/i,
+  /\bp\d+\/\d+/,
+  /\b[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_]/,
+  /(?<![\w-])[RC]\d+[a-z]?(?![\w-])/,
+]
+
+/** The first word of our own documents in `text`, or undefined. */
+export const ownDocument = (text) => OWN_DOCUMENTS.map((word) => word.exec(text)?.[0]).find((found) => found)
+
+/** What an operation's summary and description say together, as its tool shows them. */
+export const saysOf = (op) => [op.summary ?? '', String(op.description ?? '').trim()].filter((t) => t !== '').join('\n\n')
 
 // Collection-specific documentation projects the generic records route; it adds no routed operation.
 const COLLECTION_DOCS = /^openapi\/collections\/[a-z0-9-]+\.yaml$/
@@ -196,6 +232,17 @@ export function agentProblems({ file, method, path, op, areas = securityAreas(),
   if (tag.gate && typeof tag.gate === 'object') {
     if (tag.gate.system !== undefined && !permissions.has(tag.gate.system)) problems.push(`x-kn-agent gate names the unknown permission ${tag.gate.system}`)
     if (tag.gate.collection === '{collection}' && !path.split('/').includes('{collection}')) problems.push('x-kn-agent gate collection {collection} needs the path parameter {collection}')
+  }
+  if (tag.about !== undefined) {
+    const own = ownDocument(tag.about)
+    if (own) problems.push(`x-kn-agent about names our own documents (${own}): it is read by an agent, which has none of them`)
+    if (tag.toolset === undefined) problems.push('x-kn-agent about is only for an operation with a toolset: no tool shows it')
+  } else if (tag.toolset !== undefined) {
+    const says = saysOf(op)
+    const length = [...says].length
+    const own = ownDocument(says)
+    if (length > MAX_ABOUT) problems.push(`x-kn-agent needs an about: the summary and description are ${length} characters, over ${MAX_ABOUT} (kn-dev spec p8/41 R13)`)
+    else if (own) problems.push(`x-kn-agent needs an about: the summary or description names our own documents (${own}; kn-dev spec p8/41 R13)`)
   }
   const area = securityAreaOf(file, path, areas)
   if (area && verb !== 'GET' && tag.tier === 'write') {
@@ -590,6 +637,7 @@ export function lintRepo() {
       failures.push(`${file}: ${e.message}`)
     }
   }
+  failures.push(...toolsetProblems(toolsetsDocument()))
   const realtime = lintRealtime({ doc: readData(join(root, REALTIME)) })
   failures.push(...realtime.failures)
   treeOperations.push(...realtime.treeOperations)

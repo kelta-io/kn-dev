@@ -934,6 +934,9 @@ pub(crate) mod tests {
             "POST /modules/kn-mcp/routes",
             "GET /modules/kn-mcp/routes/",
             "POST /modules/kn-mcp/routes/",
+            // Kn-dev spec p8/41 R14: its admin address.
+            "GET /modules/kn-mcp/routes/admin",
+            "POST /modules/kn-mcp/routes/admin",
             "POST /modules/kn-identity/jobs/authorization.retention",
             // Kn-dev spec p6/04 C1: kn-files' routes, port, job and health.
             "GET /modules/kn-files/health",

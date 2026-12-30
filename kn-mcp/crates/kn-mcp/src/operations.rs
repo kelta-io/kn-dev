@@ -11,8 +11,8 @@
 //!
 //! The file is embedded through the link `crates/kn-mcp/agent` (kn-protocol `generated/`) and
 //! parsed once per process: each tool's name is the snake_case `operationId`, its input schema is
-//! built from the operation's parameters and JSON:API body and dereferenced by
-//! [`crate::schema_deref`], and its hints come from the tier, the method and the tag's
+//! built from the operation's parameters and JSON:API body, each shared definition once under
+//! `$defs` ([`crate::describe`]), and its hints come from the tier, the method and the tag's
 //! `destructive`. Per request the catalog keeps the tools whose `gate` the caller's meet
 //! (`/api/me/permissions`) holds, in the install's enabled toolsets, up to `max-operation-tools`.
 //! A call is one request as the caller; the platform decides it, and its answer is the result.
@@ -29,7 +29,7 @@
 //! `floor(max-result-bytes × 3 / 4)` (p8/05 C5).
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use base64::Engine as _;
@@ -37,10 +37,13 @@ use http::Method;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
+use crate::describe::{self, Bundler, Checked, Contract, Definition};
 use crate::metrics::Metrics;
 use crate::platform::{Api, ApiCall, Base};
-use crate::schema_deref::{self, Components, Options};
-use crate::tools::{ToolResult, filter_pairs, invalid, platform_error, problems, sized};
+use crate::results::Over;
+use crate::schema_deref::Components;
+use crate::servers::Address;
+use crate::tools::{ToolResult, filter_pairs, invalid, platform_error, sized};
 
 /// kn-protocol `generated/agent-tools.json`.
 pub const AGENT_TOOLS: &str = include_str!("../agent/agent-tools.json");
@@ -56,8 +59,9 @@ pub const MODULE_SERVER_PREFIX: &str = "/{tenantSlug}/modules/";
 /// The prefix of a blob's `uri` (p8/05 C5): a label, never a resource kn-mcp serves.
 pub const BLOB_URI_PREFIX: &str = "kn://operations/";
 
-/// The default of the module setting `max-operation-tools` (C7).
-pub const DEFAULT_MAX_OPERATION_TOOLS: usize = 100;
+/// The default of the module setting `max-operation-tools` (C7), per address: it cuts no list
+/// (kn-dev spec p8/41 R30).
+pub const DEFAULT_MAX_OPERATION_TOOLS: usize = 200;
 /// The most characters of a tool's title (C2).
 pub const MAX_TITLE_CHARS: usize = 200;
 /// The tenant's server (C1): operations under its `/api/**` are generated.
@@ -69,7 +73,9 @@ pub const ISSUER_SERVER: &str = "{issuer}";
 pub const DRAFT_PREFIX: &str = "draft_";
 /// How every draft tool's description starts (spec p8/06 R17).
 pub const DRAFT_LEAD: &str =
-    "Drafts a change for your person to approve; it changes nothing until they run kelta approve";
+    "Drafts this change for your person to approve: nothing changes until they do.";
+/// What every direct write's description ends with (kn-dev spec p8/41 R13).
+pub const WRITE_LINE: &str = "Changes data as you.";
 /// The error code of a plan-tier operation refused to an agent (spec p8/06 R8).
 pub const OPERATION_NEEDS_APPROVAL: &str = "OPERATION_NEEDS_APPROVAL";
 /// The two operations whose plan carries the digest of an existing plan, its `basis` (spec p8/06
@@ -81,8 +87,6 @@ pub const BASES: &[(&str, &str, &str)] = &[
 /// The JSON:API media type.
 pub const JSON_API: &str = "application/vnd.api+json";
 
-/// What a result over `max-result-bytes` asks for (C5).
-const HINT: &str = "Ask for fewer fields or a smaller page.size.";
 /// What a blob over its bound says (C5).
 const BLOB_HINT: &str =
     "The file is larger than this install's max-result-bytes allows; open it in the app instead.";
@@ -324,9 +328,9 @@ struct Body {
     /// `data.id` is part of the body: the path's `id`.
     id: bool,
     relationships: Vec<Relationship>,
-    /// The whole body schema, dereferenced: a built body is checked against it, which checks
-    /// every combinator the published arguments leave out.
-    schema: Value,
+    /// The whole body schema: a built body is checked against it, which checks every combinator
+    /// the published arguments leave out.
+    contract: Arc<Contract>,
 }
 
 /// A path or plain query parameter.
@@ -378,8 +382,9 @@ pub struct Operation {
     parameters: Vec<Parameter>,
     families: Families,
     body: Option<Body>,
-    /// The published input schema (the collection enum is written per request).
-    input: Value,
+    /// The input schema (the collection enum is the caller's own, beside it), a draft's `note`
+    /// included.
+    contract: Arc<Contract>,
 }
 
 /// Why an operation of `agent-tools.json` gets no tool.
@@ -461,10 +466,7 @@ impl Operation {
 
     /// The draft tool's description: [`DRAFT_LEAD`], then what the operation does.
     pub fn draft_description(&self) -> String {
-        format!(
-            "{DRAFT_LEAD} <id> at their own terminal. It stores an operation plan of this request, which you show your person with its approval command; read it back with get_operation_plan. The change it drafts:\n\n{}",
-            self.about
-        )
+        format!("{DRAFT_LEAD}\n\n{}", self.about)
     }
 
     /// The tool's annotations (C2).
@@ -483,9 +485,10 @@ impl Operation {
         })
     }
 
-    /// The published input schema, before the caller's collection enum.
+    /// The input schema a call is checked against, before the caller's collection enum: its
+    /// shared definitions under `$defs` (kn-dev spec p8/41 R6).
     pub fn input(&self) -> &Value {
-        &self.input
+        self.contract.schema()
     }
 
     /// Whether a query parameter `name` is one this operation's input declares (kn-dev spec p8/08
@@ -520,6 +523,21 @@ impl Operation {
         }
     }
 
+    /// The arguments that make its result smaller (kn-dev spec p8/41 R19).
+    pub fn narrowing(&self) -> Vec<&'static str> {
+        let mut arguments = Vec::new();
+        if self.families.fields.is_some() {
+            arguments.push("fields");
+        }
+        if self.families.page.iter().any(|member| member == "size") {
+            arguments.push("page.size");
+        }
+        if self.families.filter.is_some() {
+            arguments.push("filter");
+        }
+        arguments
+    }
+
     fn collection_parameter(&self) -> bool {
         self.parameters
             .iter()
@@ -548,18 +566,9 @@ impl Operation {
             .map_err(|_| format!("{operation_id}: method"))?;
         let path = text("path").to_owned();
         let file = text("file").to_owned();
-        let deref = |schema: &Value| {
-            schema_deref::inline(
-                schema,
-                "components",
-                &Components(components),
-                Options {
-                    open_cycles: true,
-                    drop_identifiers: true,
-                },
-            )
-            .ok_or_else(|| format!("{operation_id}: a $ref does not resolve"))
-        };
+        let resolver = Components(components);
+        let mut bundle = Bundler::new(&resolver);
+        let unresolved = || format!("{operation_id}: a $ref does not resolve");
         let mut properties = Map::new();
         let mut required: Vec<String> = Vec::new();
         let mut parameters = Vec::new();
@@ -581,7 +590,9 @@ impl Operation {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let is_required = parameter.get("required").and_then(Value::as_bool) == Some(true);
-            let mut schema = deref(parameter.get("schema").unwrap_or(&json!({})))?;
+            let mut schema = bundle
+                .copy(parameter.get("schema").unwrap_or(&json!({})), "components")
+                .ok_or_else(unresolved)?;
             if let (Some(description), Value::Object(members)) = (
                 parameter.get("description").and_then(Value::as_str),
                 &mut schema,
@@ -658,16 +669,22 @@ impl Operation {
                 if media != JSON_API {
                     return Err(format!("{operation_id}: a {media} body is not generated"));
                 }
-                let schema = deref(body.get("schema").unwrap_or(&json!({})))?;
+                let schema = bundle
+                    .copy(body.get("schema").unwrap_or(&json!({})), "components")
+                    .ok_or_else(unresolved)?;
                 Some(body_arguments(
                     &operation_id,
-                    schema,
+                    unwrapped(&schema, bundle.defs(), &["data"]),
+                    bundle.defs(),
                     &mut properties,
                     &mut required,
                 )?)
             }
             _ => None,
         };
+        if tier == Tier::Plan {
+            properties.insert("note".into(), note());
+        }
         let mut input = json!({
             "type": "object",
             "additionalProperties": false,
@@ -676,18 +693,31 @@ impl Operation {
         if !required.is_empty() {
             input["required"] = json!(required);
         }
+        let input = describe::with_defs(input, bundle.defs());
+        let contract = Arc::new(if body.is_some() {
+            Contract::of_body(input)
+        } else {
+            Contract::new(input)
+        });
         let summary = text("summary").trim();
-        let tier_line = match tier {
-            Tier::Read => "Reads only.",
-            Tier::Write | Tier::Plan => "Changes data as you.",
+        // Kn-dev spec p8/41 R13: the tag's own words for an agent, else the summary and the
+        // description. That a tool only reads is its `readOnlyHint`.
+        let about = match tag.get("about").and_then(Value::as_str) {
+            Some(about) => about.trim().to_owned(),
+            None => {
+                let mut about = summary.to_owned();
+                let detail = text("description").trim();
+                if !detail.is_empty() {
+                    about.push_str("\n\n");
+                    about.push_str(detail);
+                }
+                about
+            }
         };
-        let mut about = summary.to_owned();
-        let detail = text("description").trim();
-        if !detail.is_empty() {
-            about.push_str("\n\n");
-            about.push_str(detail);
-        }
-        let description = format!("{about}\n\n{tier_line}");
+        let description = match tier {
+            Tier::Read => about.clone(),
+            Tier::Write | Tier::Plan => format!("{about}\n\n{WRITE_LINE}"),
+        };
         let module = text("server")
             .strip_prefix(MODULE_SERVER_PREFIX)
             .filter(|id| is_module_id(id))
@@ -726,7 +756,7 @@ impl Operation {
             parameters,
             families,
             body,
-            input,
+            contract,
             security_area,
             path,
             file,
@@ -960,6 +990,7 @@ fn linkage(schema: &Value) -> (Option<String>, bool) {
 fn body_arguments(
     operation_id: &str,
     schema: Value,
+    defs: &Map<String, Value>,
     properties: &mut Map<String, Value>,
     required: &mut Vec<String>,
 ) -> Result<Body, String> {
@@ -1059,8 +1090,35 @@ fn body_arguments(
         type_const,
         id: members.contains_key("id"),
         relationships,
-        schema,
+        contract: Arc::new(Contract::new(describe::with_defs(schema, defs))),
     })
+}
+
+/// `node`, a level of a JSON:API document, with its own references opened (through its
+/// combinators), so that its members can be read and moved: `data`, then its `attributes`, whose
+/// members keep theirs, and its `type` and `relationships` whole.
+fn unwrapped(node: &Value, defs: &Map<String, Value>, members: &[&str]) -> Value {
+    let mut node = describe::opened(node, defs);
+    for keyword in ["allOf", "oneOf", "anyOf"] {
+        if let Some(Value::Array(branches)) = node.get_mut(keyword) {
+            for branch in branches {
+                *branch = unwrapped(branch, defs, members);
+            }
+        }
+    }
+    if let Some(Value::Object(properties)) = node.get_mut("properties") {
+        for member in members {
+            let Some(property) = properties.get_mut(*member) else {
+                continue;
+            };
+            *property = match *member {
+                "data" => unwrapped(property, defs, &["type", "attributes", "relationships"]),
+                "attributes" => unwrapped(property, defs, &[]),
+                _ => describe::copied_whole(property, defs).unwrap_or_else(|| property.clone()),
+            };
+        }
+    }
+    node
 }
 
 /// Calls `f` on every `properties.<member>` of `node`, through `allOf`, `oneOf` and `anyOf`.
@@ -1266,10 +1324,28 @@ static CANDIDATES: LazyLock<Vec<(&'static Operation, bool)>> = LazyLock::new(|| 
     all
 });
 
-/// A plan-tier refusal's tool error names the draft tool (spec p8/06 R17): each error object of
-/// code [`OPERATION_NEEDS_APPROVAL`] whose `meta.operation` has a draft tool gains
-/// `meta.draftTool` and a sentence saying to use it.
-pub fn name_draft_tools(errors: &mut [Value]) {
+/// Every system permission a generated or a draft tool's gate names.
+#[cfg(test)]
+pub(crate) fn gate_permissions() -> Vec<String> {
+    GENERATED
+        .iter()
+        .chain(DRAFTS.iter())
+        .filter_map(|op| op.gate.system.clone())
+        .collect()
+}
+
+/// Whether one of `errors` is a plan-tier refusal ([`OPERATION_NEEDS_APPROVAL`]).
+pub fn needs_approval(errors: &[Value]) -> bool {
+    errors
+        .iter()
+        .any(|error| error.get("code").and_then(Value::as_str) == Some(OPERATION_NEEDS_APPROVAL))
+}
+
+/// A plan-tier refusal says how the change is made (spec p8/06 R17; kn-dev spec p8/41 R31): each
+/// error object of code [`OPERATION_NEEDS_APPROVAL`] whose `meta.operation` has a draft tool names
+/// that tool when this caller's list has it (`meta.draftTool`), and on the user address, which
+/// has none, the operation and the admin address (`admin`, its URL).
+pub fn name_draft_tools(errors: &mut [Value], operations: &Operations, admin: Option<&str>) {
     for error in errors {
         if error.get("code").and_then(Value::as_str) != Some(OPERATION_NEEDS_APPROVAL) {
             continue;
@@ -1281,16 +1357,26 @@ pub fn name_draft_tools(errors: &mut [Value]) {
         else {
             continue;
         };
-        let advice = format!(
-            "Draft it with {} instead: your person carries it out with kelta approve.",
-            op.draft_name
-        );
+        let advice = match admin {
+            Some(url) => format!(
+                "{} is drafted for approval at this workspace's {} server, at {url}.",
+                op.operation_id,
+                Address::Admin.server_title()
+            ),
+            None if operations.listed(&op.draft_name).is_some() => format!(
+                "Draft it with {} instead: your person carries it out with kelta approve.",
+                op.draft_name
+            ),
+            None => continue,
+        };
         let detail = match error.get("detail").and_then(Value::as_str) {
             Some(detail) if !detail.is_empty() => format!("{detail} {advice}"),
             _ => advice,
         };
         error["detail"] = json!(detail);
-        if let Some(meta) = error.get_mut("meta").and_then(Value::as_object_mut) {
+        if admin.is_none()
+            && let Some(meta) = error.get_mut("meta").and_then(Value::as_object_mut)
+        {
             meta.insert("draftTool".into(), json!(op.draft_name));
         }
     }
@@ -1315,11 +1401,13 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// Whether the generated tools of the enabled toolsets are more than `max-operation-tools`,
+    /// Whether `address`'s generated tools of the enabled toolsets are more than
+    /// `max-operation-tools`,
     /// so some caller's list may be cut (the instructions say so, C7).
-    pub fn may_cut(&self) -> bool {
+    pub fn may_cut(&self, address: Address) -> bool {
         CANDIDATES
             .iter()
+            .filter(|(op, draft)| address.admits(if *draft { &op.draft_name } else { &op.name }))
             .filter(|(op, _)| {
                 op.toolset
                     .as_ref()
@@ -1334,7 +1422,7 @@ impl Limits {
 #[derive(Clone, Debug, PartialEq)]
 struct Listed {
     op: &'static Operation,
-    input: Value,
+    checked: Checked,
     /// The draft tool of a plan-tier operation (spec p8/06 R17).
     draft: bool,
 }
@@ -1396,6 +1484,10 @@ impl Operations {
         let permissions = catalog.permissions();
         let mut listed = Vec::new();
         for (op, draft) in CANDIDATES.iter().copied() {
+            let name = if draft { &op.draft_name } else { &op.name };
+            if !catalog.address().admits(name) {
+                continue;
+            }
             if !op
                 .toolset
                 .as_ref()
@@ -1408,7 +1500,7 @@ impl Operations {
             {
                 continue;
             }
-            let mut input = op.input.clone();
+            let mut own = Value::Null;
             match &op.gate.collection {
                 None => {}
                 Some((GateCollection::Named(name), action)) => {
@@ -1426,16 +1518,12 @@ impl Operations {
                     if names.is_empty() || !op.collection_parameter() {
                         continue;
                     }
-                    if let Some(property) = input.pointer_mut("/properties/collection") {
-                        property["enum"] = json!(names);
-                        property["description"] = json!("The collection's name.");
-                    }
+                    own = json!({"properties": {"collection": {
+                        "enum": names, "description": "The collection's name."}}});
                 }
             }
-            if draft && let Some(properties) = input["properties"].as_object_mut() {
-                properties.insert("note".into(), note());
-            }
-            listed.push(Listed { op, input, draft });
+            let checked = Checked::packaged(op.contract.clone(), own);
+            listed.push(Listed { op, checked, draft });
         }
         let truncated = listed.len() > limits.max_operation_tools;
         listed.truncate(limits.max_operation_tools);
@@ -1452,51 +1540,64 @@ impl Operations {
         self.listed.iter().map(Listed::name).collect()
     }
 
+    /// Every tool with the whole schema it is checked against.
+    #[cfg(test)]
+    pub(crate) fn tools(&self) -> Vec<Value> {
+        self.definitions().map(|d| d.whole()).collect()
+    }
+
+    /// `tool` with the whole schema it is checked against.
+    #[cfg(test)]
+    pub(crate) fn tool(&self, tool: &str) -> Option<Value> {
+        self.definition(tool).map(|d| d.whole())
+    }
+
     /// `tools/list`'s operation tools, in toolset order, then by name.
-    pub fn tools(&self) -> Vec<Value> {
-        self.listed.iter().map(tool).collect()
+    pub fn definitions(&self) -> impl Iterator<Item = Definition> + '_ {
+        self.listed.iter().map(definition)
     }
 
     /// The listed operation tool `name`.
-    pub fn tool(&self, name: &str) -> Option<Value> {
-        self.listed.iter().find(|l| l.name() == name).map(tool)
+    pub fn definition(&self, name: &str) -> Option<Definition> {
+        self.listed(name).map(definition)
     }
 
     fn listed(&self, name: &str) -> Option<&Listed> {
         self.listed.iter().find(|l| l.name() == name)
     }
 
-    /// The listed operation tool of `operation_id` and the caller's input schema for it (kn-dev
-    /// spec p8/08 R14.3: its collection enum included).
+    /// The listed operation tool of `operation_id` and the caller's own part of its input schema
+    /// (kn-dev spec p8/08 R14.3: its collection enum).
     pub fn listed_operation(&self, operation_id: &str) -> Option<(&'static Operation, &Value)> {
         self.listed
             .iter()
             .find(|l| l.op.operation_id == operation_id)
-            .map(|l| (l.op, &l.input))
+            .map(|l| (l.op, l.checked.own_part()))
     }
 }
 
-fn tool(listed: &Listed) -> Value {
-    if listed.draft {
-        let title: String = format!("Draft: {}", listed.op.title)
+fn definition(listed: &Listed) -> Definition {
+    let op = listed.op;
+    let head = if listed.draft {
+        let title: String = format!("Draft: {}", op.title)
             .chars()
             .take(MAX_TITLE_CHARS)
             .collect();
-        return json!({
-            "name": listed.op.draft_name,
+        json!({
+            "name": op.draft_name,
             "title": title,
-            "description": listed.op.draft_description(),
-            "inputSchema": listed.input,
+            "description": op.draft_description(),
             "annotations": Operation::draft_annotations(),
-        });
-    }
-    json!({
-        "name": listed.op.name,
-        "title": listed.op.title,
-        "description": listed.op.description,
-        "inputSchema": listed.input,
-        "annotations": listed.op.annotations(),
-    })
+        })
+    } else {
+        json!({
+            "name": op.name,
+            "title": op.title,
+            "description": op.description,
+            "annotations": op.annotations(),
+        })
+    };
+    Definition::fixed(head, listed.checked.clone())
 }
 
 /// The request of `op` with `arguments` (checked against its schema already, C5).
@@ -1584,7 +1685,7 @@ fn build(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
     }
     let body = match &op.body {
         None => None,
-        Some(body) => Some(body_of(op, body, arguments)?),
+        Some(body) => Some(body_of(body, arguments)?),
     };
     Ok(ApiCall {
         method: op.method.clone(),
@@ -1651,7 +1752,7 @@ pub fn plan_request(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolRe
 
 /// A JSON:API body: `{data: {type, id?, attributes?, relationships?}}`, checked against the
 /// contract's body schema (C3: the combinators the published arguments leave out).
-fn body_of(op: &Operation, body: &Body, arguments: &Value) -> Result<Value, ToolResult> {
+fn body_of(body: &Body, arguments: &Value) -> Result<Value, ToolResult> {
     let mut data = Map::new();
     let kind = body
         .type_const
@@ -1693,13 +1794,16 @@ fn body_of(op: &Operation, body: &Body, arguments: &Value) -> Result<Value, Tool
         data.insert("relationships".into(), Value::Object(out));
     }
     let document = json!({"data": data});
-    if let Some((pointer, detail)) = problems(&body.schema, &document).into_iter().next() {
-        return Err(invalid(
-            &argument_pointer(&pointer),
-            format!("{}: {detail}", op.name),
-        ));
+    let problems = body
+        .contract
+        .problems(&document)
+        .into_iter()
+        .map(|(pointer, detail)| (argument_pointer(&pointer), detail))
+        .collect();
+    match describe::refusal(problems) {
+        Some(refused) => Err(refused),
+        None => Ok(document),
     }
-    Ok(document)
 }
 
 /// The argument pointer of a body pointer: `/data/attributes/x` → `/attributes/x`,
@@ -1757,8 +1861,8 @@ pub async fn call(
 async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize) -> ToolResult {
     let op = listed.op;
     tracing::Span::current().record("mcp.operation", op.operation_id.as_str());
-    if let Some((pointer, detail)) = problems(&listed.input, arguments).into_iter().next() {
-        return invalid(&pointer, detail);
+    if let Some(refused) = describe::refusal(listed.checked.problems(arguments)) {
+        return refused;
     }
     if listed.draft {
         return run_draft(op, api, arguments, max_bytes).await;
@@ -1769,10 +1873,15 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
     };
     if op.blob {
         return match api.bytes(request, blob_bound(max_bytes)).await {
-            Ok(file) => sized(blob(op, arguments, &file), max_bytes, BLOB_HINT),
-            Err(error) => platform_error(error, max_bytes, BLOB_HINT),
+            Ok(file) => sized(
+                blob(op, arguments, &file),
+                max_bytes,
+                &Over::hint(BLOB_HINT),
+            ),
+            Err(error) => platform_error(error, max_bytes, &Over::hint(BLOB_HINT)),
         };
     }
+    let over = Over::of(&op.name, arguments);
     match api.send(request).await {
         // `204`: the platform answered no document.
         Ok(Value::Null) => {
@@ -1783,8 +1892,8 @@ async fn run(listed: &Listed, api: &dyn Api, arguments: &Value, max_bytes: usize
             }
             ToolResult::ok(json!({"done": done}))
         }
-        Ok(document) => sized(ToolResult::ok(document), max_bytes, HINT),
-        Err(error) => platform_error(error, max_bytes, HINT),
+        Ok(document) => sized(ToolResult::ok(document), max_bytes, &over),
+        Err(error) => platform_error(error, max_bytes, &over),
     }
 }
 
@@ -1831,6 +1940,7 @@ async fn run_draft(
         Ok(request) => request,
         Err(result) => return result,
     };
+    let over = Over::of(&op.draft_name, arguments);
     match api.send(request).await {
         Ok(mut document) => {
             let command = document
@@ -1846,9 +1956,9 @@ async fn run_draft(
             if let (Some(members), Some(command)) = (document.as_object_mut(), command) {
                 members.insert("approval".into(), json!({"command": command}));
             }
-            sized(ToolResult::ok(document), max_bytes, HINT)
+            sized(ToolResult::ok(document), max_bytes, &over)
         }
-        Err(error) => platform_error(error, max_bytes, HINT),
+        Err(error) => platform_error(error, max_bytes, &over),
     }
 }
 

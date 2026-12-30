@@ -17,6 +17,7 @@
 > shapes: Java compatibility is dropped (Craig, 2026-11-02).
 > **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): §4's OAuth row and C10's last sentence: an MCP client may now sign in with OAuth, without a token. The route `mcp` sets `oauthResource` (kn-mcp 1.6.0), the edge serves its protected-resource metadata and names it in each `401`, and a URL client's resource token reaches the endpoint as the usual delegated token (C1, C3–C6, C18). `listChanged` stays `false` and prompts are not built (C19, C20).
 > **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): C4 (`Kn-Principal-Token` is a refused `requestHeaders` name, by its `*-Token` pattern).
+> **Amended by p8/41** ([kn-dev spec p8/41](../p8/41-mcp-small-tool-list.md), 2026-12-30): C6 and C7: a second route `mcp-admin` at `/admin`, with its own permission `KN_MCP__ADMIN` (R14, R25); C11: a tool is listed on one address, a large argument in a short form that `describe_tool` answers whole, within a byte budget (R1–R12, R15); C13: a read over `max-model-result-bytes` is refused with a hint (R18–R20).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `M/` =
 `kelta-mcp/src/main/java/io/kelta/mcp/`. "Spec pN/NN" is an earlier slice, and its terms are used

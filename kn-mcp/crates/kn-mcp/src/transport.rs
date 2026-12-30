@@ -26,10 +26,12 @@ use kn_module::{Busy, InFlight};
 use serde_json::{Map, Value, json};
 use tracing::Instrument as _;
 
-use crate::automation::{self, AUTOMATION_TOOL_NAMES};
+use crate::automation::{self, AUTOMATION_TOOL_NAMES, Automation};
 use crate::automation_tools;
 use crate::cache::{CatalogCache, Key, Shape};
-use crate::catalog::{Limits, TOOL_NAMES};
+use crate::catalog::{Catalog, Limits, TOOL_NAMES};
+use crate::components::DESCRIBE_VIEW_COMPONENTS;
+use crate::describe::{self, DESCRIBE_TOOL, Definition};
 use crate::metrics::{
     Metrics, Phase, RequestOutcome, ToolOutcome, ViewRequestOutcome, method_label,
 };
@@ -38,11 +40,10 @@ use crate::operations::{self, Operations};
 use crate::parts::{self, Kept, Needs, Read, Source};
 use crate::platform::{Api, ApiError, Observed, Platform};
 use crate::resources::{self, ReadError};
+use crate::results::{self, Over};
+use crate::servers::Address;
 use crate::tools::{self, ToolResult};
-use crate::view;
-
-/// The route key of `module-routes.json`.
-pub const ROUTE: &str = "mcp";
+use crate::view::{self, SavedViews};
 
 /// Every protocol version served, newest first (kn-dev spec p8/12 C1).
 pub const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
@@ -128,8 +129,11 @@ pub const UNKNOWN_ERA: &str = "unknown";
 
 const EVENT_STREAM: &str = "text/event-stream";
 
-/// The packaged instructions (C17), used when the install's `instructions` is null.
+/// The packaged instructions (C17) of the user address, used when the install's `instructions` is
+/// null.
 pub const INSTRUCTIONS: &str = include_str!("../../../instructions.md");
+/// The admin address's, which no setting replaces (kn-dev spec p8/41 R28).
+pub const INSTRUCTIONS_ADMIN: &str = include_str!("../../../instructions-admin.md");
 
 /// What the instructions add when the operation tools may be cut (spec p8/05 C7).
 pub const CUT_NOTE: &str = "\n\nThis install lists at most max-operation-tools operation tools: the list of tools named after API operations may be cut, in toolset order, then by name.";
@@ -171,6 +175,12 @@ pub struct Settings {
     pub view_open_wait_ms: u64,
     /// `max-listed-collection-names` (kn-dev spec p8/37 R23, C5).
     pub max_listed_collection_names: usize,
+    /// `max-listed-tool-bytes` (kn-dev spec p8/41 R1).
+    pub max_listed_tool_bytes: usize,
+    /// `max-model-result-bytes` (kn-dev spec p8/41 R18).
+    pub max_model_result_bytes: usize,
+    /// The address the call came to, from its route (kn-dev spec p8/41 R14), not a module setting.
+    pub address: Address,
     /// The caller's workspace, from the route call (kn-dev spec p8/08 R4), not a module setting.
     pub workspace: Workspace,
     /// Where the caller is bound, from the route call's `caller.nid` (kn-dev spec p9/06 R54), not
@@ -233,6 +243,9 @@ impl Default for Settings {
             max_view_open_reads: DEFAULT_MAX_VIEW_OPEN_READS,
             view_open_wait_ms: DEFAULT_VIEW_OPEN_WAIT_MS,
             max_listed_collection_names: crate::catalog::DEFAULT_MAX_LISTED_COLLECTION_NAMES,
+            max_listed_tool_bytes: describe::DEFAULT_MAX_LISTED_TOOL_BYTES,
+            max_model_result_bytes: results::DEFAULT_MAX_MODEL_RESULT_BYTES,
+            address: Address::User,
             workspace: Workspace::default(),
             reach: crate::tree::Reach::ROOT,
         }
@@ -283,6 +296,19 @@ impl Settings {
                 2_000,
                 d.max_listed_collection_names,
             ),
+            max_listed_tool_bytes: bounded(
+                "max-listed-tool-bytes",
+                2_048,
+                65_536,
+                d.max_listed_tool_bytes,
+            ),
+            max_model_result_bytes: bounded(
+                "max-model-result-bytes",
+                16_384,
+                4_194_304,
+                d.max_model_result_bytes,
+            ),
+            address: Address::User,
             list_ttl_ms: values.get(LIST_TTL_KEY).map(|value| {
                 value
                     .as_u64()
@@ -341,6 +367,7 @@ impl Settings {
             max_collections: self.max_collections,
             max_seed_records: self.max_seed_records,
             max_listed_collection_names: self.max_listed_collection_names,
+            address: self.address,
         }
     }
 
@@ -371,15 +398,25 @@ impl Settings {
         }
     }
 
-    /// The instructions `initialize` and `server/discover` answer; when the enabled toolsets hold more operation tools
-    /// than `max-operation-tools`, they say a caller's list may be cut (spec p8/05 C7).
+    /// The bytes a result of `tool` may be (kn-dev spec p8/41 R18, R19).
+    pub fn result_bytes(&self, tool: &str) -> usize {
+        results::bound(tool, self.max_model_result_bytes, self.max_result_bytes)
+    }
+
+    /// The instructions `initialize` and `server/discover` answer (kn-dev spec p8/41 R28: the
+    /// install's own replace the user address's only); when the address's enabled toolsets hold
+    /// more operation tools than `max-operation-tools`, they say a caller's list may be cut (spec
+    /// p8/05 C7).
     pub fn instructions(&self) -> String {
-        let mut text = self
-            .instructions
-            .as_deref()
-            .unwrap_or_else(|| INSTRUCTIONS.trim())
-            .to_owned();
-        if self.operations.may_cut() {
+        let mut text = match self.address {
+            Address::User => self
+                .instructions
+                .as_deref()
+                .unwrap_or_else(|| INSTRUCTIONS.trim()),
+            Address::Admin => INSTRUCTIONS_ADMIN.trim(),
+        }
+        .to_owned();
+        if self.operations.may_cut(self.address) {
             text.push_str(CUT_NOTE);
         }
         text
@@ -859,14 +896,18 @@ impl Mcp {
         self
     }
 
-    /// Registers the route [`ROUTE`] (an `sse` route) on `builder`.
+    /// Registers the route of each [`Address`] (an `sse` route) on `builder`. They share the
+    /// settings, the cache and the in-flight bounds: one person's calls count together.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
+        let mut builder = builder.in_flight(self.in_flight.clone());
+        for address in Address::ALL {
+            let mcp = self.clone();
+            builder = builder.sse(address.route(), move |call| {
+                let mcp = mcp.clone();
+                async move { mcp.serve(address, call).await }
+            });
+        }
         builder
-            .in_flight(self.in_flight.clone())
-            .sse(ROUTE, move |call| {
-                let mcp = self.clone();
-                async move { mcp.serve(call).await }
-            })
     }
 
     /// One route call: a refusal or a `202` as a plain answer, a request as a one-event stream.
@@ -875,10 +916,12 @@ impl Mcp {
     /// The plain answer (boxed, as the SDK's `sse` handler takes it).
     pub async fn serve(
         &self,
+        address: Address,
         call: RouteCall,
     ) -> Result<impl Stream<Item = SseEvent> + Send + use<>, Box<RouteAnswer>> {
         let headers = headers_of(&call);
         let mut settings = Settings::of(call.settings());
+        settings.address = address;
         let parsed = parse(Request {
             method: call.method(),
             content_type: headers.content_type.as_deref(),
@@ -983,6 +1026,7 @@ impl Mcp {
         let era = rpc.era().label();
         let span = tracing::info_span!(
             "mcp.request",
+            mcp.address = address.name(),
             mcp.method = label,
             mcp.era = era,
             mcp.tool = tracing::field::Empty,
@@ -1268,6 +1312,69 @@ impl Host<'_> {
     }
 }
 
+/// Every tool `settings.address` has for the caller of `catalog` and `automation`, in the list's
+/// order: the one assembly `tools/list`, `describe_tool` and the byte budget's test share (kn-dev
+/// spec p8/41 R10).
+///
+/// The record and config tools; then the view tools (kn-dev spec p8/08 C5), `view_open` beside
+/// `view_request` unless its reads are 0 (p8/37 R16, C5), the blocks a view may place (p8/17 R4)
+/// and `describe_tool` (p8/41 R3); then spec p5/16's and the action tools; then the operation
+/// tools by toolset and name (spec p8/05 C7).
+fn definitions(
+    settings: &Settings,
+    catalog: &Catalog,
+    automation: &Automation,
+    saved: Option<&SavedViews>,
+) -> Vec<Definition> {
+    let mut tools: Vec<Definition> = Vec::new();
+    if !settings.reach.catalog_refused() {
+        tools.extend(catalog.definitions());
+    }
+    tools.extend(view::definitions(catalog, saved));
+    if view::listed(catalog) && settings.max_view_open_reads > 0 {
+        tools.push(crate::open::definition());
+    }
+    tools.extend(crate::components::definition(catalog));
+    tools.push(Definition::own(describe::tool()));
+    tools.extend(automation.definitions());
+    tools.extend(Operations::of(catalog, &settings.operations).definitions());
+    // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
+    // `self`, and none that needs a refused catalog read. Kn-dev spec p8/41 R16: only the
+    // address's.
+    tools.retain(|tool| {
+        settings.reach.admits_tool(tool.name()) && settings.address.admits(tool.name())
+    });
+    tools
+}
+
+/// `definition` as `tools/list` shows it: a long enum of collections is described, not repeated
+/// (kn-dev spec p8/37 R23), and the tool is within `max-listed-tool-bytes` (p8/41 R1).
+fn listed(settings: &Settings, catalog: &Catalog, definition: &Definition) -> Value {
+    definition.listed(settings.max_listed_tool_bytes, |tool| catalog.listed(tool))
+}
+
+/// The `tools/list` answer's tools.
+fn assemble(
+    settings: &Settings,
+    catalog: &Catalog,
+    automation: &Automation,
+    saved: Option<&SavedViews>,
+) -> Vec<Value> {
+    definitions(settings, catalog, automation, saved)
+        .iter()
+        .map(|definition| listed(settings, catalog, definition))
+        .collect()
+}
+
+/// What `show_view` offers of the saved views where they are not read: any name (kn-dev spec p8/41
+/// R5).
+fn unread_views(settings: &Settings) -> Option<SavedViews> {
+    (settings.max_listed_views > 0).then(|| SavedViews {
+        views: Vec::new(),
+        more: true,
+    })
+}
+
 /// `tools/list`'s tools for this caller. Its parts are always read, and kept for the calls that
 /// follow (kn-dev spec p8/37 R8).
 async fn list_tools(
@@ -1278,40 +1385,14 @@ async fn list_tools(
     let Read {
         catalog,
         automation,
-    } = source.read(Needs::LIST, None).await?;
-    let operations = Operations::of(&catalog, &settings.operations);
-    // The hand-written tools, then the action tools, then the operation tools by toolset and name
-    // (spec p8/05 C7).
-    let mut tools = if settings.reach.catalog_refused() {
-        Vec::new()
-    } else {
-        catalog.tools()
-    };
-    // Kn-dev spec p8/08 C5: the view tools follow the record and config tools. Kn-dev spec p8/10
-    // R9: the offered views are read here, only for a caller who gets them.
-    let saved = if crate::view::listed(&catalog) {
-        crate::view::saved_views(api, settings.max_listed_views).await
+    } = source.read(Needs::list(settings.address), None).await?;
+    // Kn-dev spec p8/10 R9: the offered views are read here, only for a caller who gets them.
+    let saved = if view::listed(&catalog) {
+        view::saved_views(api, settings.max_listed_views).await
     } else {
         None
     };
-    tools.extend(crate::view::tools(&catalog, saved.as_ref()));
-    // Kn-dev spec p8/37 R16, C5: beside `view_request`; 0 reads turn it off.
-    if view::listed(&catalog) && settings.max_view_open_reads > 0 {
-        tools.push(crate::open::tool());
-    }
-    // Kn-dev spec p8/17 R4: the blocks a view may place, after the view tools.
-    tools.extend(crate::components::tools(&catalog));
-    tools.extend(automation.tools());
-    tools.extend(operations.tools());
-    // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
-    // `self`, and none that needs a refused catalog read.
-    tools.retain(|tool| {
-        tool.get("name")
-            .and_then(Value::as_str)
-            .is_some_and(|name| settings.reach.admits_tool(name))
-    });
-    // Kn-dev spec p8/37 R23: a long enum of collections is described, not repeated.
-    Ok(tools.into_iter().map(|tool| catalog.listed(tool)).collect())
+    Ok(assemble(settings, &catalog, &automation, saved.as_ref()))
 }
 
 /// Every message of `rpc`'s event stream: the JSON-RPC response, preceded for a 2026
@@ -1326,35 +1407,35 @@ pub async fn answer_all(
     host: &Host<'_>,
 ) -> Vec<Value> {
     if rpc.era() == Era::Modern && rpc.method == "subscriptions/listen" {
-        return listen(&rpc.id, version);
+        return listen(&rpc.id, settings.address, version);
     }
     vec![answer(rpc, api, settings, version, metrics, deadline, host).await]
 }
 
 /// Kn-dev spec p8/12 C12: kn-mcp honours no notification type, so `subscriptions/listen` is
 /// acknowledged with an empty set, then completed; the stream then closes.
-fn listen(id: &Value, version: &str) -> Vec<Value> {
+fn listen(id: &Value, address: Address, version: &str) -> Vec<Value> {
     let acknowledged = json!({
         "jsonrpc": "2.0",
         "method": "notifications/subscriptions/acknowledged",
         "params": {"_meta": {META_SUBSCRIPTION: id}, "notifications": {}},
     });
     let mut result = json!({"_meta": {META_SUBSCRIPTION: id}});
-    complete(&mut result, version);
+    complete(&mut result, address, version);
     vec![
         acknowledged,
         json!({"jsonrpc": "2.0", "id": id, "result": result}),
     ]
 }
 
-/// The server's identity in a 2026 result's `_meta` (kn-dev spec p8/12 C6, C7).
-fn server_info(version: &str) -> Value {
-    json!({"name": "kn-mcp", "title": "Kelta MCP", "version": version})
+/// The server's identity (kn-dev spec p8/12 C6, C7): each address its own (p8/41 R28).
+fn server_info(address: Address, version: &str) -> Value {
+    json!({"name": address.server_name(), "title": address.server_title(), "version": version})
 }
 
 /// Kn-dev spec p8/12 C7: `resultType: "complete"` and `serverInfo` merged into the result's own
 /// `_meta`, never replacing it.
-fn complete(result: &mut Value, version: &str) {
+fn complete(result: &mut Value, address: Address, version: &str) {
     let Some(members) = result.as_object_mut() else {
         return;
     };
@@ -1366,7 +1447,7 @@ fn complete(result: &mut Value, version: &str) {
         *meta = Value::Object(Map::new());
     }
     if let Some(meta) = meta.as_object_mut() {
-        meta.insert(META_SERVER_INFO.to_owned(), server_info(version));
+        meta.insert(META_SERVER_INFO.to_owned(), server_info(address, version));
     }
 }
 
@@ -1413,12 +1494,18 @@ pub async fn answer(
             let source = host.source(api, settings, metrics, deadline).fresh();
             list_tools(api, settings, &source)
                 .await
-                .map(|tools| json!({"tools": tools}))
+                .map(|tools| {
+                    let answer = json!({"tools": tools});
+                    metrics.tools_list_bytes(describe::size_of(&answer));
+                    answer
+                })
                 .map_err(|error| platform(&error))
         }
         "tools/call" => tools_call(&rpc.params, api, settings, metrics, deadline, host).await,
-        "resources/list" => Ok(json!({"resources": resources::list()})),
-        "resources/templates/list" => Ok(json!({"resourceTemplates": resources::templates()})),
+        "resources/list" => Ok(json!({"resources": resources::list(settings.address)})),
+        "resources/templates/list" => {
+            Ok(json!({"resourceTemplates": resources::templates(settings.address)}))
+        }
         "resources/read" => match rpc.params.get("uri").and_then(Value::as_str) {
             None => Err((
                 INVALID_PARAMS,
@@ -1445,7 +1532,7 @@ pub async fn answer(
     match result {
         Ok(mut result) => {
             if modern {
-                complete(&mut result, version);
+                complete(&mut result, settings.address, version);
                 if CACHEABLE.contains(&rpc.method.as_str())
                     && let Some(members) = result.as_object_mut()
                 {
@@ -1491,7 +1578,7 @@ fn initialize(params: &Value, settings: &Settings, version: &str) -> Value {
             "tools": {"listChanged": false},
             "resources": {"subscribe": false, "listChanged": false}
         },
-        "serverInfo": {"name": "kn-mcp", "title": "Kelta MCP", "version": version},
+        "serverInfo": server_info(settings.address, version),
         "instructions": settings.instructions(),
     })
 }
@@ -1522,7 +1609,7 @@ fn label_of(name: &str) -> Option<&'static str> {
     TOOL_NAMES
         .iter()
         .chain(crate::view::VIEW_TOOL_NAMES.iter())
-        .chain([crate::components::DESCRIBE_VIEW_COMPONENTS].iter())
+        .chain([DESCRIBE_VIEW_COMPONENTS, DESCRIBE_TOOL].iter())
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
@@ -1562,15 +1649,31 @@ async fn tools_call(
     }
     let began = tokio::time::Instant::now();
     let unknown = || (INVALID_PARAMS, "Unknown tool".to_owned(), None);
-    let (Some(label), Some(needs)) = (label_of(name), parts::needs(name)) else {
+    let (Some(label), Some(mut needs)) = (label_of(name), parts::needs(name)) else {
         return Err(unknown());
     };
+    // Kn-dev spec p8/41 R16: the address is a limit, before any platform request.
+    if !settings.address.admits(name) {
+        return Err(
+            match settings.address.elsewhere(name, &settings.workspace) {
+                Some(message) => (INVALID_PARAMS, message, None),
+                None => unknown(),
+            },
+        );
+    }
     // Kn-dev spec p9/06 R54: a tool left out of this caller's list is unknown.
     if !settings.reach.admits_tool(name) {
         return Err(unknown());
     }
     tracing::Span::current().record("mcp.tool", label);
     let started = std::time::Instant::now();
+    if name == DESCRIBE_TOOL {
+        if let Some(refused) = describe_refused(&arguments, settings) {
+            metrics.tool_call(DESCRIBE_TOOL, refused.outcome, started.elapsed());
+            return Ok(refused.to_json());
+        }
+        needs = Needs::list(settings.address);
+    }
     let api = Observed::new(api);
     let mut catalog_time = std::time::Duration::ZERO;
     let mut fresh = false;
@@ -1615,6 +1718,84 @@ async fn tools_call(
         .ok_or_else(unknown)
 }
 
+/// `describe_tool`'s refusals that read nothing (kn-dev spec p8/41 R4, R16): its arguments, and a
+/// tool that is not on this address.
+fn describe_refused(arguments: &Value, settings: &Settings) -> Option<ToolResult> {
+    let refused = describe::refusal(describe::problems(&describe::input(), arguments));
+    if refused.is_some() {
+        return refused;
+    }
+    let tool = arguments.get("tool").and_then(Value::as_str)?;
+    if settings.address.admits(tool) {
+        return None;
+    }
+    Some(
+        match settings.address.elsewhere(tool, &settings.workspace) {
+            Some(message) => tools::invalid("/tool", message),
+            None => describe::not_listed(tool),
+        },
+    )
+}
+
+/// `describe_tool` (kn-dev spec p8/41 R3, R4), for a call [`describe_refused`] lets through.
+fn describe_tool(
+    settings: &Settings,
+    catalog: &Catalog,
+    automation: &Automation,
+    arguments: &Value,
+) -> ToolResult {
+    let text = |key: &str| arguments.get(key).and_then(Value::as_str);
+    let tool = text("tool").unwrap_or_default();
+    let saved = unread_views(settings);
+    let definitions = definitions(settings, catalog, automation, saved.as_ref());
+    let Some(definition) = definitions.iter().find(|d| d.name() == tool) else {
+        return describe::not_listed(tool);
+    };
+    match describe::answer(tool, definition.checked(), text("argument")) {
+        Ok(answer) => tools::sized(
+            ToolResult::ok(answer),
+            settings.result_bytes(DESCRIBE_TOOL),
+            &Over::of(DESCRIBE_TOOL, arguments),
+        ),
+        Err(refused) => refused,
+    }
+}
+
+/// What this caller's list adds to a refusal of tool `name`: the `describe_tool` call that answers
+/// a short argument's schema (kn-dev spec p8/41 R8), and where a change that needs an approval is
+/// drafted (R31).
+fn explain(
+    result: &mut ToolResult,
+    name: &str,
+    settings: &Settings,
+    catalog: &Catalog,
+    automation: &Automation,
+) {
+    if !result.is_error {
+        return;
+    }
+    if describe::refuses_an_argument(result) {
+        let saved = unread_views(settings);
+        let definitions = definitions(settings, catalog, automation, saved.as_ref());
+        if let Some(definition) = definitions.iter().find(|d| d.name() == name) {
+            let tool = listed(settings, catalog, definition);
+            describe::point_at_describe_tool(result, &tool);
+        }
+        return;
+    }
+    if let Some(errors) = result
+        .structured
+        .get_mut("errors")
+        .and_then(Value::as_array_mut)
+        && operations::needs_approval(errors)
+    {
+        let operations = Operations::of(catalog, &settings.operations);
+        let admin =
+            (settings.address == Address::User).then(|| Address::Admin.url(&settings.workspace));
+        operations::name_draft_tools(errors, &operations, admin.as_deref());
+    }
+}
+
 /// Whether kn-mcp itself refused the call by what the catalog says: an unknown tool, an argument
 /// outside its schema, a definition that does not check, a read no tool serves. The platform's own
 /// refusals rest on its current state.
@@ -1657,32 +1838,60 @@ async fn decide(
     source: &Source<'_>,
     metrics: &Metrics,
 ) -> Result<Option<ToolResult>, ApiError> {
+    let collection = call.arguments.get("collection").and_then(Value::as_str);
+    let read = source.read(call.needs, collection).await?;
+    let mut decided = run(call, api, source, &read, metrics).await?;
+    if let Some(result) = &mut decided {
+        explain(
+            result,
+            call.name,
+            call.settings,
+            &read.catalog,
+            &read.automation,
+        );
+    }
+    Ok(decided)
+}
+
+/// [`decide`] on the parts it read.
+async fn run(
+    call: &ToolCall<'_>,
+    api: &dyn Api,
+    source: &Source<'_>,
+    read: &Read,
+    metrics: &Metrics,
+) -> Result<Option<ToolResult>, ApiError> {
     let &ToolCall {
         name,
-        needs,
         arguments,
         settings,
         deadline,
         began,
         host,
+        ..
     } = call;
-    let collection = arguments.get("collection").and_then(Value::as_str);
     let Read {
         catalog,
         automation,
-    } = source.read(needs, collection).await?;
+    } = read;
+    let max_bytes = settings.result_bytes(name);
     let view_limits = (settings.max_view_bytes, settings.max_result_bytes);
-    if view::VIEW_TOOL_NAMES.contains(&name) && !view::listed(&catalog)
+    if view::VIEW_TOOL_NAMES.contains(&name) && !view::listed(catalog)
         || name == VIEW_OPEN && settings.max_view_open_reads == 0
     {
         return Ok(None);
     }
     let started = std::time::Instant::now();
+    if name == DESCRIBE_TOOL {
+        let result = describe_tool(settings, catalog, automation, arguments);
+        metrics.tool_call(DESCRIBE_TOOL, result.outcome, started.elapsed());
+        return Ok(Some(result));
+    }
     if name == view::VIEW_REQUEST {
-        let operations = Operations::of(&catalog, &settings.operations);
+        let operations = Operations::of(catalog, &settings.operations);
         return Ok(Some(
             view::relay(
-                &catalog,
+                catalog,
                 &operations,
                 api,
                 arguments,
@@ -1703,13 +1912,13 @@ async fn decide(
         };
         let held = || source.held();
         let result =
-            crate::open::open(&catalog, source, api, arguments, &opening, &held, metrics).await?;
+            crate::open::open(catalog, source, api, arguments, &opening, &held, metrics).await?;
         metrics.tool_call(VIEW_OPEN, result.outcome, started.elapsed());
         return Ok(Some(result));
     }
     if name == view::SHOW_VIEW {
         let result = view::show_view(
-            &catalog,
+            catalog,
             source,
             api,
             arguments,
@@ -1723,7 +1932,7 @@ async fn decide(
     }
     if name == view::SHOW_RECORD {
         let result = view::show_record(
-            &catalog,
+            catalog,
             source,
             api,
             arguments,
@@ -1735,33 +1944,26 @@ async fn decide(
         metrics.tool_call(view::SHOW_RECORD, result.outcome, started.elapsed());
         return Ok(Some(result));
     }
-    if name == crate::components::DESCRIBE_VIEW_COMPONENTS {
-        if !crate::components::listed(&catalog) {
+    if name == DESCRIBE_VIEW_COMPONENTS {
+        if !crate::components::listed(catalog) {
             return Ok(None);
         }
-        let result =
-            crate::components::call(&catalog, api, arguments, settings.max_result_bytes, metrics)
-                .await;
-        metrics.tool_call(
-            crate::components::DESCRIBE_VIEW_COMPONENTS,
-            result.outcome,
-            started.elapsed(),
-        );
+        let result = crate::components::call(catalog, api, arguments, max_bytes, metrics).await;
+        metrics.tool_call(DESCRIBE_VIEW_COMPONENTS, result.outcome, started.elapsed());
         return Ok(Some(result));
     }
-    let max_bytes = settings.max_result_bytes;
     if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
-        return Ok(tools::call(&catalog, api, tool, arguments, max_bytes, metrics).await);
+        return Ok(tools::call(catalog, api, tool, arguments, max_bytes, metrics).await);
     }
     if operations::generated(name).is_some() || operations::draft(name).is_some() {
-        let operations = Operations::of(&catalog, &settings.operations);
+        let operations = Operations::of(catalog, &settings.operations);
         return Ok(operations::call(&operations, api, name, arguments, max_bytes, metrics).await);
     }
     let bounds = automation_tools::Call {
         max_bytes,
         deadline,
     };
-    Ok(automation_tools::call(&automation, api, name, arguments, bounds, metrics).await)
+    Ok(automation_tools::call(automation, api, name, arguments, bounds, metrics).await)
 }
 
 /// The bytes of one `message` event (what the stream sends for `response`).
@@ -1771,7 +1973,7 @@ pub fn event_bytes(response: &Value) -> Bytes {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::fixture::{self, Tenant};
     use crate::tools::tests::Fake;
@@ -2051,17 +2253,11 @@ mod tests {
         let settings = Settings::of(&values);
         assert_eq!(settings.max_result_bytes, 65_536);
         assert_eq!(settings.max_collections, 500);
-        // Spec p8/06 R17: with every toolset kept, the default bound may cut, and says so.
-        assert_eq!(
-            settings.instructions(),
-            format!("{}{CUT_NOTE}", INSTRUCTIONS.trim())
-        );
+        // Kn-dev spec p8/41 R30: with every toolset kept, the default bound cuts neither address.
+        assert_eq!(settings.instructions(), INSTRUCTIONS.trim());
         let own: Map<String, Value> =
             serde_json::from_value(json!({"instructions": "Be brief."})).unwrap();
-        assert_eq!(
-            Settings::of(&own).instructions(),
-            format!("Be brief.{CUT_NOTE}")
-        );
+        assert_eq!(Settings::of(&own).instructions(), "Be brief.");
         // Spec p8/05 C7: the toolsets and the bound; an unknown toolset keeps the default; a cut
         // list is said in the instructions.
         let tight: Map<String, Value> =
@@ -2918,7 +3114,7 @@ mod tests {
             "content": [{"type": "text", "text": "a view"}],
             "_meta": {"ui": {"resourceUri": "ui://kn-mcp/view"}},
         });
-        complete(&mut result, "1.11.0");
+        complete(&mut result, Address::User, "1.11.0");
         assert_eq!(result["resultType"], "complete");
         assert_eq!(
             result["_meta"]["ui"],
@@ -3185,11 +3381,23 @@ mod tests {
         }
     }
 
+    /// The answer at the address of the tool `rpc` calls ([`fixture::address_of`]).
     async fn ask(tenant: &Tenant, rpc: &Rpc, host: &Host<'_>) -> Value {
+        let address = match rpc.method.as_str() {
+            "tools/call" => fixture::address_of(rpc.params["name"].as_str().unwrap()),
+            _ => Address::User,
+        };
+        ask_at(tenant, rpc, host, address).await
+    }
+
+    async fn ask_at(tenant: &Tenant, rpc: &Rpc, host: &Host<'_>, address: Address) -> Value {
         answer(
             rpc,
             tenant,
-            &Settings::default(),
+            &Settings {
+                address,
+                ..Settings::default()
+            },
             "1.0.0",
             &Metrics::global(),
             None,
@@ -3264,7 +3472,11 @@ mod tests {
         .await
         .unwrap()
         .catalog;
-        for tool in whole.tools() {
+        for definition in whole
+            .definitions()
+            .filter(|d| Address::User.admits(d.name()))
+        {
+            let tool = super::listed(&settings, &whole, &definition);
             let name = tool["name"].clone();
             let shown = listed["result"]["tools"]
                 .as_array()
@@ -3272,7 +3484,7 @@ mod tests {
                 .iter()
                 .find(|one| one["name"] == name)
                 .unwrap();
-            assert_eq!(*shown, whole.listed(tool), "{name}");
+            assert_eq!(*shown, tool, "{name}");
         }
     }
 
@@ -3281,10 +3493,14 @@ mod tests {
     async fn tools_list_never_answers_from_the_cache() {
         let tenant = Tenant::new(fixture::rows());
         let host = hosted(&fixture::cache_of(CacheLimits::default()));
-        let every = ["actions", "flows", "index", "me", "permissions", "types"];
-        for _ in 0..2 {
-            ask(&tenant, &list_of(), &host).await;
-            assert_eq!(tenant.take_parts().0, every);
+        // Kn-dev spec p8/41 R15: each address reads what its own tools are built from.
+        let user: &[&str] = &["actions", "flows", "index", "me", "permissions"];
+        let admin: &[&str] = &["index", "permissions", "types"];
+        for (address, every) in [(Address::User, user), (Address::Admin, admin)] {
+            for _ in 0..2 {
+                ask_at(&tenant, &list_of(), &host, address).await;
+                assert_eq!(tenant.take_parts().0, every, "{address:?}");
+            }
         }
         tenant.change(|rows| {
             rows.definitions.push(crate::catalog::tests::definition(
@@ -3303,7 +3519,9 @@ mod tests {
     async fn a_call_after_tools_list_reads_no_catalog() {
         let tenant = Tenant::new(fixture::rows());
         let host = hosted(&fixture::cache_of(CacheLimits::default()));
-        ask(&tenant, &list_of(), &host).await;
+        for address in Address::ALL {
+            ask_at(&tenant, &list_of(), &host, address).await;
+        }
         tenant.take();
         for tool in [
             "list_records",
@@ -3472,5 +3690,281 @@ mod tests {
                 assert_eq!(turn, alone);
             }
         }
+    }
+
+    // --- Kn-dev spec p8/41 -----------------------------------------------------------------------
+
+    /// The list `settings.address` gives R10's fixture ([`budget_parts`]), by the server's own
+    /// assembly.
+    pub(crate) fn budget_list(settings: &Settings, without: &[&str], actions: usize) -> Vec<Value> {
+        let (catalog, automation, saved) = budget_parts(settings, without, actions);
+        assemble(settings, &catalog, &automation, Some(&saved))
+    }
+
+    /// The definitions [`budget_list`] is made of.
+    pub(crate) fn budget_definitions(
+        settings: &Settings,
+        without: &[&str],
+        actions: usize,
+    ) -> Vec<Definition> {
+        let (catalog, automation, saved) = budget_parts(settings, without, actions);
+        definitions(settings, &catalog, &automation, Some(&saved))
+    }
+
+    /// R10's fixture: a caller with every gate less `without` (`*`: no system permission), 60
+    /// collections, every config type of `system-collection-agents.json` readable and writable, 50
+    /// saved views with full descriptions, one flow, and `actions` module actions.
+    fn budget_parts(
+        settings: &Settings,
+        without: &[&str],
+        actions: usize,
+    ) -> (Catalog, Automation, SavedViews) {
+        let agents: Value = serde_json::from_str(crate::catalog::SYSTEM_COLLECTION_AGENTS).unwrap();
+        let system: Vec<&Value> = agents["collections"].as_array().unwrap().iter().collect();
+        let mut definitions: Vec<Value> = (0..60)
+            .map(|i| {
+                crate::catalog::tests::definition(
+                    &format!("project-collection-{i:02}"),
+                    false,
+                    json!({}),
+                )
+            })
+            .collect();
+        let mut objects = Map::new();
+        for i in 0..60 {
+            objects.insert(
+                format!("project-collection-{i:02}"),
+                json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true}),
+            );
+        }
+        for row in &system {
+            let name = row["name"].as_str().unwrap();
+            definitions.push(crate::catalog::tests::definition(name, true, json!({})));
+            objects.insert(name.to_owned(), json!({"canRead": true}));
+        }
+        let gates: std::collections::BTreeSet<String> = if without == ["*"] {
+            std::collections::BTreeSet::new()
+        } else {
+            system
+                .iter()
+                .flat_map(|row| row["readPermission"].as_array().into_iter().flatten())
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .chain(operations::gate_permissions())
+                .chain(
+                    ["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"].map(str::to_owned),
+                )
+                .filter(|gate| !without.contains(&gate.as_str()))
+                .collect()
+        };
+        let gates: Vec<&str> = gates.iter().map(String::as_str).collect();
+        let permissions = crate::automation::tests::permissions(&gates, Value::Object(objects));
+        let types: Vec<(&str, bool, bool)> = system
+            .iter()
+            .filter(|row| row["kind"] == "config")
+            .map(|row| (row["name"].as_str().unwrap(), true, true))
+            .collect();
+        // A caller without VIEW_SETUP gets none (`with_types`).
+        let catalog = Catalog::of(&definitions, &permissions, settings.max_collections)
+            .with_config_types(&crate::catalog::tests::types_document(&types))
+            .with_bounds(settings.limits());
+        let actions: Vec<Value> = (0..actions)
+            .map(|i| crate::automation::tests::action(&format!("acme.do-{i:02}"), false))
+            .collect();
+        let automation = Automation::of(
+            true,
+            &[crate::automation::tests::flow("f-1", "alpha")],
+            Some("u-1".into()),
+            &catalog,
+            &actions,
+            settings.automation_limits(),
+        );
+        let saved = SavedViews {
+            views: (0..50)
+                .map(|i| crate::view::SavedView {
+                    name: format!("team-overview-{i:02}"),
+                    display_name: format!("Team overview {i:02}"),
+                    description: Some("What the team works on. ".repeat(10)),
+                })
+                .collect(),
+            more: false,
+        };
+        (catalog, automation, saved)
+    }
+
+    /// The largest ten of `tools`, for a failed budget.
+    fn largest(tools: &[Value]) -> String {
+        let mut sizes: Vec<(usize, &str)> = tools
+            .iter()
+            .map(|tool| (describe::size_of(tool), tool["name"].as_str().unwrap()))
+            .collect();
+        sizes.sort_unstable_by(|a, b| b.cmp(a));
+        sizes
+            .iter()
+            .take(10)
+            .map(|(size, name)| format!("{name} {size}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// R10: the lists a client gets fit their budgets, measured on the server's own assembly. Any
+    /// slice that needs more raises the number in its spec.
+    #[test]
+    fn tools_list_fits_the_byte_budget() {
+        let at = |address| Settings {
+            address,
+            ..Settings::default()
+        };
+        let mut over = Vec::new();
+        for (what, address, without, budget) in [
+            ("user", Address::User, &[][..], 110_000),
+            ("member", Address::User, &["*"][..], 96_000),
+            ("admin", Address::Admin, &[][..], 152_000),
+        ] {
+            let settings = at(address);
+            let tools = budget_list(&settings, without, 0);
+            for tool in &tools {
+                let size = describe::size_of(tool);
+                if size > 6_144 {
+                    over.push(format!("{what}: {} is {size} bytes", tool["name"]));
+                }
+            }
+            let size = describe::size_of(&json!({"tools": tools}));
+            if size > budget {
+                over.push(format!(
+                    "the {what} list is {size} bytes of {budget}; the largest: {}",
+                    largest(&tools)
+                ));
+            }
+        }
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// Kn-dev spec p8/41 K4: the list is the same for the same caller, whatever they called before.
+    #[tokio::test]
+    async fn the_list_is_the_same_after_any_call() {
+        let tenant = Tenant::new(fixture::rows());
+        let host = hosted(&fixture::cache_of(CacheLimits::default()));
+        for address in Address::ALL {
+            let first = ask_at(&tenant, &list_of(), &host, address).await;
+            for (tool, arguments) in [
+                (
+                    DESCRIBE_TOOL,
+                    json!({"tool": "show_view", "argument": "/definition"}),
+                ),
+                (DESCRIBE_TOOL, json!({"tool": "no_such_tool"})),
+                ("list_records", json!({"collection": "orders"})),
+                ("create_record", json!({"nonsense": true})),
+                ("apply_config", json!({})),
+            ] {
+                ask_at(&tenant, &call_rpc(tool, arguments), &host, address).await;
+                let again = ask_at(&tenant, &list_of(), &host, address).await;
+                assert_eq!(again, first, "{address:?} after {tool}");
+            }
+        }
+    }
+
+    /// R10: the budget is measured on the assembly the server answers with: for one caller, the
+    /// answer is what [`assemble`] gives of that caller's parts.
+    #[tokio::test]
+    async fn the_server_and_the_test_assemble_one_list() {
+        let tenant = Tenant::new(fixture::rows());
+        for address in Address::ALL {
+            let settings = Settings {
+                address,
+                ..Settings::default()
+            };
+            let answered = ask_at(&tenant, &list_of(), &Host::default(), address).await;
+            let metrics = Metrics::global();
+            let read = Source::new(
+                &tenant,
+                settings.bounds(),
+                crate::tree::Reach::ROOT,
+                &metrics,
+            )
+            .read(Needs::list(address), None)
+            .await
+            .unwrap();
+            let saved = view::saved_views(&tenant, settings.max_listed_views).await;
+            let assembled = assemble(&settings, &read.catalog, &read.automation, saved.as_ref());
+            assert_eq!(answered["result"]["tools"], json!(assembled), "{address:?}");
+        }
+    }
+
+    /// R28: each address says which it is, in both eras.
+    #[tokio::test]
+    async fn each_address_names_itself() {
+        for (address, name, title) in [
+            (Address::User, "kn-mcp", "Kelta MCP"),
+            (Address::Admin, "kn-mcp-admin", "Kelta MCP: workspace setup"),
+        ] {
+            let settings = Settings {
+                address,
+                ..Settings::default()
+            };
+            let legacy = initialize(&json!({}), &settings, "1.0.0");
+            assert_eq!(legacy["serverInfo"]["name"], name);
+            assert_eq!(legacy["serverInfo"]["title"], title);
+            assert_eq!(legacy["instructions"], address_text(address));
+            let modern = answered_modern("server/discover", json!({}), &settings).await;
+            let result = &modern[0]["result"];
+            assert_eq!(result["_meta"][META_SERVER_INFO]["name"], name, "{result}");
+            assert_eq!(result["_meta"][META_SERVER_INFO]["title"], title);
+            assert_eq!(result["instructions"], address_text(address));
+        }
+        assert_ne!(address_text(Address::User), address_text(Address::Admin));
+    }
+
+    fn address_text(address: Address) -> &'static str {
+        match address {
+            Address::User => INSTRUCTIONS.trim(),
+            Address::Admin => INSTRUCTIONS_ADMIN.trim(),
+        }
+    }
+
+    /// R28: an install's own instructions are about its everyday work.
+    #[test]
+    fn the_instructions_setting_is_the_user_addresss() {
+        let own: Map<String, Value> =
+            serde_json::from_value(json!({"instructions": "Be brief."})).unwrap();
+        let user = Settings::of(&own);
+        assert_eq!(user.instructions(), "Be brief.");
+        let admin = Settings {
+            address: Address::Admin,
+            ..user
+        };
+        assert_eq!(admin.instructions(), INSTRUCTIONS_ADMIN.trim());
+    }
+
+    /// R32: an install whose stored settings and package are older gets the split and its bounds
+    /// from the binary.
+    #[test]
+    fn the_split_holds_without_new_settings() {
+        let older: Map<String, Value> = serde_json::from_value(json!({
+            "max-result-bytes": 1_048_576,
+            "max-operation-tools": 100,
+            "operation-toolsets": ["me", "records", "approvals", "flows", "documents", "checks",
+                "metrics", "admin"],
+        }))
+        .unwrap();
+        let settings = Settings::of(&older);
+        assert_eq!(settings.address, Address::User);
+        assert_eq!(
+            settings.max_listed_tool_bytes,
+            describe::DEFAULT_MAX_LISTED_TOOL_BYTES
+        );
+        assert_eq!(
+            settings.max_model_result_bytes,
+            results::DEFAULT_MAX_MODEL_RESULT_BYTES
+        );
+        let tools = budget_list(&settings, &[], 0);
+        let named = |name: &str| tools.iter().any(|tool| tool["name"] == name);
+        assert!(named("update_record") && named(DESCRIBE_TOOL));
+        assert!(!named("plan_config") && !named("preview_document"));
+        assert!(
+            !tools
+                .iter()
+                .any(|t| t["name"].as_str().unwrap().starts_with("draft_"))
+        );
     }
 }

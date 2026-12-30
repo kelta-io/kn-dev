@@ -35,8 +35,10 @@ import {
   ensureLatest,
   expectToolError,
   installApply,
+  onAdmin,
   profileId,
   rpc,
+  rpcErrorOf,
   toolsOf,
   collectionEnum,
 } from "../support/mcp";
@@ -53,6 +55,7 @@ import {
 import { MODULE as OBSERVABILITY, TRACE_ID, traced, waitForRequest } from "../support/observability";
 import { registerSecret } from "../support/run-secrets";
 import { forSlice } from "../support/slices";
+import { storedId } from "../../support/wire";
 
 /** The read-only delegated permissions kn-mcp's generated grant holds (R2, R3). */
 const READ_ONLY = ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES", "MANAGE_EGRESS"];
@@ -103,7 +106,8 @@ async function appWithGrant(request: APIRequestContext): Promise<string> {
     data: {
       type: "connected-app-secrets",
       attributes: {},
-      relationships: { connectedApp: { data: { type: "connected-apps", id: app.id } } },
+      // kn-identity takes the stored UUID here (as in the auth suite).
+      relationships: { connectedApp: { data: { type: "connected-apps", id: storedId("coa", app.id) } } },
     },
   });
   expect(minted.status, show(minted)).toBe(201);
@@ -190,15 +194,16 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
 
   test.describe("as tenant A's admin", () => {
     test("list_records of connected-apps, sandboxes and egress-hosts returns rows", async ({ request }) => {
-      const tools = await toolsOf(request, admin);
+      const tools = await toolsOf(request, onAdmin(admin));
       for (const collection of SYSTEM_READS) expect(collectionEnum(tools, "list_records"), collection).toContain(collection);
       // R6: the write tools' enums stay user collections only.
-      for (const collection of SYSTEM_READS) expect(collectionEnum(tools, "update_record"), collection).not.toContain(collection);
+      const everyday = await toolsOf(request, admin);
+      for (const collection of SYSTEM_READS) expect(collectionEnum(everyday, "update_record"), collection).not.toContain(collection);
       for (const collection of SYSTEM_READS) {
-        const listed = documentOf(await callTool(request, admin, "list_records", { collection }));
+        const listed = documentOf(await callTool(request, onAdmin(admin), "list_records", { collection }));
         expect(Array.isArray(listed.data), `${collection}: ${JSON.stringify(listed)}`).toBe(true);
       }
-      const apps = documentOf(await callTool(request, admin, "list_records", { collection: "connected-apps" }));
+      const apps = documentOf(await callTool(request, onAdmin(admin), "list_records", { collection: "connected-apps" }));
       expect(rowsOf(apps).map((row) => row.id)).toContain(appId);
       // No secret reaches a generic read path (K6).
       expect(JSON.stringify(apps)).not.toMatch(/kcs_/);
@@ -229,18 +234,18 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
 
   test("lists a connected app's grants and reads delivery work", async ({ request }) => {
     const grants = await until(
-      async () => documentOf(await callTool(request, admin, "list_connected_app_grants", { filter: { connectedApp: appId } })),
+      async () => documentOf(await callTool(request, onAdmin(admin), "list_connected_app_grants", { filter: { connectedApp: appId } })),
       (document) => rowsOf(document).length > 0,
       15_000,
     );
     expect(rowsOf(grants).length, JSON.stringify(grants)).toBeGreaterThan(0);
-    const one = documentOf(await callTool(request, admin, "get_connected_app_grant", { id: String(rowsOf(grants)[0].id) }));
+    const one = documentOf(await callTool(request, onAdmin(admin), "get_connected_app_grant", { id: String(rowsOf(grants)[0].id) }));
     expect(isRecord(one.data) && one.data.type, JSON.stringify(one)).toBe("connected-app-grants");
     // No token of the grant reaches the agent.
     expect(JSON.stringify(grants)).not.toMatch(/access_token|refresh_token/);
     const workId = invitee?.workId ?? null;
     test.skip(workId === null, "the user create answered no identity work (spec p2/17)");
-    const work = documentOf(await callTool(request, admin, "get_user_delivery_work", { operationId: workId }));
+    const work = documentOf(await callTool(request, onAdmin(admin), "get_user_delivery_work", { operationId: workId }));
     expect(isRecord(work.data) && work.data.type, JSON.stringify(work)).toBe("user-delivery-work");
     expect(isRecord(work.data) && isRecord(work.data.attributes) && work.data.attributes.userId).toBe(invitee?.id);
   });
@@ -282,7 +287,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     const workId = invitee?.workId ?? null;
     test.skip(workId === null, "the user create answered no identity work (spec p2/17)");
     const foreign = randomUUID();
-    expectToolError(await callTool(request, admin, "get_user_delivery_work", { operationId: workId, tenantId: foreign }), 403);
+    expectToolError(await callTool(request, onAdmin(admin), "get_user_delivery_work", { operationId: workId, tenantId: foreign }), 403);
     const direct = await identity(request, await fullToken(request), "GET", `/user-delivery-work/${workId}?tenantId=${foreign}`);
     expect(direct.status, show(direct)).toBe(403);
   });
@@ -292,12 +297,12 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
   // -------------------------------------------------------------------------------------------
 
   test("a direct reindex is refused with the draft tool named", async ({ request }) => {
-    const tools = await toolsOf(request, admin);
+    const tools = await toolsOf(request, onAdmin(admin));
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.has("start_search_reindex"), "no tool performs a plan-tier operation (K9)").toBe(false);
     const draft = byName.get("draft_start_search_reindex");
     expect(draft, "the draft tool").toBeDefined();
-    expect(draft?.description ?? "").toMatch(/^Drafts a change for your person to approve/);
+    expect(draft?.description ?? "").toMatch(/^Drafts this change for your person to approve: nothing changes until they do\./);
     expect(draft?.annotations?.readOnlyHint).toBe(false);
     expect(draft?.annotations?.destructiveHint).toBe(false);
     // The operation itself, sent with a delegated token, is refused before the handler.
@@ -305,9 +310,11 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
       data: { type: "search-reindexes", attributes: { collection: null } },
     });
     expect(errorMeta(direct, 403, "OPERATION_NEEDS_APPROVAL").operation).toBe("startSearchReindex");
-    // kn-mcp's tool error names the draft tool to use.
-    const called = await rpc(request, admin, "tools/call", { name: "start_search_reindex", arguments: { attributes: {} } });
-    expect(JSON.stringify(called)).toContain("draft_start_search_reindex");
+    // The operation's own name is no tool on either address.
+    for (const client of [admin, onAdmin(admin)]) {
+      const called = await rpc(request, client, "tools/call", { name: "start_search_reindex", arguments: { attributes: {} } });
+      expect(rpcErrorOf(called).code).toBe(-32602);
+    }
   });
 
   test("an invitation draft changes nothing until carried out", async ({ request }) => {
@@ -315,7 +322,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     const before = await call(request, admin, "GET", `/api/audit-events?sort=-createdAt&page[size]=50`);
     expect(before.status, show(before)).toBe(200);
     const plan = planOfDraft(
-      await callTool(request, admin, "draft_request_user_invitation", {
+      await callTool(request, onAdmin(admin), "draft_request_user_invitation", {
         attributes: { userId: target },
         note: "Invite the new teammate so they can sign in.",
       }),
@@ -341,7 +348,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     expect(invited.map((event) => event.attributes.eventType)).toEqual([]);
     expect(fresh.some((event) => event.attributes.eventType === "operation-plan.created")).toBe(true);
     // The draft reads back through the generated tool, which shows the agent only its caller's plans.
-    const listed = documentOf(await callTool(request, admin, "list_operation_plans", { filter: { state: "pending" } }));
+    const listed = documentOf(await callTool(request, onAdmin(admin), "list_operation_plans", { filter: { state: "pending" } }));
     expect(rowsOf(listed).map((row) => row.id)).toContain(plan.id);
   });
 
@@ -354,7 +361,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     });
     expect(carried.status, show(carried)).toBe(202);
     const read = await until(
-      async () => documentOf(await callTool(request, admin, "get_operation_plan", { id })),
+      async () => documentOf(await callTool(request, onAdmin(admin), "get_operation_plan", { id })),
       (document) => isRecord(document.data) && isRecord(document.data.attributes) && document.data.attributes.state === "applied",
       30_000,
     );
@@ -379,7 +386,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
 
   test("reads the request log and a request's spans through kn-observability", async ({ request }) => {
     // R7: the generated tools read kn-observability's `delegatedCallers` routes as the caller.
-    const names = (await toolsOf(request, admin)).map((tool) => tool.name);
+    const names = (await toolsOf(request, onAdmin(admin))).map((tool) => tool.name);
     for (const name of ["list_requests", "get_request", "list_request_spans", "get_request_span", "list_logs"]) {
       expect(names, name).toContain(name);
     }
@@ -387,14 +394,14 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     const row = await waitForRequest(request, admin, requestId);
     const traceId = String(row.attributes.traceId);
     expect(traceId).toMatch(TRACE_ID);
-    const listed = documentOf(await callTool(request, admin, "list_requests", { filter: { requestId } }));
+    const listed = documentOf(await callTool(request, onAdmin(admin), "list_requests", { filter: { requestId } }));
     expect(rowsOf(listed).length, JSON.stringify(listed)).toBe(1);
-    const detail = documentOf(await callTool(request, admin, "get_request", { traceId }));
+    const detail = documentOf(await callTool(request, onAdmin(admin), "get_request", { traceId }));
     expect(isRecord(detail.data) && detail.data.id, JSON.stringify(detail)).toBe(traceId);
-    const spans = documentOf(await callTool(request, admin, "list_request_spans", { traceId }));
+    const spans = documentOf(await callTool(request, onAdmin(admin), "list_request_spans", { traceId }));
     const first = rowsOf(spans)[0];
     expect(first, JSON.stringify(spans)).toBeDefined();
-    const span = documentOf(await callTool(request, admin, "get_request_span", { traceId, spanId: String(first.id) }));
+    const span = documentOf(await callTool(request, onAdmin(admin), "get_request_span", { traceId, spanId: String(first.id) }));
     expect(isRecord(span.data) && span.data.id, JSON.stringify(span)).toBe(first.id);
   });
 

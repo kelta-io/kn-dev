@@ -5336,6 +5336,30 @@
       }
     },
     {
+      "owner": "module:kn-mcp",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-mcp/admin",
+      "method": "GET",
+      "operationId": "mcpAdminStream",
+      "file": "openapi/modules/kn-mcp.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "module:kn-mcp",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-mcp/admin",
+      "method": "POST",
+      "operationId": "mcpAdminMessage",
+      "file": "openapi/modules/kn-mcp.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
       "owner": "module:kn-observability",
       "base": "root",
       "tenant": true,

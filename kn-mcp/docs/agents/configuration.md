@@ -1,6 +1,7 @@
 # Configuration
 
-The config tools read and change the tenant's configuration as the signed-in person, through
+The config tools are on the server "Kelta MCP: workspace setup", the address that ends in `/admin`,
+which needs its own permission (`KN_MCP__ADMIN`). They read and change the tenant's configuration as the signed-in person, through
 one engine: every change is a **plan**, shown to the person, then an **apply** of exactly that
 plan. You see the tools only when the person may read setup (`VIEW_SETUP`); the write tools
 (`plan_config`, `apply_config`, `export_config`, `seed_records`) only when they may also customize
@@ -12,6 +13,8 @@ the application (`CUSTOMIZE_APPLICATION`).
 and `writable` (you may plan and apply them). The type arguments of the tools take only those.
 `describe_config_type` (or the resource `kn://config-types/{type}`) answers a type's item schema,
 its natural key and its references: read it before you write a type. No guide copies a schema.
+`plan_config` lists its `files` and `items` in a short form: `describe_config_type` has an item's
+schema, and `describe_tool` the request's own (kn://docs/operations).
 
 What this server's consent opens for writing, at most (each also needs the person's own grant):
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/agent/agent-exposure.v1.schema.json",
   "title": "x-kn-agent v1",
-  "description": "How an agent does what an OpenAPI operation lets a person do (kn-dev spec p8/04 R2): through a generated `tool` (spec p8/05), the generic `records` tools (spec p5/14, `openapi/core/records.yaml` only), the `config` tools (spec p5/15, `openapi/core/config*.yaml` and `collections.yaml` only), or `never`. `tier` is `read`, `write` (the agent acts directly as the caller) or `plan` (the agent's call drafts a plan; a person's approval applies it). A `never` names its closed `reason` instead of a tier. The JSON:API lint (`scripts/jsonapi-lint.mjs`, rule `agent`) validates every linted operation and every `openapi/modules/*.yaml` operation against it. `gate` (required with a tier), `toolset` and `destructive` are kn-mcp's generator inputs (spec p8/05 C4, C7). `$defs/collection` is the `agent` member of a system collection definition (R7), which core-model checks.",
+  "description": "How an agent does what an OpenAPI operation lets a person do (kn-dev spec p8/04 R2): through a generated `tool` (spec p8/05), the generic `records` tools (spec p5/14, `openapi/core/records.yaml` only), the `config` tools (spec p5/15, `openapi/core/config*.yaml` and `collections.yaml` only), or `never`. `tier` is `read`, `write` (the agent acts directly as the caller) or `plan` (the agent's call drafts a plan; a person's approval applies it). A `never` names its closed `reason` instead of a tier. The JSON:API lint (`scripts/jsonapi-lint.mjs`, rule `agent`) validates every linted operation and every `openapi/modules/*.yaml` operation against it. `gate` (required with a tier), `toolset`, `destructive` and `about` (spec p8/41 R13) are kn-mcp's generator inputs (spec p8/05 C4, C7). `$defs/collection` is the `agent` member of a system collection definition (R7), which core-model checks.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,6 +35,9 @@
     "destructive": {
       "type": "boolean",
       "description": "Only on tier `write` (the lint checks): the operation destroys or overrides data (an MCP `destructiveHint`), overriding kn-mcp's method default (`PATCH` and `DELETE` destructive, `POST` not; kn-dev spec p8/05 C2, C4)."
+    },
+    "about": {
+      "$ref": "#/$defs/about"
     }
   },
   "if": {
@@ -68,6 +71,11 @@
         {
           "required": [
             "destructive"
+          ]
+        },
+        {
+          "required": [
+            "about"
           ]
         }
       ]
@@ -110,6 +118,12 @@
       "description": "Free text: why the tag is what it is (a compute-only POST's `read`, the writer of a read-only collection).",
       "type": "string",
       "minLength": 1
+    },
+    "about": {
+      "description": "What the operation does for an agent, what it changes and what cannot be undone, in place of the operation's summary and description in its tool (kn-dev spec p8/41 R13). The lint requires it for an operation with a toolset when those two are over 500 characters together, or name our own documents, and refuses the words of our own documents in it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
     },
     "collection": {
       "title": "System collection agent tag",
@@ -221,7 +235,8 @@
         "system": "CUSTOMIZE_APPLICATION"
       },
       "toolset": "checks",
-      "detail": "Compiles the formula and stores nothing."
+      "detail": "Compiles the formula and stores nothing.",
+      "about": "Check a formula against a collection's fields. Nothing is stored."
     },
     {
       "expose": "config",

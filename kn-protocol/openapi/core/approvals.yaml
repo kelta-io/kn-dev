@@ -197,7 +197,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: updateApprovalRequest
-      x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals}
+      x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals, about: "Recall or cancel an approval request that is still pending. RECALLED is for its submitter, when the process allows it, or an approvals admin, and applies the process's recall field updates. CANCELLED is for an approvals admin only and changes no field. Neither can be undone. A request that has ended is 409 APPROVAL_NOT_PENDING."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: Recalls or cancels a pending request.
@@ -359,7 +359,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: decideApprovalAssignment
-      x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals}
+      x-kn-agent: {expose: tool, tier: write, gate: none, toolset: approvals, about: "Approve or reject an approval step that waits for the user. It cannot be undone: a decided or cancelled step, or a request that has ended, is 409 APPROVAL_NOT_PENDING. Only the step's approver may decide. The decision may start the next step or finish the request, which updates the record; when either is not possible, it is 409 and nothing is written."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: Approves or rejects, as the assignment's approver.

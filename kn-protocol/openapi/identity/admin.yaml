@@ -227,7 +227,7 @@ paths:
   /{slug}/account-unlocks:
     post:
       operationId: requestAccountUnlock
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin, about: "Unlock a user's account after too many failed sign-ins, so that they can try again at once. A user who is not locked answers wasLocked false and nothing changes."}
       x-kn-jsonapi: true
       x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
       x-kn-caller: admin
@@ -290,7 +290,7 @@ paths:
   /{slug}/email-verifications:
     post:
       operationId: requestEmailVerification
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin, about: "Mail a user a link that verifies their current email address. The answer says that the mail is queued, not that it arrived, and never holds the link."}
       x-kn-jsonapi: true
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}

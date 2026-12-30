@@ -99,7 +99,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Apply one reviewed configuration plan, all or nothing. Needs the digest of the plan: a tenant that changed since is 409 PLAN_STALE, so plan again. A refusal or a timeout leaves the tenant as it was, its tables included. Destructive steps (a deleted item, a dropped field with its data) cannot be undone. An empty plan writes nothing and answers meta.outcome no-changes; seed-failed means the configuration was saved and the same request finishes the seed records."
       },
       "summary": "Apply one reviewed plan, all or nothing.",
       "description": "Needs the plan's digest. A refusal, conflict, timeout or crash leaves the tenant as it was,\nDDL included. An empty plan writes nothing and answers 200 with `meta.outcome`\n`no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:\nthe config committed either way, and a repeat of the same bundle finishes the seed records.\nAn items request (kn-dev spec p5/20 C1) repeats its plan's items and deletes; deletes are\nsteps, so different deletes are `409 PLAN_STALE`. Kn-dev spec p5/15: a plan with an\nunwritable step is `422 ITEM_NOT_WRITABLE` before destructive consent (C8); a delegated\ncaller's destructive apply needs its user's own approval (C10); the log row names the\ninstall's service user in `relationships.actorVia` (C9).",
@@ -365,7 +366,7 @@
         }
       },
       "summary": "Resets one package row, or the admin set, to the embedded package content.",
-      "description": "Returns package rows to the content embedded in this binary (kn-dev spec p2/41 →\nRecovery, Reset), through the write pipeline and the tenant's UI writer fence,\natomically, with a new version and `ConfigChanged` through the outbox. One row\n(`configType`, `key`) or the admin set (`scope: admin-ui`). A row whose provenance is\n`ADOPTED`, `bundle:<name>` or the tenant is `409 RESET_NOT_AVAILABLE`; a reference the\nrow needs is gone, or a route collides, is `422` with the pointer, nothing written. An\nunchanged row answers `201` with `changed: false`. A stale `If-Match` is `409\nSTALE_WRITE`. Nothing is stored, so there is no `GET`. Admits no query parameter.\nA one-row reset needs the collection's `writePermission` and every pipeline stage, and\ntakes `If-Match` when the row exists; `scope` needs `CUSTOMIZE_APPLICATION` and takes\nnone. A collision with a tenant row refuses the whole admin-set reset and names the row,\nunless `disableColliding` is true. A tenant whose config is managed by git (`bl",
+      "description": "Returns package rows to the content embedded in this binary (kn-dev spec p2/41 →\nRecovery, Reset), through the write pipeline and the tenant's UI writer fence,\natomically, with a new version and `ConfigChanged` through the outbox. One row\n(`configType`, `key`) or the admin set (`scope: admin-ui`). A row whose provenance is\n`ADOPTED`, `bundle:<name>` or the tenant is `409 RESET_NOT_AVAILABLE`; a reference the\nrow needs is gone, or a route collides, is `422` with the pointer, nothing written. An\nunchanged row answers `201` with `changed: false`. A stale `If-Match` is `409\nSTALE_WRITE`. Nothing is stored, so there is no `GET`. Admits no query parameter.\nA one-row reset needs the collection's `writePermission` and every pipeline stage, and\ntakes `If-Match` when the row exists; `scope` needs `CUSTOMIZE_APPLICATION` and takes\nnone. A collision with a tenant row refuses the whole admin-set reset and names the row,\nunless `disableColliding` is true. A tenant whose config is managed by git (`block`)\ngets the same refusal as any config write.",
       "parameters": [
         {
           "name": "If-Match",
@@ -428,7 +429,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "config"
+        "toolset": "config",
+        "about": "Whether git manages the workspace's configuration, and what changed since the last apply. changesSinceApply counts the configuration changes made by hand, not by an apply, since the newest one. Only one such resource exists."
       },
       "summary": "Whether git manages the configuration, and what changed since the last apply.",
       "description": "A singleton (kn-dev spec p2/37 R19, R20), served to VIEW_SETUP. `changesSinceApply` counts\nhistory rows of config types written other than by an apply since the newest applied\nrow; it computes no tree.",
@@ -693,7 +695,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "config"
+        "toolset": "config",
+        "about": "The platform's own packaged form of one configuration item, to compare with the workspace's before you reset it. id is <type>/<key>. An item that no package holds, such as one the workspace made, is 404."
       },
       "summary": "The embedded package's item form for one item, for a diff before a reset.",
       "description": "The `packaged-config-items` resource (kn-dev spec p2/41 → Package upgrades), `id`\n`<type>/<key>`: what this binary's embedded package holds for the item, which a reset\nwould write. Needs `VIEW_SETUP` and the type's read permission. An item no package of\nthis binary holds (a tenant row, `ADOPTED`, `bundle:<name>`) is `404 NOT_FOUND`.\nAdmits no query parameter. `Cache-Control: no-store`.",
@@ -789,7 +792,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Create a sandbox: a copy workspace to try changes in, whose address is this workspace's name, two hyphens and the sandbox's name. It answers at once with status PROVISIONING, then becomes ACTIVE or FAILED with its failure. The user is invited as its first admin, and its configuration is copied unless copyConfig is false. A sandbox has no sandboxes of its own. A name in use is 409, and so is one more than the workspace's quota."
       },
       "summary": "Create a sandbox of the caller's tenant (a session only).",
       "description": "In order: admission and the session rule; the caller's tenant is not a sandbox (`409 SANDBOX_OF_SANDBOX`); the name's pattern and length (`400` at `/data/attributes/name`); the slug `<parent slug>--<name>` against the reserved slugs (`400 reserved`); a name any row of the tenant holds (`409 unique` with `meta.conflicting` `{id, name, status}`) and a slug any tenant holds (`409 unique`); `quota.max-sandboxes` (`409 QUOTA_EXCEEDED`). One transaction writes the `PROVISIONING` row and enqueues its provision; the answer is at once. The provision creates the tenant, invites the caller as its first admin and, unless `copyConfig` is false, copies the tree; the row then becomes `ACTIVE`, or `FAILED` with `failure`. No password is in any answer.",
@@ -887,7 +891,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Always refused: a sandbox is archived, never deleted. Archive it instead."
       },
       "summary": "Not allowed: a sandbox is archived, never deleted (C13).",
       "description": "",
@@ -995,7 +1000,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Bring a sandbox up to its parent workspace's configuration, by a refresh plan its owner has seen. planDigest names that plan; anything changed since is 409 PLAN_STALE, so plan again. The sandbox's own changes that the parent lacks are destructive steps: they are lost for good, and need allowDestructive. A sandbox archived meanwhile is refused and nothing is written."
       },
       "summary": "Apply a refresh whose plan the owner saw (the owner, a session only).",
       "description": "As spec p2/31 R29: `planDigest`, `touchesAdministrators` and `allowDestructive`. The digest binds the parent's tree, the exclusions and the sandbox's state: any change since the plan is `409 PLAN_STALE` with `meta.currentPlanDigest`. Destructive steps (the sandbox's own changes the parent lacks) need `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED`). A sandbox archived meanwhile is `409 SANDBOX_ARCHIVED` and nothing is written.",
@@ -1055,7 +1061,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Rebuild the search index of one user collection, or of all when none is named. It answers at once with a job that runs on its own; records do not change. A second start while one runs answers the same job, which then reads every record again."
       },
       "summary": "Start a reindex of one user collection, or of all.",
       "description": "Answers `202` at once with the job (R12). A second start while a job for the same scope\nis `PENDING` or `RUNNING` answers `202` with that job, which then passes over every record\nagain. An unknown or system collection is `422` `VALIDATION_FAILED` at\n`/data/attributes/collection`.",
@@ -1177,10 +1184,11 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Store a setting's value at one scope: the tenant, an org node or a profile. When that key and scope already has a value it is 409 with its id in meta.id: update that one instead. An org-node value names its node with the relationship orgNodeId, never the root. Below the root, only settings marked for node admins can be set, at nodes in your reach. A setting with a list of choices takes only one of them, or null."
       },
       "summary": "Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).",
-      "description": "A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08\nR2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another\nscope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is\n`400` `enum`, each at `/data/relationships/orgNodeId`.\n\nA caller bound below the root (a node admin, kn-dev spec p9/07 R29) writes only an\n`org-node` value of a definition marked `nodeAdminEditable`, with the definition's write\npermission, at a node in its reach, the binding node included: any other scope or key is\n`403 FORBIDDEN` with `meta.reason: nodeAdmin`; a node out of reach (the root and the\nbinding node's ancestors included) is `400 orgNodeNotInReach` at\n`/data/relationships/orgNodeId`. For a key with `nodeAdminChoices`, a value that is not\none of the choices at that node (`GET /api/setting-choices`",
+      "description": "A value already stored for that key and scope (and tier, profile or org node) answers `409` `CONFLICT` with\n`meta.id`, the stored value's id: `PATCH` it instead. An `org-node` value (kn-dev spec p9/08\nR2, R3, R6) names its node with the relationship `orgNodeId`: missing, or sent with another\nscope, is `400 INVALID_PAYLOAD`; the root is `400` `orgNodeIsRoot`; no node of the tenant is\n`400` `enum`, each at `/data/relationships/orgNodeId`.\n\nA caller bound below the root (a node admin, kn-dev spec p9/07 R29) writes only an\n`org-node` value of a definition marked `nodeAdminEditable`, with the definition's write\npermission, at a node in its reach, the binding node included: any other scope or key is\n`403 FORBIDDEN` with `meta.reason: nodeAdmin`; a node out of reach (the root and the\nbinding node's ancestors included) is `400 orgNodeNotInReach` at\n`/data/relationships/orgNodeId`. For a key with `nodeAdminChoices`, a value that is not\none of the choices at that node (`GET /api/setting-choices`) is `400 notAChoice` at\n`/data/attributes/value`; `null` is always allowed. The same rules hold for `PATCH` and\n`DELETE`; a node admin lists and reads only the values of marked keys at nodes in its\nreach, and every other value is `404`.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -1365,7 +1373,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "One setting with its definition, its effective value and where the value comes from: the chain of scopes, nearest first, each with whether it is set. profileId previews the setting for that profile, orgNodeId at that org node, and both may be given. An unknown profile or node is 400."
       },
       "summary": "One setting with its definition, its chain and the relationship `values`.",
       "description": "`profileId` previews the setting for that profile: an id that is no profile of the tenant\nanswers `400`. `orgNodeId` (kn-dev spec p9/08 R5), with or without `profileId`, previews\nit at that node: the chain lists one `org-node` entry per node of the path, nearest first,\neach with its `scopeId` and `set`, between `profile` and `tenant`. The root shows no\n`org-node` entry; an id that is no node of the tenant answers `400 INVALID_QUERY` with\n`source.parameter` `orgNodeId`.",
@@ -1671,7 +1680,8 @@
         "expose": "tool",
         "tier": "write",
         "gate": "none",
-        "toolset": "approvals"
+        "toolset": "approvals",
+        "about": "Approve or reject an approval step that waits for the user. It cannot be undone: a decided or cancelled step, or a request that has ended, is 409 APPROVAL_NOT_PENDING. Only the step's approver may decide. The decision may start the next step or finish the request, which updates the record; when either is not possible, it is 409 and nothing is written."
       },
       "summary": "Approves or rejects, as the assignment's approver.",
       "description": "C6, C7: only the approver, while still available, decides; anyone else who reads it gets `403`. A decided or cancelled assignment, or a final request, is `409 APPROVAL_NOT_PENDING`; any other attribute is `400 immutable`. Starting the next step can answer `409 APPROVER_UNAVAILABLE`, and an outcome the record refuses `409 APPROVAL_OUTCOME_REFUSED`; nothing is written then.",
@@ -1879,7 +1889,8 @@
         "expose": "tool",
         "tier": "write",
         "gate": "none",
-        "toolset": "approvals"
+        "toolset": "approvals",
+        "about": "Recall or cancel an approval request that is still pending. RECALLED is for its submitter, when the process allows it, or an approvals admin, and applies the process's recall field updates. CANCELLED is for an approvals admin only and changes no field. Neither can be undone. A request that has ended is 409 APPROVAL_NOT_PENDING."
       },
       "summary": "Recalls or cancels a pending request.",
       "description": "C8: `RECALLED` (the submitter when the pinned process allows recall, or an approvals admin) applies the `recall` field updates; `CANCELLED` (an approvals admin only) applies none. Anyone else who reads the request gets `403`; a final request is `409 APPROVAL_NOT_PENDING`; any other attribute is `400 immutable`.",
@@ -1987,7 +1998,8 @@
         "tier": "read",
         "detail": "Evaluates a calendar operation; stores nothing.",
         "gate": "none",
-        "toolset": "checks"
+        "toolset": "records",
+        "about": "Work out one thing about business time and store nothing: whether a date is a working day, the next or previous one (roll), working days added to a date or between two, a period or its cutoff. operation says which, and each takes its own attributes: one it does not use is 400 notApplicable, a missing one 400 required. Without a calendar the workspace's default is used. A date that no calendar rule covers is 422 CALENDAR_NOT_DEFINED."
       },
       "summary": "Evaluate one calendar operation (kn-dev spec p10/20 R10, R18).",
       "description": "Needs `read` on `calendars`. An attribute the operation does not use is 400 `notApplicable`,\na missing one 400 `required`, each at `/data/attributes/<name>`. An unknown calendar,\nschedule or rule is 400 `reference`; no calendar and no `calendar.default` is 400\n`calendarNotSpecified`; a walk past `calendar.max-range-days` is 400 `calendarRangeTooLarge`;\na date no rule covers is 422 `CALENDAR_NOT_DEFINED`; a shift that finds no working day is\n422 `CALENDAR_NO_WORKING_DAY`. Cache-Control is no-store on the response.",
@@ -2416,7 +2428,8 @@
         "gate": {
           "system": "MANAGE_CREDENTIALS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Test a stored credential against the service it is for. The test may call that service; the credential does not change and its secret is never shown. A test that ran and failed is an answer with status FAILED and its code, not an error. A type without a test is 422; a test too soon after the last one is 429."
       },
       "summary": "Runs a credential's test (`MANAGE_CREDENTIALS`).",
       "description": "A credential the caller cannot see is `404`. A type without a test is `422 CREDENTIAL_TYPE_NOT_TESTABLE`. Within `vault.test.min-interval-seconds` of the credential's last test, or past the tenant's `vault.test.max-per-minute`, `429 CREDENTIAL_TEST_TOO_SOON` with `Retry-After`. A failure of the test itself is a `201` with `status: FAILED` and its code. A test whose owning service is unreachable is `503 SERVICE_UNAVAILABLE` with `Retry-After` and records nothing.",
@@ -2745,7 +2758,8 @@
         "gate": {
           "system": "MANAGE_CREDENTIALS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Delete a credential, its secret and its tests. It cannot be undone, and the secret cannot be read back first. A credential that another item uses, or that the git connection uses, is 409 IN_USE."
       },
       "summary": "Deletes a credential, its secret and its tests (`MANAGE_CREDENTIALS`).",
       "description": "A credential another item references is `409 IN_USE` (spec p2/08 G2), and so is the one the tenant setting `config.git.credential` names (kn-dev spec p3/15 C1). On a personal access token it needs PAT consent, as every config delete does.",
@@ -2807,7 +2821,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Render pages of a document template against a sample record as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one, which is checked as a save checks it: each problem names its pointer under /attributes/definition. The record's fields are read as the user. One preview runs at a time per person: a newer one stops the older. 503 DOCUMENT_RENDER_BUSY means to try again."
       },
       "summary": "Renders pages of a saved or unsaved template against a sample record (`CUSTOMIZE_APPLICATION`); stores nothing.",
       "description": "Exactly one of `template` and `definition`. Checks: the body (`400`); the caller, a user holding `CUSTOMIZE_APPLICATION` (`403 FORBIDDEN`); the template (an unknown saved key, active or not, is `422 DOCUMENT_TEMPLATE_UNAVAILABLE`; a `definition` goes through the save validator, `400` with pointers under `/data/attributes/definition`); then Generate's record, field and snapshot checks and its render limits, as the caller. Previews have their own render slots: one at a time per user (a newer preview aborts the older one's render) and `documents.preview.max-concurrent-per-tenant` per tenant (`503 DOCUMENT_RENDER_BUSY`). `201` with the pages, no `Location`: nothing is stored.",
@@ -2835,7 +2850,8 @@
         "gate": {
           "system": "GENERATE_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The document templates the user may generate with for a collection, by label. Only active templates whose permission the user holds are listed. filter.collection is required. The key of one is generate_document's template."
       },
       "summary": "The templates of a collection the caller may generate with (`GENERATE_DOCUMENTS`, C30).",
       "description": "Active templates of `filter[collection]` whose `permission`, when set, the caller holds, of a collection the caller may read; ordered by `label`, then `key`. `filter[collection]` is required (`400` at the parameter). Not paged.",
@@ -2866,7 +2882,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "A record's generated documents that the user may read, newest first. Both filters are required. A record that does not exist and one the user cannot read are both 404."
       },
       "summary": "A record's documents the caller may read, newest first.",
       "description": "Both filters are required (`400` at the missing parameter). A record that does not exist or that the caller cannot read is `404 NOT_FOUND`, one answer for both. Every check of C24 is a predicate of the list query, before paging, so a page is never short of readable documents. Ordered by `createdAt` descending, then `id` descending.",
@@ -2943,10 +2960,11 @@
         "gate": {
           "system": "GENERATE_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Generate a PDF of a record by a template and keep it with the record. Only a person can delete it. Send the same idempotencyKey when you retry: a lost answer then gives the same document instead of a second one. A template the user cannot use is 422 DOCUMENT_TEMPLATE_UNAVAILABLE, a field they cannot see 422 DOCUMENT_FIELD_HIDDEN; nothing is kept then. 503 DOCUMENT_RENDER_BUSY and 429 mean to try again later."
       },
       "summary": "Generates a PDF of a record by a template (`GENERATE_DOCUMENTS`).",
-      "description": "Checks, in order; the first that fails answers and nothing is written (→ Generate): the body (`400` at its pointer); the caller, a user holding `GENERATE_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` at `/data/attributes/template`, one answer for all four), every path valid against the current metadata (`422 DOCUMENT_TEMPLATE_STALE`); the record, readable (`404 NOT_FOUND`), and every field used visible (`422 DOCUMENT_FIELD_HIDDEN`, `meta.pointer`); the idempotency key (a replay answers `200` with `meta.replayed: true`, `409 IDEMPOTENCY_KEY_REUSED` for another template or record); the snapshot read (`422 DOCUMENT_DATA_TOO_LARGE`, `422 DOCUMENT_RECORD_HIDDEN`); the render's size, slot and hourly rate (`422 DOCUMENT_TOO_LARGE`, `503 DOCUMENT_RENDER_BUSY`, `429 DOCUMENT_RATE_LIMITED`); the render (`422 DOCUMENT_RENDER_LIMIT`, `DOCUMENT_RENDER_FAILED`, `DOCUMENT_TOO_LARGE`); the tenant's byte budget (",
+      "description": "Checks, in order; the first that fails answers and nothing is written (→ Generate): the body (`400` at its pointer); the caller, a user holding `GENERATE_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held (`422 DOCUMENT_TEMPLATE_UNAVAILABLE` at `/data/attributes/template`, one answer for all four), every path valid against the current metadata (`422 DOCUMENT_TEMPLATE_STALE`); the record, readable (`404 NOT_FOUND`), and every field used visible (`422 DOCUMENT_FIELD_HIDDEN`, `meta.pointer`); the idempotency key (a replay answers `200` with `meta.replayed: true`, `409 IDEMPOTENCY_KEY_REUSED` for another template or record); the snapshot read (`422 DOCUMENT_DATA_TOO_LARGE`, `422 DOCUMENT_RECORD_HIDDEN`); the render's size, slot and hourly rate (`422 DOCUMENT_TOO_LARGE`, `503 DOCUMENT_RENDER_BUSY`, `429 DOCUMENT_RATE_LIMITED`); the render (`422 DOCUMENT_RENDER_LIMIT`, `DOCUMENT_RENDER_FAILED`, `DOCUMENT_TOO_LARGE`); the tenant's byte budget (`422 DOCUMENTS_STORAGE_FULL`).\n\nThe whole request runs under one deadline, the smaller of `documents.generate.deadline-ms` and `service.shutdown.deadline-ms` less 2000 ms, never below 5000 ms; past it, before the commit, `504 DOCUMENT_GENERATION_TIMEOUT` and nothing is stored. A client that loses the answer retries with the same `idempotencyKey`, or finds the document in the record's list.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -2969,7 +2987,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "One generated document of a record, with its details."
       },
       "summary": "One document (C24).",
       "description": "",
@@ -3000,7 +3019,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The image of one page of a generated document. The read is recorded in the audit log."
       },
       "summary": "One viewer page image of a document (C27).",
       "description": "A page read writes the `document.viewed` audit event once per reader and document per `documents.audit.view-window-seconds`.",
@@ -3087,7 +3107,7 @@
         }
       },
       "summary": "Flow runs (`MANAGE_WORKFLOWS`), or one record's runs, projected, for the record's readers (kn-dev spec p3/12 C6).",
-      "description": "With `MANAGE_WORKFLOWS`: test runs (`test: true`) are listed only with `filter[test]`, with or without an operator: without one the list has `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has `jobRun`. `filter[status]=WAITING` lists the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]` come together and list the runs of one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.\n\nWithout `MANAGE_WORKFLOWS`, a signed-in user reads the record scope (kn-dev spec p3/12 C6, `info`): exactly one `filter[collection]` or `filter[collection][eq]` and exactly one `filter[record]` or `filter[record][eq]`, each a single value. Another operator on either (`neq`, `in`, `isnull`, `contains`, `ieq`, …), a repeat or a value list is `400 INVALID_QUERY` with `source.parameter` before any read; a query without both is `403 FORBIDDEN`. The scope leaves out test runs itself and adds no `filter[test]`: `filter[test]` names a hidden field (",
+      "description": "With `MANAGE_WORKFLOWS`: test runs (`test: true`) are listed only with `filter[test]`, with or without an operator: without one the list has `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has `jobRun`. `filter[status]=WAITING` lists the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]` come together and list the runs of one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.\n\nWithout `MANAGE_WORKFLOWS`, a signed-in user reads the record scope (kn-dev spec p3/12 C6, `info`): exactly one `filter[collection]` or `filter[collection][eq]` and exactly one `filter[record]` or `filter[record][eq]`, each a single value. Another operator on either (`neq`, `in`, `isnull`, `contains`, `ieq`, …), a repeat or a value list is `400 INVALID_QUERY` with `source.parameter` before any read; a query without both is `403 FORBIDDEN`. The scope leaves out test runs itself and adds no `filter[test]`: `filter[test]` names a hidden field (`403`). A guest is refused on every `flow-runs` path.",
       "parameters": [
         {
           "name": "filter[flow]",
@@ -3223,7 +3243,7 @@
         "gate": "none"
       },
       "summary": "Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`); a member launches a flow that names their profile (kn-dev spec p8/19).",
-      "description": "A launch names `flow` and carries `input` (default `{}`), checked against the flow's `inputSchema` when it has one: `400` with the constraint's code at `/data/attributes/input/…` (C2). An inactive flow is `409 FLOW_INACTIVE` unless `test: true` (R2, C18). The run pins the flow's current version (`flowVersion`, C3) and answers `201` with `status: QUEUED` at once; the run proceeds in the background.\n\nA retry names `retryOf` and `mode`: `full` (default) runs the same version with the same input from `startAt`; `from-failure` resumes at the state that failed, with the run state as it was before that state (C13). Only a `FAILED` or `CANCELLED` root run is retried: else `409 FLOW_RUN_NOT_RETRYABLE`. A retry acts as the original run's actor: when that is another user, the caller's profile must give every grant the actor's profile gives, else `403 RUN_AS_NOT_PERMITTED`.\n\nA launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9, or a manual flow that dec",
+      "description": "A launch names `flow` and carries `input` (default `{}`), checked against the flow's `inputSchema` when it has one: `400` with the constraint's code at `/data/attributes/input/…` (C2). An inactive flow is `409 FLOW_INACTIVE` unless `test: true` (R2, C18). The run pins the flow's current version (`flowVersion`, C3) and answers `201` with `status: QUEUED` at once; the run proceeds in the background.\n\nA retry names `retryOf` and `mode`: `full` (default) runs the same version with the same input from `startAt`; `from-failure` resumes at the state that failed, with the run state as it was before that state (C13). Only a `FAILED` or `CANCELLED` root run is retried: else `409 FLOW_RUN_NOT_RETRYABLE`. A retry acts as the original run's actor: when that is another user, the caller's profile must give every grant the actor's profile gives, else `403 RUN_AS_NOT_PERMITTED`.\n\nA launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9, or a manual flow that declares one, kn-dev spec p3/12 C8) may also name `record`, a record of that collection read as the caller, once the launch's own checks pass: `404` when it is unknown or the caller cannot read it, one answer for both; `400 reference` at `/data/relationships/record` for a record of another collection, an unknown collection's name included. The run's `$.record` is that record as the caller reads it at the launch, `$.trigger` stays `{\"type\": \"launch\"}`, and a retry keeps both. `record` in a launch of any other flow, or in a retry, is `400 recordNotAllowed` at `/data/relationships/record`. A launch without `record` stays allowed (`$.record` absent).\n\n**A member launch** (kn-dev spec p8/19 R5–R13). A caller without `MANAGE_WORKFLOWS` launches a flow whose `manual` trigger config holds `launchers` naming their profile; the checks run in this order and the first that fails answers. A guest is `401`. `retryOf`, `mode` or `test: true` is `403 FORBIDDEN`. The flow must exist, be active, have a `manual` trigger with `launchers` and name the caller's profile in `launchers.profiles`, read in the launch's transaction: otherwise `403 FORBIDDEN` with no `meta`, one answer for every case. A delegated request launches only when the caller passes and the delegation side holds `MANAGE_WORKFLOWS`. The input is checked against the flow's `inputSchema`; a flow with none admits only `{}` (`400 inputNotAllowed` at `/data/attributes/input`). `record` is required (`400 required` at `/data/relationships/record`), of the flow's collection (`400 reference`) and readable (`404`); with `recordAccess: edit` (the default) the caller must also be allowed to update it (`403 FORBIDDEN`, `meta.reason` `recordAccess`). A launcher's runs that have not ended are at most `flows.launch.max-active-per-user` (default 10): past it `429 FLOW_LAUNCH_LIMIT` with `meta.limit` and no run. The run acts as the caller (`actorSource` `CALLER`); the flow's `runAs` never applies. The `201` answers the run as a record's reader reads it (kn-dev spec p3/12 C6): `status`, `flowName`, `flowDisplayName`, `trigger` as `{\"type\"}`, `queuedAt`, `startedAt`, `finishedAt`, the relationships `actor` and `record`; no `input`, no `meta`. `Location` is the run's URL.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -3246,7 +3266,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Count or measure flow runs per group, such as runs by status or by flow, without reading them one by one. With the permission to manage workflows it covers every run, test runs included. Without it, it covers the runs of one record: give the record's filters, and group only by status, flowName, flowDisplayName, queuedAt, startedAt, finishedAt, actor or record."
       },
       "summary": "Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one record's runs for its readers (kn-dev spec p3/12 C6).",
       "description": "The generic aggregate (`openapi/core/records.yaml`) of `flow-runs`. With `MANAGE_WORKFLOWS` it reads every run; it adds no `filter[test]`. Without it, a signed-in user reads the record scope of `GET /api/flow-runs` (same filters, same `400` and `403` answers): a hidden field in `filter`, `groupBy` or a measure is `403 FORBIDDEN` with `source.parameter` (kn-dev spec p2/24), so a reader groups by `status`, `flowName`, `flowDisplayName`, `queuedAt`, `startedAt`, `finishedAt`, `actor` or `record` only.",
@@ -3337,7 +3358,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Cancel a flow run that has not ended. It cannot be undone: a step in progress finishes but its result is dropped, no next step runs, and the runs it started are cancelled too. What earlier steps changed stays changed. status is CANCELLED and nothing else. A run that has ended is 409 FLOW_RUN_FINAL."
       },
       "summary": "Cancels a run that has not ended (`MANAGE_WORKFLOWS`).",
       "description": "The only update: `status: CANCELLED`; any other status is `400 enum` at `/data/attributes/status`, any other attribute `400`. A step in flight finishes but its result is discarded and no next step runs; child runs are cancelled. A final run is `409 FLOW_RUN_FINAL` (C12). A waiting run is `CANCELLED` in the request: its wait step is `CANCELLED`, its `PENDING` signals `DISCARDED` and its resume job does nothing (spec p3/08 C6).",
@@ -3375,7 +3397,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "The signals sent to a flow run. A run that another run started has none: its signals go to the run at the top."
       },
       "summary": "The signals sent to a run: the `signals` related link (`flow-signals` of the run, spec p3/08 C13).",
       "description": "A run the caller cannot read is `404`. A child run has none; signals go to its root run.",
@@ -3549,7 +3572,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Signals sent to flow runs. Each has a name, an optional key, a payload and a status: PENDING until a wait takes it, then DELIVERED, or DISCARDED when its run ends."
       },
       "summary": "Signals (`MANAGE_WORKFLOWS`, spec p3/08 C13).",
       "description": "A signal has `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `createdAt` and `deliveredAt`; relationships `run` (the root run), `deliveredTo` (the wait's `flow-run-steps` row) and `sentBy` (`users`). A signal is never updated or deleted by a client; signals go with their run's retention.",
@@ -3633,10 +3657,11 @@
           "system": "MANAGE_WORKFLOWS"
         },
         "toolset": "flows",
-        "destructive": true
+        "destructive": true,
+        "about": "Send a signal to a flow run that waits for one, with a name the flow declares and an optional key and payload. A wait for that name and key takes it at once and the run goes on (DELIVERED); else it is kept until a wait starts (PENDING). It cannot be taken back. A name the flow does not declare is 422 FLOW_SIGNAL_UNDECLARED; a run started by another run is 422 FLOW_RUN_NOT_ROOT; one that has ended is 409 FLOW_RUN_FINAL."
       },
       "summary": "Sends a signal to a waiting or running root run (`MANAGE_WORKFLOWS`, spec p3/08 C8).",
-      "description": "Names `run` (a root run) and `name`, with an optional `key` (1 to 200 characters) and `payload` (any JSON, default null). It answers `201` with the signal: `DELIVERED` when a wait in the run tree was waiting for that name and key (the one that started waiting first takes it, and the run resumes), else `PENDING` until a wait starts (C9). A key matches only the same key; no key matches only a wait without one. The payload is the wait's result at its `resultPath` (C10); the resumed run acts as its own actor, and the sender is `sentBy`.\n\nField checks (`400`): `run` naming no run the caller can see is `reference` at `/data/relationships/run`; a payload over `flows.signal.max-payload-bytes` is `maxBytes` at `/data/attributes/payload`; a payload outside the declaration's `payloadSchema` has the constraint's code at `/data/attributes/payload/…`. Then a name the run's flow version does not declare is `422 FLOW_SIGNAL_UNDECLARED` at `/data/attributes/name`; a run another run started is `422 FLOW",
+      "description": "Names `run` (a root run) and `name`, with an optional `key` (1 to 200 characters) and `payload` (any JSON, default null). It answers `201` with the signal: `DELIVERED` when a wait in the run tree was waiting for that name and key (the one that started waiting first takes it, and the run resumes), else `PENDING` until a wait starts (C9). A key matches only the same key; no key matches only a wait without one. The payload is the wait's result at its `resultPath` (C10); the resumed run acts as its own actor, and the sender is `sentBy`.\n\nField checks (`400`): `run` naming no run the caller can see is `reference` at `/data/relationships/run`; a payload over `flows.signal.max-payload-bytes` is `maxBytes` at `/data/attributes/payload`; a payload outside the declaration's `payloadSchema` has the constraint's code at `/data/attributes/payload/…`. Then a name the run's flow version does not declare is `422 FLOW_SIGNAL_UNDECLARED` at `/data/attributes/name`; a run another run started is `422 FLOW_RUN_NOT_ROOT`; a final run is `409 FLOW_RUN_FINAL`; a run holding `flows.signal.max-pending-per-run` pending signals is `409 FLOW_SIGNAL_BUFFER_FULL`. A caller without `MANAGE_WORKFLOWS` is `403 FORBIDDEN` (C14). A refused signal writes nothing.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -3701,7 +3726,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The forms the user has to fill in or sign, or a record's forms, newest first. Give either filter.signer me, or both filter.collection and filter.record."
       },
       "summary": "The caller's own forms, or a record's, newest first (R28).",
       "description": "Needs `filter[signer]=me`, or both `filter[collection]` and `filter[record]` (`400` otherwise). Every check of R28(a) decides before paging, so a page is never short. Ordered by `createdAt` descending, then `id` descending.",
@@ -3799,7 +3825,8 @@
         "gate": {
           "system": "START_FORM_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Start a form for a record, for one person to fill in and sign; the template says who that is. A template the user cannot use now is 422 FORM_TEMPLATE_UNAVAILABLE. When the same person already has this form open for this record it is 409 FORM_DOCUMENT_OPEN, with that form's id in meta.formDocument: use it, also after a lost answer. An inactive signer, or one who cannot read a fixed field, is 422."
       },
       "summary": "Starts a form for a record (`START_FORM_DOCUMENTS`, R8).",
       "description": "Checks, in order: the body (`400`); the caller, a user holding `START_FORM_DOCUMENTS` (`403 FORBIDDEN`); the template, active, of the body's collection, its `permission` held, inside its availability window (`422 FORM_TEMPLATE_UNAVAILABLE`, one answer for every cause); the record, readable (`404 NOT_FOUND`); the signer the template's `signer` path reaches, active (`422 FORM_SIGNER_UNAVAILABLE`, R9); every `locked` field, readable by the signer (`422 FORM_SIGNER_CANNOT_READ`, one error per field with `meta.field`, R11); no open form of the same template, record and signer (`409 FORM_DOCUMENT_OPEN`, `meta.formDocument` its id, R10). A client that lost the answer finds its form that way, so a start takes no idempotency key.",
@@ -3825,7 +3852,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "One form document with its status and, when the user may see them, its values. include form adds the form's pages and fields. meta.unavailableFields names the prefilled fields the signer cannot read. The signer's read is recorded in the audit log."
       },
       "summary": "One form document (R28); `include=form` adds what an app needs to draw it.",
       "description": "A read by the signer is audited `form-document.opened` once per `documents.audit.view-window-seconds`. `values` is left out for a caller R28(c) does not give it to; a prefilled path the signer cannot read is left out and named in `meta.unavailableFields` (R11).",
@@ -3865,7 +3893,8 @@
         "tier": "write",
         "detail": "Fills in answers for the signer it acts for; the signer reviews and signs.",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Save answers of a form the user has to sign. A field you leave out is unchanged, null removes the answer so that the prefilled value shows again, and an empty string is an answer. An unknown or locked field and a value of the wrong type are 400; missing required fields are not checked yet. A form in review goes back to draft. A signed form cannot change (409 FORM_DOCUMENT_SIGNED)."
       },
       "summary": "Saves the signer's answers (R12).",
       "description": "By the signer only: a reader who is not is `403 FORBIDDEN`, an impersonation too; a delegated caller of the signer may answer. A name not sent is unchanged; `null` removes the answer, so the prefill shows again; an empty string is an answer. `400 formAnswerNotAllowed` for an unknown or `locked` field, `400 formAnswerInvalid` for a value of the wrong type or over a limit. Required fields and rules are not judged. A form `in-review` goes back to `draft` and its review ends (R14); a signed one is `409 FORM_DOCUMENT_SIGNED`.",
@@ -3913,7 +3942,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Read an uploaded PDF's pages, form fields and page images, to design a form template on it. Nothing is stored. A file that is not a readable PDF is 400 formSourceUnreadable, one that is too large 400 formSourceTooLarge."
       },
       "summary": "The pages, form fields and page images of a PDF (`CUSTOMIZE_APPLICATION`); stores nothing.",
       "description": "The PDF is parsed in the sandboxed renderer only (R27). `400 formSourceUnreadable` and `formSourceTooLarge` as a template save.",
@@ -3942,7 +3972,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Draw pages of a form template with a sample record's values as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one. Prefilled values are read as the user, sample text fills the signer's fields, and a protected value is always drawn as dots."
       },
       "summary": "Pages of a saved or unsaved form template with a sample record's values (`CUSTOMIZE_APPLICATION`, R38); stores nothing.",
       "description": "Exactly one of `template` and `definition`. Prefilled values are read as the caller and sample text fills the signer's boxes; a protected value is drawn as `•`, whatever the caller may read.",
@@ -3971,7 +4002,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Check a formula against a collection's fields and, with sample attributes, preview its value. Nothing is stored. A formula that is wrong is an answer with valid false and its diagnostics in order, not an error. A sample that fails to compute is preview.error with preview.value null, and says nothing about whether the formula is valid."
       },
       "summary": "Check a typed record-local formula and optionally preview caller-supplied attributes.",
       "description": "Invalid expressions, return mismatches, cycles and budget exhaustion answer 201 with\nvalid:false and ordered diagnostics. A runtime sample error is preview.value:null plus\npreview.error, without changing validity. Malformed envelopes answer 400; foreign or\nunknown collection/field relationships answer 404. Standard JSON:API type conflicts\nanswer 409, unsupported client ids 403. No persistence, history, outbox event or Location.\nCache-Control is no-store on the response. Query parameters are not supported.",
@@ -4116,7 +4148,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "Who the user is: id, email, displayName, userType, status and platformAdmin, with their profile, tenant and the org node they work at (orgAssignment and orgNode). include permissions adds what they may do, the same as get_my_permissions."
       },
       "summary": "The caller as a `principals` resource.",
       "description": "`id` the caller's user id; attributes `email`, `displayName`, `userType`, `status`,\n`platformAdmin`; relationships `user`, `profile` (`null` without one), `tenant` and\n`permissions` (`links.related` `/{slug}/api/me/permissions`), and (kn-dev spec p9/02 R27)\n`orgAssignment` (`org-assignments`) and `orgNode` (`org-nodes`): the assignment the\ncaller's credential is bound to and its node. `profile` is that assignment's profile, and\n`platformAdmin` holds only with the root binding. `include=permissions` adds\nthe `principal-permissions` resource to `included`; any other include path answers `400`\n`INVALID_QUERY`, `source.parameter` `include`.",
@@ -4308,7 +4341,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "The org nodes the user may work at, each with its profile, the most recently used first. include orgNode and profile adds their names. The user picks one when they sign in: this call does not switch it."
       },
       "summary": "The caller's own live org assignments (kn-dev spec p9/02 R27).",
       "description": "Route `core.me.org-assignments`; needs `API_ACCESS` only, never the `org-assignments`\nread permission, and passes the edge with a non-root binding (R28). Each live assignment\nof the caller (`ACTIVE`, its node not effectively suspended) as an `org-assignments`\nresource, ordered by `lastUsedAt` (most recent first, never used last), then node name.\n`include` takes `orgNode` and `profile`: each included `org-nodes` resource carries only\n`name` and `nodeType` (the type's name, as `org-nodes` serves it), each `profiles` resource only `name`. Any other\ninclude path answers `400` `INVALID_QUERY`, `source.parameter` `include`. No paging: a\nuser holds few assignments.",
@@ -4339,7 +4373,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "What the user may do: systemPermissions (true for each they hold), objectPermissions (their record actions on each collection) and fieldPermissions (only the fields that are hidden or read-only for them). The same rules decide every call, but a few writes are refused by other rules: the 403 says so."
       },
       "summary": "The caller's system, object and field permissions (spec p1/06 R23–R25, R28; spec p2/04).",
       "description": "Answered from the same authorization bundle as enforcement (kn-dev spec p2/24 D1), so a\nfield read-only through the stored-value closure shows `READ_ONLY`, and a permission lost\nthrough `copies` is absent. The shape does not change; a write closed outright by the\nclosure has no slot here, and a UI learns it from the `403`.\n\nThe `principal-permissions` resource (`id` the caller's user id). `systemPermissions` has\none entry per grantable `permissions` catalog entry, `true` when the caller's profile\nholds it (spec p2/04 C4), plus `MANAGE_TENANTS`, `true` exactly when the caller holds an\neffective platform-admin grant (C10). `objectPermissions` has every served collection with\nthe caller's effective record actions, and `fieldPermissions` the fields of readable\ncollections whose visibility is not `VISIBLE` (spec p2/04 C3, → Access model). Admits no\nquery parameter.",
@@ -4518,7 +4553,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "The effective value of every setting that apps may read, for the user: their own, their profile's and their org node's values included. source says where each value comes from."
       },
       "summary": "The effective value of every `client` setting for the caller, user, profile and org-node values included.",
       "description": "Resolved with the caller's profile, its user values and the node path of its bound node\n(kn-dev spec p9/08 R10). A value from a node reports `source` `{scope: \"org-node\"}`\nwithout `scopeId`, so a caller never learns an ancestor's id.",
@@ -4729,7 +4765,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "The workspace's named metrics the user may query, by displayName, with their descriptions, synonyms, dimensions and format. filter.q searches name, displayName, synonyms and description in any case: search by meaning, such as backlog or revenue, before you ask for a result. A resource's id is the metric's name."
       },
       "summary": "The metrics you may query, with their descriptions, synonyms, dimensions and format.",
       "description": "The active metrics whose collection and named fields the caller may read (R7), sorted by\n`displayName`, paged (`page[size]` at most 200). `filter[q]` matches `name`,\n`displayName`, `synonyms` and `description`, case-insensitively: search by meaning\n(\"backlog\", \"revenue\") before asking for a result. Each resource's `id` is the metric's\nname. A metric's filters are never served: `measure` comes without its ratio sides'\n`filter`, and the base `filter` is left out.\n\nAt an org node (kn-dev spec p9/05 R11) the list is decided at the binding: the metrics whose collection that binding may read.",
@@ -4783,7 +4820,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "One named metric the user may query, with its description, dimensions and format. An unknown metric, an inactive one and one the user cannot read are all 404 METRIC_NOT_FOUND."
       },
       "summary": "One metric you may query.",
       "description": "As one resource of `GET /api/metric-definitions`. An unknown, inactive or unreadable\nmetric is `404` `METRIC_NOT_FOUND`.\n\nAt an org node (kn-dev spec p9/05 R11) the metric is decided at the binding: `404` when its collection is not readable there.",
@@ -4815,7 +4853,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "What moved a metric between a range and an earlier one: for each of its dimensions, the values with the largest change, each with its share of the total change. Use it to answer why a number changed. Takes the range, timeZone, dimension filters and compareTo (default previous) of get_metric_results, and no groupBy or timeBucket. Only a count or a sum metric with a time field has drivers."
       },
       "summary": "What moved a metric between a range and its comparison, per dimension.",
       "description": "One `metric-drivers` resource (R15): for each declared dimension, up to\n`query.metrics.max-driver-dimensions` in declared order, the values ranked by\n`abs(delta)`, the top `query.metrics.drivers-top` kept, each with its `share` of the\ntotal's delta (`null` when the total's delta is 0). Use it to answer \"why did it change?\".\nTakes the results' range, `timeZone`, dimension filters and `compareTo` (default\n`previous`), not `groupBy` or `timeBucket`. Only a `count` or `sum` metric has drivers;\nany other is `400` `INVALID_QUERY`, as is a metric with no `timeField`.\n\nAt an org node (kn-dev spec p9/05 R10) every driver counts only the records in the binding's reach; a dimension label out of reach is the referenced id.",
@@ -4908,10 +4947,11 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "A metric's value over a range, optionally per time bucket and dimension, and compared with an earlier range. Give rangePreset, or both rangeFrom and rangeTo; with neither it is the metric's own range. groupBy and filter take only the metric's dimensions. total covers the whole range; each group has its label. compareTo adds previous, delta and deltaRatio. Quote the metric's displayName and the answer's range in your report. A metric without a time field takes no range."
       },
       "summary": "A metric's value over a range, optionally by time bucket and dimension, with a comparison.",
-      "description": "One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each\nwith `value` and, with `compareTo`, `previous`, `delta` and `deltaRatio`, as decimal\nstrings or `null`. Quote the metric's `displayName` and the answer's `range` when you\nreport it.\n\nThe range is `rangePreset` **or** `rangeFrom` and `rangeTo` (both); neither is the metric's\n`defaultRange`. A metric with no `timeField` refuses `rangePreset`, `rangeFrom`,\n`rangeTo`, `timeBucket` and `compareTo` (`400` `INVALID_QUERY`) and measures every row\nunder its filter. `groupBy` and `filter[{dimension}][{op}]` take only the metric's\ndeclared dimensions (`400` `INVALID_QUERY` otherwise); a query filter narrows the\nmetric's own filter and never widens it. Group keys are labelled by the server (`label`):\na picklist option's label, a referenced record's display value read as the caller (its id\nwhen the caller cannot read it), a boolean's or null key's copy in the caller's locale;\na time bucket's key is its start in ",
+      "description": "One `metric-results` resource (R9–R14): `total` over the whole range and `groups`, each\nwith `value` and, with `compareTo`, `previous`, `delta` and `deltaRatio`, as decimal\nstrings or `null`. Quote the metric's `displayName` and the answer's `range` when you\nreport it.\n\nThe range is `rangePreset` **or** `rangeFrom` and `rangeTo` (both); neither is the metric's\n`defaultRange`. A metric with no `timeField` refuses `rangePreset`, `rangeFrom`,\n`rangeTo`, `timeBucket` and `compareTo` (`400` `INVALID_QUERY`) and measures every row\nunder its filter. `groupBy` and `filter[{dimension}][{op}]` take only the metric's\ndeclared dimensions (`400` `INVALID_QUERY` otherwise); a query filter narrows the\nmetric's own filter and never widens it. Group keys are labelled by the server (`label`):\na picklist option's label, a referenced record's display value read as the caller (its id\nwhen the caller cannot read it), a boolean's or null key's copy in the caller's locale;\na time bucket's key is its start in `timeZone` and has no label.\n\nAt an org node (kn-dev spec p9/05 R10) every value counts only the records in the binding's reach.",
       "parameters": [
         {
           "name": "name",
@@ -5031,7 +5071,7 @@
         "gate": "none"
       },
       "summary": "A user calls a direct module action, outside any flow.",
-      "description": "Route `core.module-action-calls` (edge `timeoutMs` 125000, `maxBodyBytes` 4194304). Checks, in order, before any call: (1) the caller is a user (`amr` `oidc`, `pat` or `delegated`), else `403 FORBIDDEN`; (2) the rate, `modules.actions.max-direct-calls-per-minute` per install and caller and `modules.actions.max-direct-calls-per-minute-per-install` per install, else `429 RATE_LIMIT_EXCEEDED` with `Retry-After`; (3) the body: a missing or ill-typed member is `400` at its pointer, `parameters` over `modules.actions.max-response-bytes` is `400 maxBytes`; (4) the action is a direct action of an install of this tenant that the request may call (`core_authz::delegated::may_call_direct`), else `404 NOT_FOUND` at `/data/attributes/action`, the same for an unknown key, a non-direct action and an action the caller lacks the permission for; (5) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (6) `parameters` within the action's `inputSchema`, else `400` with the constraint's code at `/data/a",
+      "description": "Route `core.module-action-calls` (edge `timeoutMs` 125000, `maxBodyBytes` 4194304). Checks, in order, before any call: (1) the caller is a user (`amr` `oidc`, `pat` or `delegated`), else `403 FORBIDDEN`; (2) the rate, `modules.actions.max-direct-calls-per-minute` per install and caller and `modules.actions.max-direct-calls-per-minute-per-install` per install, else `429 RATE_LIMIT_EXCEEDED` with `Retry-After`; (3) the body: a missing or ill-typed member is `400` at its pointer, `parameters` over `modules.actions.max-response-bytes` is `400 maxBytes`; (4) the action is a direct action of an install of this tenant that the request may call (`core_authz::delegated::may_call_direct`), else `404 NOT_FOUND` at `/data/attributes/action`, the same for an unknown key, a non-direct action and an action the caller lacks the permission for; (5) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (6) `parameters` within the action's `inputSchema`, else `400` with the constraint's code at `/data/attributes/parameters/…`; (7) a named `record` the caller may read, else `404 NOT_FOUND` at `/data/relationships/record`; (8) admission: an open breaker is `503 MODULE_UNAVAILABLE` (`degraded`) with `Retry-After`.\n\nThen core calls `POST {base}/actions/{key}` (natively for a native install) outside any transaction, with a deadline of the least of the action's `timeoutMs` and the body's. The call id is the UUIDv5 of the install, the caller, the action and `idempotencyKey` when it is given (`schemas/modules/action-call.v1.schema.json`'s `x-kn-call-id-namespace`), else a new UUIDv7, sent as `Idempotency-Key`; core never repeats a call by itself. The module's `200 {\"output\"}` within the `outputSchema` or `200 {\"error\"}` with a listed name is the call's `outcome`. Its deadline passing is `504 MODULE_TIMEOUT`; a connection or TLS failure, a blocked destination, no principal token, or the module's `502`, `503` or `504` is `503 MODULE_UNAVAILABLE` (`unreachable`, `module-status`, `not-deployed`) with `Retry-After`; any other status, a body of neither shape, an output outside the schema, an unlisted error name, a body over the cap or a `202` is `502 MODULE_RESPONSE_INVALID` with `meta.status` or `meta.reason`. A failed call counts for the install's breaker.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -5239,7 +5279,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Fetch a module version by its manifest's https URL into the workspace's own store. It installs nothing: plan and apply an install after it. sha256 pins the manifest that was reviewed; another digest is 422 MODULE_DIGEST_MISMATCH. A version already stored with the same content is answered again, and one with other content is 409 MODULE_VERSION_EXISTS. The workspace's quota, storage and rate of fetches may refuse it."
       },
       "summary": "Fetches a module version by its manifest's URL into the tenant's own store.",
       "description": "Needs `MANAGE_MODULES`. `url` is the manifest's own `https` URL (no userinfo, query or fragment, at most 2048 characters; else `400 format` at `/data/attributes/url`). `sha256` pins the manifest the caller reviewed (a different digest is `422 MODULE_DIGEST_MISMATCH` at `/data/attributes/sha256`). The manifest accepts `tier: tenant` only, no `native` capability, and no `kn-` or registry id. `201` with `Location` when stored; `200` with the stored resource when the same version with the same digests is already there (`409 MODULE_VERSION_EXISTS` with other digests). `409 QUOTA_EXCEEDED` past `quota.module-versions`, `409 MODULE_STORAGE_FULL` past `modules.tenant.max-stored-bytes`, `429 MODULE_FETCH_TOO_SOON` past `modules.fetch.max-per-minute`, `503 SERVICE_UNAVAILABLE` (with `Retry-After`) while every fetch slot is busy. Every outcome writes an audit event: `module-version.fetched` or `module-version.fetch-failed`.",
@@ -5310,7 +5351,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Delete one of the workspace's own stored module versions and its files. It cannot be undone; fetch it again to get it back. A version from the platform's registry is 409 MODULE_VERSION_READ_ONLY, and one that is installed 409 MODULE_VERSION_IN_USE."
       },
       "summary": "Deletes one of the tenant's own versions and the blobs no other version references.",
       "description": "Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.",
@@ -5822,7 +5864,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Read a sign-in provider's endpoints again from its discovery document. It answers at once with meta.discoveryStatus pending; the provider's row shows the outcome later. A second request too soon is 429 OIDC_DISCOVERY_TOO_SOON."
       },
       "summary": "Discovers a provider's endpoints again (`MANAGE_USERS`).",
       "description": "Checks, in order: the caller may read `oidc-providers` and the provider named by the relationship `provider` (`404` otherwise, another tenant's included); the caller may update it (`403`); a request for the same provider within `federation.discovery.min-interval-seconds` of the last one is `429 OIDC_DISCOVERY_TOO_SOON` with `Retry-After`. Then, in one transaction, it records the request and enqueues the discovery, and answers `202` with `meta.discoveryStatus` `pending`. Nothing is fetched before the answer.",
@@ -6142,7 +6185,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Check now whether a custom domain's DNS proof is published. result is VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING or DNS_ERROR; a verified domain starts to serve its org node. A second check too soon is 429 and nothing runs."
       },
       "summary": "Checks a domain's proof now (`MANAGE_DOMAINS`).",
       "description": "The relationship `domain` (`400 reference` when missing or not the tenant's). The answer's `result` is `VERIFIED`, `RECORD_MISSING`, `IN_USE`, `TAKEOVER_PENDING` or `DNS_ERROR` (R10). Within `domains.check.min-interval-seconds` of the domain's last check asked here, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, and nothing runs.",
@@ -6305,7 +6349,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Add a custom domain to an org node. It stays PENDING, and serves nothing, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). A host that is not valid, or is reserved, is 400; one the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       },
       "summary": "Adds a host to a node, `PENDING` until its proof is checked (`MANAGE_DOMAINS`).",
       "description": "`host` (required) and the relationship `orgNode` (required; any node of the tenant, the root included). The answer carries the proof to publish: `verification.recordName` (`<domains.challenge.label>.<host>`), `recordType` `TXT` and `recordValue` (`kn-domain-verification=<43 characters>`). `400 invalidHost`, `400 reservedHost`, `400 required`, `400 reference`; `409 CONFLICT` with `meta.id` for a host the tenant already has; past `quota.max-custom-domains` or `quota.custom-domain-adds-per-day`, `409 QUOTA_EXCEEDED` with `meta.quota`, `meta.limit` and `meta.used`.",
@@ -6376,7 +6421,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Move a custom domain to another org node of the workspace: people who open it then get that node's sign-in and look. Only the relationship orgNode can change, never the host."
       },
       "summary": "Moves a domain to another node of the tenant (`MANAGE_DOMAINS`).",
       "description": "Only the relationship `orgNode` changes (`400 reference` for a node not the tenant's). `host` is `400 immutable`; every other attribute `400 readOnly`. A held host moves first in `custom_host` (R5).",
@@ -6415,7 +6461,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Remove a custom domain and its checks, whatever its status. A domain in use stops serving soon after, its certificate is revoked and its key deleted. It cannot be undone; add the domain and prove it again to get it back."
       },
       "summary": "Removes a domain in any status, with its checks (`MANAGE_DOMAINS`).",
       "description": "A held host is released first (R6): it stops routing at the edge's next delivery, its key leaves the vault and its certificate is revoked.",
@@ -6531,7 +6578,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Check now whether an email domain's DNS proof is published. result is VERIFIED, RECORD_MISSING or DNS_ERROR. Once verified, people with an address of that domain sign in by its org node's method. A second check too soon is 429 and nothing runs."
       },
       "summary": "Checks an email domain's proof now (`MANAGE_USERS`).",
       "description": "The relationship `domain` (`400 reference` when missing or not the tenant's). The answer's `result` is `VERIFIED`, `RECORD_MISSING` or `DNS_ERROR` (R9). Within `domains.check.min-interval-seconds` of the email domain's last check asked here, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, and nothing runs.",
@@ -6694,7 +6742,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Add an email domain to an org node, so that people with its addresses sign in and get their account there. It stays PENDING, without effect, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). signInMethod names an OIDC method of that node or of one above it. A domain the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       },
       "summary": "Adds an email domain to a node, `PENDING` until its proof is checked (`MANAGE_USERS`).",
       "description": "`domain` (required, immutable), the relationship `orgNode` (required; any node of the tenant, the root included) and `signInMethod` (optional: the name of an `oidc` method whose node is at or above the domain's, R23; `400 reference`, `400 signInMethodKind`, `400 signInMethodNotAbove`). The answer carries the proof to publish: `verification.recordName` (`<domains.challenge.label>.<domain>`), `recordType` `TXT` and `recordValue` (`kn-domain-verification=<43 characters>`). `400 invalidHost`, `400 reservedHost`, `400 required`, `400 reference`; `409 CONFLICT` with `meta.id` for a domain the tenant already has; past `quota.max-email-domains` or `quota.email-domain-adds-per-day`, `409 QUOTA_EXCEEDED` with `meta.quota`, `meta.limit` and `meta.used`.",
@@ -6765,7 +6814,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Move an email domain to another org node, or change its sign-in method, which must belong to that node or to one above it. People with its addresses sign in by the new method from then on. The domain itself cannot change, and its status and proof stay as they are."
       },
       "summary": "Moves an email domain to another node, or changes its sign-in method (`MANAGE_USERS`).",
       "description": "Only the relationship `orgNode` and `signInMethod` change (`400 reference` for a node not the tenant's; the method keeps R23's rule, `400 signInMethodNotAbove` at `orgNode` when only the node moved). `domain` is `400 immutable`; every other attribute `400 readOnly`. The status and proof stay as they are (R6).",
@@ -6804,7 +6854,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Remove an email domain and its checks, whatever its status. People with its addresses sign in by the workspace's own methods from their next sign-in, and keep their accounts and assignments."
       },
       "summary": "Removes an email domain in any status, with its checks (`MANAGE_USERS`).",
       "description": "Its addresses sign in by the tenant's own methods from the next sign-in; users it provisioned keep their accounts and assignments (R7).",
@@ -6837,7 +6888,8 @@
         "gate": {
           "system": "MANAGE_ORG_TREE"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Create an org node from a template in one step: the node, its setting values, its seed records and, with admin, an invited administrator. All of it or nothing: one refused seed refuses the whole, with its pointer under /attributes/seed. The parent must be in the user's reach and may hold the template's node type. An externalKey in use is 400 unique, so a repeat makes no second node."
       },
       "summary": "Provisions a node from a template in one transaction (`MANAGE_ORG_TREE`).",
       "description": "R7–R15. The parent must be in reach and, below the root, strictly below the binding's node (`400 orgNodeNotInReach`); its type must take the template's `nodeType` (`400 parentTypeNotAllowed`). Each template value is written at the node, each seed record at the node as the caller (its references by key resolved among the seeds); a seed refused is the whole provision refused, its error at `/data/attributes/seed/<i>…` (`meta.template`). `admin` needs the template's `adminProfile` (`400 adminProfileMissing`) and the caller's ceiling (`403 PROFILE_NOT_ASSIGNABLE`). `externalKey` in use is `400 unique` at `/data/attributes/externalKey`. Audited `org-node.provisioned` beside `org-node.created`.",
@@ -6865,7 +6917,8 @@
         "gate": {
           "system": "VIEW_NODE_USAGE"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The usage of one org node, or of each child of a node: give filter.orgNode.eq for one node or filter.parent.eq for the children, never both. A node out of the user's reach is 404, and no children for a parent."
       },
       "summary": "Usage of one node, or of a node's children (`VIEW_NODE_USAGE`).",
       "description": "R24: exactly one of `filter[orgNode][eq]` (one node) and `filter[parent][eq]` (that node's\nchildren, paged by `page[number]` and `page[size]` 1–100, default 50, sorted by node `name`\nthen `id`), else `400 INVALID_QUERY` at the parameter `filter`. A node outside the caller's\nreach, or an unknown id, is `404 NOT_FOUND` for one node and an empty page for children.\nAny other parameter is `400 INVALID_QUERY` at it.",
@@ -7019,10 +7072,11 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Install, upgrade or uninstall a module by a reviewed plan, all or nothing. It gives the module the grants the plan lists. Repeat the plan's request and add its planDigest: anything changed since is 409 PLAN_STALE, so plan again. The plan's blockers are 409 PLAN_BLOCKED. A destructive step (an uninstall's data) cannot be undone and needs allowDestructive. A refusal or a timeout leaves the workspace as it was."
       },
       "summary": "Applies one reviewed module plan, all or nothing (`MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, a signed-in session).",
-      "description": "Route `core.tenant-module-applies`, tagged `session-only`: a personal access token, a service principal's token and a missing `amr` are refused at the edge, and core answers `403 MODULE_CONSENT_NEEDS_SESSION` to any `amr` but `oidc`. The body repeats the plan request and adds `planDigest`. One transaction (C14): spec p2/31's locks in their order under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`) and the install row; the plan is recomputed, and its own refusals win over a digest difference (`409 MODULE_ALREADY_INSTALLED`, `409 MODULE_VERSION_WITHDRAWN`); otherwise another digest is `409 PLAN_STALE` with `meta.currentPlanDigest`. Blockers, the caller's consent bound included, are `409 PLAN_BLOCKED` with `meta.blockers`; a destructive step without `allowDestructive` is `409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`; past `quota.module-installs`, `409 QUOTA_EXCEEDED`. Any refusal, timeout or crash leaves the tenant as it was, DDL included, and leaves no row; a ref",
+      "description": "Route `core.tenant-module-applies`, tagged `session-only`: a personal access token, a service principal's token and a missing `amr` are refused at the edge, and core answers `403 MODULE_CONSENT_NEEDS_SESSION` to any `amr` but `oidc`. The body repeats the plan request and adds `planDigest`. One transaction (C14): spec p2/31's locks in their order under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`) and the install row; the plan is recomputed, and its own refusals win over a digest difference (`409 MODULE_ALREADY_INSTALLED`, `409 MODULE_VERSION_WITHDRAWN`); otherwise another digest is `409 PLAN_STALE` with `meta.currentPlanDigest`. Blockers, the caller's consent bound included, are `409 PLAN_BLOCKED` with `meta.blockers`; a destructive step without `allowDestructive` is `409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`; past `quota.module-installs`, `409 QUOTA_EXCEEDED`. Any refusal, timeout or crash leaves the tenant as it was, DDL included, and leaves no row; a refused apply is audited `tenant-module.apply-refused`, best effort. The deadline is `config.apply.deadline-seconds`. A committed apply answers `201` with `Location` and its `tenant-module-applies` row, the consent record; the module's lifecycle notice is sent after the commit. An empty plan (an upgrade to the installed version) writes nothing and answers `200` with `meta.outcome: \"no-changes\"`.",
       "parameters": [],
       "body": {
         "mediaType": "application/vnd.api+json",
@@ -7090,7 +7144,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Send an event that a module failed to handle to it once more, then drop it from the list of failed ones. The module handles it with the grants it has now, and may change data; when it fails again the event comes back to the list. An install that is not active is 409 MODULE_NOT_ACTIVE, and the event stays."
       },
       "summary": "Replays one dead letter to its install (`MANAGE_MODULES`).",
       "description": "Route `core.tenant-module-dead-letter-replays` (kn-dev spec p4/05 C18, Annex C), with relationship `deadLetter`; a personal access token may. Core publishes the stored delivery again to its subject, so only that install's consumer gets it, with the same `deliveryId` and a new message id, starting at attempt 1 and projected under the grants of now; then it deletes the row. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. An install that is not `active` is `409 MODULE_NOT_ACTIVE`, and the row stays. Audited `tenant-module.dead-letter-replayed`.",
@@ -7245,7 +7300,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Discard an event that a module failed to handle. It cannot be undone: the module never gets that event. The discard is recorded in the audit log."
       },
       "summary": "Discards one dead letter (`MANAGE_MODULES`); it is never delivered.",
       "description": "Route `core.tenant-module-dead-letters.discard` (kn-dev spec p4/05 C18): deletes the row, so the delivery is never sent again. A personal access token may. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. Audited `tenant-module.dead-letter-discarded` with the install, the subscription, the event type and the event id.",
@@ -7306,7 +7362,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Plan a module's install, upgrade or uninstall without changing anything. The plan lists its steps, the grants it asks for, the destructive ones and its blockers, and has the digest that the apply needs. A module already installed, a version withdrawn from the registry and one of another module are refused. To install from a URL, fetch the version first."
       },
       "summary": "Plans an install, an upgrade or an uninstall, without writing (`VIEW_SETUP`).",
       "description": "Route `core.tenant-module-plans`. The plan reads under spec p2/31 R10's snapshot program and writes nothing. Refusals before a plan: a version or an install the caller cannot see is `404`; an install of a module the tenant already has is `409 MODULE_ALREADY_INSTALLED` with `meta.tenantModule`; an install of, or an upgrade to, a withdrawn registry version is `409 MODULE_VERSION_WITHDRAWN`; an upgrade to another module's version is `422 MODULE_ID_MISMATCH`; a `system`- or `platform`-tier version is platform-scoped, not a tenant install: `422 TIER_NOT_ALLOWED`. Everything else the apply would refuse is in the plan's `blockers`. An install by URL is two requests: the fetch (`POST /api/module-versions`), then the plan of the stored version.",
@@ -7472,10 +7529,11 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Turn an installed module off or on, or set its settings; nothing else can change. Off ends its tokens and stops its calls and events at once, and keeps its data. On checks its needs again: a failed check is 409 MODULE_ENABLE_BLOCKED with meta.blockers and nothing changes. settings replaces the whole object, so send every key you want to keep; an unknown key or a value out of range is 400. New settings hold from the module's next call."
       },
       "summary": "Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).",
-      "description": "Route `core.tenant-modules`. `enabled` and `settings` are the writable attributes: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).\n\n`{enabled: false}` always succeeds unless a lock times out, and admits a personal access token: it sets `enabled`, suspends the principal (its tokens end), deletes the wasm bindings, enqueues the `disabled` notice and audits `tenant-module.disabled`.\n\n`{enabled: true}` needs a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`). It first reruns the checks that depend on the tenant or the catalog (spec p4/11's declarations and capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE`, and the consent bound for the enabling caller, for every grant); any failure is `409 MODULE_ENABLE_BLOCKED` with `meta.block",
+      "description": "Route `core.tenant-modules`. `enabled` and `settings` are the writable attributes: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).\n\n`{enabled: false}` always succeeds unless a lock times out, and admits a personal access token: it sets `enabled`, suspends the principal (its tokens end), deletes the wasm bindings, enqueues the `disabled` notice and audits `tenant-module.disabled`.\n\n`{enabled: true}` needs a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`). It first reruns the checks that depend on the tenant or the catalog (spec p4/11's declarations and capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE`, and the consent bound for the enabling caller, for every grant); any failure is `409 MODULE_ENABLE_BLOCKED` with `meta.blockers`, and nothing changes. Then it resumes the principal, rewrites the bindings, clears `lastError`, enqueues `enabled` (or the held `installed` or `upgraded` notice) and audits `tenant-module.enabled`. Enabling a `failed` install that is already enabled is the retry: it sends its `installed` or `upgraded` notice again. Enabling an `active` or `pending` install changes nothing and answers `200`.\n\n`settings` (kn-dev spec p4/04 C20) replaces the install's whole settings object. It needs `MANAGE_MODULES` and admits a personal access token: a setting is not consent. Each key is a definition of the installed version's `module-settings.json` (`400 unknownKey` at `/data/attributes/settings/<key>`), and each value is valid against its definition's schema (`400` with the constraint's code at that pointer). It audits `tenant-module.settings-changed` with the changed keys, never the values. The change holds for the next call to the module on every replica. With `enabled` in the same request, both are checked before either is written.",
       "parameters": [
         {
           "name": "id",
@@ -7572,7 +7630,7 @@
           "in": "query",
           "required": false,
           "family": "filter",
-          "description": "One filter: `{field}` a served field (`id` and the audit fields included), `{op}` an\noperator. Several filters are ANDed. The name is a template: `filter[status][neq]=closed`.\n\nOperators (`#/components/schemas/filter-operator`): `eq`, `neq` (never matches a null\nvalue), `gt`, `gte`, `lt`, `lte`, `isnull`, `contains`, `starts`, `ends` (case-sensitive\nsubstring, prefix, suffix; `%`, `_` and `\\` match themselves), `icontains`, `istarts`,\n`iends`, `ieq` (their case-insensitive forms; both sides are lowered in the database), `in`.\nLong-form aliases, in any case (`#/components/schemas/filter-operator-alias`): `equals`,\n`not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,\n`starts_with`, `ends_with`, `any` (= `in`). On a `JSON` field the operators compare the\nJSON text.\n\nOperators by storage type (R14a); any other pair answers `400` `INVALID_QUERY`\n`operator '<op>' does not apply to field '<f>' of type <T>`:\n\n| Storage type | Operators |\n|---|---|\n| every t",
+          "description": "One filter: `{field}` a served field (`id` and the audit fields included), `{op}` an\noperator. Several filters are ANDed. The name is a template: `filter[status][neq]=closed`.\n\nOperators (`#/components/schemas/filter-operator`): `eq`, `neq` (never matches a null\nvalue), `gt`, `gte`, `lt`, `lte`, `isnull`, `contains`, `starts`, `ends` (case-sensitive\nsubstring, prefix, suffix; `%`, `_` and `\\` match themselves), `icontains`, `istarts`,\n`iends`, `ieq` (their case-insensitive forms; both sides are lowered in the database), `in`.\nLong-form aliases, in any case (`#/components/schemas/filter-operator-alias`): `equals`,\n`not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,\n`starts_with`, `ends_with`, `any` (= `in`). On a `JSON` field the operators compare the\nJSON text.\n\nOperators by storage type (R14a); any other pair answers `400` `INVALID_QUERY`\n`operator '<op>' does not apply to field '<f>' of type <T>`:\n\n| Storage type | Operators |\n|---|---|\n| every type | `eq`, `neq`, `in`, `isnull` |\n| `string`, `text` (scalar picklists included), `json` | and `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq` |\n| `integer`, `float`, `decimal`, `date`, `datetime`, `string`, `text` | and `gt`, `gte`, `lt`, `lte` |\n\n`MULTI_PICKLIST` is native many-string storage and overrides this matrix: only\n`isnull`, `contains` (one exact string element), `containsAny`, `containsAll`, `eq`\nand `neq` apply. `containsAny`, `containsAll`, `eq` and `neq` take a JSON string-array\noperand. Equality preserves array order. Duplicates in operands have no extra meaning.\n`containsAll=[]` matches every non-null array; `containsAny=[]` matches none. Null\nmatches none (including `neq`). Invalid JSON, nonstring elements, text/order operators\nand sorting a multi-picklist answer `400 INVALID_QUERY` with `source.parameter`.\nCollection field metadata publishes supported operators and operand shapes.\n\nSo `boolean`, `uuid` (`id`) and `reference` fields take only the four operators of every\ntype, and `json` takes no ordering operator.\n\nTree operators (kn-dev spec p2/42 R11–R14), only on a `LOOKUP` field marked `hierarchical`\nwhose target is its own collection; on any other field they answer the matrix's `400`\nabove. The operand is a record id (one that is no UUID matches no row):\n- `ancestorsOf`: the records on the path from the root to the operand's parent. Without\n  `sort` they come root first.\n- `descendantOf`: every record below the operand, at any depth.\n\nBoth are one recursive query in the caller's transaction: the read scope applies to every\nstep, so a step the caller cannot read ends the walk, and the operand itself is never in\nthe answer. A walk stops at the setting `query.hierarchy.max-depth` (32): deeper rows are\nleft out and `meta.truncated` is `true`. A cycle already in the data ends the walk.\n\n`orgNode` (kn-dev spec p9/03 R16), the org node a user collection's record sits at, takes\n`eq`, `neq` and `in` (an `org-nodes` id); any other operator answers `400`\n`INVALID_QUERY`. It filters within the caller's reach: a node outside it matches no row.\n\nValues are read as the field's type, after trimming: a `DATETIME` takes an RFC 3339\ninstant, a local date-time with or without seconds (UTC) or a date (its start, UTC); a\n`DATE` takes `YYYY-MM-DD` or an instant (its UTC date); a number takes an integral decimal\n(`10.0`). Any other form answers `400` `INVALID_QUERY`, with no database detail. A value\nthat is not a UUID in `eq` or `in` on `id` or a reference matches no row; `neq` with one\nmatches every row with a value.\n\n- `isnull` takes `true`, `false`, `1` or `0`, in any case, trimmed; anything else answers\n  `400`.\n- `in` (and `any`) takes comma-separated values and repeated parameters, trimmed, blanks\n  dropped, duplicates removed: at least one non-blank value and at most the setting\n  `query.filter.in-max-values` (200), else `400` (`'in' filter requires at least one\n  value`, `'in' filter requires at least one non-blank value`, `'in' filter accepts at\n  most <max> values, got <n>`).\n- `eq` takes commas literally. For any operator but `in`, a repeated parameter keeps its\n  last value.\n\nA field the collection does not serve answers `400` `INVALID_QUERY` `Filter field does not\nexist in collection '<c>'`; a missing operator `filter operator is required; accepted: …`;\nan unknown one `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte,\nisnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; a malformed key\n`malformed filter parameter; expected filter[field][op]=value | filter[field]=value`. Each\nhas `source.parameter` (the parameter as sent, never a `source.pointer`: spec p2/40 C15)\nand, when it names a field, `meta.field`.\n",
           "schema": {
             "type": "string"
           }
@@ -7602,7 +7660,7 @@
           "in": "query",
           "required": false,
           "family": "include",
-          "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\np",
+          "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\npath or segment (`INVALID_QUERY` `Empty relationship name in include path '<path>'`);\nmore distinct paths, prefixes included, than the setting `query.include.max-paths` (10)\n(`include names more than <n> paths`); a path longer than `query.include.max-depth` (3)\n(`Include path '<path>' is deeper than <n>`); a name that is not a relationship of the\ncollection reached, or is outside the caller's read scope (`Unknown relationship\n'<name>' on '<type>' in include path '<path>'`); and, after the queries, more included\nresources than `query.include.max-resources` (5000) (`INCLUDE_TOO_LARGE`): the answer is\nnever truncated. An empty value names no path. Admitted on the list and the get only.\n\nKn-dev spec p9/03 R16, R23: `include=orgNode` is `400` `INVALID_QUERY` (`org-nodes` is a\n`treeScope: root` collection), and for a non-root binding so is any path through a\n`treeScope: root` collection. A record outside the caller's reach is left out of\n`included` as one the caller cannot read; the relationship's `data` keeps its id.\n",
           "schema": {
             "type": "string"
           }
@@ -7690,10 +7748,11 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "Count or measure records per group without reading them: the number of orders per status, or the sum of an amount per month. filter takes what list_records does. timeBucket (such as month) buckets the first groupBy field, a date, and needs both bounds on it in filter; empty buckets are answered with count 0. Without groupBy the answer is one group for all. Groups come largest first. Too many groups is 400 AGGREGATE_TOO_LARGE. Prefer a named metric when one fits."
       },
       "summary": "Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).",
-      "description": "Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it\ngets the list's `401`/`403`), then one `SELECT … GROUP BY` over every matching row in one\nread snapshot, with the filters and the read scope's row predicate. Groups are ordered by\n`count` descending, then the key values ascending (collation `C`, nulls last). Without\n`groupBy` there is exactly one group, with key `{}`. More than the setting\n`query.aggregate.max-groups` groups answers `400` `AGGREGATE_TOO_LARGE`,\n`source.parameter` `groupBy`. A named field that is not served or not in the read scope\nanswers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a hidden\nfield in `filter`, `groupBy` or a measure answers `403` `FORBIDDEN` with `source.parameter`\nand no value, before any grammar check (kn-dev spec p2/24); a field of\nanother type `<parameter> does not apply to field '<f>' of type <T>`; an empty value\n`<parameter> needs at least one field name`; each with `source.paramet",
+      "description": "Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it\ngets the list's `401`/`403`), then one `SELECT … GROUP BY` over every matching row in one\nread snapshot, with the filters and the read scope's row predicate. Groups are ordered by\n`count` descending, then the key values ascending (collation `C`, nulls last). Without\n`groupBy` there is exactly one group, with key `{}`. More than the setting\n`query.aggregate.max-groups` groups answers `400` `AGGREGATE_TOO_LARGE`,\n`source.parameter` `groupBy`. A named field that is not served or not in the read scope\nanswers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a hidden\nfield in `filter`, `groupBy` or a measure answers `403` `FORBIDDEN` with `source.parameter`\nand no value, before any grammar check (kn-dev spec p2/24); a field of\nanother type `<parameter> does not apply to field '<f>' of type <T>`; an empty value\n`<parameter> needs at least one field name`; each with `source.parameter` as sent.\n`include`, `sort`, `page[…]`, `fields` and `fields[…]` are not admitted (`400`).\nNo `ETag`.\n\n**Time buckets** (kn-dev spec p2/43 R1–R8). `timeBucket` buckets the first `groupBy`\nfield, a `DATE` or `DATETIME`, by a calendar unit in `timeZone`. It needs both bounds on\nthat field (`filter[<f>][gte]` or `[gt]`, and `filter[<f>][lt]` or `[lte]`). The answer is\nfilled: every bucket that overlaps the bounds, once per combination of the other `groupBy`\nkeys that occurs, an empty one with `count` 0 and null measures, ordered by bucket, then by\nthe other keys ascending (collation `C`, nulls last). A bucket's key is its start (an\nRFC 3339 UTC instant, or `YYYY-MM-DD` for a `DATE`). Its errors are `400` `INVALID_QUERY`\nwith `source.parameter` `timeBucket` (`timeBucket needs a date or date-time field first in\ngroupBy`, `timeBucket needs filter[<f>][gte] and filter[<f>][lt]`, `timeBucket '<unit>'\ndoes not apply to field '<f>' of type DATE`, an unknown unit) or `timeZone` (an unknown\nzone, `timeZone` without `timeBucket`), and `400` `AGGREGATE_TOO_LARGE` with\n`source.parameter` `timeBucket` when the buckets, or the filled groups, are more than\n`query.aggregate.max-groups`.\n\nAt an org node (kn-dev spec p9/05 R9) the groups count only the records in the binding's reach; a hierarchy walk and time buckets stay inside it.",
       "parameters": [
         {
           "name": "collection",
@@ -7709,7 +7768,7 @@
           "in": "query",
           "required": false,
           "family": "filter",
-          "description": "One filter: `{field}` a served field (`id` and the audit fields included), `{op}` an\noperator. Several filters are ANDed. The name is a template: `filter[status][neq]=closed`.\n\nOperators (`#/components/schemas/filter-operator`): `eq`, `neq` (never matches a null\nvalue), `gt`, `gte`, `lt`, `lte`, `isnull`, `contains`, `starts`, `ends` (case-sensitive\nsubstring, prefix, suffix; `%`, `_` and `\\` match themselves), `icontains`, `istarts`,\n`iends`, `ieq` (their case-insensitive forms; both sides are lowered in the database), `in`.\nLong-form aliases, in any case (`#/components/schemas/filter-operator-alias`): `equals`,\n`not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,\n`starts_with`, `ends_with`, `any` (= `in`). On a `JSON` field the operators compare the\nJSON text.\n\nOperators by storage type (R14a); any other pair answers `400` `INVALID_QUERY`\n`operator '<op>' does not apply to field '<f>' of type <T>`:\n\n| Storage type | Operators |\n|---|---|\n| every t",
+          "description": "One filter: `{field}` a served field (`id` and the audit fields included), `{op}` an\noperator. Several filters are ANDed. The name is a template: `filter[status][neq]=closed`.\n\nOperators (`#/components/schemas/filter-operator`): `eq`, `neq` (never matches a null\nvalue), `gt`, `gte`, `lt`, `lte`, `isnull`, `contains`, `starts`, `ends` (case-sensitive\nsubstring, prefix, suffix; `%`, `_` and `\\` match themselves), `icontains`, `istarts`,\n`iends`, `ieq` (their case-insensitive forms; both sides are lowered in the database), `in`.\nLong-form aliases, in any case (`#/components/schemas/filter-operator-alias`): `equals`,\n`not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,\n`starts_with`, `ends_with`, `any` (= `in`). On a `JSON` field the operators compare the\nJSON text.\n\nOperators by storage type (R14a); any other pair answers `400` `INVALID_QUERY`\n`operator '<op>' does not apply to field '<f>' of type <T>`:\n\n| Storage type | Operators |\n|---|---|\n| every type | `eq`, `neq`, `in`, `isnull` |\n| `string`, `text` (scalar picklists included), `json` | and `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq` |\n| `integer`, `float`, `decimal`, `date`, `datetime`, `string`, `text` | and `gt`, `gte`, `lt`, `lte` |\n\n`MULTI_PICKLIST` is native many-string storage and overrides this matrix: only\n`isnull`, `contains` (one exact string element), `containsAny`, `containsAll`, `eq`\nand `neq` apply. `containsAny`, `containsAll`, `eq` and `neq` take a JSON string-array\noperand. Equality preserves array order. Duplicates in operands have no extra meaning.\n`containsAll=[]` matches every non-null array; `containsAny=[]` matches none. Null\nmatches none (including `neq`). Invalid JSON, nonstring elements, text/order operators\nand sorting a multi-picklist answer `400 INVALID_QUERY` with `source.parameter`.\nCollection field metadata publishes supported operators and operand shapes.\n\nSo `boolean`, `uuid` (`id`) and `reference` fields take only the four operators of every\ntype, and `json` takes no ordering operator.\n\nTree operators (kn-dev spec p2/42 R11–R14), only on a `LOOKUP` field marked `hierarchical`\nwhose target is its own collection; on any other field they answer the matrix's `400`\nabove. The operand is a record id (one that is no UUID matches no row):\n- `ancestorsOf`: the records on the path from the root to the operand's parent. Without\n  `sort` they come root first.\n- `descendantOf`: every record below the operand, at any depth.\n\nBoth are one recursive query in the caller's transaction: the read scope applies to every\nstep, so a step the caller cannot read ends the walk, and the operand itself is never in\nthe answer. A walk stops at the setting `query.hierarchy.max-depth` (32): deeper rows are\nleft out and `meta.truncated` is `true`. A cycle already in the data ends the walk.\n\n`orgNode` (kn-dev spec p9/03 R16), the org node a user collection's record sits at, takes\n`eq`, `neq` and `in` (an `org-nodes` id); any other operator answers `400`\n`INVALID_QUERY`. It filters within the caller's reach: a node outside it matches no row.\n\nValues are read as the field's type, after trimming: a `DATETIME` takes an RFC 3339\ninstant, a local date-time with or without seconds (UTC) or a date (its start, UTC); a\n`DATE` takes `YYYY-MM-DD` or an instant (its UTC date); a number takes an integral decimal\n(`10.0`). Any other form answers `400` `INVALID_QUERY`, with no database detail. A value\nthat is not a UUID in `eq` or `in` on `id` or a reference matches no row; `neq` with one\nmatches every row with a value.\n\n- `isnull` takes `true`, `false`, `1` or `0`, in any case, trimmed; anything else answers\n  `400`.\n- `in` (and `any`) takes comma-separated values and repeated parameters, trimmed, blanks\n  dropped, duplicates removed: at least one non-blank value and at most the setting\n  `query.filter.in-max-values` (200), else `400` (`'in' filter requires at least one\n  value`, `'in' filter requires at least one non-blank value`, `'in' filter accepts at\n  most <max> values, got <n>`).\n- `eq` takes commas literally. For any operator but `in`, a repeated parameter keeps its\n  last value.\n\nA field the collection does not serve answers `400` `INVALID_QUERY` `Filter field does not\nexist in collection '<c>'`; a missing operator `filter operator is required; accepted: …`;\nan unknown one `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte,\nisnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; a malformed key\n`malformed filter parameter; expected filter[field][op]=value | filter[field]=value`. Each\nhas `source.parameter` (the parameter as sent, never a `source.pointer`: spec p2/40 C15)\nand, when it names a field, `meta.field`.\n",
           "schema": {
             "type": "string"
           }
@@ -7870,7 +7929,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "A collection's record changes across all its records, newest first: the way to find a deleted record. Narrow it with filter.recordId.eq or filter.changeType.eq. It needs the right to read every record of the collection, at the root of the organization; else it is 403. A system collection is 404."
       },
       "summary": "A user collection's versions across records, newest first (spec p2/30 C15).",
       "description": "Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted\nrecord is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and\nno `sort`: any other is `400`. A system or config collection is `404`. When the caller may\nnot read `updatedAt`, the order is by record, then version, and no time is shown.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R13): it needs an all-row read.",
@@ -7988,7 +8048,7 @@
           "in": "query",
           "required": false,
           "family": "include",
-          "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\np",
+          "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\npath or segment (`INVALID_QUERY` `Empty relationship name in include path '<path>'`);\nmore distinct paths, prefixes included, than the setting `query.include.max-paths` (10)\n(`include names more than <n> paths`); a path longer than `query.include.max-depth` (3)\n(`Include path '<path>' is deeper than <n>`); a name that is not a relationship of the\ncollection reached, or is outside the caller's read scope (`Unknown relationship\n'<name>' on '<type>' in include path '<path>'`); and, after the queries, more included\nresources than `query.include.max-resources` (5000) (`INCLUDE_TOO_LARGE`): the answer is\nnever truncated. An empty value names no path. Admitted on the list and the get only.\n\nKn-dev spec p9/03 R16, R23: `include=orgNode` is `400` `INVALID_QUERY` (`org-nodes` is a\n`treeScope: root` collection), and for a non-root binding so is any path through a\n`treeScope: root` collection. A record outside the caller's reach is left out of\n`included` as one the caller cannot read; the relationship's `data` keeps its id.\n",
           "schema": {
             "type": "string"
           }
@@ -8157,7 +8217,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "What changed in a record between two of its versions: each tracked field that differs, with both values, as far as the user may read them. toVersion current compares with the record as it is now, and is 404 for a deleted record."
       },
       "summary": "The tracked attributes that differ between two versions, in field order.",
       "description": "Both sides are projected to what the caller may read before they are compared. A key one\nside does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record\nis `404`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its versions; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its diff; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
@@ -8226,7 +8287,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "A record's change history, newest first: each version with who changed it, when, which fields, and a snapshot of what the user may read. A record of a collection without tracking has none. A deleted record's history stays readable to someone who may read every record of its collection; to others it is 404."
       },
       "summary": "The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).",
       "description": "Authorized as a read of the record. A `config` collection's versions stay readable after\nthe record is deleted, and so do a user collection's for a caller with an all-row scope; for\nany narrowed caller a deleted record is `404`, like a missing one. A live record of a\ncollection with no tracking answers an empty list. On a user collection fields the\ncaller may not read leave `snapshot` and `changedFields`, and author and time obey spec\np2/30 C10.\n\nAt an org node (kn-dev spec p9/05 R12, R15, R16) a record in the binding's reach answers its history; one out of reach is `404`. A system collection's history is refused at a node with `403 ORG_NODE_NOT_ENFORCED`.",
@@ -8343,7 +8405,8 @@
           "action": "edit"
         },
         "toolset": "records",
-        "destructive": true
+        "destructive": true,
+        "about": "Write an old version's values back to a record, as an ordinary update by the user: its rules, flows and history run as for any update, so a later revert can undo it. Fields that no longer exist, or that cannot be written, are left out. When nothing differs nothing is written and newVersion is null. A deleted record is 404. It is refused below the root of the organization."
       },
       "summary": "Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).",
       "description": "Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`\n`TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes\ngo through the whole write pipeline as the caller, leaving out audit, server-only,\nsystem-maintained and immutable fields and fields the collection no longer has. Reverting\nto the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.\nThe answer is `201` with the `metadata-reverts` resource and the record included, its\n`meta.etag` the record's new `ETag`.\n\nRefused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14).\nA root caller can also restore a version of a record in a collection with a `DEFINED_VALUES`\nfield. The caller needs read and edit access to the record and unrestricted access to the\nrestored fields. Defined values validate against the version's pin, including retired sets\n(spec p10/11 R32).",
@@ -8390,7 +8453,8 @@
         "gate": {
           "system": "KN_FILES__USE"
         },
-        "toolset": "files"
+        "toolset": "files",
+        "about": "A record's file attachments, newest first. Both filters, the record's collection and its id, are required. meta.editable says whether the user may add or delete files on it. A record the user cannot read is 404."
       },
       "summary": "The parent's STORED attachments, newest first.",
       "description": "Needs read access to the parent. Both filters are required: a missing one is `400\nrequired` with `source.parameter` naming it. A parent the caller cannot read, or that does\nnot exist, answers `404 NOT_FOUND`. `links.next` is present when more rows follow; it\nrepeats the filters and the page size with `page[after]`, the last row's id.\n`meta.editable` is whether the caller may edit the parent, the check a create or delete\nmakes (kn-dev spec p4/16 C9): the attachments view shows attach and delete only when it is\n`true`. A failed check is `424 FILES_ACCESS_UNAVAILABLE`, never a guess.",
@@ -8528,7 +8592,8 @@
         "gate": {
           "system": "KN_FILES__USE"
         },
-        "toolset": "files"
+        "toolset": "files",
+        "about": "The bytes of one attachment, as a file. The user needs to read the record it is on, else it is 404. An upload that is not finished is 409 ATTACHMENT_NOT_STORED. The download is recorded in the audit log."
       },
       "summary": "The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).",
       "description": "Needs read access to the parent, the check a get makes: a parent the caller cannot read is\n`404 NOT_FOUND`, before any byte. Not STORED is `409 ATTACHMENT_NOT_STORED`. The module\nroute is `responseMode: stream`: kn-files streams the object from the store without\nbuffering it, and the edge passes it through. `Content-Length` is the stored size; a store\nobject of another size is `424 FILES_STORE_UNAVAILABLE`. `Content-Type` is\n`application/octet-stream` and `Content-Disposition` is `attachment; filename=\"<ASCII\nfallback>\"; filename*=UTF-8''<RFC 5987 name>`: every download is saved, never rendered.\nEach download is audited (`files.attachment.download-link-issued`) before its first byte.\nThe attachments view's download row action is this route with `save: true`.",
@@ -8562,7 +8627,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The workspace's log records, newest first."
       },
       "summary": "The tenant's visible log records (`kn.visible`, C7), newest first.",
       "description": "",
@@ -8684,7 +8750,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The API endpoints (route and method) of the workspace that had requests in the range."
       },
       "summary": "The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).",
       "description": "",
@@ -8795,7 +8862,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "One request metric of the workspace over time, a point per step."
       },
       "summary": "One metric's time series, one point per step (spec p5/18 C8).",
       "description": "",
@@ -8909,7 +8977,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The workspace's request counts, errors and latency over a range."
       },
       "summary": "The tenant's request counts, errors and latency over a range (spec p5/18 C8).",
       "description": "",
@@ -9175,7 +9244,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The spans of one request's trace, oldest first: what the platform did for it and how long each part took."
       },
       "summary": "One request's spans, oldest first, each a spans resource.",
       "description": "The rows of a request view's interval tree (kn-dev spec p4/16 C10). The trace id is checked as `getRequest` checks it; no query parameter is taken (`400 INVALID_QUERY`).",
@@ -9208,7 +9278,8 @@
         "gate": {
           "system": "KN_OBSERVABILITY__READ"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "One span of a request's trace, with its attributes. A span that is not in the workspace's trace is 404 SPAN_NOT_FOUND."
       },
       "summary": "One span of a request's trace, with its exposed attributes.",
       "description": "A span the tenant's trace does not hold is `404 SPAN_NOT_FOUND` (kn-dev spec p4/16 C10); a span id that is not 16 hexadecimal digits is `400 INVALID_SPAN_ID`.",
@@ -9251,7 +9322,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Unlock a user's account after too many failed sign-ins, so that they can try again at once. A user who is not locked answers wasLocked false and nothing changes."
       },
       "summary": "",
       "description": "kn-dev spec p5/04 C10, C11. Clears a lockout. Only a user's code-flow access token (no PAT, no service or delegated token); spec p2/17 R1's admission (MANAGE_USERS for the tenant, platform admin across tenants or for a platform-admin grant holder). A user who is not locked answers wasLocked false and nothing changes. 201 with no Location; the account-unlocks resource has no read URL.",
@@ -9413,7 +9485,7 @@
         },
         "toolset": "admin"
       },
-      "summary": "",
+      "summary": "One connected app grant.",
       "description": "",
       "parameters": [
         {
@@ -9493,7 +9565,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Mail a user a link that verifies their current email address. The answer says that the mail is queued, not that it arrived, and never holds the link."
       },
       "summary": "",
       "description": "kn-dev spec p5/03 C11. Mails an EMAIL_VERIFICATION link to the user's current email. Only a user's code-flow access token (no PAT, no service or delegated token); core's EMAIL_VERIFICATION admission (the caller's own user in the same tenant, else MANAGE_USERS for the tenant or platform admin; another tenant's user never). JSON:API 202 queues a sealed intent, not confirmation of mail; no token or URL in the answer.",

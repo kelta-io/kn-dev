@@ -43,7 +43,7 @@ paths:
     get:
       operationId: listMySettings
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me, about: "The effective value of every setting that apps may read, for the user: their own, their profile's and their org node's values included. source says where each value comes from."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: The effective value of every `client` setting for the caller, user, profile and org-node values included.
@@ -229,7 +229,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: getAdminSetting
-      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_SETUP}, toolset: admin, about: "One setting with its definition, its effective value and where the value comes from: the chain of scopes, nearest first, each with whether it is set. profileId previews the setting for that profile, orgNodeId at that org node, and both may be given. An unknown profile or node is 400."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: One setting with its definition, its chain and the relationship `values`.
@@ -299,7 +299,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: createSettingValue
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin, about: "Store a setting's value at one scope: the tenant, an org node or a profile. When that key and scope already has a value it is 409 with its id in meta.id: update that one instead. An org-node value names its node with the relationship orgNodeId, never the root. Below the root, only settings marked for node admins can be set, at nodes in your reach. A setting with a list of choices takes only one of them, or null."}
       x-kn-caller: admin
       x-kn-tree: {scope: subtree-admin}
       summary: Stores a value at one scope (tenant, org-node or profile; tier and platform in a `PlatformTx`, platform admin only).

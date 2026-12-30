@@ -34,6 +34,8 @@ pub const BASE_PATH: &str = "/modules/kn-mcp";
 pub const ROUTE_PATH: &str = "/modules/kn-mcp/routes";
 /// The route `mcp` with the rest `/`: the public path `/{slug}/modules/kn-mcp/`.
 pub const MCP_PATH: &str = "/modules/kn-mcp/routes/";
+/// The route `mcp-admin`: the public path `/{slug}/modules/kn-mcp/admin` (kn-dev spec p8/41 R14).
+pub const ADMIN_PATH: &str = "/modules/kn-mcp/routes/admin";
 /// The module protocol's health call (spec p4/04 C30).
 pub const HEALTH_PATH: &str = "/modules/kn-mcp/health";
 /// The `ConfigChanged` collection of core's module-call signing keys.
@@ -70,7 +72,7 @@ impl Slot {
 }
 
 /// The routes on kn-service's listener, each forwarded to the module router below
-/// [`BASE_PATH`]: `GET` and `POST` of the route `mcp` (spec C6, C8), and health. A call before
+/// [`BASE_PATH`]: `GET` and `POST` of the routes `mcp` and `mcp-admin` (spec C6, C8), and health. A call before
 /// the module is built builds it first ([`build_module`]: the issuer may be a setting set after
 /// startup); `503` while it cannot be built.
 pub fn routes(parts: Arc<ModuleParts>) -> Routes {
@@ -79,6 +81,8 @@ pub fn routes(parts: Arc<ModuleParts>) -> Routes {
         .post(ROUTE_PATH, forward)
         .get(MCP_PATH, forward)
         .post(MCP_PATH, forward)
+        .get(ADMIN_PATH, forward)
+        .post(ADMIN_PATH, forward)
         .get(HEALTH_PATH, forward)
         .with_state(parts)
 }

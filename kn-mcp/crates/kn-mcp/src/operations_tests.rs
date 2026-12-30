@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
-use crate::automation::tests::{action, permissions};
-use crate::automation::{AUTOMATION_TOOL_NAMES, Automation, MANAGE_WORKFLOWS, MODULE_ACTION};
+use crate::automation::tests::permissions;
+use crate::automation::{AUTOMATION_TOOL_NAMES, MANAGE_WORKFLOWS, MODULE_ACTION};
 use crate::catalog::TOOL_NAMES;
 use crate::catalog::tests::definition;
 use crate::platform::ApiError;
@@ -75,8 +75,12 @@ const EVERY_GATE: [&str; 15] = [
     "KN_OBSERVABILITY__READ",
 ];
 
+/// The operation tools of both addresses (kn-dev spec p8/41 R15): a gate is the same on either.
 fn listed(catalog: &Catalog, limits: &Limits) -> Vec<&'static str> {
-    Operations::of(catalog, limits).names()
+    Address::ALL
+        .into_iter()
+        .flat_map(|address| Operations::of(&catalog.clone().at(address), limits).names())
+        .collect()
 }
 
 fn input_of(operations: &Operations, name: &str) -> Value {
@@ -325,12 +329,6 @@ fn names_are_snake_case_operation_ids() {
     }
     for op in GENERATED.iter() {
         assert!(!op.title.is_empty(), "{}", op.name);
-        let line = if op.tier == Tier::Read {
-            "Reads only."
-        } else {
-            "Changes data as you."
-        };
-        assert!(op.description.ends_with(line), "{}", op.name);
     }
 }
 
@@ -385,15 +383,15 @@ fn annotations_follow_tier_method_and_destructive() {
 
 // --- C3 -------------------------------------------------------------------------------------------
 
-/// C3: no generated schema keeps a `$ref` or a top-level combinator; each is a closed object
+/// C3 (kn-dev spec p8/41 R6): no generated schema has a top-level combinator; each is a closed object
 /// whose required members are its properties.
 #[test]
-fn schemas_have_no_ref() {
+fn schemas_are_closed_objects() {
     for op in GENERATED.iter().chain(DRAFTS.iter()) {
         let input = op.input();
-        assert!(!schema_deref::has_ref(input), "{}", op.name);
-        assert!(
-            input["properties"].get("note").is_none(),
+        assert_eq!(
+            input["properties"].get("note").is_some(),
+            op.tier == Tier::Plan,
             "{}: note is the draft's",
             op.name
         );
@@ -495,8 +493,9 @@ fn families_from_family_parameters() {
 fn templated_families_reuse_p5_14_filter() {
     let aggregate = op("aggregateRecords").input();
     let records = catalog(&[])
-        .input_schema(crate::catalog::LIST_RECORDS)
-        .unwrap();
+        .checked(crate::catalog::LIST_RECORDS)
+        .unwrap()
+        .whole();
     assert_eq!(
         aggregate["properties"]["filter"],
         records["properties"]["filter"]
@@ -863,7 +862,8 @@ fn request_from_arguments() {
 }
 
 async fn call_as_admin(fake: &Fake, name: &str, arguments: Value) -> ToolResult {
-    let operations = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let catalog = catalog(&EVERY_GATE).at(crate::fixture::address_of(name));
+    let operations = Operations::of(&catalog, &Limits::default());
     call(
         &operations,
         fake,
@@ -1287,23 +1287,29 @@ fn max_operation_tools_cuts_in_order() {
             max_operation_tools: 3,
             ..Limits::default()
         }
-        .may_cut()
+        .may_cut(Address::User)
     );
-    assert!(!wide.may_cut());
-    // Spec p8/06 R17: with `admin` kept, the default bound may cut an admin's list (the
-    // instructions say so); without it, it does not.
-    assert!(Limits::default().may_cut());
-    assert!(
-        !Limits {
-            toolsets: TOOLSET_NAMES
-                .iter()
-                .filter(|t| t.as_str() != "admin")
-                .cloned()
-                .collect(),
-            ..Limits::default()
-        }
-        .may_cut()
-    );
+}
+
+/// Kn-dev spec p8/41 R30: `max-operation-tools` counts per address, and its default cuts neither
+/// address's list for a caller who holds every gate.
+#[test]
+fn the_defaults_never_cut_a_list() {
+    for address in Address::ALL {
+        assert!(!Limits::default().may_cut(address), "{address:?}");
+        let operations = Operations::of(&catalog(&EVERY_GATE).at(address), &Limits::default());
+        assert!(!operations.truncated(), "{address:?}");
+        assert!(!operations.names().is_empty(), "{address:?}");
+    }
+    let settings = include_str!("../module/package/module-settings.json");
+    let settings: Value = serde_json::from_str(settings).unwrap();
+    let packaged = settings["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|setting| setting["key"] == "max-operation-tools")
+        .unwrap();
+    assert_eq!(packaged["default"], DEFAULT_MAX_OPERATION_TOOLS);
 }
 
 /// C7: `max-operation-tools` 0 or `operation-toolsets` `[]` lists no operation tool.
@@ -1321,53 +1327,90 @@ fn zero_lists_none() {
     assert!(listed(&catalog(&EVERY_GATE), &none).is_empty());
 }
 
-/// C7: a caller holding every gate, with `max-action-tools` filled at its default (50), has at
-/// most 140 tools: hand-written, action and operation tools together.
+/// Kn-dev spec p8/41 R11: on each address, a caller holding every gate, with `max-action-tools`
+/// filled at its default (50), has at most 140 tools: hand-written, action and operation tools
+/// together.
 #[test]
-fn admin_catalog_fits_the_budget() {
-    let catalog = catalog(&EVERY_GATE);
-    let actions: Vec<Value> = (0..60)
-        .map(|i| action(&format!("acme.do-{i:02}"), false))
-        .collect();
-    let automation = Automation::of(
-        true,
-        &[crate::automation::tests::flow("f-1", "alpha")],
-        Some("u-1".into()),
-        &catalog,
-        &actions,
-        crate::automation::Limits::default(),
+fn each_address_fits_the_count() {
+    for address in Address::ALL {
+        let settings = crate::transport::Settings {
+            address,
+            ..crate::transport::Settings::default()
+        };
+        let total = crate::transport::tests::budget_list(&settings, &[], 60).len();
+        assert!(
+            total <= 140,
+            "{address:?}: {total} tools: raise the count in a spec, or group tools (kn-dev spec p8/41 R11)"
+        );
+        assert!(total > 60, "{address:?}: {total}");
+    }
+}
+
+/// Kn-dev spec p8/41 R13: what a generated tool says of its operation is at most 500 characters,
+/// and none of our own documents' words.
+#[test]
+fn no_operation_text_is_over_500_characters() {
+    for op in GENERATED.iter().chain(DRAFTS.iter()) {
+        let length = op.about.chars().count();
+        assert!(
+            (1..=500).contains(&length),
+            "{}: {length} characters: give its x-kn-agent an about",
+            op.operation_id
+        );
+        assert!(!op.about.contains("kn-dev"), "{}", op.operation_id);
+        assert!(!op.description.contains("Reads only."), "{}", op.name);
+    }
+}
+
+/// Kn-dev spec p8/41 R13: every direct write says that it changes data; a read's
+/// `readOnlyHint` says that it does not.
+#[test]
+fn a_write_says_it_changes_data() {
+    let mut writes = 0;
+    for op in GENERATED.iter() {
+        let says = op.description.ends_with(WRITE_LINE);
+        assert_eq!(says, op.tier == Tier::Write, "{}", op.name);
+        assert_eq!(
+            op.annotations()["readOnlyHint"],
+            json!(op.tier == Tier::Read),
+            "{}",
+            op.name
+        );
+        writes += usize::from(says);
+    }
+    assert!(writes > 10, "{writes}");
+}
+
+/// Kn-dev spec p8/41 R13: a model may see one draft tool alone, so each starts with the sentence.
+#[test]
+fn every_draft_says_nothing_changes_until_approval() {
+    assert_eq!(
+        DRAFT_LEAD,
+        "Drafts this change for your person to approve: nothing changes until they do."
     );
-    // Spec p8/06 R17: the budget holds for p8/05's toolsets; `admin` (the reads and drafts of
-    // security administration) is cut by `max-operation-tools`, and an install drops it with
-    // `operation-toolsets`.
-    let without_admin = Limits {
-        toolsets: TOOLSET_NAMES
-            .iter()
-            .filter(|t| t.as_str() != "admin")
-            .cloned()
-            .collect(),
-        ..Limits::default()
-    };
-    let operations = Operations::of(&catalog, &without_admin);
-    let total = catalog.tools().len() + automation.tools().len() + operations.tools().len();
-    assert!(
-        total <= 140,
-        "{total} tools: raise the budget in a spec, or group tools (spec p8/05 C7)"
-    );
-    assert!(
-        operations.tools().len() >= 50,
-        "{}",
-        operations.tools().len()
-    );
-    let every = Operations::of(&catalog, &Limits::default());
-    assert!(
-        every.tools().len() <= DEFAULT_MAX_OPERATION_TOOLS,
-        "the default bound holds with admin kept"
-    );
-    assert!(
-        every.tools().len() > operations.tools().len(),
-        "admin adds tools for a caller who holds its gates"
-    );
+    for op in DRAFTS.iter() {
+        let description = op.draft_description();
+        assert!(description.starts_with(DRAFT_LEAD), "{}", op.draft_name);
+        assert_eq!(description, format!("{DRAFT_LEAD}\n\n{}", op.about));
+    }
+}
+
+/// Kn-dev spec p8/41 R18: a file, a draft and `get_operation_plan` are bounded by
+/// `max-result-bytes` alone.
+#[test]
+fn a_file_keeps_max_result_bytes() {
+    let bound = |tool: &str| crate::results::bound(tool, 49_152, 1_048_576);
+    let mut files = 0;
+    for op in GENERATED.iter().filter(|op| op.blob) {
+        assert_eq!(bound(&op.name), 1_048_576, "{}", op.name);
+        files += 1;
+    }
+    assert!(files > 0);
+    for op in DRAFTS.iter() {
+        assert_eq!(bound(&op.draft_name), 1_048_576, "{}", op.draft_name);
+    }
+    assert_eq!(bound("get_operation_plan"), 1_048_576);
+    assert_eq!(bound("list_flow_signals"), 49_152);
 }
 
 // --- C8 -------------------------------------------------------------------------------------------
@@ -1477,7 +1520,7 @@ fn sample(schema: &Value) -> Value {
 /// says it changes nothing until the person approves; its input is the operation's plus `note`.
 #[test]
 fn draft_tool_annotations() {
-    let operations = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let operations = Operations::of(&catalog(&EVERY_GATE).at(Address::Admin), &Limits::default());
     let drafts: Vec<Value> = operations
         .tools()
         .into_iter()
@@ -1493,7 +1536,6 @@ fn draft_tool_annotations() {
         );
         let description = tool["description"].as_str().unwrap();
         assert!(description.starts_with(DRAFT_LEAD), "{description}");
-        assert!(description.starts_with("Drafts a change for your person to approve; it changes nothing until they run kelta approve"));
         assert_eq!(tool["inputSchema"]["properties"]["note"]["maxLength"], 2000);
         assert!(
             !tool["inputSchema"]["required"]
@@ -1579,33 +1621,47 @@ async fn a_draft_stores_a_plan() {
     assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
 }
 
-/// Spec p8/06 R8, R17: a call refused `403 OPERATION_NEEDS_APPROVAL` names in its tool error the
-/// draft tool of `meta.operation`.
-#[tokio::test]
-async fn needs_approval_names_the_draft_tool() {
-    let fake = Fake::new(vec![Err(ApiError::Api {
-        status: StatusCode::FORBIDDEN,
-        errors: vec![json!({"status": "403", "code": OPERATION_NEEDS_APPROVAL,
+/// Spec p8/06 R8, R17, kn-dev spec p8/41 R31: a call refused `403 OPERATION_NEEDS_APPROVAL` names
+/// the draft tool of `meta.operation` when the caller's list has it; on the user address, which
+/// has none, the operation and the admin address, and no tool.
+#[test]
+fn needs_approval_names_the_draft_tool_only_when_listed() {
+    let refusal = |operation: &str| {
+        vec![json!({"status": "403", "code": OPERATION_NEEDS_APPROVAL,
             "detail": "An agent drafts this as an operation plan.",
-            "meta": {"operation": "startSearchReindex"}})],
-    })]);
-    let result = call_as_admin(&fake, "get_me", json!({})).await;
-    assert!(result.is_error);
-    let error = &result.structured["errors"][0];
-    assert_eq!(error["meta"]["draftTool"], "draft_start_search_reindex");
+            "meta": {"operation": operation}})]
+    };
+    let admin = Operations::of(&catalog(&EVERY_GATE).at(Address::Admin), &Limits::default());
+    let mut errors = refusal("startSearchReindex");
+    assert!(needs_approval(&errors));
+    name_draft_tools(&mut errors, &admin, None);
+    assert_eq!(errors[0]["meta"]["draftTool"], "draft_start_search_reindex");
+    let detail = errors[0]["detail"].as_str().unwrap();
+    assert!(detail.contains("draft_start_search_reindex"), "{detail}");
+    // A caller without its gate is not told of a tool they have not.
+    let ungated = Operations::of(&catalog(&[]).at(Address::Admin), &Limits::default());
+    let mut errors = refusal("startSearchReindex");
+    name_draft_tools(&mut errors, &ungated, None);
+    assert_eq!(errors, refusal("startSearchReindex"));
+    // The user address.
+    let user = Operations::of(&catalog(&EVERY_GATE), &Limits::default());
+    let mut errors = refusal("startSearchReindex");
+    let url = "https://kelta.example/acme/modules/kn-mcp/admin";
+    name_draft_tools(&mut errors, &user, Some(url));
+    assert!(errors[0]["meta"].get("draftTool").is_none());
+    let detail = errors[0]["detail"].as_str().unwrap();
     assert!(
-        error["detail"]
-            .as_str()
-            .unwrap()
-            .contains("draft_start_search_reindex"),
-        "{error}"
+        detail.contains("startSearchReindex") && detail.contains(url),
+        "{detail}"
     );
+    assert!(!detail.contains("draft_"), "{detail}");
     // A refusal naming a records operation, which has no draft tool, is left as it was.
     let mut errors = vec![
         json!({"code": OPERATION_NEEDS_APPROVAL, "meta": {"operation": "patchRecord", "collection": "profiles"}}),
     ];
-    name_draft_tools(&mut errors);
-    assert!(errors[0]["meta"].get("draftTool").is_none());
+    let before = errors.clone();
+    name_draft_tools(&mut errors, &admin, None);
+    assert_eq!(errors, before);
 }
 
 /// C8: an operation in a security area is never a direct-call tool unless it is tier `read`,

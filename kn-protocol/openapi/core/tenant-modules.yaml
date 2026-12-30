@@ -123,7 +123,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: updateTenantModule
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Turn an installed module off or on, or set its settings; nothing else can change. Off ends its tokens and stops its calls and events at once, and keeps its data. On checks its needs again: a failed check is 409 MODULE_ENABLE_BLOCKED with meta.blockers and nothing changes. settings replaces the whole object, so send every key you want to keep; an unknown key or a value out of range is 400. New settings hold from the module's next call."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).
@@ -215,7 +215,7 @@ paths:
   /api/tenant-module-plans:
     post:
       operationId: planTenantModule
-      x-kn-agent: {expose: tool, tier: read, detail: "Computes the install plan and its digest; stores nothing.", gate: {system: VIEW_SETUP}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: read, detail: "Computes the install plan and its digest; stores nothing.", gate: {system: VIEW_SETUP}, toolset: admin, about: "Plan a module's install, upgrade or uninstall without changing anything. The plan lists its steps, the grants it asks for, the destructive ones and its blockers, and has the digest that the apply needs. A module already installed, a version withdrawn from the registry and one of another module are refused. To install from a URL, fetch the version first."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: a plan is not stored
@@ -316,7 +316,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: applyTenantModulePlan
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Install, upgrade or uninstall a module by a reviewed plan, all or nothing. It gives the module the grants the plan lists. Repeat the plan's request and add its planDigest: anything changed since is 409 PLAN_STALE, so plan again. The plan's blockers are 409 PLAN_BLOCKED. A destructive step (an uninstall's data) cannot be undone and needs allowDestructive. A refusal or a timeout leaves the workspace as it was."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Applies one reviewed module plan, all or nothing (`MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, a signed-in session).

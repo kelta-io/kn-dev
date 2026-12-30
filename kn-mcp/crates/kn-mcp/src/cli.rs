@@ -185,6 +185,27 @@ mod tests {
             ] {
                 assert!(paths.contains(&path), "{path}: {paths:?}");
             }
+            // Kn-dev spec p8/41 R14: every route of the package is mounted, or core's call of it
+            // is a 404 of this listener.
+            let table: Vec<String> = service
+                .routes()
+                .table()
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            let package: serde_json::Value =
+                serde_json::from_str(crate::package::file("module-routes.json")).unwrap();
+            for route in package["routes"].as_array().unwrap() {
+                let path = route["path"].as_str().unwrap();
+                for method in route["methods"].as_array().unwrap() {
+                    let served = format!(
+                        "{} {}{path}",
+                        method.as_str().unwrap(),
+                        crate::wiring::ROUTE_PATH
+                    );
+                    assert!(table.contains(&served), "{served}: {table:?}");
+                }
+            }
         }
     }
 }

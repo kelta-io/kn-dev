@@ -19,6 +19,7 @@
 > different session (CLAUDE.md → Spec workflow).
 > **Reference:** none. Today's Kelta has no agent path to security administration. The jobs kept are
 > the admin jobs the shell does today (p8/04 §0). Every claim about kn-dev was checked at `8456197f`.
+> **Amended by p8/41** ([kn-dev spec p8/41](41-mcp-small-tool-list.md), 2026-12-30): R6: configuration and log collections are named on the admin address only (R16); R17 and D9: the `admin` toolset and its drafts are on the admin address, within its own budget (R10, R15).
 
 ## 0. Why
 

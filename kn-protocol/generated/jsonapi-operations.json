@@ -360,7 +360,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Apply one reviewed configuration plan, all or nothing. Needs the digest of the plan: a tenant that changed since is 409 PLAN_STALE, so plan again. A refusal or a timeout leaves the tenant as it was, its tables included. Destructive steps (a deleted item, a dropped field with its data) cannot be undone. An empty plan writes nothing and answers meta.outcome no-changes; seed-failed means the configuration was saved and the same request finishes the seed records."
       }
     },
     {
@@ -565,7 +566,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "config"
+        "toolset": "config",
+        "about": "Whether git manages the workspace's configuration, and what changed since the last apply. changesSinceApply counts the configuration changes made by hand, not by an apply, since the newest one. Only one such resource exists."
       }
     },
     {
@@ -707,7 +709,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "config"
+        "toolset": "config",
+        "about": "The platform's own packaged form of one configuration item, to compare with the workspace's before you reset it. id is <type>/<key>. An item that no package holds, such as one the workspace made, is 404."
       }
     },
     {
@@ -1271,7 +1274,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Create a sandbox: a copy workspace to try changes in, whose address is this workspace's name, two hyphens and the sandbox's name. It answers at once with status PROVISIONING, then becomes ACTIVE or FAILED with its failure. The user is invited as its first admin, and its configuration is copied unless copyConfig is false. A sandbox has no sandboxes of its own. A name in use is 409, and so is one more than the workspace's quota."
       }
     },
     {
@@ -1334,7 +1338,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Always refused: a sandbox is archived, never deleted. Archive it instead."
       }
     },
     {
@@ -1400,7 +1405,8 @@
         "gate": {
           "system": "MANAGE_SANDBOXES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Bring a sandbox up to its parent workspace's configuration, by a refresh plan its owner has seen. planDigest names that plan; anything changed since is 409 PLAN_STALE, so plan again. The sandbox's own changes that the parent lacks are destructive steps: they are lost for good, and need allowDestructive. A sandbox archived meanwhile is refused and nothing is written."
       }
     },
     {
@@ -1442,7 +1448,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Rebuild the search index of one user collection, or of all when none is named. It answers at once with a job that runs on its own; records do not change. A second start while one runs answers the same job, which then reads every record again."
       }
     },
     {
@@ -1511,7 +1518,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Store a setting's value at one scope: the tenant, an org node or a profile. When that key and scope already has a value it is 409 with its id in meta.id: update that one instead. An org-node value names its node with the relationship orgNodeId, never the root. Below the root, only settings marked for node admins can be set, at nodes in your reach. A setting with a list of choices takes only one of them, or null."
       }
     },
     {
@@ -1636,7 +1644,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "One setting with its definition, its effective value and where the value comes from: the chain of scopes, nearest first, each with whether it is set. profileId previews the setting for that profile, orgNodeId at that org node, and both may be given. An unknown profile or node is 400."
       }
     },
     {
@@ -2148,7 +2157,8 @@
         "expose": "tool",
         "tier": "write",
         "gate": "none",
-        "toolset": "approvals"
+        "toolset": "approvals",
+        "about": "Approve or reject an approval step that waits for the user. It cannot be undone: a decided or cancelled step, or a request that has ended, is 409 APPROVAL_NOT_PENDING. Only the step's approver may decide. The decision may start the next step or finish the request, which updates the record; when either is not possible, it is 409 and nothing is written."
       }
     },
     {
@@ -2241,7 +2251,8 @@
         "expose": "tool",
         "tier": "write",
         "gate": "none",
-        "toolset": "approvals"
+        "toolset": "approvals",
+        "about": "Recall or cancel an approval request that is still pending. RECALLED is for its submitter, when the process allows it, or an approvals admin, and applies the process's recall field updates. CANCELLED is for an approvals admin only and changes no field. Neither can be undone. A request that has ended is 409 APPROVAL_NOT_PENDING."
       }
     },
     {
@@ -2766,7 +2777,8 @@
         "tier": "read",
         "detail": "Evaluates a calendar operation; stores nothing.",
         "gate": "none",
-        "toolset": "checks"
+        "toolset": "records",
+        "about": "Work out one thing about business time and store nothing: whether a date is a working day, the next or previous one (roll), working days added to a date or between two, a period or its cutoff. operation says which, and each takes its own attributes: one it does not use is 400 notApplicable, a missing one 400 required. Without a calendar the workspace's default is used. A date that no calendar rule covers is 422 CALENDAR_NOT_DEFINED."
       }
     },
     {
@@ -3028,7 +3040,8 @@
         "gate": {
           "system": "MANAGE_CREDENTIALS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Test a stored credential against the service it is for. The test may call that service; the credential does not change and its secret is never shown. A test that ran and failed is an answer with status FAILED and its code, not an error. A type without a test is 422; a test too soon after the last one is 429."
       }
     },
     {
@@ -3227,7 +3240,8 @@
         "gate": {
           "system": "MANAGE_CREDENTIALS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Delete a credential, its secret and its tests. It cannot be undone, and the secret cannot be read back first. A credential that another item uses, or that the git connection uses, is 409 IN_USE."
       }
     },
     {
@@ -3476,7 +3490,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Render pages of a document template against a sample record as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one, which is checked as a save checks it: each problem names its pointer under /attributes/definition. The record's fields are read as the user. One preview runs at a time per person: a newer one stops the older. 503 DOCUMENT_RENDER_BUSY means to try again."
       }
     },
     {
@@ -3501,7 +3516,8 @@
         "gate": {
           "system": "GENERATE_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The document templates the user may generate with for a collection, by label. Only active templates whose permission the user holds are listed. filter.collection is required. The key of one is generate_document's template."
       }
     },
     {
@@ -3530,7 +3546,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "A record's generated documents that the user may read, newest first. Both filters are required. A record that does not exist and one the user cannot read are both 404."
       }
     },
     {
@@ -3551,7 +3568,8 @@
         "gate": {
           "system": "GENERATE_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Generate a PDF of a record by a template and keep it with the record. Only a person can delete it. Send the same idempotencyKey when you retry: a lost answer then gives the same document instead of a second one. A template the user cannot use is 422 DOCUMENT_TEMPLATE_UNAVAILABLE, a field they cannot see 422 DOCUMENT_FIELD_HIDDEN; nothing is kept then. 503 DOCUMENT_RENDER_BUSY and 429 mean to try again later."
       }
     },
     {
@@ -3570,7 +3588,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "One generated document of a record, with its details."
       }
     },
     {
@@ -3625,7 +3644,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The image of one page of a generated document. The read is recorded in the audit log."
       }
     },
     {
@@ -3753,7 +3773,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Count or measure flow runs per group, such as runs by status or by flow, without reading them one by one. With the permission to manage workflows it covers every run, test runs included. Without it, it covers the runs of one record: give the record's filters, and group only by status, flowName, flowDisplayName, queuedAt, startedAt, finishedAt, actor or record."
       }
     },
     {
@@ -3796,7 +3817,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Cancel a flow run that has not ended. It cannot be undone: a step in progress finishes but its result is dropped, no next step runs, and the runs it started are cancelled too. What earlier steps changed stays changed. status is CANCELLED and nothing else. A run that has ended is 409 FLOW_RUN_FINAL."
       }
     },
     {
@@ -3828,7 +3850,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "The signals sent to a flow run. A run that another run started has none: its signals go to the run at the top."
       }
     },
     {
@@ -3893,7 +3916,8 @@
         "gate": {
           "system": "MANAGE_WORKFLOWS"
         },
-        "toolset": "flows"
+        "toolset": "flows",
+        "about": "Signals sent to flow runs. Each has a name, an optional key, a payload and a status: PENDING until a wait takes it, then DELIVERED, or DISCARDED when its run ends."
       }
     },
     {
@@ -3915,7 +3939,8 @@
           "system": "MANAGE_WORKFLOWS"
         },
         "toolset": "flows",
-        "destructive": true
+        "destructive": true,
+        "about": "Send a signal to a flow run that waits for one, with a name the flow declares and an optional key and payload. A wait for that name and key takes it at once and the run goes on (DELIVERED); else it is kept until a wait starts (PENDING). It cannot be taken back. A name the flow does not declare is 422 FLOW_SIGNAL_UNDECLARED; a run started by another run is 422 FLOW_RUN_NOT_ROOT; one that has ended is 409 FLOW_RUN_FINAL."
       }
     },
     {
@@ -3970,7 +3995,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "The forms the user has to fill in or sign, or a record's forms, newest first. Give either filter.signer me, or both filter.collection and filter.record."
       }
     },
     {
@@ -3991,7 +4017,8 @@
         "gate": {
           "system": "START_FORM_DOCUMENTS"
         },
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Start a form for a record, for one person to fill in and sign; the template says who that is. A template the user cannot use now is 422 FORM_TEMPLATE_UNAVAILABLE. When the same person already has this form open for this record it is 409 FORM_DOCUMENT_OPEN, with that form's id in meta.formDocument: use it, also after a lost answer. An inactive signer, or one who cannot read a fixed field, is 422."
       }
     },
     {
@@ -4014,7 +4041,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "One form document with its status and, when the user may see them, its values. include form adds the form's pages and fields. meta.unavailableFields names the prefilled fields the signer cannot read. The signer's read is recorded in the audit log."
       }
     },
     {
@@ -4034,7 +4062,8 @@
         "tier": "write",
         "detail": "Fills in answers for the signer it acts for; the signer reviews and signs.",
         "gate": "none",
-        "toolset": "documents"
+        "toolset": "documents",
+        "about": "Save answers of a form the user has to sign. A field you leave out is unchanged, null removes the answer so that the prefilled value shows again, and an empty string is an answer. An unknown or locked field and a value of the wrong type are 400; missing required fields are not checked yet. A form in review goes back to draft. A signed form cannot change (409 FORM_DOCUMENT_SIGNED)."
       }
     },
     {
@@ -4129,7 +4158,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Read an uploaded PDF's pages, form fields and page images, to design a form template on it. Nothing is stored. A file that is not a readable PDF is 400 formSourceUnreadable, one that is too large 400 formSourceTooLarge."
       }
     },
     {
@@ -4152,7 +4182,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Draw pages of a form template with a sample record's values as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one. Prefilled values are read as the user, sample text fills the signer's fields, and a protected value is always drawn as dots."
       }
     },
     {
@@ -4175,7 +4206,8 @@
         "gate": {
           "system": "CUSTOMIZE_APPLICATION"
         },
-        "toolset": "checks"
+        "toolset": "checks",
+        "about": "Check a formula against a collection's fields and, with sample attributes, preview its value. Nothing is stored. A formula that is wrong is an answer with valid false and its diagnostics in order, not an error. A sample that fails to compute is preview.error with preview.value null, and says nothing about whether the formula is valid."
       }
     },
     {
@@ -4249,7 +4281,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "Who the user is: id, email, displayName, userType, status and platformAdmin, with their profile, tenant and the org node they work at (orgAssignment and orgNode). include permissions adds what they may do, the same as get_my_permissions."
       }
     },
     {
@@ -4389,7 +4422,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "The org nodes the user may work at, each with its profile, the most recently used first. include orgNode and profile adds their names. The user picks one when they sign in: this call does not switch it."
       }
     },
     {
@@ -4408,7 +4442,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "What the user may do: systemPermissions (true for each they hold), objectPermissions (their record actions on each collection) and fieldPermissions (only the fields that are hidden or read-only for them). The same rules decide every call, but a few writes are refused by other rules: the 403 says so."
       }
     },
     {
@@ -4530,7 +4565,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "me"
+        "toolset": "me",
+        "about": "The effective value of every setting that apps may read, for the user: their own, their profile's and their org node's values included. source says where each value comes from."
       }
     },
     {
@@ -4738,7 +4774,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "The workspace's named metrics the user may query, by displayName, with their descriptions, synonyms, dimensions and format. filter.q searches name, displayName, synonyms and description in any case: search by meaning, such as backlog or revenue, before you ask for a result. A resource's id is the metric's name."
       }
     },
     {
@@ -4757,7 +4794,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "One named metric the user may query, with its description, dimensions and format. An unknown metric, an inactive one and one the user cannot read are all 404 METRIC_NOT_FOUND."
       }
     },
     {
@@ -4801,7 +4839,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "What moved a metric between a range and an earlier one: for each of its dimensions, the values with the largest change, each with its share of the total change. Use it to answer why a number changed. Takes the range, timeZone, dimension filters and compareTo (default previous) of get_metric_results, and no groupBy or timeBucket. Only a count or a sum metric with a time field has drivers."
       }
     },
     {
@@ -4853,7 +4892,8 @@
         "expose": "tool",
         "tier": "read",
         "gate": "none",
-        "toolset": "metrics"
+        "toolset": "metrics",
+        "about": "A metric's value over a range, optionally per time bucket and dimension, and compared with an earlier range. Give rangePreset, or both rangeFrom and rangeTo; with neither it is the metric's own range. groupBy and filter take only the metric's dimensions. total covers the whole range; each group has its label. compareTo adds previous, delta and deltaRatio. Quote the metric's displayName and the answer's range in your report. A metric without a time field takes no range."
       }
     },
     {
@@ -5080,7 +5120,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Fetch a module version by its manifest's https URL into the workspace's own store. It installs nothing: plan and apply an install after it. sha256 pins the manifest that was reviewed; another digest is 422 MODULE_DIGEST_MISMATCH. A version already stored with the same content is answered again, and one with other content is 409 MODULE_VERSION_EXISTS. The workspace's quota, storage and rate of fetches may refuse it."
       }
     },
     {
@@ -5126,7 +5167,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Delete one of the workspace's own stored module versions and its files. It cannot be undone; fetch it again to get it back. A version from the platform's registry is 409 MODULE_VERSION_READ_ONLY, and one that is installed 409 MODULE_VERSION_IN_USE."
       }
     },
     {
@@ -5497,7 +5539,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Read a sign-in provider's endpoints again from its discovery document. It answers at once with meta.discoveryStatus pending; the provider's row shows the outcome later. A second request too soon is 429 OIDC_DISCOVERY_TOO_SOON."
       }
     },
     {
@@ -5726,7 +5769,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Check now whether a custom domain's DNS proof is published. result is VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING or DNS_ERROR; a verified domain starts to serve its org node. A second check too soon is 429 and nothing runs."
       }
     },
     {
@@ -5807,7 +5851,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Add a custom domain to an org node. It stays PENDING, and serves nothing, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). A host that is not valid, or is reserved, is 400; one the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       }
     },
     {
@@ -5854,7 +5899,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Move a custom domain to another org node of the workspace: people who open it then get that node's sign-in and look. Only the relationship orgNode can change, never the host."
       }
     },
     {
@@ -5876,7 +5922,8 @@
         "gate": {
           "system": "MANAGE_DOMAINS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Remove a custom domain and its checks, whatever its status. A domain in use stops serving soon after, its certificate is revoked and its key deleted. It cannot be undone; add the domain and prove it again to get it back."
       }
     },
     {
@@ -5931,7 +5978,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Check now whether an email domain's DNS proof is published. result is VERIFIED, RECORD_MISSING or DNS_ERROR. Once verified, people with an address of that domain sign in by its org node's method. A second check too soon is 429 and nothing runs."
       }
     },
     {
@@ -6012,7 +6060,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Add an email domain to an org node, so that people with its addresses sign in and get their account there. It stays PENDING, without effect, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). signInMethod names an OIDC method of that node or of one above it. A domain the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       }
     },
     {
@@ -6059,7 +6108,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Move an email domain to another org node, or change its sign-in method, which must belong to that node or to one above it. People with its addresses sign in by the new method from then on. The domain itself cannot change, and its status and proof stay as they are."
       }
     },
     {
@@ -6081,7 +6131,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Remove an email domain and its checks, whatever its status. People with its addresses sign in by the workspace's own methods from their next sign-in, and keep their accounts and assignments."
       }
     },
     {
@@ -6226,7 +6277,8 @@
         "gate": {
           "system": "MANAGE_ORG_TREE"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Create an org node from a template in one step: the node, its setting values, its seed records and, with admin, an invited administrator. All of it or nothing: one refused seed refuses the whole, with its pointer under /attributes/seed. The parent must be in the user's reach and may hold the template's node type. An externalKey in use is 400 unique, so a repeat makes no second node."
       }
     },
     {
@@ -6495,7 +6547,8 @@
         "gate": {
           "system": "VIEW_NODE_USAGE"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "The usage of one org node, or of each child of a node: give filter.orgNode.eq for one node or filter.parent.eq for the children, never both. A node out of the user's reach is 404, and no children for a parent."
       }
     },
     {
@@ -6759,7 +6812,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Install, upgrade or uninstall a module by a reviewed plan, all or nothing. It gives the module the grants the plan lists. Repeat the plan's request and add its planDigest: anything changed since is 409 PLAN_STALE, so plan again. The plan's blockers are 409 PLAN_BLOCKED. A destructive step (an uninstall's data) cannot be undone and needs allowDestructive. A refusal or a timeout leaves the workspace as it was."
       }
     },
     {
@@ -6806,7 +6860,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Send an event that a module failed to handle to it once more, then drop it from the list of failed ones. The module handles it with the grants it has now, and may change data; when it fails again the event comes back to the list. An install that is not active is 409 MODULE_NOT_ACTIVE, and the event stays."
       }
     },
     {
@@ -6885,7 +6940,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Discard an event that a module failed to handle. It cannot be undone: the module never gets that event. The discard is recorded in the audit log."
       }
     },
     {
@@ -6930,7 +6986,8 @@
         "gate": {
           "system": "VIEW_SETUP"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Plan a module's install, upgrade or uninstall without changing anything. The plan lists its steps, the grants it asks for, the destructive ones and its blockers, and has the digest that the apply needs. A module already installed, a version withdrawn from the registry and one of another module are refused. To install from a URL, fetch the version first."
       }
     },
     {
@@ -7010,7 +7067,8 @@
         "gate": {
           "system": "MANAGE_MODULES"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Turn an installed module off or on, or set its settings; nothing else can change. Off ends its tokens and stops its calls and events at once, and keeps its data. On checks its needs again: a failed check is 409 MODULE_ENABLE_BLOCKED with meta.blockers and nothing changes. settings replaces the whole object, so send every key you want to keep; an unknown key or a value out of range is 400. New settings hold from the module's next call."
       }
     },
     {
@@ -7468,7 +7526,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "Count or measure records per group without reading them: the number of orders per status, or the sum of an amount per month. filter takes what list_records does. timeBucket (such as month) buckets the first groupBy field, a date, and needs both bounds on it in filter; empty buckets are answered with count 0. Without groupBy the answer is one group for all. Groups come largest first. Too many groups is 400 AGGREGATE_TOO_LARGE. Prefer a named metric when one fits."
       }
     },
     {
@@ -7571,7 +7630,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "A collection's record changes across all its records, newest first: the way to find a deleted record. Narrow it with filter.recordId.eq or filter.changeType.eq. It needs the right to read every record of the collection, at the root of the organization; else it is 403. A system collection is 404."
       }
     },
     {
@@ -7724,7 +7784,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "What changed in a record between two of its versions: each tracked field that differs, with both values, as far as the user may read them. toVersion current compares with the record as it is now, and is 404 for a deleted record."
       }
     },
     {
@@ -7751,7 +7812,8 @@
           "collection": "{collection}",
           "action": "read"
         },
-        "toolset": "records"
+        "toolset": "records",
+        "about": "A record's change history, newest first: each version with who changed it, when, which fields, and a snapshot of what the user may read. A record of a collection without tracking has none. A deleted record's history stays readable to someone who may read every record of its collection; to others it is 404."
       }
     },
     {
@@ -7797,7 +7859,8 @@
           "action": "edit"
         },
         "toolset": "records",
-        "destructive": true
+        "destructive": true,
+        "about": "Write an old version's values back to a record, as an ordinary update by the user: its rules, flows and history run as for any update, so a later revert can undo it. Fields that no longer exist, or that cannot be written, are left out. When nothing differs nothing is written and newVersion is null. A deleted record is 404. It is refused below the root of the organization."
       }
     },
     {
@@ -7819,7 +7882,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Unlock a user's account after too many failed sign-ins, so that they can try again at once. A user who is not locked answers wasLocked false and nothing changes."
       }
     },
     {
@@ -8209,7 +8273,8 @@
         "gate": {
           "system": "MANAGE_USERS"
         },
-        "toolset": "admin"
+        "toolset": "admin",
+        "about": "Mail a user a link that verifies their current email address. The answer says that the mail is queued, not that it arrived, and never holds the link."
       }
     },
     {

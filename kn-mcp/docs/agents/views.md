@@ -4,7 +4,9 @@ Config types: `ui-views`, `ui-slot-assignments`, `ui-routes`. This guide says ho
 and how to check one before you save it. It copies no schema: `describe_config_type ui-views` (or
 `kn://config-types/ui-views`) answers every member of a definition, and
 `describe_view_components` (or `kn://components`, `kn://components/{key}`) answers every block's
-props, slots and events. Read both before you write.
+props, slots and events. Read both before you write. `describe_tool` with
+`{"tool": "show_view", "argument": "/definition"}` answers the same language as `show_view` and
+`show_record` check it.
 
 A view is a page of the app built from blocks: a record page, a list page, a home page. Its
 natural key is its `name` (dotted, such as `acme.order-page`) and its page is its `definition`.
@@ -263,7 +265,8 @@ left out.
 
 ## 7. The loop
 
-1. `describe_view_components` for the index, then with `keys` for the blocks you use.
+1. `describe_view_components` for the index, then with `keys` for the blocks you use. An index
+   marked `shortened` leaves out slots, events and props: `keys` has them.
 2. Write the definition.
 3. See it: `show_record {collection, id, definition}` draws a draft record page over a real record
    (its buttons do nothing until it is saved); `show_view {definition}` draws a read-only page.

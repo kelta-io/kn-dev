@@ -21,7 +21,7 @@ paths:
   /api/formula-checks:
     post:
       operationId: createFormulaCheck
-      x-kn-agent: {expose: tool, tier: read, detail: "Compiles and checks the formula; stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks}
+      x-kn-agent: {expose: tool, tier: read, detail: "Compiles and checks the formula; stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks, about: "Check a formula against a collection's fields and, with sample attributes, preview its value. Nothing is stored. A formula that is wrong is an answer with valid false and its diagnostics in order, not an error. A sample that fails to compute is preview.error with preview.value null, and says nothing about whether the formula is valid."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.

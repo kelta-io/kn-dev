@@ -133,7 +133,7 @@ impl Harness {
         let mut call = self
             .platform
             .route_call(
-                crate::transport::ROUTE,
+                crate::servers::Address::User.route(),
                 Method::POST,
                 "/",
                 Some((Bytes::from(body.to_string()), "application/json")),
@@ -166,7 +166,7 @@ impl Harness {
         let call = self
             .platform
             .route_call(
-                crate::transport::ROUTE,
+                crate::servers::Address::User.route(),
                 Method::POST,
                 "/",
                 Some((Bytes::from(body.to_string()), "application/json")),
@@ -213,7 +213,7 @@ impl Harness {
         let call = self
             .platform
             .route_call(
-                crate::transport::ROUTE,
+                crate::servers::Address::User.route(),
                 Method::POST,
                 "/",
                 Some((Bytes::from(body.to_string()), "application/json")),

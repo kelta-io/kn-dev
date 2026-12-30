@@ -1,7 +1,9 @@
 # Showing views
 
 `show_view` shows the person a Kelta view in their client: a `view.v1` definition (the same
-language as a `ui-views` row's `definition`, see `kn://docs/views`) drawn with Kelta's blocks. The
+language as a `ui-views` row's `definition`) drawn with Kelta's blocks. `definition` is listed in a
+short form: `describe_tool` with `{"tool": "show_view", "argument": "/definition"}` answers its
+schema, and `describe_view_components` each block's props. The
 view loads its own data in the client, as the person, so its rows never pass through you. In a
 client that cannot draw views, the person sees the tool's text instead.
 
@@ -141,7 +143,8 @@ Stat tiles over a date range the person picks, with `kn.date-range-input`:
 
 ## Keeping a view as a page
 
-A shown view is not saved. To keep one as a page of the app, call `plan_config` with a
+A shown view is not saved. A page of the app is setup, so it is saved on the server "Kelta MCP:
+workspace setup" (the address that ends in `/admin`). There, to keep one, call `plan_config` with a
 `ui-views` item whose `definition` is the one you showed (see `kn://docs/views`), show the
 person the plan, then `apply_config`. The plan checks views and fields: a problem refuses it at
 its pointer, before anything is written. `describe_view_components` answers each block's props,

@@ -11,7 +11,7 @@
 //! (kn-dev spec p8/37 R7).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use core_formula::ValueType;
@@ -23,12 +23,15 @@ use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{Catalog, Collection, DESCRIBE_COLLECTION, GET_RECORD, LIST_RECORDS};
+use crate::describe::{self, Bundler, Checked, Contract, Definition, refusal};
 use crate::metrics::{Metrics, SavedViewOutcome, ToolOutcome, ViewRequestOutcome};
 use crate::operations::{self, GateCollection, Operations};
 use crate::parts::Definitions;
 use crate::platform::{Api, ApiCall, ApiError};
+use crate::results::Over;
 use crate::schema_deref;
-use crate::tools::{ToolResult, escape, invalid, platform_error, problems, sized, too_large};
+use crate::servers::Address;
+use crate::tools::{ToolResult, escape, invalid, platform_error, problems, sized};
 use crate::transport::Workspace;
 
 /// The view tool (R1).
@@ -99,26 +102,26 @@ fn parsed(text: &str) -> Value {
 static VIEW_DOCUMENTS: LazyLock<[(&'static str, Value); 1]> =
     LazyLock::new(|| [(VIEW_FILE, parsed(VIEW_SCHEMA))]);
 
-/// `view.v1` dereferenced once per process (R2): no `$ref`, a recursive node list opened to `{}`.
-pub static DEFINITION_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    let Some(root) = VIEW_DOCUMENTS.first().map(|(_, doc)| doc) else {
-        return Value::Null;
-    };
-    let mut top = root.clone();
-    if let Some(members) = top.as_object_mut() {
-        members.remove("$defs");
+/// `properties` as an input schema whose `definition` is a whole `view.v1` with its shared
+/// definitions under `$defs` (R2; kn-dev spec p8/41 R6), bundled once per process.
+fn with_definition(description: Option<&str>, required: &[&str], properties: Value) -> Value {
+    let files = schema_deref::Files(&*VIEW_DOCUMENTS);
+    let mut bundler = Bundler::new(&files);
+    let mut definition = VIEW_DOCUMENTS
+        .first()
+        .and_then(|(file, view)| bundler.copy(view, file))
+        .unwrap_or(Value::Null);
+    if let Some(description) = description {
+        definition["description"] = json!(description);
     }
-    schema_deref::inline(
-        &top,
-        VIEW_FILE,
-        &schema_deref::Files(&*VIEW_DOCUMENTS),
-        schema_deref::Options {
-            open_cycles: true,
-            drop_identifiers: true,
-        },
-    )
-    .unwrap_or(Value::Null)
-});
+    let mut input =
+        json!({"type": "object", "additionalProperties": false, "properties": properties});
+    input["properties"]["definition"] = definition;
+    if !required.is_empty() {
+        input["required"] = json!(required);
+    }
+    describe::with_defs(input, bundler.defs())
+}
 
 static RESULT_DOCUMENT: LazyLock<Value> = LazyLock::new(|| parsed(RESULT_SCHEMA));
 
@@ -170,14 +173,23 @@ fn user_enum<'a>(catalog: &'a Catalog, tool: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// [`definitions`], each with the whole schema it is checked against.
+#[cfg(test)]
+pub(crate) fn tools(catalog: &Catalog, saved: Option<&SavedViews>) -> Vec<Value> {
+    definitions(catalog, saved)
+        .iter()
+        .map(Definition::whole)
+        .collect()
+}
+
 /// `tools/list`'s view tools for this caller: all or none. `saved` is the offered views read for
 /// this request (kn-dev spec p8/10 R9), `None` when the read is off or failed.
-pub fn tools(catalog: &Catalog, saved: Option<&SavedViews>) -> Vec<Value> {
+pub fn definitions(catalog: &Catalog, saved: Option<&SavedViews>) -> Vec<Definition> {
     if !listed(catalog) {
         return Vec::new();
     }
     vec![
-        show_view_tool(saved),
+        show_view_tool(catalog, saved),
         show_record_tool(catalog),
         view_request_tool(),
     ]
@@ -242,69 +254,80 @@ pub async fn saved_views(api: &dyn Api, max: usize) -> Option<SavedViews> {
 /// The key pattern of a view name (`view.v1` `$defs/key`).
 const VIEW_KEY_PATTERN: &str = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$";
 
+fn show_view_contract(saved: bool) -> Arc<Contract> {
+    let mut properties = json!({
+        "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "The View's title (default: Kelta view)."
+        },
+        "params": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "The $route values the definition or the saved view binds."
+        }
+    });
+    if saved {
+        properties["view"] = json!({"type": "string", "maxLength": 100, "pattern": VIEW_KEY_PATTERN,
+            "description": "A saved view's name, instead of a definition."});
+    }
+    Arc::new(Contract::new(with_definition(None, &[], properties)))
+}
+
+/// `show_view`'s contracts, without and with `view`.
+static SHOW_VIEW_INPUTS: LazyLock<[Arc<Contract>; 2]> =
+    LazyLock::new(|| [show_view_contract(false), show_view_contract(true)]);
+
 /// `show_view`'s input schema (R2; kn-dev spec p8/10 R10): `definition` or `view`, never both
 /// (checked at the call: a top-level combinator is not drawn by every client). `view` is listed
 /// only with `saved`: an enum of the offered names, or any key-shaped name when more exist.
-pub fn show_view_input(saved: Option<&SavedViews>) -> Value {
-    let mut input = json!({
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-            "definition": DEFINITION_SCHEMA.clone(),
-            "title": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 120,
-                "description": "The View's title (default: Kelta view)."
-            },
-            "params": {
-                "type": "object",
-                "additionalProperties": {"type": "string"},
-                "description": "The $route values the definition or the saved view binds."
-            }
-        }
-    });
-    if let Some(saved) = saved {
-        let view = if saved.more || saved.views.is_empty() {
-            json!({"type": "string", "maxLength": 100, "pattern": VIEW_KEY_PATTERN,
-                "description": "A saved view's name, instead of a definition."})
-        } else {
+pub fn show_view_input(saved: Option<&SavedViews>) -> Checked {
+    let [without, with] = &*SHOW_VIEW_INPUTS;
+    match saved {
+        Some(saved) if saved.more => Checked::packaged(with.clone(), Value::Null),
+        Some(saved) if !saved.views.is_empty() => {
             let names: Vec<&str> = saved.views.iter().map(|v| v.name.as_str()).collect();
-            json!({"type": "string", "enum": names,
-                "description": "A saved view's name, instead of a definition."})
-        };
-        if !(saved.views.is_empty() && !saved.more) {
-            input["properties"]["view"] = view;
+            Checked::packaged(
+                with.clone(),
+                json!({"properties": {"view": {"enum": names}}}),
+            )
         }
+        _ => Checked::packaged(without.clone(), Value::Null),
     }
-    input
 }
 
-/// R9's part of `show_view`'s description: each offered view, `name: displayName — description`.
+/// The most bytes the offered views take in `show_view`'s description (kn-dev spec p8/41 R13).
+pub const MAX_SAVED_LINES_BYTES: usize = 2_000;
+
+/// R9's part of `show_view`'s description: each offered view, `name: displayName — description`,
+/// in core's order, as many as [`MAX_SAVED_LINES_BYTES`] holds; `view`'s enum names them all.
 fn saved_lines(saved: Option<&SavedViews>) -> String {
     let Some(saved) = saved.filter(|saved| !saved.views.is_empty() || saved.more) else {
         return String::new();
     };
+    const UNSAID: &str = "\nview names more, without a line here.";
+    const MORE: &str = "\nMore views exist; ask the person for the view's name.";
     let mut text = String::from(
         " Saved views your admins offer (pass the name as view, with its params, instead of a definition):",
     );
-    for view in &saved.views {
+    let end = if saved.more { MORE } else { "" };
+    for (index, view) in saved.views.iter().enumerate() {
         let description = view
             .description
             .as_deref()
-            .map(|d| {
-                let cut: String = d.chars().take(MAX_LISTED_DESCRIPTION).collect();
-                format!(" — {cut}")
-            })
+            .map(|d| format!(" — {}", describe::cut(d, MAX_LISTED_DESCRIPTION)))
             .unwrap_or_default();
-        text.push_str(&format!(
-            "\n- {}: {}{description}",
-            view.name, view.display_name
-        ));
+        let line = format!("\n- {}: {}{description}", view.name, view.display_name);
+        let last = index + 1 == saved.views.len();
+        let after = if last { 0 } else { UNSAID.len() };
+        if text.len() + line.len() + after + end.len() > MAX_SAVED_LINES_BYTES {
+            text.push_str(UNSAID);
+            break;
+        }
+        text.push_str(&line);
     }
-    if saved.more {
-        text.push_str("\nMore views exist; ask the person for the view's name.");
-    }
+    text.push_str(end);
     text
 }
 
@@ -312,42 +335,79 @@ fn block_keys() -> String {
     COMPONENTS.keys().cloned().collect::<Vec<_>>().join(", ")
 }
 
-fn show_view_tool(saved: Option<&SavedViews>) -> Value {
-    json!({
+fn show_view_tool(catalog: &Catalog, saved: Option<&SavedViews>) -> Definition {
+    let head = json!({
         "name": SHOW_VIEW,
         "title": "Show a view",
         "description": format!(
-            "Shows the person a Kelta view in their client, which loads its data as them. Prefer a saved view (view) when one answers the question, and show_record for one record. Otherwise write a view.v1 definition (state, sources, actions, nodes): use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. A written view only reads: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first, and describe_view_components for the blocks' props; a definition that does not check is VIEW_INVALID with one error per problem at its pointer. To keep one as a page, save it with plan_config: the plan checks views and fields.{}",
+            "Shows the person a Kelta view in their client, which loads its data as them. Prefer a saved view (view) when one answers the question, and show_record for one record. Otherwise write a view.v1 definition (state, sources, actions, nodes): use it for a series, a breakdown, a list longer than about ten rows or a KPI, instead of a wall of text. A written view only reads: no navigate, submitForm or invoke action, no module-route source, no data-table rowActions. The blocks it draws: {}. Read kn://docs/view-app first, and describe_view_components for the blocks' props; a definition that does not check is VIEW_INVALID with one error per problem at its pointer. {}{}",
             block_keys(),
+            save_it(catalog.address(), "To keep one as a page, save it with"),
             saved_lines(saved)
         ),
-        "inputSchema": show_view_input(saved),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI}},
-    })
+    });
+    Definition::new(head, show_view_input(saved))
 }
+
+/// `lead` and `rest` around the server `plan_config` is on, when it is not this one.
+fn keep_it(address: Address, lead: &str, rest: &str) -> String {
+    match address {
+        Address::Admin => format!("{lead}{rest}"),
+        Address::User => format!(
+            "{lead}, a tool of this workspace's {} server,{rest}",
+            Address::Admin.server_title()
+        ),
+    }
+}
+
+/// Where a view that is to be kept is saved: `plan_config` is the admin address's (kn-dev spec
+/// p8/41 R15).
+fn save_it(address: Address, lead: &str) -> String {
+    match address {
+        Address::Admin => format!("{lead} plan_config: the plan checks views and fields."),
+        Address::User => format!(
+            "{lead} plan_config, a tool of this workspace's {} server: the plan checks views and fields.",
+            Address::Admin.server_title()
+        ),
+    }
+}
+
+static SHOW_RECORD_INPUT: LazyLock<Arc<Contract>> = LazyLock::new(|| {
+    let mut properties = record_arguments(&Value::Null);
+    let properties = properties["properties"].take();
+    Arc::new(Contract::new(with_definition(
+        Some(
+            "A draft record page (view.v1) to draw on this record instead of the saved one; it binds $route.id. Not saved.",
+        ),
+        &["collection", "id"],
+        properties,
+    )))
+});
 
 /// `show_record`'s input (kn-dev spec p8/10 R12): `collection` with the caller's non-system
 /// readable collections as an enum, `id` a string of 1–200 characters.
-pub fn show_record_input(catalog: &Catalog) -> Value {
-    let mut input = record_arguments(catalog);
-    input["properties"]["definition"] = DEFINITION_SCHEMA.clone();
-    input["properties"]["definition"]["description"] = json!(
-        "A draft record page (view.v1) to draw on this record instead of the saved one; it binds $route.id. Not saved."
-    );
-    input
+pub fn show_record_input(catalog: &Catalog) -> Checked {
+    Checked::packaged(
+        SHOW_RECORD_INPUT.clone(),
+        json!({"properties": {"collection": {"enum": catalog.enum_of(SHOW_RECORD)}}}),
+    )
 }
 
 /// `show_record`'s arguments as checked before the draft's own check (kn-dev spec p8/17 R19):
 /// `definition` an object here, checked by `max-view-bytes` and R20 after.
-fn record_arguments(catalog: &Catalog) -> Value {
+fn record_arguments(names: &Value) -> Value {
+    let mut collection = json!({"type": "string", "description": "The record's collection."});
+    if !names.is_null() {
+        collection["enum"] = names.clone();
+    }
     json!({
         "type": "object",
         "additionalProperties": false,
         "required": ["collection", "id"],
         "properties": {
-            "collection": {"type": "string", "enum": catalog.enum_of(SHOW_RECORD),
-                "description": "The record's collection."},
+            "collection": collection,
             "id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The record's id."},
             "definition": {"type": "object"},
             "title": {"type": "string", "minLength": 1, "maxLength": 120,
@@ -356,26 +416,29 @@ fn record_arguments(catalog: &Catalog) -> Value {
     })
 }
 
-fn show_record_tool(catalog: &Catalog) -> Value {
-    json!({
+fn show_record_tool(catalog: &Catalog) -> Definition {
+    let head = json!({
         "name": SHOW_RECORD,
         "title": "Show a record",
-        "description": "Shows the person one record's page, as their Kelta app draws it: the fields, tabs and related lists the page has for them. Call it for \"show me this record\". When the person names a record by text, find its id first with search or list_records. It does not read the record: if the record does not exist or you cannot read it, the page says so. To preview a record page you are writing, pass it as definition (it binds $route.id): it is drawn on this record, unsaved, with its buttons inert; describe_view_components lists the blocks, and the plan checks views and fields when you save it with plan_config.",
-        "inputSchema": show_record_input(catalog),
+        "description": format!(
+            "Shows the person one record's page, as their Kelta app draws it: the fields, tabs and related lists the page has for them. Call it for \"show me this record\". When the person names a record by text, find its id first with search or list_records. It does not read the record: if the record does not exist or you cannot read it, the page says so. To preview a record page you are writing, pass it as definition (it binds $route.id): it is drawn on this record, unsaved, with its buttons inert; describe_view_components lists the blocks. {}",
+            save_it(catalog.address(), "Save it with")
+        ),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI}},
-    })
+    });
+    Definition::new(head, show_record_input(catalog))
 }
 
-fn view_request_tool() -> Value {
-    json!({
+fn view_request_tool() -> Definition {
+    Definition::own(json!({
         "name": VIEW_REQUEST,
         "title": "View request",
         "description": "Used by the Kelta view app only. One GET of a read a tool of yours already serves, as you. Call the named tools instead.",
         "inputSchema": RELAY_INPUT.clone(),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI, "visibility": ["app"]}},
-    })
+    }))
 }
 
 /// The answer of `resources/read` of [`VIEW_URI`] (R6): the same bytes for every caller.
@@ -886,7 +949,7 @@ fn invalid_view(problems: &[Problem]) -> ToolResult {
         .collect();
     ToolResult {
         is_error: true,
-        structured: json!({"status": 422, "code": VIEW_INVALID, "errors": errors}),
+        structured: json!({"status": 422, "code": VIEW_INVALID, "errors": describe::bounded(errors)}),
         outcome: ToolOutcome::ToolError,
         text: None,
         content: None,
@@ -919,7 +982,12 @@ async fn show(
     }
     let link = workspace_link(workspace);
     let text = format!(
-        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\nTo keep it as a page, call plan_config with a ui-views item whose definition is this one."
+        "{title}\n\nThis view loads its data in the person's client, as them; this result holds no record data.{link}\n{}",
+        keep_it(
+            catalog.address(),
+            "To keep it as a page, call plan_config",
+            " with a ui-views item whose definition is this one."
+        )
     );
     Ok(shown(
         catalog,
@@ -1035,7 +1103,7 @@ fn shown(
     let size =
         serde_json::to_vec(&structured).map_or(usize::MAX, |bytes| bytes.len()) + view.text.len();
     if size > max_result_bytes {
-        return too_large(max_result_bytes, VIEW_HINT);
+        return Over::hint(VIEW_HINT).answer(None, Some(size), max_result_bytes);
     }
     let mut result = ToolResult::ok(structured);
     result.text = Some(view.text);
@@ -1186,7 +1254,13 @@ async fn show_saved(
                 Map::new(),
             ));
         }
-        Err(error) => return Ok(platform_error(error, max_result_bytes, VIEW_HINT)),
+        Err(error) => {
+            return Ok(platform_error(
+                error,
+                max_result_bytes,
+                &Over::hint(VIEW_HINT),
+            ));
+        }
     };
     let attributes = document
         .pointer("/data/attributes")
@@ -1295,9 +1369,9 @@ pub async fn show_record(
     metrics: &Metrics,
 ) -> Result<ToolResult, ApiError> {
     let (max_view_bytes, max_result_bytes) = limits;
-    let found = problems(&record_arguments(catalog), arguments);
-    if let Some((pointer, detail)) = found.into_iter().next() {
-        return Ok(invalid(&pointer, detail));
+    let allowed = record_arguments(&json!(catalog.enum_of(SHOW_RECORD)));
+    if let Some(refused) = refusal(problems(&allowed, arguments)) {
+        return Ok(refused);
     }
     let (Some(collection), Some(id)) = (
         arguments.get("collection").and_then(Value::as_str),
@@ -1325,7 +1399,13 @@ pub async fn show_record(
     let call = ApiCall::get(&["agent-record-pages", collection], Vec::new());
     let document = match api.send(call).await {
         Ok(document) => document,
-        Err(error) => return Ok(platform_error(error, max_result_bytes, VIEW_HINT)),
+        Err(error) => {
+            return Ok(platform_error(
+                error,
+                max_result_bytes,
+                &Over::hint(VIEW_HINT),
+            ));
+        }
     };
     let attributes = document
         .pointer("/data/attributes")
@@ -1440,8 +1520,15 @@ async fn show_draft(
     params.insert("collection".into(), json!(draft.collection));
     params.insert("id".into(), json!(draft.id));
     let text = format!(
-        "{title}\n\nA draft record page, drawn on this record: it is not saved, and its buttons do nothing until it is. It loads the record in the person's client, as them; this result holds no record data. To save it, call plan_config with a ui-views item whose definition is this one and a ui-slot-assignments item for slot detail.page that assigns it to {}, then apply_config.",
-        draft.collection
+        "{title}\n\nA draft record page, drawn on this record: it is not saved, and its buttons do nothing until it is. It loads the record in the person's client, as them; this result holds no record data. {}",
+        keep_it(
+            catalog.address(),
+            "To save it, call plan_config",
+            &format!(
+                " with a ui-views item whose definition is this one and a ui-slot-assignments item for slot detail.page that assigns it to {}, then apply_config.",
+                draft.collection
+            ),
+        )
     );
     metrics.saved_view(SavedViewOutcome::Draft);
     Ok(shown(
@@ -1900,8 +1987,8 @@ async fn relay_inner(
     deadline: Option<tokio::time::Instant>,
     metrics: &Metrics,
 ) -> ToolResult {
-    if let Some((pointer, detail)) = problems(&RELAY_INPUT, arguments).into_iter().next() {
-        return invalid(&pointer, detail);
+    if let Some(refused) = refusal(problems(&RELAY_INPUT, arguments)) {
+        return refused;
     }
     let path = arguments
         .get("path")
@@ -1928,8 +2015,8 @@ async fn relay_inner(
     };
     metrics.view_request(ViewRequestOutcome::Sent);
     match sent(api, admitted, query, max_bytes, deadline).await {
-        Ok(answer) => sized(ToolResult::ok(answer), max_bytes, RELAY_HINT),
-        Err(error) => platform_error(error, max_bytes, RELAY_HINT),
+        Ok(answer) => sized(ToolResult::ok(answer), max_bytes, &Over::hint(RELAY_HINT)),
+        Err(error) => platform_error(error, max_bytes, &Over::hint(RELAY_HINT)),
     }
 }
 
@@ -2052,12 +2139,11 @@ mod tests {
             .collect()
     }
 
-    /// R2: `show_view`'s `definition` is kn-protocol's `view.v1`, dereferenced once: no `$ref`,
-    /// the root's members, and the other two arguments.
+    /// R2: `show_view`'s `definition` is kn-protocol's `view.v1`, its shared definitions once
+    /// under `$defs` (kn-dev spec p8/41 R6): the root's members, and the other two arguments.
     #[test]
-    fn input_schema_is_view_v1_dereferenced() {
-        let input = show_view_input(None);
-        assert!(!schema_deref::has_ref(&input), "a $ref is left");
+    fn input_schema_is_view_v1() {
+        let input = show_view_input(None).whole();
         let definition = &input["properties"]["definition"];
         let view: Value = serde_json::from_str(VIEW_SCHEMA).unwrap();
         let members: Vec<&String> = view["properties"].as_object().unwrap().keys().collect();
@@ -2069,6 +2155,7 @@ mod tests {
         assert_eq!(members, published);
         assert_eq!(definition["required"], view["required"]);
         assert!(definition.get("$defs").is_none() && definition.get("$id").is_none());
+        assert!(input["$defs"].is_object());
         assert_eq!(input["additionalProperties"], json!(false));
         assert!(
             input.get("required").is_none(),
@@ -2078,13 +2165,13 @@ mod tests {
             input["properties"].get("view").is_none(),
             "no saved list read"
         );
-        let tool = show_view_tool(None);
+        let tool = show_view_tool(&catalog(), None).whole();
         assert_eq!(tool["_meta"], json!({"ui": {"resourceUri": VIEW_URI}}));
         assert_eq!(
             tool["annotations"],
             json!({"readOnlyHint": true, "openWorldHint": false})
         );
-        let relay = view_request_tool();
+        let relay = view_request_tool().whole();
         assert_eq!(
             relay["_meta"],
             json!({"ui": {"resourceUri": VIEW_URI, "visibility": ["app"]}})
@@ -3793,5 +3880,81 @@ mod tests {
         }
         assert!(passed > 0, "some of the corpus checks");
         assert!(passed < cases.len() * checks.len(), "and some does not");
+    }
+
+    /// Kn-dev spec p8/41 K6: what the View itself reads is bounded by `max-result-bytes` alone.
+    #[tokio::test]
+    async fn relays_keep_max_result_bytes() {
+        let settings = settings();
+        assert!(settings.max_model_result_bytes < settings.max_result_bytes);
+        for tool in [VIEW_REQUEST, crate::open::VIEW_OPEN, SHOW_VIEW, SHOW_RECORD] {
+            assert_eq!(
+                settings.result_bytes(tool),
+                settings.max_result_bytes,
+                "{tool}"
+            );
+        }
+        let mut answers = platform();
+        let long = "x".repeat(settings.max_model_result_bytes * 2);
+        answers.push(Ok(
+            json!({"data": [{"type": "orders", "id": "a", "attributes": {"name": long}}]}),
+        ));
+        let fake = Fake::new(answers);
+        let response = answer(
+            &rpc(
+                VIEW_REQUEST,
+                json!({"method": "GET", "path": "/api/orders"}),
+            ),
+            &fake,
+            &settings,
+            "1.7.0",
+            &Metrics::global(),
+            None,
+            &Host::default(),
+        )
+        .await;
+        let result = &response["result"];
+        assert_ne!(
+            result["isError"], true,
+            "{}",
+            result["structuredContent"]["errors"]
+        );
+        assert_eq!(result["structuredContent"]["status"], 200);
+    }
+
+    /// Kn-dev spec p8/41 R13: the saved views' lines take at most 2,000 bytes, in core's order; the
+    /// enum still names them all.
+    #[test]
+    fn saved_views_take_2000_bytes() {
+        let views = |count: usize, description: &str| SavedViews {
+            views: (0..count)
+                .map(|i| SavedView {
+                    name: format!("team-overview-{i:02}"),
+                    display_name: format!("Team overview {i:02}"),
+                    description: Some(description.to_owned()),
+                })
+                .collect(),
+            more: false,
+        };
+        let many = views(50, &"What the team works on. ".repeat(20));
+        let lines = saved_lines(Some(&many));
+        assert!(lines.len() <= MAX_SAVED_LINES_BYTES, "{}", lines.len());
+        assert!(
+            lines.contains("- team-overview-00: Team overview 00"),
+            "{lines}"
+        );
+        assert!(lines.contains("- team-overview-01"), "{lines}");
+        assert!(!lines.contains("- team-overview-49"), "{lines}");
+        assert!(
+            lines.ends_with("view names more, without a line here."),
+            "{lines}"
+        );
+        let listed = show_view_tool(&catalog(), Some(&many)).whole();
+        let names = &listed["inputSchema"]["properties"]["view"]["enum"];
+        assert_eq!(names.as_array().unwrap().len(), 50);
+        let few = saved_lines(Some(&views(3, "Short.")));
+        assert_eq!(few.matches("\n- ").count(), 3);
+        assert!(!few.contains("names more"), "{few}");
+        assert_eq!(saved_lines(None), "");
     }
 }

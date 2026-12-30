@@ -139,6 +139,10 @@ pub fn operations_of(tool: &str) -> Option<Vec<String>> {
     {
         return Some(owned(operations));
     }
+    // Kn-dev spec p8/41 R5: `describe_tool` calls no operation; what it describes is what is listed.
+    if tool == crate::describe::DESCRIBE_TOOL {
+        return Some(Vec::new());
+    }
     if crate::automation::is_action_name(tool) {
         return crate::operations::CLAIMS
             .iter()
@@ -183,5 +187,71 @@ mod tests {
             }
         }
         assert!(!admits_tool_with(true, VIEW_OPEN, &|_| None));
+    }
+
+    /// Kn-dev spec p8/41 R4: below the root `describe_tool` is admitted, and describes what is
+    /// listed there and nothing else.
+    #[tokio::test]
+    async fn describe_tool_below_the_root_describes_listed_tools_only() {
+        use crate::describe::DESCRIBE_TOOL;
+        use crate::fixture::{self, Tenant};
+        use crate::servers::Address;
+        use crate::transport::{Host, LATEST, Rpc, Settings, answer};
+        use serde_json::{Value, json};
+
+        assert!(admits_tool_with(true, DESCRIBE_TOOL, &|_| None));
+        let tenant = Tenant::new(fixture::rows());
+        let metrics = crate::metrics::Metrics::global();
+        let mut left_out = 0;
+        for address in Address::ALL {
+            let settings = Settings {
+                reach: Reach::BELOW_ROOT,
+                address,
+                ..Settings::default()
+            };
+            let ask = async |method: &str, params: Value| -> Value {
+                let rpc = Rpc {
+                    id: json!(1),
+                    method: method.to_owned(),
+                    params,
+                    version: LATEST,
+                };
+                let host = Host::default();
+                answer(&rpc, &tenant, &settings, "1", &metrics, None, &host).await
+            };
+            let describe = async |tool: &str| -> Value {
+                let arguments = json!({"tool": tool});
+                ask(
+                    "tools/call",
+                    json!({"name": DESCRIBE_TOOL, "arguments": arguments}),
+                )
+                .await["result"]
+                    .clone()
+            };
+            let list = ask("tools/list", json!({})).await;
+            let listed: Vec<&str> = list["result"]["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect();
+            assert!(listed.contains(&DESCRIBE_TOOL));
+            let unknown = describe("no_such_tool").await["structuredContent"].to_string();
+            for tool in fixture::every_tool() {
+                if !address.admits(&tool) {
+                    continue;
+                }
+                let described = describe(&tool).await;
+                let is_listed = listed.contains(&tool.as_str());
+                assert_eq!(described["isError"] == true, !is_listed, "{tool}");
+                if !is_listed {
+                    // The same words as for a name that does not exist.
+                    let refused = described["structuredContent"].to_string();
+                    assert_eq!(refused.replace(&tool, "no_such_tool"), unknown);
+                    left_out += 1;
+                }
+            }
+        }
+        assert!(left_out > 0);
     }
 }

@@ -22,7 +22,7 @@ paths:
   /api/documents:
     post:
       operationId: generateDocument
-      x-kn-agent: {expose: tool, tier: write, gate: {system: GENERATE_DOCUMENTS}, toolset: documents}
+      x-kn-agent: {expose: tool, tier: write, gate: {system: GENERATE_DOCUMENTS}, toolset: documents, about: "Generate a PDF of a record by a template and keep it with the record. Only a person can delete it. Send the same idempotencyKey when you retry: a lost answer then gives the same document instead of a second one. A template the user cannot use is 422 DOCUMENT_TEMPLATE_UNAVAILABLE, a field they cannot see 422 DOCUMENT_FIELD_HIDDEN; nothing is kept then. 503 DOCUMENT_RENDER_BUSY and 429 mean to try again later."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: Generates a PDF of a record by a template (`GENERATE_DOCUMENTS`).
@@ -83,7 +83,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Error
     get:
       operationId: listDocuments
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents, about: "A record's generated documents that the user may read, newest first. Both filters are required. A record that does not exist and one the user cannot read are both 404."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: A record's documents the caller may read, newest first.
@@ -145,7 +145,7 @@ paths:
     - $ref: '#/components/parameters/id'
     get:
       operationId: getDocument
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents, about: "One generated document of a record, with its details."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: One document (C24).
@@ -257,7 +257,7 @@ paths:
         minimum: 1
     get:
       operationId: getDocumentPage
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: documents, about: "The image of one page of a generated document. The read is recorded in the audit log."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: One viewer page image of a document (C27).
@@ -288,7 +288,7 @@ paths:
   /api/document-template-options:
     get:
       operationId: listDocumentTemplateOptions
-      x-kn-agent: {expose: tool, tier: read, gate: {system: GENERATE_DOCUMENTS}, toolset: documents}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: GENERATE_DOCUMENTS}, toolset: documents, about: "The document templates the user may generate with for a collection, by label. Only active templates whose permission the user holds are listed. filter.collection is required. The key of one is generate_document's template."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: The templates of a collection the caller may generate with (`GENERATE_DOCUMENTS`, C30).
@@ -328,7 +328,7 @@ paths:
   /api/document-previews:
     post:
       operationId: previewDocument
-      x-kn-agent: {expose: tool, tier: read, detail: "Renders a preview of the template; stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks}
+      x-kn-agent: {expose: tool, tier: read, detail: "Renders a preview of the template; stores nothing.", gate: {system: CUSTOMIZE_APPLICATION}, toolset: checks, about: "Render pages of a document template against a sample record as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one, which is checked as a save checks it: each problem names its pointer under /attributes/definition. The record's fields are read as the user. One preview runs at a time per person: a newer one stops the older. 503 DOCUMENT_RENDER_BUSY means to try again."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: A preview is not stored, so there is nothing to locate.

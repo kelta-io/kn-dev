@@ -302,6 +302,7 @@ paths:
   /{slug}/connected-app-grants/{id}:
     get:
       operationId: getConnectedAppGrant
+      summary: One connected app grant.
       x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_CONNECTED_APPS}, toolset: admin}
       x-kn-jsonapi: true
       x-kn-caller: admin

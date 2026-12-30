@@ -744,7 +744,10 @@ adds `contributors::routes::OAUTH_RESOURCE_DISCLOSURE` (people can connect agent
 with OAuth, and anyone can see that the workspace offers it). A route that gains the flag widens
 (`plan::route_widening`: `before.oauthResource` null, `after.oauthResource` true). The flag is
 stored with the derived route in `tenant_module_route.definition`, so the tenant document's
-`moduleRoutes` carries it (`edge-route.v1` `oauthResource`, serialized only when `true`).
+`moduleRoutes` carries it (`edge-route.v1` `oauthResource`, serialized only when `true`). Such a
+route may also declare a `title` (kn-dev spec p8/41 R27; 1 to 80 characters), stored in
+`tenant_module_route.title` (migration `0445`; `routes::replace`, `ServedRoute.title`) and never sent
+to the edge. A changed title widens nothing: it grants nothing.
 
 **The resource URI** of such a route is `{platform.public-base-url}/{slug}/modules/{moduleId}{route
 path}` (`kn_routes::module::route_resource_uri`, the one builder the edge, core and kn-identity
@@ -770,7 +773,9 @@ document itself (route `edge.oauth-protected-resource`).
 `schemas/internal/oauth-resource.v1`; behind `KN_INTERNAL_TOKEN`, `no-store`) answers the resource
 route the URI names (`core_modules::routes::oauth_resource`: an `active` install's served route
 with the flag) as `{resource, moduleId, installId, principalId, title, permission, callerHolds}`,
-one `TenantTx`, nothing written. `title` is the installed version's name; `callerHolds` (with
+one `TenantTx`, nothing written. `title` is the installed version's name, then `: ` and the route's
+own `title` when it has one (`routes::resource_title`: the module's name always comes first and is
+the part that is cut, at 200 characters); `callerHolds` (with
 `caller`) is whether that `ACTIVE` user holds `API_ACCESS` and the route's permission, else
 `null`. A disabled install, an unflagged route, a URI written otherwise, an unknown tenant or
 caller is `404`; a malformed tenant or query `400`; no body but on the `200`. kn-identity reads it

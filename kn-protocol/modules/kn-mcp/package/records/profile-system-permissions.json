@@ -8,6 +8,10 @@
     {
       "profileId": "Standard User",
       "permissionName": "KN_MCP__USE"
+    },
+    {
+      "profileId": "System Administrator",
+      "permissionName": "KN_MCP__ADMIN"
     }
   ]
 }

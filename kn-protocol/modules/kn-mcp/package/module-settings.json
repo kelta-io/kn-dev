@@ -4,7 +4,7 @@
     {
       "key": "max-result-bytes",
       "displayName": "Largest tool result",
-      "description": "The most bytes of one tool result; a larger result is the tool error RESULT_TOO_LARGE.",
+      "description": "The most bytes of one tool result; a larger result is the tool error RESULT_TOO_LARGE. A result the model reads is bounded by max-model-result-bytes too.",
       "schema": {
         "type": "integer",
         "minimum": 65536,
@@ -59,7 +59,7 @@
     {
       "key": "instructions",
       "displayName": "Agent instructions",
-      "description": "What initialize and server/discover tell the agent; empty uses the packaged instructions.",
+      "description": "What initialize and server/discover tell the agent at the user address; empty uses the packaged instructions. The admin address always uses its packaged ones.",
       "schema": {
         "type": [
           "string",
@@ -120,13 +120,13 @@
     {
       "key": "max-operation-tools",
       "displayName": "Most operation tools",
-      "description": "The most tools named after API operations in one catalog, in toolset order, then by name; 0 lists none.",
+      "description": "The most tools named after API operations in one address's catalog, in toolset order, then by name; 0 lists none.",
       "schema": {
         "type": "integer",
         "minimum": 0,
         "maximum": 200
       },
-      "default": 100
+      "default": 200
     },
     {
       "key": "max-view-bytes",
@@ -215,6 +215,28 @@
         "maximum": 2000
       },
       "default": 60
+    },
+    {
+      "key": "max-listed-tool-bytes",
+      "displayName": "Largest listed tool",
+      "description": "The most bytes one tool takes in the tool list (kn-dev spec p8/41 R1). Over it, its largest arguments are listed in a short form, and describe_tool answers their schema.",
+      "schema": {
+        "type": "integer",
+        "minimum": 2048,
+        "maximum": 65536
+      },
+      "default": 6144
+    },
+    {
+      "key": "max-model-result-bytes",
+      "displayName": "Largest result an agent reads",
+      "description": "The most bytes of a tool result the model reads (kn-dev spec p8/41 R18); a larger one says which arguments make it smaller. Files, plans, drafts and what a view reads are bounded by max-result-bytes alone.",
+      "schema": {
+        "type": "integer",
+        "minimum": 16384,
+        "maximum": 4194304
+      },
+      "default": 49152
     }
   ]
 }

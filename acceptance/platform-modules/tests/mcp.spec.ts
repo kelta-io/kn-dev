@@ -384,7 +384,8 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
       }
       await setSettings(request, admin, installId, { ...before, 'max-result-bytes': 65536 });
       const error = expectToolError(await callTool(request, admin, 'list_records', { collection: big.name, page: { size: 200 } }), 413, 'RESULT_TOO_LARGE');
-      expect(isRecord(error.meta) && error.meta.maxBytes).toBe(65536);
+      // The smaller of max-result-bytes and p8/41's max-model-result-bytes (49152 by default).
+      expect(isRecord(error.meta) ? error.meta.maxBytes : undefined).toBeLessThanOrEqual(65536);
     } finally {
       await setSettings(request, admin, installId, before);
       await dropScratch(request, admin, big);

@@ -32,6 +32,7 @@ import {
   ensureLatest,
   grant,
   mintPat,
+  onAdmin,
   profileId,
   scratchCollection,
   type Scratch,
@@ -122,7 +123,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
   /** The agent drafts a reindex of the scratch collection through kn-mcp; answers the plan. */
   async function reindexDraft(request: APIRequestContext): Promise<Resource> {
     const plan = planOfDraft(
-      await callTool(request, admin, "draft_start_search_reindex", { attributes: { collection: sc().name }, note: "Rebuild the index." }),
+      await callTool(request, onAdmin(admin), "draft_start_search_reindex", { attributes: { collection: sc().name }, note: "Rebuild the index." }),
     );
     plans.push(plan.id);
     return plan;
@@ -131,7 +132,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
   /** The agent drafts an invitation of `userId` as `client` through kn-mcp; answers the plan. */
   async function invitationDraft(request: APIRequestContext, userId: string, client: Client = admin): Promise<Resource> {
     const plan = planOfDraft(
-      await callTool(request, client, "draft_request_user_invitation", { attributes: { userId }, note: "Invite them." }),
+      await callTool(request, onAdmin(client), "draft_request_user_invitation", { attributes: { userId }, note: "Invite them." }),
     );
     plans.push(plan.id);
     return plan;
@@ -185,14 +186,14 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
     const name = uniqueName("Acc p806 profile");
     const items = [{ configType: "profiles", content: { name, description: "kn-dev acceptance p8/06" } }];
     // The agent plans it (a read): the type is a security type its meet cannot write (p5/15 C8).
-    const planned = documentOf(await callTool(request, admin, "plan_config", { items }));
+    const planned = documentOf(await callTool(request, onAdmin(admin), "plan_config", { items }));
     const attributes = isRecord(planned.data) && isRecord(planned.data.attributes) ? planned.data.attributes : {};
     const unwritable = Array.isArray(attributes.unwritable) ? attributes.unwritable.filter(isRecord) : [];
     expect(unwritable, JSON.stringify(attributes)).toEqual([{ type: "profiles", key: name, reason: "permission" }]);
     const digest = String(attributes.digest);
     const touchesAdministrators = attributes.touchesAdministrators === true;
     const plan = planOfDraft(
-      await callTool(request, admin, "draft_apply_config_tree", {
+      await callTool(request, onAdmin(admin), "draft_apply_config_tree", {
         attributes: { items, planDigest: digest, touchesAdministrators, allowDestructive: false },
         note: "Add the profile.",
       }),
@@ -233,7 +234,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
       expect(resourceOf(active).attributes.status, show(active)).toBe("ACTIVE");
       // The agent drafts the refresh with its parameters and no digest: only the signed-in owner may
       // plan a refresh (K5), so the plan's digest member is left out of the request digest (R9, R11).
-      const plan = planOfDraft(await callTool(request, admin, "draft_refresh_sandbox", { id, attributes: {}, note: "Refresh it." }));
+      const plan = planOfDraft(await callTool(request, onAdmin(admin), "draft_refresh_sandbox", { id, attributes: {}, note: "Refresh it." }));
       plans.push(plan.id);
       // `kelta approve` plans the refresh as the person…
       const planned = await call(request, admin, "POST", `/api/admin/sandboxes/${id}/refresh-plans`, {
@@ -340,7 +341,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
     });
     try {
       const plan = await until(
-        () => callTool(request, person, "draft_request_user_invitation", { attributes: { userId }, note: "Invite them." }),
+        () => callTool(request, onAdmin(person), "draft_request_user_invitation", { attributes: { userId }, note: "Invite them." }),
         (result) => !result.isError,
         30_000,
       ).then(planOfDraft);

@@ -484,7 +484,7 @@
       "tier": "read",
       "detail": "Evaluates a calendar operation; stores nothing.",
       "gate": "none",
-      "toolset": "checks"
+      "toolset": "records"
     },
     {
       "area": "core/collections",
@@ -4125,6 +4125,24 @@
       "method": "POST",
       "path": "/",
       "operationId": "mcpMessage",
+      "expose": "never",
+      "reason": "transport"
+    },
+    {
+      "area": "modules/kn-mcp",
+      "server": "/{tenantSlug}/modules/kn-mcp",
+      "method": "GET",
+      "path": "/admin",
+      "operationId": "mcpAdminStream",
+      "expose": "never",
+      "reason": "transport"
+    },
+    {
+      "area": "modules/kn-mcp",
+      "server": "/{tenantSlug}/modules/kn-mcp",
+      "method": "POST",
+      "path": "/admin",
+      "operationId": "mcpAdminMessage",
       "expose": "never",
       "reason": "transport"
     },

@@ -1,7 +1,8 @@
 # P8.41 — A small MCP tool list: a user and an admin address, short schemas, a byte budget and results a model can read (security)
 
-> **Status:** ⚪ Draft (extractor, 2026-12-30). Craig chose the two addresses (R14) and the
-> 48 KB result limit (R18) on 2026-12-30; no question is open. **Security slice**: it touches kn-mcp's crates, `kn-protocol/modules/kn-mcp/`,
+> **Status:** 🟡 Built (2026-12-30), waiting for Craig's review; §9 has the measurements, the agent
+> evaluation and what the build settled. Craig chose the two addresses (R14) and the 48 KB result limit
+> (R18) on 2026-12-30; no question is open. **Security slice**: it touches kn-mcp's crates, `kn-protocol/modules/kn-mcp/`,
 > `kn-protocol/schemas/agent/`, `kn-protocol/generated/agent-tools.json`, kn-core's resource read, and
 > the CLI and shell files that carry a person's token to kn-mcp, so Craig reviews this spec and the code
 > PR waits for that review (CLAUDE.md rule 10).
@@ -162,7 +163,7 @@ themselves (R9 says how the two fit).
 | R18 | **`max-model-result-bytes`** (new install setting, 16384–4194304, default 49152; Craig, 2026-12-30) bounds a result the model reads, measured as the JSON of `structuredContent`, which the text item repeats. The smaller of it and `max-result-bytes` holds. `max-result-bytes` alone still bounds: app-only tools (`view_request`, `view_open`), files, `show_view` and `show_record`, and the results a person must see whole (`plan_config`, `apply_config`, the drafts, `get_operation_plan`). `resources/read` does not change. | yes | 49,152 bytes is about 12,000 to 16,000 tokens. Claude Code moves a text result over 50,000 characters into a file and warns at 10,000 tokens |
 | R19 | **Too large is an answer to act on.** A read over the bound is `RESULT_TOO_LARGE` with `meta: {bytes, maxBytes}`, and its detail names only arguments that tool has (`fields`, `page.size`, `filter`, `keys`, `roots`). A tool with none of them is bounded by `max-result-bytes` instead; a unit test holds the closed list of those tools. | yes | Today's hint names `fields` and `page.size` for 33 generated reads that take neither |
 | R20 | **A write that succeeded is never an error.** When its result is over the bound, the answer is `{done: {operation, id?}, omitted: {bytes, maxBytes}}`, not an error. | yes | An agent that reads an error sends the write again |
-| R21 | `list_collections` takes `search` (1–100 characters, matched without case in the name or display name). Over the bound it answers `name`, `displayName` and `system` only, with `shortened: true`; if that is still too large, R19 applies and names `search`. | yes | It has no page, and a tenant of 500 collections would pass the bound |
+| R21 | `list_collections` takes `search` (1–100 characters, matched without case in the name or display name). Over the bound it answers `name`, `displayName` and `system` only, with `shortened: true`; if that is still too large, R19 applies and names `search`. The index of `describe_view_components` does the same: over the bound each block is `key`, `version`, `displayName`, `viewApp`, `setup` and, unless it is a setup block, `description`; then R19 names `keys`. | yes | Neither has a page. A tenant of 500 collections would pass the bound, and a new tenant's 226 blocks already do (77 KB): an agent that cannot list the blocks cannot know which `keys` to ask for |
 
 ### Not changed, by decision
 
@@ -285,7 +286,7 @@ The config, admin and view-authoring suites call the admin address from now on. 
 | R18 | `tools::tests::{the_model_bound_holds_for_reads, a_plan_is_not_bounded_by_it, the_smaller_bound_holds}`; `› a page of records over the bound is RESULT_TOO_LARGE and a smaller page answers` | unit; black-box |
 | R19 | `tools::tests::{a_hint_names_only_arguments_the_tool_has, tools_that_cannot_be_narrowed}` (every tool) | unit |
 | R20 | `tools::tests::a_large_answer_to_a_write_is_done`; `› update_record of a long text answers done and the record is changed` | unit; black-box |
-| R21 | `catalog::tests::{list_collections_searches, list_collections_is_shortened_over_the_bound, an_unreadable_collection_matches_no_search}` | unit (negative among them) |
+| R21 | `catalog::tests::{list_collections_searches, list_collections_is_shortened_over_the_bound, an_unreadable_collection_matches_no_search}`; `components::tests::an_index_over_the_bound_is_shortened` | unit (negative among them) |
 | R22 | R15's user-address case names the 15 tools | black-box |
 | R23, R24 | `describe::tests::no_tool_declares_an_output_schema`; no tool finds or calls another by name (review) | unit |
 
@@ -302,6 +303,7 @@ task that worked before and does not after blocks the merge.
 | Kind | Files |
 |---|---|
 | New | `kn-protocol/schemas/mcp/describe-tool.v1.schema.json`: R3's input and answer |
+| Changed | `kn-protocol/schemas/mcp/components.v1.schema.json`: R21's shortened index |
 | Changed | `kn-protocol/schemas/agent/agent-exposure.v1.schema.json` (`about`); `schemas/agent/toolsets.json` (`server` on each toolset, the texts of `records` and `checks`); `scripts/agent-surface.mjs` and `scripts/jsonapi-lint.mjs` with their tests; the tags of the 40 operations of R13 and the toolset of `create_calendar_evaluation`; `generated/agent-tools.json`, `agent-operations.json` and `agent-surface.json`; `reports/agent-parity.md`; `modules/kn-mcp/package/module-settings.json` (`max-listed-tool-bytes`, `max-model-result-bytes`, the default of `max-operation-tools`) and kn-mcp's version |
 | Changed, for the addresses | `schemas/module/module-routes.v1.schema.json` (`title`, with an invalid example); `modules/kn-mcp/package/module-routes.json` (`mcp-admin`) and `records/` (`KN_MCP__ADMIN` and its grant); `openapi/modules/kn-mcp.yaml` (the second path, with `x-kn-tree`) and `generated/tree-operations.json`; `schemas/internal/oauth-resource.v1.schema.json` (the text of `title`) |
 
@@ -326,7 +328,82 @@ route, so an admin approves the upgrade (p8/07 C1).
 
 ## 9. As built
 
-Empty until the slice is built.
+### The lists
+
+`transport::tests::tools_list_fits_the_byte_budget` measures what the server sends. No budget number changed.
+
+| List | Tools | Bytes | Budget |
+|---|---|---|---|
+| User address, an administrator | 74 | 101,564 | 110,000 |
+| User address, a member | 62 | 89,521 | 96,000 |
+| Admin address | 122 | 145,435 | 152,000 |
+
+No entry is over 6,144 bytes. The largest answers of `describe_tool` are `show_view` 26,766,
+`show_record` 26,498 and `preview_document` 22,706 bytes. One warm list allocates under 2 MB on each
+address; the first list of a process, which computes the short entries, under 4 MB.
+
+### Does an agent still manage?
+
+Yes: every task that worked before works after. Run on 2026-12-30 with `claude-sonnet-5-6`, one fresh
+agent for each task and mode, against two local stacks with the same two collections and rows. "Before" is
+the image of the commit `676d2a44e` (kn-mcp 1.33.0), "after" is this branch.
+
+The agents were subagents of a coding tool, not an MCP client: they called the servers through a
+small script that printed each definition and result into their context. The tokens are the API's own
+`usage`: the largest input of any turn, less the 57,814 tokens every run began with. So they count the
+definitions, the results and the agent's own working, and they compare runs; they are not what a given
+client would report. One run each: read the sizes, not small differences.
+
+| Task (address after) | Before, on demand | After, on demand | After, all loaded |
+|---|---|---|---|
+| A chart view (user) | worked, 3 calls, 107,664 | worked, 4 calls, 31,278 | worked, 3 calls, 60,204 |
+| A draft record page (user) | worked, 4 calls, 143,341 | worked, 6 calls, 54,629 | worked, 4 calls, 72,036 |
+| Preview a template with a nested block (admin) | worked, 4 calls, 43,091 ¹ | worked, 4 calls ², 28,648 | worked, 6 calls ², 72,919 |
+| Preview a form template (admin) | worked, 4 calls, 48,715 | worked, 5 calls ², 59,636 ³ | worked, 5 calls ², 78,223 |
+| A list view with two filters (user) | worked, 2 calls, 25,883 | worked, 4 calls, 20,734 | worked, 4 calls, 47,429 |
+| Plan one config change (admin) | worked, 4 calls, 34,299 | worked, 3 calls, 31,248 | worked, 3 calls, 71,981 |
+
+1. The entry of `preview_document` was 793 KB, about 326,000 tokens, and could not be read whole. The agent
+   searched it with a script, which an MCP client cannot do.
+2. One call answered `503 DOCUMENT_RENDER_BUSY`, because these runs shared one local renderer; the retry worked.
+3. This agent read the page image as text, which the "before" run did not.
+
+**All tools loaded, before, was not run.** The administrator's list was 1,509,294 bytes, about 620,000
+tokens at the rate of note 1: too large to load. That is the state this slice ends.
+
+The cost is the one §3 names: one `describe_tool` call before the first write of a large argument.
+
+### What the build settled or corrected
+
+- **R1, K3.** A listed schema loses a combinator at its top level only; the call checks it, as before.
+- **R8.** Where a union's only branch of the value's type is one constant (a version number or
+  `current`), the union's own message stays: naming the constant alone would hide the other way to be right.
+- **R13.** The lint also refuses a text that names one of our own documents, so 73 operations got an
+  `about`, more than the spec expected.
+- **R14.** kn-mcp's native listener mounts each route path by hand. The unit tests passed without the
+  admin path, and only the live stack answered `404`. `cli::tests` now compares the mount with every
+  packaged route.
+- **R21** also covers `describe_view_components`: its index was 77 KB for 226 blocks and is 39.8 KB shortened.
+- **R27.** A route's title is a nullable column (migration `0445`). A changed title does not widen the
+  consent, and a title takes no control characters. The edge never receives it.
+- **R28.** `kn://flows/{name}` and the automation guide are the user address's; the setup guides are the
+  admin one's (`docs/agents/index.json`, `addresses`).
+- **p8/37's `tools_list_never_answers_from_the_cache`** changed after all: each address reads only what it
+  lists (user: actions, flows, index, permissions and the person; admin: index, permissions and types).
+
+### What ran where
+
+Each row of §6 has its test, and the new ones pass. The black-box cases ran against a native stack of this
+branch (`scripts/dev-native.sh`), the OAuth ones with the client document host of
+`compose/client-docs.yaml`: `mcp-tool-list.spec.ts` 20 of 20, the four p8/41 cases of
+`mcp-oauth.spec.ts`, and `cli-agent.spec.ts`'s `mcp serve --admin`.
+
+The other MCP suites ran on the same stack. Cases that failed there fail on the base commit too, or need
+what a native stack lacks: the module fixture, a file store, the telemetry backends, or an issuer that is
+not under `/auth`. Four stale fixtures that hid cases of this slice were corrected: the version numbers and the page
+number that `mcp-operations.spec.ts` sent as the wrong type, the stored id of a connected app in
+`mcp-admin.spec.ts`, and the heading of the sign-in error page in `acceptance/auth/support/mcp-oauth.ts`.
+The org-tree cases were skipped there and wait for the gate stack.
 
 ## Appendix. How §0 was measured
 

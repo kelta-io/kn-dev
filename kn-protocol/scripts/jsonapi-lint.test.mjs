@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
-import { AGENT_OUT, OUT, TREE_OUT, agentProblems, classifyParameter, lintDocument, lintRealtime, lintRepo, outputs, staleOutputs, treeProblems, treeState } from './jsonapi-lint.mjs'
+import { AGENT_OUT, OUT, TREE_OUT, agentProblems, classifyParameter, lintDocument, lintRealtime, lintRepo, outputs, staleOutputs, toolsetProblems, treeProblems, treeState } from './jsonapi-lint.mjs'
 
 const FILE = 'openapi/core/lint-test.yaml'
 const DOC = '../../schemas/jsonapi/document.schema.json#/$defs'
@@ -311,6 +311,30 @@ test('agent › a generated operation without gate fails; an unknown permission 
   assert.match(problems('GET', { expose: 'tool', tier: 'read', destructive: true }).join(), /destructive is only for tier write/)
   assert.match(problems('DELETE', { expose: 'tool', tier: 'plan', destructive: false }).join(), /destructive is only for tier write/)
   assert.deepEqual(problems('POST', { expose: 'tool', tier: 'write', destructive: true }), [])
+})
+
+test('agent › a long or inward text needs an about; an about names no document of ours', () => {
+  const op = (tag, texts = {}) => ({ ...texts, 'x-kn-agent': { expose: 'tool', tier: 'read', gate: 'none', toolset: 'me', ...tag } })
+  const check = (o) => agentProblems({ file: 'openapi/core/widgets.yaml', method: 'GET', path: '/api/widgets', op: o, areas: AREAS, sets: SETS, permissions: PERMISSIONS }).join('; ')
+  assert.equal(check(op({}, { summary: 'The widgets.', description: 'Newest first.' })), '')
+  assert.equal(check(op({}, { summary: 'x'.repeat(100), description: 'x'.repeat(398) })), '', '500 with the line between them')
+  assert.match(check(op({}, { summary: 'x'.repeat(100), description: 'x'.repeat(399) })), /needs an about: the summary and description are 501 characters/)
+  assert.equal(check(op({ about: 'The widgets.' }, { summary: 'x'.repeat(600) })), '')
+  for (const inward of ['One widget (C24).', 'One widget (kn-dev spec p8/41).', 'As spec p2/31 has it.', 'Rule R13 decides.', 'As catalog::agent_reads does.']) {
+    assert.match(check(op({}, { summary: inward })), /needs an about: the summary or description names our own documents/, inward)
+    assert.match(check(op({ about: inward })), /about names our own documents/, inward)
+  }
+  assert.match(check(op({ about: '' })), /about/)
+  assert.match(check(op({ about: 'x'.repeat(501) })), /about/)
+  assert.match(check({ 'x-kn-agent': { expose: 'tool', tier: 'read', gate: 'none', about: 'No tool shows it.' } }), /about is only for an operation with a toolset/)
+  assert.match(check({ 'x-kn-agent': { expose: 'never', reason: 'platform', about: 'No tool.' } }), /x-kn-agent/)
+  assert.equal(check({ summary: 'x'.repeat(600), 'x-kn-agent': { expose: 'tool', tier: 'read', gate: 'none' } }), '', 'without a toolset there is no tool')
+})
+
+test('agent › every toolset is on one address', () => {
+  assert.deepEqual(toolsetProblems([{ name: 'me', server: 'user' }, { name: 'admin', server: 'admin' }]), [])
+  assert.match(toolsetProblems([{ name: 'me' }]).join(), /toolset me needs a server, user or admin/)
+  assert.match(toolsetProblems([{ name: 'me', server: 'both' }]).join(), /got both/)
 })
 
 test('agent › an unlisted toolset fails; a toolset on never fails', () => {

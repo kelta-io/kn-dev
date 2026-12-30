@@ -141,7 +141,7 @@ const OPEN_P906 = [
     'DELETE /modules/kn-files/attachments/{id}', 'POST /modules/kn-files/attachments/{id}/completions',
     'GET /modules/kn-files/attachments/{id}/content', 'POST /modules/kn-files/attachments/{id}/download-links',
   ].map((op) => `module:kn-files ${op}`),
-  ...['GET /modules/kn-mcp', 'POST /modules/kn-mcp'].map((op) => `module:kn-mcp ${op}`),
+  ...['GET /modules/kn-mcp', 'POST /modules/kn-mcp', 'GET /modules/kn-mcp/admin', 'POST /modules/kn-mcp/admin'].map((op) => `module:kn-mcp ${op}`),
 ];
 
 const STATE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kn-protocol', 'schemas', 'tree', 'tree-state.json');
