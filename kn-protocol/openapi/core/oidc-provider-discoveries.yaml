@@ -24,7 +24,7 @@ paths:
   /api/oidc-provider-discoveries:
     post:
       operationId: createOidcProviderDiscovery
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_USERS}, toolset: admin, about: "Read a sign-in provider's endpoints again from its discovery document. It answers at once with meta.discoveryStatus pending; the provider's row shows the outcome later. A second request too soon is 429 OIDC_DISCOVERY_TOO_SOON."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only, until: p9/09}
       x-kn-no-location: An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.

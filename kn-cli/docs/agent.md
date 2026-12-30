@@ -82,7 +82,8 @@ kelta manifest --group records
 
 `kelta mcp install <client>` registers the tenant's kn-mcp in an MCP client; the client runs
 `kelta mcp serve`, which forwards each message with the profile's session. The client holds no
-token. `kelta docs mcp` says more.
+token. With `--admin`, both use kn-mcp's admin address, whose tools change the workspace's setup.
+`kelta docs mcp` says more.
 
 ## Canonical examples
 

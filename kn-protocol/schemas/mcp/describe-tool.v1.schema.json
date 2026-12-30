@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/mcp/describe-tool.v1.schema.json",
+  "title": "MCP tool description v1 (kn-mcp's describe_tool)",
+  "description": "kn-dev spec p8/41 R3, R4. The root is `describe_tool`'s `structuredContent`: the input schema a call of one listed tool is checked against, whole or the part `argument` names. `$defs/input` is the tool's input.",
+  "$ref": "#/$defs/answer",
+  "$defs": {
+    "input": {
+      "type": "object",
+      "required": ["tool"],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "A tool of the same address's list for this caller. Any other name is `INVALID_ARGUMENT` at `/tool`."
+        },
+        "argument": {
+          "type": "string",
+          "maxLength": 1000,
+          "pattern": "^(/[^/]+)+$",
+          "description": "A JSON pointer below the arguments (`/attributes/definition/body`). A digit or `*` stands for any item of an array, a member's name for a value of a map. One that names nothing is `INVALID_ARGUMENT` at `/argument`, with the names one level up."
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["tool", "schema"],
+      "additionalProperties": false,
+      "properties": {
+        "tool": { "type": "string" },
+        "argument": { "type": "string", "description": "The call's `argument`, when it had one." },
+        "schema": {
+          "type": ["object", "boolean"],
+          "description": "JSON Schema 2020-12 with every shared definition once, under its `$defs`; each `$ref` is `#/$defs/<name>`. The caller's own enums are in it."
+        }
+      }
+    }
+  }
+}

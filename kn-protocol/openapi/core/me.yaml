@@ -25,7 +25,7 @@ paths:
     get:
       operationId: getMe
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me, about: "Who the user is: id, email, displayName, userType, status and platformAdmin, with their profile, tenant and the org node they work at (orgAssignment and orgNode). include permissions adds what they may do, the same as get_my_permissions."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: The caller as a `principals` resource.
@@ -95,7 +95,7 @@ paths:
     get:
       operationId: listMyOrgAssignments
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me, about: "The org nodes the user may work at, each with its profile, the most recently used first. include orgNode and profile adds their names. The user picks one when they sign in: this call does not switch it."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: The caller's own live org assignments (kn-dev spec p9/02 R27).
@@ -127,7 +127,7 @@ paths:
     get:
       operationId: getMyPermissions
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me, about: "What the user may do: systemPermissions (true for each they hold), objectPermissions (their record actions on each collection) and fieldPermissions (only the fields that are hidden or read-only for them). The same rules decide every call, but a few writes are refused by other rules: the 403 says so."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: The caller's system, object and field permissions (spec p1/06 R23–R25, R28; spec p2/04).

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from './mcp-clients.json';
 import { mcpEndpoint, renderSnippet, USE_WITH_CLIENTS } from './useWith.ts';
 
-const VALUES = { origin: 'https://kelta.example', slug: 'acme', token: 'klt_abc' };
+const VALUES = { origin: 'https://kelta.example', slug: 'acme', address: 'user', token: 'klt_abc' } as const;
 
 describe('useWith (kn-dev spec p5/22 C16)', () => {
   it("renders each catalog client's http template", () => {
@@ -50,6 +50,19 @@ describe('useWith (kn-dev spec p5/22 C16)', () => {
   });
 
   it("url is the shell's origin and slug", () => {
-    expect(mcpEndpoint('https://a.example', 'tenant-1')).toBe('https://a.example/tenant-1/modules/kn-mcp');
+    expect(mcpEndpoint('https://a.example', 'tenant-1', 'user')).toBe('https://a.example/tenant-1/modules/kn-mcp');
+  });
+
+  it('the admin address has its own URL and name (kn-dev spec p8/41 R29)', () => {
+    const cursor = USE_WITH_CLIENTS.find((c) => c.id === 'cursor');
+    if (cursor === undefined) throw new Error('missing client');
+    expect(JSON.parse(renderSnippet(cursor, { ...VALUES, address: 'admin' }))).toEqual({
+      mcpServers: {
+        'kn-acme-admin': {
+          url: 'https://kelta.example/acme/modules/kn-mcp/admin',
+          headers: { Authorization: 'Bearer klt_abc' },
+        },
+      },
+    });
   });
 });

@@ -13,9 +13,11 @@ import {
   ensureLatest,
   expectToolError,
   installApply,
+  onAdmin,
   resultOf,
   rpc,
   rpcErrorOf,
+  send,
   scratchCollection,
   toolsOf,
   type Scratch,
@@ -108,11 +110,11 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   async function plan(request: APIRequestContext, args: Record<string, unknown>, client: Client = admin): Promise<Record<string, unknown>> {
-    return planAttributes(await callTool(request, client, 'plan_config', args));
+    return planAttributes(await callTool(request, onAdmin(client), 'plan_config', args));
   }
 
   async function apply(request: APIRequestContext, args: Record<string, unknown>, planned: Record<string, unknown>, allowDestructive = false): Promise<ToolResult> {
-    return callTool(request, admin, 'apply_config', {
+    return callTool(request, onAdmin(admin), 'apply_config', {
       ...args,
       planDigest: planned.digest,
       touchesAdministrators: planned.touchesAdministrators === true,
@@ -173,9 +175,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   async function listsConfigTools(request: APIRequestContext): Promise<void> {
-    let tools = await toolsOf(request, admin);
+    let tools = await toolsOf(request, onAdmin(admin));
     await expect.poll(async () => {
-      tools = await toolsOf(request, admin);
+      tools = await toolsOf(request, onAdmin(admin));
       return tools.map((tool) => tool.name);
     }, { message: 'the config tools' }).toEqual(expect.arrayContaining(CONFIG_TOOLS));
     for (const type of ['collections', 'fields', 'global-picklists', 'validation-rules', 'ui-views', 'list-views', 'ui-menus', 'flows']) {
@@ -206,6 +208,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
           }, { message: "the member's data tools" })
           .toContain('list_records');
         for (const name of CONFIG_TOOLS) expect(names, name).not.toContain(name);
+        // Spec p8/41 R14, R25: they are the admin address's, which a member may not open.
+        const refused = await send(request, onAdmin(reader), JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+        expect(refused.status, refused.text).toBe(403);
       } finally {
         await dropParent(request, parent);
       }
@@ -213,8 +218,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   test('a type the caller cannot write is in no write enum, and one it cannot read is in no read enum', async ({ request }) => {
-    const rows = typeRows(await callTool(request, admin, 'list_config_types', {}));
-    const tools = await toolsOf(request, admin);
+    const rows = typeRows(await callTool(request, onAdmin(admin), 'list_config_types', {}));
+    const tools = await toolsOf(request, onAdmin(admin));
     const writeEnum = enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']);
     const readEnum = enumAt(tools, 'list_config_items', ['properties', 'type']);
     expect(writeEnum.length, 'the write enum is not empty').toBeGreaterThan(0);
@@ -236,20 +241,20 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test('the grant rows are readable through kn-mcp and never writable', async ({ request }) => {
     // Spec p8/06 R3, R4: kn-mcp's read-only MANAGE_USERS meets profile-system-permissions'
     // readPermission for a read; its writePermission (MANAGE_USERS, MODIFY_ALL_DATA) stays out of reach.
-    const result = await callTool(request, admin, 'list_config_items', { type: 'profile-system-permissions' });
+    const result = await callTool(request, onAdmin(admin), 'list_config_items', { type: 'profile-system-permissions', page: { size: 20 } });
     expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
     expect(JSON.stringify(result.structuredContent)).toContain('permissionName');
-    const tools = await toolsOf(request, admin);
+    const tools = await toolsOf(request, onAdmin(admin));
     const writeEnum = enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']);
     expect(writeEnum).not.toContain('profile-system-permissions');
   });
 
   test('list_config_types and describe_config_type answer the types and a schema', async ({ request }) => {
-    const rows = typeRows(await callTool(request, admin, 'list_config_types', {}));
+    const rows = typeRows(await callTool(request, onAdmin(admin), 'list_config_types', {}));
     expect(rows.map((row) => String(row.id))).toEqual(expect.arrayContaining(['collections', 'fields', 'flows', 'ui-views']));
     const fields = attributesOf(rows.find((row) => row.id === 'fields') ?? {});
     expect(fields.naturalKeySeparator, 'the served document, separator included').toBe('.');
-    const described = documentOf(await callTool(request, admin, 'describe_config_type', { type: 'global-picklists' }));
+    const described = documentOf(await callTool(request, onAdmin(admin), 'describe_config_type', { type: 'global-picklists' }));
     const attributes = isRecord(described.data) && isRecord(described.data.attributes) ? described.data.attributes : {};
     expect(isRecord(attributes.schema), JSON.stringify(described)).toBe(true);
   });
@@ -258,12 +263,12 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const name = uniqueName('acc_mcp_pl');
     try {
       await write(request, [picklist(name, { description: 'read me' })]);
-      const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'global-picklists', key: name }));
+      const listed = documentOf(await callTool(request, onAdmin(admin), 'list_config_items', { type: 'global-picklists', key: name }));
       expect(JSON.stringify(listed)).toContain(name);
-      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
+      const got = itemOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'global-picklists', key: name }));
       expect(got).toMatchObject({ configType: 'global-picklists', key: name });
       expect(got.content).toMatchObject({ name, description: 'read me' });
-      expectToolError(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: `${name}_missing` }), 404, 'CONFIG_ITEM_NOT_FOUND');
+      expectToolError(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'global-picklists', key: `${name}_missing` }), 404, 'CONFIG_ITEM_NOT_FOUND');
     } finally {
       await remove(request, [{ type: 'global-picklists', key: name }]);
     }
@@ -287,14 +292,14 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       expect(planned.empty).toBe(false);
       const actions = stepsOf(planned).map((step) => `${step.action} ${step.type}`);
       expect(actions).toEqual(expect.arrayContaining(['create collections', 'create fields', 'create global-picklists']));
-      expectToolError(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: pl }), 404, 'CONFIG_ITEM_NOT_FOUND');
+      expectToolError(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'global-picklists', key: pl }), 404, 'CONFIG_ITEM_NOT_FOUND');
       const applied = documentOf(await apply(request, { items }, planned));
       // Spec C9 (c): the config-applies row names the install as `via`.
       const applyData = isRecord(applied.data) ? applied.data : {};
       const via = isRecord(applyData.relationships) && isRecord(applyData.relationships.actorVia) ? applyData.relationships.actorVia.data : null;
       expect(isRecord(via), JSON.stringify(applied)).toBe(true);
-      documentOf(await callTool(request, admin, 'get_config_item', { type: 'collections', key: collection }));
-      documentOf(await callTool(request, admin, 'get_config_item', { type: 'fields', key: `${collection}.title` }));
+      documentOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'collections', key: collection }));
+      documentOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'fields', key: `${collection}.title` }));
       expect((await plan(request, { items })).empty, 'the same request plans nothing').toBe(true);
     } finally {
       await remove(request, [
@@ -308,7 +313,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const name = uniqueName('acc_mcp_pl');
     try {
       await write(request, [picklist(name, { description: 'round trip' })]);
-      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
+      const got = itemOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'global-picklists', key: name }));
       const again = await plan(request, { items: [{ configType: 'global-picklists', content: got.content }] });
       expect(again.empty, JSON.stringify(again)).toBe(true);
     } finally {
@@ -320,7 +325,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const name = uniqueName('acc_mcp_pl');
     try {
       const items = [picklist(name)];
-      expectToolError(await callTool(request, admin, 'apply_config', { items }), 400, 'INVALID_ARGUMENT');
+      expectToolError(await callTool(request, onAdmin(admin), 'apply_config', { items }), 400, 'INVALID_ARGUMENT');
       const planned = await plan(request, { items });
       documentOf(await apply(request, { items }, planned));
       expectToolError(await apply(request, { items }, planned), 409, 'PLAN_STALE');
@@ -369,7 +374,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
         { type: 'ui-menus', key: menu },
         { type: 'ui-views', key: view },
       ];
-      for (const ref of keys) documentOf(await callTool(request, admin, 'get_config_item', { type: ref.type, key: ref.key }));
+      for (const ref of keys) documentOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: ref.type, key: ref.key }));
     } finally {
       await remove(request, [
         { type: 'ui-views', key: view },
@@ -398,7 +403,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       expectToolError(await apply(request, { items: [flow(true)] }, activePlan), 422, 'ITEM_NOT_WRITABLE');
       const draft = await plan(request, { items: [flow(false)] });
       documentOf(await apply(request, { items: [flow(false)] }, draft));
-      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'flows', key: name }));
+      const got = itemOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'flows', key: name }));
       expect((got.content as Record<string, unknown>).active).toBe(false);
     } finally {
       await remove(request, [{ type: 'flows', key: name }]);
@@ -406,15 +411,15 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   test("the engine's refusals reach the agent with their pointers", async ({ request }) => {
-    const both = await callTool(request, admin, 'plan_config', { items: [picklist(uniqueName('acc_mcp_pl'))], files: [], mode: 'merge' });
+    const both = await callTool(request, onAdmin(admin), 'plan_config', { items: [picklist(uniqueName('acc_mcp_pl'))], files: [], mode: 'merge' });
     expectToolError(both, 400);
-    expectToolError(await callTool(request, admin, 'plan_config', { items: [], deletes: [] }), 422, 'TREE_EMPTY');
+    expectToolError(await callTool(request, onAdmin(admin), 'plan_config', { items: [], deletes: [] }), 422, 'TREE_EMPTY');
     const bad = expectToolError(
-      await callTool(request, admin, 'plan_config', { items: [{ configType: 'global-picklists', content: { values: 'not-an-array' } }] }),
+      await callTool(request, onAdmin(admin), 'plan_config', { items: [{ configType: 'global-picklists', content: { values: 'not-an-array' } }] }),
       422,
     );
     expect(JSON.stringify(bad)).toContain('/data/attributes/items/0');
-    expectToolError(await callTool(request, admin, 'plan_config', { items: [{ configType: 'no-such-type', content: {} }] }), 400, 'INVALID_ARGUMENT');
+    expectToolError(await callTool(request, onAdmin(admin), 'plan_config', { items: [{ configType: 'no-such-type', content: {} }] }), 400, 'INVALID_ARGUMENT');
   });
 
   // -------------------------------------------------------------------------------------------
@@ -422,7 +427,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // -------------------------------------------------------------------------------------------
 
   test('a tenant setting is unwritable for the agent', async ({ request }) => {
-    const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'setting-values', page: { size: 1 } }));
+    const listed = documentOf(await callTool(request, onAdmin(admin), 'list_config_items', { type: 'setting-values', page: { size: 1 } }));
     const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
     // A tenant with no value of its own (a fresh stack) still has the case: kn-mcp refuses the type
     // before it reads the content, so a value it could hold serves as well as a stored one.
@@ -431,12 +436,12 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       : { key: 'config.apply.destructive-by-pat', scope: 'tenant', value: true };
     const entry: Entry = { configType: 'setting-values', content };
     // The tool's own enum leaves setting-values out (spec C6), so the request goes to the platform.
-    expectToolError(await callTool(request, admin, 'plan_config', { items: [entry] }), 400, 'INVALID_ARGUMENT');
+    expectToolError(await callTool(request, onAdmin(admin), 'plan_config', { items: [entry] }), 400, 'INVALID_ARGUMENT');
   });
 
   test('a type the consent does not open is unwritable before consent', async ({ request }) => {
     // auth-methods: readable with VIEW_SETUP, written only with MANAGE_USERS, which kn-mcp never asks for.
-    const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'auth-methods', page: { size: 1 } }));
+    const listed = documentOf(await callTool(request, onAdmin(admin), 'list_config_items', { type: 'auth-methods', page: { size: 1 } }));
     const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
     test.skip(rows.length === 0, 'the tenant has no auth-methods item');
     // A write of the item as it is: the first row is the seeded `password` method, which is not the
@@ -444,7 +449,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const entry: Entry = { configType: 'auth-methods', content: attributesOf(rows[0]).content as Record<string, unknown> };
     const args = { items: [entry] };
     // The write enum leaves auth-methods out; the platform's plan is the proof, so plan with the admin's session too.
-    expectToolError(await callTool(request, admin, 'plan_config', args), 400, 'INVALID_ARGUMENT');
+    expectToolError(await callTool(request, onAdmin(admin), 'plan_config', args), 400, 'INVALID_ARGUMENT');
     const sessionPlan = await call(request, admin, 'POST', '/api/admin/config/plans', { data: { type: 'config-plans', attributes: args } });
     expect(sessionPlan.status, show(sessionPlan)).toBe(200);
   });
@@ -468,7 +473,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       });
       expect(approved.status, show(approved)).toBe(201);
       documentOf(await apply(request, args, planned, true));
-      expectToolError(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }), 404, 'CONFIG_ITEM_NOT_FOUND');
+      expectToolError(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'global-picklists', key: name }), 404, 'CONFIG_ITEM_NOT_FOUND');
     } finally {
       await remove(request, [{ type: 'global-picklists', key: name }]);
     }
@@ -478,7 +483,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     let scratch: Scratch | null = null;
     try {
       scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_acc'), ['title']);
-      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'collections', key: scratch.name }));
+      const got = itemOf(await callTool(request, onAdmin(admin), 'get_config_item', { type: 'collections', key: scratch.name }));
       const content = { ...(got.content as Record<string, unknown>), ownerField: 'createdBy', ownerScope: 'ALL' };
       const args = { items: [{ configType: 'collections', content }] };
       const planned = await plan(request, args);
@@ -495,7 +500,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const name = uniqueName('acc_mcp_pl');
     try {
       await write(request, [picklist(name)]);
-      expectToolError(await callTool(request, other, 'get_config_item', { type: 'global-picklists', key: name }), 404, 'CONFIG_ITEM_NOT_FOUND');
+      expectToolError(await callTool(request, onAdmin(other), 'get_config_item', { type: 'global-picklists', key: name }), 404, 'CONFIG_ITEM_NOT_FOUND');
     } finally {
       await remove(request, [{ type: 'global-picklists', key: name }]);
     }
@@ -510,7 +515,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     try {
       await write(request, [picklist(name)]);
       const exported = documentOf(
-        await callTool(request, admin, 'export_config', { roots: [{ type: 'global-picklists', key: name }], closure: 'exact' }),
+        await callTool(request, onAdmin(admin), 'export_config', { roots: [{ type: 'global-picklists', key: name }], closure: 'exact' }),
       );
       const attributes = isRecord(exported.data) && isRecord(exported.data.attributes) ? exported.data.attributes : {};
       expect(Array.isArray(attributes.files), JSON.stringify(exported)).toBe(true);
@@ -553,7 +558,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     test('seed_records resolves references by natural key and creates in order', async ({ request }) => {
       const [p, c] = [parent as Scratch, child as Scratch];
       const seeded = documentOf(
-        await callTool(request, admin, 'seed_records', {
+        await callTool(request, onAdmin(admin), 'seed_records', {
           collection: c.name,
           records: [
             { email: 'a@example.com', account: 'Northwind' },
@@ -575,7 +580,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       const before = await call(request, admin, 'GET', `/api/${c.name}?page[size]=1000`);
       const count = Array.isArray(before.body.data) ? before.body.data.length : 0;
       const unresolved = expectToolError(
-        await callTool(request, admin, 'seed_records', {
+        await callTool(request, onAdmin(admin), 'seed_records', {
           collection: c.name,
           records: [{ email: 'c@example.com', account: 'Northwind' }, { email: 'd@example.com', account: 'Nobody' }],
           references: { account: `${p.name}.name` },
@@ -586,7 +591,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       expect(JSON.stringify(unresolved)).toContain('/records/1/account');
       const after = await call(request, admin, 'GET', `/api/${c.name}?page[size]=1000`);
       expect(Array.isArray(after.body.data) ? after.body.data.length : -1, 'nothing written').toBe(count);
-      const failing = await callTool(request, admin, 'seed_records', {
+      const failing = await callTool(request, onAdmin(admin), 'seed_records', {
         collection: c.name,
         records: [{ email: 'e@example.com' }, { email: 'f@example.com', noSuchField: true }],
       });
@@ -602,14 +607,14 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // -------------------------------------------------------------------------------------------
 
   test("the configuration docs are resources, and a config type resource is the caller's", async ({ request }) => {
-    const listed = resultOf(await rpc(request, admin, 'resources/list'));
+    const listed = resultOf(await rpc(request, onAdmin(admin), 'resources/list'));
     const uris = (Array.isArray(listed.resources) ? listed.resources.filter(isRecord) : []).map((resource) => String(resource.uri));
     for (const topic of ['configuration', 'views', 'list-views', 'menus', 'flows', 'packages']) expect(uris).toContain(`kn://docs/${topic}`);
-    const templates = resultOf(await rpc(request, admin, 'resources/templates/list'));
+    const templates = resultOf(await rpc(request, onAdmin(admin), 'resources/templates/list'));
     expect(JSON.stringify(templates)).toContain('kn://config-types/{type}');
-    const read = resultOf(await rpc(request, admin, 'resources/read', { uri: 'kn://config-types/global-picklists' }));
+    const read = resultOf(await rpc(request, onAdmin(admin), 'resources/read', { uri: 'kn://config-types/global-picklists' }));
     expect(JSON.stringify(read)).toContain('schema');
-    const unknown = await rpc(request, admin, 'resources/read', { uri: 'kn://config-types/no-such-type' });
+    const unknown = await rpc(request, onAdmin(admin), 'resources/read', { uri: 'kn://config-types/no-such-type' });
     expect(rpcErrorOf(unknown).code).toBe(-32002);
     const reader = member;
     if (reader !== null) {
@@ -649,7 +654,7 @@ test.describe('P8.09 metrics through the config tools', forSlice('p8/09'), () =>
         dimensions: [],
       },
     }];
-    const refused = await callTool(request, admin, 'plan_config', { items });
+    const refused = await callTool(request, onAdmin(admin), 'plan_config', { items });
     const error = expectToolError(refused, 422, 'METRIC_INVALID');
     const errors = Array.isArray(refused.structuredContent.errors) ? refused.structuredContent.errors.filter(isRecord) : [];
     const pointers = errors

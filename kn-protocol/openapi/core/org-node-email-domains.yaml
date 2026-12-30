@@ -81,6 +81,7 @@ paths:
         gate:
           system: MANAGE_USERS
         toolset: admin
+        about: "Add an email domain to an org node, so that people with its addresses sign in and get their account there. It stays PENDING, without effect, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). signInMethod names an OIDC method of that node or of one above it. A domain the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -182,6 +183,7 @@ paths:
         gate:
           system: MANAGE_USERS
         toolset: admin
+        about: "Move an email domain to another org node, or change its sign-in method, which must belong to that node or to one above it. People with its addresses sign in by the new method from then on. The domain itself cannot change, and its status and proof stay as they are."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -242,6 +244,7 @@ paths:
         gate:
           system: MANAGE_USERS
         toolset: admin
+        about: "Remove an email domain and its checks, whatever its status. People with its addresses sign in by the workspace's own methods from their next sign-in, and keep their accounts and assignments."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -338,6 +341,7 @@ paths:
         gate:
           system: MANAGE_USERS
         toolset: admin
+        about: "Check now whether an email domain's DNS proof is published. result is VERIFIED, RECORD_MISSING or DNS_ERROR. Once verified, people with an address of that domain sign in by its org node's method. A second check too soon is 429 and nothing runs."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only

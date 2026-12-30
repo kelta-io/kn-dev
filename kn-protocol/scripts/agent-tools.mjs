@@ -15,8 +15,6 @@ import { classifyParameter, root } from './jsonapi-lint.mjs'
 
 /** The exposures kn-mcp generates a tool from (spec p8/04 R2). */
 export const GENERATED_EXPOSURES = new Set(['tool', 'records', 'config'])
-/** A description is cut to this many characters (C1). */
-export const MAX_DESCRIPTION = 1000
 /** The base of a schema's absolute `$id`: the rest is its path in kn-protocol. */
 const ID_BASE = 'https://schemas.kelta.io/kn-protocol/'
 
@@ -116,7 +114,7 @@ export function builder(load = defaultLoad()) {
         in: p.in,
         required: p.required === true,
         ...(kind.family ? { family: kind.family } : {}),
-        ...(p.description ? { description: String(p.description).slice(0, MAX_DESCRIPTION) } : {}),
+        ...(p.description ? { description: String(p.description) } : {}),
         schema: rewrite(pFile, p.schema ?? {}),
       }
     })
@@ -143,7 +141,7 @@ export function builder(load = defaultLoad()) {
       file: o.file,
       tag: o.agent,
       summary: op.summary ?? '',
-      description: String(op.description ?? '').trim().slice(0, MAX_DESCRIPTION),
+      description: String(op.description ?? '').trim(),
       parameters,
       body,
       success: success === undefined ? null : Number(success),

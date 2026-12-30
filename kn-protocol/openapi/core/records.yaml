@@ -429,7 +429,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: aggregateRecords
-      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records, about: "Count or measure records per group without reading them: the number of orders per status, or the sum of an amount per month. filter takes what list_records does. timeBucket (such as month) buckets the first groupBy field, a date, and needs both bounds on it in filter; empty buckets are answered with count 0. Without groupBy the answer is one group for all. Groups come largest first. Too many groups is 400 AGGREGATE_TOO_LARGE. Prefer a named metric when one fits."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
@@ -608,7 +608,7 @@ paths:
       - $ref: '#/components/parameters/collection'
     get:
       operationId: listCollectionVersions
-      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records, about: "A collection's record changes across all its records, newest first: the way to find a deleted record. Narrow it with filter.recordId.eq or filter.changeType.eq. It needs the right to read every record of the collection, at the root of the organization; else it is 403. A system collection is 404."}
       x-kn-caller: member
       x-kn-tree: {scope: root-only, detail: "needs an all-row read (spec p2/30 C15)"}
       summary: A user collection's versions across records, newest first (spec p2/30 C15).
@@ -653,7 +653,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: listRecordVersions
-      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records, about: "A record's change history, newest first: each version with who changed it, when, which fields, and a snapshot of what the user may read. A record of a collection without tracking has none. A deleted record's history stays readable to someone who may read every record of its collection; to others it is 404."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
@@ -720,7 +720,7 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: diffRecordVersions
-      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records}
+      x-kn-agent: {expose: records, tier: read, gate: {collection: '{collection}', action: read}, toolset: records, about: "What changed in a record between two of its versions: each tracked field that differs, with both values, as far as the user may read them. toVersion current compares with the record as it is now, and is 404 for a deleted record."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: The tracked attributes that differ between two versions, in field order.
@@ -767,7 +767,7 @@ paths:
       - $ref: '#/components/parameters/id'
     post:
       operationId: revertRecord
-      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true}
+      x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true, about: "Write an old version's values back to a record, as an ordinary update by the user: its rules, flows and history run as for any update, so a later revert can undo it. Fields that no longer exist, or that cannot be written, are left out. When nothing differs nothing is written and newVersion is null. A deleted record is 404. It is refused below the root of the organization."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only, detail: "reverts system collections and collections with defined values (spec p10/11 R32)"}
       x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.

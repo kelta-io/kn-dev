@@ -2,9 +2,10 @@
 // p2/01 → Shell): the list, Create (when `pat.self-service-enabled`) and Revoke, through
 // `/api/me/tokens`. A minted token is shown once in `api-token-created-dialog`: it lives only in
 // this component's state (no web storage, no query or mutation cache entry, no log), and closing
-// the dialog discards it. With `KN_MCP__USE`, the dialog also shows the token as an MCP client's
-// configuration (`api-token-use-with`, kn-dev spec p5/22 C16, C17): rendered from the same state by
-// `useWith.ts`, so it is discarded with the token.
+// the dialog discards it. With `KN_MCP__USE` or `KN_MCP__ADMIN`, the dialog also shows the token as
+// an MCP client's configuration (`api-token-use-with`, kn-dev spec p5/22 C16, C17): rendered from the
+// same state by `useWith.ts`, so it is discarded with the token. With both, the person chooses
+// kn-mcp's user or admin address (kn-dev spec p8/41 R29).
 import { type ApiError, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import {
@@ -34,7 +35,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { holds, useShell } from '../shell/context.tsx';
-import { renderSnippet, USE_WITH_CLIENTS } from './useWith.ts';
+import { MCP_ADDRESSES, type McpAddress, renderSnippet, USE_WITH_CLIENTS } from './useWith.ts';
 
 /** The resource type of the token API. */
 export const PERSONAL_ACCESS_TOKENS = 'personal-access-tokens';
@@ -80,9 +81,13 @@ export const API_TOKEN_MESSAGES = {
   'shell.apiTokens.done': 'Done',
   'shell.apiTokens.useWithTitle': 'Use with an MCP client',
   'shell.apiTokens.useWithClient': 'Client',
+  'shell.apiTokens.useWithAddress': 'Use it for',
+  'shell.apiTokens.useWithAddress.user': 'Everyday work',
+  'shell.apiTokens.useWithAddress.admin': 'Workspace setup',
   'shell.apiTokens.useWithFile': 'Add this to {file}.',
   'shell.apiTokens.useWithStores': 'The client stores this token in its configuration file.',
   'shell.apiTokens.useWithCli': 'Or, with the CLI: kelta mcp install {client}',
+  'shell.apiTokens.useWithCliAdmin': 'Or, with the CLI: kelta mcp install {client} --admin',
   'shell.apiTokens.copySnippet': 'Copy',
   'shell.apiTokens.snippetCopied': 'Configuration copied',
 } as const satisfies Messages;
@@ -174,7 +179,9 @@ export function ApiTokens(): ReactNode {
   // The minted token: here only, until the dialog closes.
   const [minted, setMinted] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
-  const useWith = holds(permissions, 'KN_MCP__USE') && USE_WITH_CLIENTS.length > 0;
+  const addresses = MCP_ADDRESSES.filter(({ permission }) => holds(permissions, permission)).map(({ id }) => id);
+  const [chosenAddress, setChosenAddress] = useState<McpAddress>('user');
+  const address = addresses.includes(chosenAddress) ? chosenAddress : addresses[0];
   const [clientId, setClientId] = useState(USE_WITH_CLIENTS[0]?.id ?? '');
   const client = USE_WITH_CLIENTS.find((candidate) => candidate.id === clientId) ?? USE_WITH_CLIENTS[0];
 
@@ -200,6 +207,7 @@ export function ApiTokens(): ReactNode {
       const token = answer.data.data?.attributes?.token;
       setCreating(false);
       setClientId(USE_WITH_CLIENTS[0]?.id ?? '');
+      setChosenAddress('user');
       setMinted(typeof token === 'string' ? token : null);
       await queryClient.invalidateQueries({ queryKey: OWN_TOKENS });
     } catch (error) {
@@ -384,13 +392,17 @@ export function ApiTokens(): ReactNode {
                 {t('shell.apiTokens.copy')}
               </Button>
             </div>
-            {useWith && client !== undefined ? (
+            {address !== undefined && client !== undefined ? (
               <UseWith
+                addresses={addresses}
+                address={address}
+                onAddress={setChosenAddress}
                 clientId={client.id}
                 onClient={setClientId}
                 snippet={renderSnippet(client, {
                   origin: window.location.origin,
                   slug: workspace.slug,
+                  address,
                   token: minted,
                 })}
                 file={client.http.file}
@@ -425,6 +437,10 @@ export function ApiTokens(): ReactNode {
 
 /** The token as an MCP client's configuration (kn-dev spec p5/22 C16); never stored. */
 function UseWith(props: {
+  /** The addresses the person may use; the choice shows only when there are two. */
+  readonly addresses: readonly McpAddress[];
+  readonly address: McpAddress;
+  readonly onAddress: (address: McpAddress) => void;
   readonly clientId: string;
   readonly onClient: (id: string) => void;
   readonly snippet: string;
@@ -435,6 +451,24 @@ function UseWith(props: {
   return (
     <section data-testid="api-token-use-with" className="mt-2 flex flex-col gap-2 border-t pt-3">
       <h3 className="font-medium text-sm">{t('shell.apiTokens.useWithTitle')}</h3>
+      {props.addresses.length > 1 ? (
+        <Field id="api-token-use-with-address" label={t('shell.apiTokens.useWithAddress')}>
+          {(aria) => (
+            <NativeSelect
+              {...aria}
+              testId="api-token-use-with-address"
+              value={props.address}
+              onChange={(event) => props.onAddress(event.target.value === 'admin' ? 'admin' : 'user')}
+            >
+              {props.addresses.map((choice) => (
+                <option key={choice} value={choice}>
+                  {t(`shell.apiTokens.useWithAddress.${choice}`)}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+      ) : null}
       <Field id="api-token-use-with-client" label={t('shell.apiTokens.useWithClient')}>
         {(aria) => (
           <NativeSelect
@@ -467,7 +501,11 @@ function UseWith(props: {
         </Button>
       </div>
       <p className="text-muted-fg text-sm">{t('shell.apiTokens.useWithStores')}</p>
-      <p className="text-muted-fg text-sm">{t('shell.apiTokens.useWithCli', { client: props.clientId })}</p>
+      <p className="text-muted-fg text-sm">
+        {t(props.address === 'admin' ? 'shell.apiTokens.useWithCliAdmin' : 'shell.apiTokens.useWithCli', {
+          client: props.clientId,
+        })}
+      </p>
     </section>
   );
 }

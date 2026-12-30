@@ -61,7 +61,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createSandbox
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin, about: "Create a sandbox: a copy workspace to try changes in, whose address is this workspace's name, two hyphens and the sandbox's name. It answers at once with status PROVISIONING, then becomes ACTIVE or FAILED with its failure. The user is invited as its first admin, and its configuration is copied unless copyConfig is false. A sandbox has no sandboxes of its own. A name in use is 409, and so is one more than the workspace's quota."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Create a sandbox of the caller's tenant (a session only).
@@ -191,7 +191,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     delete:
       operationId: deleteSandbox
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin, about: "Always refused: a sandbox is archived, never deleted. Archive it instead."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: "Not allowed: a sandbox is archived, never deleted (C13)."
@@ -265,7 +265,7 @@ paths:
         format: uuid
     post:
       operationId: refreshSandbox
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_SANDBOXES}, toolset: admin, about: "Bring a sandbox up to its parent workspace's configuration, by a refresh plan its owner has seen. planDigest names that plan; anything changed since is 409 PLAN_STALE, so plan again. The sandbox's own changes that the parent lacks are destructive steps: they are lost for good, and need allowDestructive. A sandbox archived meanwhile is refused and nothing is written."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: the answer is the sandbox's apply log row, read in the sandbox

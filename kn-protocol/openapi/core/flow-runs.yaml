@@ -269,7 +269,7 @@ paths:
   /api/flow-runs/_aggregate:
     get:
       operationId: aggregateFlowRuns
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: flows}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: flows, about: "Count or measure flow runs per group, such as runs by status or by flow, without reading them one by one. With the permission to manage workflows it covers every run, test runs included. Without it, it covers the runs of one record: give the record's filters, and group only by status, flowName, flowDisplayName, queuedAt, startedAt, finishedAt, actor or record."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one
@@ -370,7 +370,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     patch:
       operationId: cancelFlowRun
-      x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
+      x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, about: "Cancel a flow run that has not ended. It cannot be undone: a step in progress finishes but its result is dropped, no next step runs, and the runs it started are cancelled too. What earlier steps changed stays changed. status is CANCELLED and nothing else. A run that has ended is 409 FLOW_RUN_FINAL."}
       x-kn-caller: admin
       x-kn-tree: {scope: reach}
       summary: Cancels a run that has not ended (`MANAGE_WORKFLOWS`).
@@ -529,7 +529,7 @@ paths:
   /api/flow-runs/{id}/signals:
     get:
       operationId: listFlowRunSignals
-      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, about: "The signals sent to a flow run. A run that another run started has none: its signals go to the run at the top."}
       x-kn-caller: admin
       x-kn-tree: {scope: reach}
       summary: 'The signals sent to a run: the `signals` related link (`flow-signals` of the run, spec p3/08 C13).'
@@ -582,7 +582,7 @@ paths:
   /api/flow-signals:
     get:
       operationId: listFlowSignals
-      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, about: "Signals sent to flow runs. Each has a name, an optional key, a payload and a status: PENDING until a wait takes it, then DELIVERED, or DISCARDED when its run ends."}
       x-kn-caller: admin
       x-kn-tree: {scope: reach}
       summary: Signals (`MANAGE_WORKFLOWS`, spec p3/08 C13).
@@ -633,7 +633,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     post:
       operationId: createFlowSignal
-      x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, destructive: true}
+      x-kn-agent: {expose: tool, tier: write, gate: {system: MANAGE_WORKFLOWS}, toolset: flows, destructive: true, about: "Send a signal to a flow run that waits for one, with a name the flow declares and an optional key and payload. A wait for that name and key takes it at once and the run goes on (DELIVERED); else it is kept until a wait starts (PENDING). It cannot be taken back. A name the flow does not declare is 422 FLOW_SIGNAL_UNDECLARED; a run started by another run is 422 FLOW_RUN_NOT_ROOT; one that has ended is 409 FLOW_RUN_FINAL."}
       x-kn-caller: admin
       x-kn-tree: {scope: reach}
       summary: Sends a signal to a waiting or running root run (`MANAGE_WORKFLOWS`, spec p3/08 C8).

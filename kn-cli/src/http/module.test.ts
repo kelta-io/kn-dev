@@ -4,7 +4,7 @@ import { resolveConnection } from '../config/resolve.ts';
 import type { CliError } from '../errors.ts';
 import { FakePlatform, type FakeRuntime, fakeRuntime, json, SLUG } from '../testing/fakes.ts';
 import { browserLogin } from '../testing/seed.ts';
-import { mcpNameHeader, moduleUrl, sendModule } from './module.ts';
+import { type McpAddress, mcpNameHeader, moduleUrl, sendModule } from './module.ts';
 import { verbose } from './verbose.ts';
 
 async function signedIn(answer: (request: Request) => Response) {
@@ -24,19 +24,40 @@ const BODY = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
 const send = (
   rt: FakeRuntime,
   log = verbose(rt, false),
-  extra: { protocolVersion?: string; method?: string; name?: string } = {},
-) => sendModule(rt, resolveConnection(rt, log, undefined), log, { body: BODY, timeoutMs: 5000, ...extra });
+  extra: { address?: McpAddress; protocolVersion?: string; method?: string; name?: string } = {},
+) =>
+  sendModule(rt, resolveConnection(rt, log, undefined), log, {
+    address: 'user',
+    body: BODY,
+    timeoutMs: 5000,
+    ...extra,
+  });
 
 describe('sendModule (kn-dev spec p5/22 C7)', () => {
   it('the URL is <origin>/<slug>/modules/kn-mcp only', async () => {
     const { rt } = await signedIn(() => json({}));
     const connection = resolveConnection(rt, verbose(rt, false), undefined);
-    expect(moduleUrl(connection).toString()).toBe(`https://kelta.example/${SLUG}/modules/kn-mcp`);
+    expect(moduleUrl(connection, 'user').toString()).toBe(`https://kelta.example/${SLUG}/modules/kn-mcp`);
     await send(rt);
     expect(rt.requests.map((r) => `${r.method} ${r.url}`)).toEqual([
       `POST https://kelta.example/${SLUG}/modules/kn-mcp`,
     ]);
     expect(rt.requests[0]?.body).toBe(BODY);
+  });
+
+  // kn-dev spec p8/41 R29.
+  it('only the two endpoints get the token', async () => {
+    const { rt } = await signedIn(() => json({}));
+    const connection = resolveConnection(rt, verbose(rt, false), undefined);
+    const user = `https://kelta.example/${SLUG}/modules/kn-mcp`;
+    await send(rt, verbose(rt, false), { address: 'user' });
+    await send(rt, verbose(rt, false), { address: 'admin' });
+    expect(rt.requests.map((r) => r.url)).toEqual([user, `${user}/admin`]);
+    for (const request of rt.requests) expect(request.headers.authorization).toMatch(/^Bearer at_/);
+    // Any other value, were one to get past the type, is the user address, never part of a URL.
+    for (const other of ['', 'Admin', '../../api/users', 'https://elsewhere.example/', '__proto__']) {
+      expect(moduleUrl(connection, other as McpAddress).toString(), other).toBe(user);
+    }
   });
 
   it('no redirect', async () => {

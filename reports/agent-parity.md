@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-407 operations, 122 system collections.
+409 operations, 122 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -21,8 +21,8 @@ tool serves it.
 | never (caller-credential) | 32 |
 | tool write | 23 |
 | config read | 18 |
+| never (transport) | 12 |
 | never (secret) | 10 |
-| never (transport) | 10 |
 | never (module-principal) | 9 |
 | records read | 7 |
 | config plan | 4 |
@@ -119,7 +119,7 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
-| POST | `/api/calendar-evaluations` | createCalendarEvaluation | tool read | checks | Evaluates a calendar operation; stores nothing. |
+| POST | `/api/calendar-evaluations` | createCalendarEvaluation | tool read | records | Evaluates a calendar operation; stores nothing. |
 
 ### core/collections
 
@@ -742,6 +742,8 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/` | mcpStream | never (transport) |  |  |
 | POST | `/` | mcpMessage | never (transport) |  |  |
+| GET | `/admin` | mcpAdminStream | never (transport) |  |  |
+| POST | `/admin` | mcpAdminMessage | never (transport) |  |  |
 
 ### modules/kn-observability
 

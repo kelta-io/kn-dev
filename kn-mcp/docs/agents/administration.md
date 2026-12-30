@@ -3,6 +3,9 @@
 You may read much of the tenant's security administration as your person, and draft changes to
 it. You never change it yourself: your person approves each change at their own terminal.
 
+All of it is on the server "Kelta MCP: workspace setup", the address that ends in `/admin`. The
+everyday server names no configuration or log collection and has no draft tool.
+
 ## What you may read
 
 The `admin` toolset reads search indexes and reindexes, admin settings and setting values,
@@ -39,11 +42,11 @@ and the digest of that exact request. Its result is the plan, with `approval.com
    `failed` (with its error codes) or `unknown`; `withdrawn` or `expired` if it was not carried
    out. `withdraw_operation_plan` withdraws a pending plan you drafted.
 
-A direct call that needs an approval is refused `403 OPERATION_NEEDS_APPROVAL`; the error names
-the draft tool to use. An apply that carries out a plan you made (a module plan from
-`plan_tenant_module`, a config plan from `plan_config`) is drafted with that plan's `planDigest`:
-your person's terminal recomputes the plan and refuses one that changed. A sandbox refresh is
-planned by your person at approval.
+A direct call that needs an approval is refused `403 OPERATION_NEEDS_APPROVAL`. The error names the
+draft tool to use; on the everyday server it names the operation and this server's address. An
+apply that carries out a plan you made (a module plan from `plan_tenant_module`, a config plan from
+`plan_config`) is drafted with that plan's `planDigest`: your person's terminal recomputes the plan
+and refuses one that changed. A sandbox refresh is planned by your person at approval.
 
 ## No secret comes back
 

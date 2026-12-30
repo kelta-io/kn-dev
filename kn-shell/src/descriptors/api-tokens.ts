@@ -7,7 +7,7 @@ export const apiTokensDescriptor: ComponentDescriptor = {
   description: "The signed-in user's personal access tokens: create one, copy it once, revoke it.",
   category: 'pages',
   icon: 'key-round',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['route'],
   surface: 'runtime',
   renderers: ['web'],
@@ -28,11 +28,16 @@ export const apiTokensDescriptor: ComponentDescriptor = {
       },
       {
         id: 'api-token-snippet',
-        description: "With KN_MCP__USE: the new token as the chosen MCP client's configuration.",
+        description: "With KN_MCP__USE or KN_MCP__ADMIN: the new token as the chosen MCP client's configuration.",
       },
       {
         id: 'api-token-use-with',
-        description: "With KN_MCP__USE: the section that shows the new token as an MCP client's configuration.",
+        description:
+          "With KN_MCP__USE or KN_MCP__ADMIN: the section that shows the new token as an MCP client's configuration.",
+      },
+      {
+        id: 'api-token-use-with-address',
+        description: "With both permissions: chooses kn-mcp's user or admin address.",
       },
       {
         id: 'api-token-use-with-client',

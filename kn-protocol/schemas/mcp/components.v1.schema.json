@@ -13,7 +13,11 @@
         "catalog": { "enum": ["tenant", "view-app"] },
         "components": {
           "type": "array",
-          "items": { "anyOf": [{ "$ref": "#/$defs/descriptor" }, { "$ref": "#/$defs/entry" }] }
+          "items": { "anyOf": [{ "$ref": "#/$defs/descriptor" }, { "$ref": "#/$defs/entry" }, { "$ref": "#/$defs/short" }] }
+        },
+        "shortened": {
+          "const": true,
+          "description": "The index was over the result's bound, so each block is `$defs/short` (kn-dev spec p8/41 R21): read the blocks you use with `keys`."
         },
         "errors": {
           "type": "array",
@@ -65,6 +69,20 @@
         "required": { "type": "array", "items": { "type": "string" } },
         "viewApp": { "type": "boolean", "description": "Whether the MCP view app draws the block." },
         "setup": { "const": true, "description": "A `bundle: setup` block; only the `tenant` catalog lists one." }
+      }
+    },
+    "short": {
+      "type": "object",
+      "description": "One block of an index that is over the result's bound. A `setup` block has no `description`.",
+      "required": ["key", "version", "displayName", "viewApp"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "version": { "type": "string" },
+        "displayName": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "viewApp": { "type": "boolean" },
+        "setup": { "const": true }
       }
     },
     "descriptor": {

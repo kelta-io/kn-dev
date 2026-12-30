@@ -1,18 +1,17 @@
 //! The write tools' input schemas (kn-dev spec p5/15 C4): kn-protocol's `PlanRequestAttributes`,
 //! `ApplyRequestAttributes` (`schemas/config/config-plan.v1`, with `bundle.v1`'s `BundleRequest`)
-//! and `config-export.v1`'s `RequestAttributes`, read in place from kn-protocol and dereferenced
-//! into self-contained copies: every local and external `$ref` is inlined, and the top-level
-//! combinators (the files form or the items form, never both; `closure` only with `roots`) are
-//! removed and checked by [`form_problem`] instead. Not every MCP client resolves a `$ref` or a
-//! top-level combinator in a tool's input schema. The copies are derived once per process from
-//! the embedded contract (no tenant data) by [`crate::schema_deref`], the dereferencer every
-//! published schema shares; the caller's type enums are written per request ([`with_type_enums`]).
+//! and `config-export.v1`'s `RequestAttributes`, read in place from kn-protocol. Each is bundled
+//! once per process with the definitions it shares ([`crate::describe`], kn-dev spec p8/41 R6),
+//! without its top-level combinators (the files form or the items form, never both; `closure` only
+//! with `roots`): [`plan_form_problem`] and [`export_form_problem`] check those, in words an agent
+//! can act on. The caller's type enums are beside the contract ([`type_enums`]).
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::{Value, json};
 
-use crate::schema_deref;
+use crate::describe::{Contract, bundled};
+use crate::schema_deref::Files;
 
 /// kn-protocol `schemas/config/config-plan.v1.schema.json`.
 pub const PLAN_SCHEMA: &str = include_str!("../schemas/config-plan.v1.schema.json");
@@ -48,62 +47,55 @@ fn document(file: &str) -> Option<&'static Value> {
         .map(|(_, value)| value)
 }
 
-/// `node` of `file` dereferenced in the three config schemas ([`crate::schema_deref`]).
-fn inline(node: &Value, file: &'static str) -> Option<Value> {
-    let files = schema_deref::Files(&*DOCUMENTS);
-    schema_deref::inline(node, file, &files, schema_deref::Options::default())
-}
-
-/// `$defs/<name>` of `file`, dereferenced, without its top-level combinators.
+/// `$defs/<name>` of `file` in its checked form ([`crate::describe`]), without its top-level
+/// combinators.
 fn published(file: &'static str, name: &str) -> Value {
     let Some(definition) = document(file).and_then(|doc| doc.pointer(&format!("/$defs/{name}")))
     else {
         return Value::Null;
     };
-    let mut schema = inline(definition, file).unwrap_or(Value::Null);
-    if let Some(members) = schema.as_object_mut() {
+    let mut definition = definition.clone();
+    if let Some(members) = definition.as_object_mut() {
         for keyword in TOP_LEVEL_COMBINATORS {
             members.remove(keyword);
         }
     }
-    schema
+    bundled(&definition, file, &Files(&*DOCUMENTS)).unwrap_or(Value::Null)
 }
 
-static PLAN_INPUT: LazyLock<Value> =
-    LazyLock::new(|| published(PLAN_FILE, "PlanRequestAttributes"));
-static APPLY_INPUT: LazyLock<Value> =
-    LazyLock::new(|| published(PLAN_FILE, "ApplyRequestAttributes"));
-static EXPORT_INPUT: LazyLock<Value> =
-    LazyLock::new(|| published(EXPORT_FILE, "RequestAttributes"));
+fn contract(file: &'static str, name: &str) -> Arc<Contract> {
+    Arc::new(Contract::new(published(file, name)))
+}
+
+static PLAN_INPUT: LazyLock<Arc<Contract>> =
+    LazyLock::new(|| contract(PLAN_FILE, "PlanRequestAttributes"));
+static APPLY_INPUT: LazyLock<Arc<Contract>> =
+    LazyLock::new(|| contract(PLAN_FILE, "ApplyRequestAttributes"));
+static EXPORT_INPUT: LazyLock<Arc<Contract>> =
+    LazyLock::new(|| contract(EXPORT_FILE, "RequestAttributes"));
 
 /// `plan_config`'s input schema before the caller's enums.
-pub fn plan_input() -> &'static Value {
+pub fn plan_input() -> &'static Arc<Contract> {
     &PLAN_INPUT
 }
 
 /// `apply_config`'s input schema before the caller's enums.
-pub fn apply_input() -> &'static Value {
+pub fn apply_input() -> &'static Arc<Contract> {
     &APPLY_INPUT
 }
 
 /// `export_config`'s input schema.
-pub fn export_input() -> &'static Value {
+pub fn export_input() -> &'static Arc<Contract> {
     &EXPORT_INPUT
 }
 
-/// `schema` with the caller's writable types as the `enum` of each item entry's `configType` and
-/// each delete entry's `type` (C2, C4).
-pub fn with_type_enums(schema: &Value, writable: &[&str]) -> Value {
-    let mut schema = schema.clone();
-    for pointer in [
-        "/properties/items/items/properties/configType",
-        "/properties/deletes/items/properties/type",
-    ] {
-        if let Some(Value::Object(property)) = schema.pointer_mut(pointer) {
-            property.insert("enum".into(), json!(writable));
-        }
-    }
-    schema
+/// The caller's part of the plan and apply inputs: their writable types as the `enum` of each item
+/// entry's `configType` and each delete entry's `type` (C2, C4).
+pub fn type_enums(writable: &[&str]) -> Value {
+    json!({"properties": {
+        "items": {"items": {"properties": {"configType": {"enum": writable}}}},
+        "deletes": {"items": {"properties": {"type": {"enum": writable}}}},
+    }})
 }
 
 fn has(arguments: &Value, key: &str) -> bool {

@@ -89,11 +89,12 @@ test.describe('P9.06 kn-files and kn-mcp at a node', forSlice('p9/06'), () => {
   });
 
   test("kn-mcp's tool list below the root leaves out root-only tools", async ({ request }) => {
-    // R54: list_records calls a reach operation; list_config_types a root-only one
+    // R54: list_records calls a reach operation; list_config_types, a tool of the admin address
+    // (spec p8/41 R15), a root-only one
     test.skip(!mcp, MCP_WAIT);
-    const atRoot = await toolNames(request, admin);
+    const atRoot = await toolNames(request, admin, '/admin');
     expect(atRoot).toEqual(expect.arrayContaining(['list_records', 'list_config_types']));
-    const atA1 = await toolNames(request, w().atA1);
+    const atA1 = await toolNames(request, w().atA1, '/admin');
     expect(atA1).toContain('list_records');
     expect(atA1).not.toContain('list_config_types');
   });

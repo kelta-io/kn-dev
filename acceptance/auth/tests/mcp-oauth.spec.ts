@@ -33,6 +33,7 @@ import { clientIdOf, deleteApp, REDIRECT_URI } from '../support/connected-apps';
 import { consentApp, tokensFor, withdraw } from '../support/consent';
 import { realtimeHandshake } from '../support/delegation';
 import {
+  ADMIN_ADDRESS_VERSION,
   CALLBACK,
   CLIENT_NAME,
   DOCS,
@@ -49,6 +50,7 @@ import {
   issuerMetadataUrls,
   jar,
   loopbackClient,
+  mcpEndpoint,
   mcpPing,
   mcpResource,
   mcpStatusSoon,
@@ -426,5 +428,65 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
     const tokens = await signInUrlClient(request, playwright);
     const minted = await mintPat(request, tokens.access);
     expect(minted.status, show(minted)).toBe(401);
+  });
+});
+
+// kn-dev spec p8/41 R26, R27: the admin address is an OAuth resource of its own.
+test.describe('P8.41 OAuth', forSlice('p8/41'), () => {
+  let user = '';
+  let setup = '';
+
+  test.beforeAll(async ({ request }) => {
+    needMutation();
+    await ensureMcpFlagged(request, ADMIN_ADDRESS_VERSION);
+    user = await mcpResource(request);
+    setup = await mcpResource(request, 'admin');
+  });
+
+  test.beforeEach(() => needMutation());
+
+  test.afterEach(async ({ request }) => {
+    await forgetClients(request);
+  });
+
+  test('the admin address has its own resource metadata', async ({ request }) => {
+    expect(setup).toBe(`${user}/admin`);
+    expect(new URL(setup).pathname).toBe(new URL(mcpEndpoint('admin')).pathname);
+    const refused = await mcpPing(request, null, 'admin');
+    expect(refused.status).toBe(401);
+    expect(refused.headers['www-authenticate']).toContain('/modules/kn-mcp/admin"');
+  });
+
+  test('a token for the user address is 401 at the admin address, and the reverse', async ({ request, playwright }) => {
+    const everyday = await signInUrlClient(request, playwright);
+    expect((await mcpPing(request, everyday.access)).status, 'its own address').toBe(200);
+    expect((await mcpPing(request, everyday.access, 'admin')).status, 'the admin address').toBe(401);
+    const admin = await signInUrlClient(request, playwright, { address: 'admin' });
+    expect(audiences(decodeJwt(admin.access).claims)).toEqual([setup]);
+    expect((await mcpPing(request, admin.access, 'admin')).status, 'its own address').toBe(200);
+    expect((await mcpPing(request, admin.access)).status, 'the user address').toBe(401);
+  });
+
+  test('a user without KN_MCP__ADMIN gets access_denied there and no consent page', async ({ request, playwright }) => {
+    const permissions = ['API_ACCESS', 'KN_MCP__USE'];
+    await withoutMcpUser(playwright, request, async (person) => {
+      const refused = await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [setup], user: person });
+      expect(refused.signInShown, 'the user signed in first').toBe(true);
+      expectErrorPage(refused, 'a user without the admin route\'s permission');
+      const everyday = await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [user], user: person, consent: 'stop' });
+      expect(everyday.consentPage !== null, 'the user address asks for consent').toBe(true);
+    }, permissions);
+  });
+
+  test('the consent page of the admin address says workspace setup', async ({ playwright }) => {
+    const pageOf = async (resource: string): Promise<string> => {
+      const outcome = await urlAuthorize(playwright, { clientId: familyClient(), redirectUri: CALLBACK, resources: [resource], consent: 'stop' });
+      expect(outcome.consentPage !== null, 'the consent page').toBe(true);
+      return outcome.consentPage?.html ?? '';
+    };
+    expect(await pageOf(setup)).toContain('Kelta MCP: workspace setup');
+    const everyday = await pageOf(user);
+    expect(everyday).toContain('Kelta MCP');
+    expect(everyday).not.toContain('workspace setup');
   });
 });

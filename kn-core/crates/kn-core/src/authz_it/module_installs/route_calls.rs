@@ -2997,7 +2997,8 @@ pub(crate) async fn a_pat_sse_stream_ends_on_its_pid_marker(pool: PgPoolOptions,
 // Kn-dev spec p8/07 C4, C6, C11: resource routes.
 
 /// [`acting_routes`] and the resource route `/oauth` (`oauthResource: true`, permission
-/// `MANAGE_USERS`, which a Standard User lacks).
+/// `MANAGE_USERS`, which a Standard User lacks), and `/oauth/setup`, the same with a `title`
+/// (kn-dev spec p8/41 R27).
 fn resource_routes() -> Value {
     let mut all = acting_routes().as_array().unwrap().clone();
     all.push(route(
@@ -3005,6 +3006,13 @@ fn resource_routes() -> Value {
         "/oauth",
         &["GET", "POST"],
         json!({ "auth": "required", "permission": "MANAGE_USERS", "actsFor": "caller", "oauthResource": true }),
+    ));
+    all.push(route(
+        "oauth-setup",
+        "/oauth/setup",
+        &["GET", "POST"],
+        json!({ "auth": "required", "permission": "MANAGE_USERS", "actsFor": "caller", "oauthResource": true,
+            "title": "workspace setup" }),
     ));
     Value::Array(all)
 }
@@ -3177,6 +3185,15 @@ pub(crate) async fn answers_an_active_flagged_route(pool: PgPoolOptions, connect
         );
         assert!(!body["title"].as_str().unwrap().is_empty());
     }
+    // Kn-dev spec p8/41 R27: a route's own title follows the module's.
+    let titled = p.resource_uri("/oauth/setup");
+    let (status, setup) = p.oauth_resource(&titled, None).await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    let (_, plain) = p.oauth_resource(&uri, None).await;
+    assert_eq!(
+        setup["title"],
+        format!("{}: workspace setup", plain["title"].as_str().unwrap())
+    );
     let path = format!(
         "/internal/oauth-resources/{}?resource={}",
         p.f.h.b.uuid(),

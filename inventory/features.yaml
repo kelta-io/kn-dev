@@ -5432,9 +5432,11 @@
   tests:
     - "ci-script:ci/mcp-replay.sh"
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts"
   notes: |
     Meta operations stay hand-written in kn-mcp (ROADMAP).
     built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
+    built: slice p8/41 (spec specs/p8/41-mcp-small-tool-list.md): the config tools are on the admin address, and `plan_config` and `apply_config` list `files` and `items` short.
 
 - id: mcp.admin-api-spec-tools
   name: "MCP admin tools: API spec import and materialize"
@@ -5474,11 +5476,13 @@
     - "ci-script:ci/mcp-smoke.sh"
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-fast-path.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts"
   notes: |
     built: slice p5/14 (kn-mcp: seven generic tools list_collections, describe_collection, list_records,
     get_record, create_record, update_record, delete_record, whose collection enums are built per request
     from the caller's view; today's per-tool names are not kept, spec p5/14 §4).
     built: slice p8/37 (spec specs/p8/37-mcp-fast-path.md): `describe_collection` answers a compact schema by default, `detail: "full"` the platform's document; a long `collection` enum is listed as a described string.
+    built: slice p8/41 (spec specs/p8/41-mcp-small-tool-list.md): record reads are on both addresses, record writes on the user one; a read over 48 KB (`max-model-result-bytes`) names the arguments that narrow it, and a write over it answers `omitted`.
 
 - id: mcp.user-automation-tools
   name: "MCP user tools: flows, approvals, notifications"
@@ -5582,10 +5586,12 @@
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-fast-path.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts"
   notes: |
     built: slice p8/05 (spec specs/p8/05-mcp-operation-tools.md): kn-protocol `generated/agent-tools.json` (scripts/agent-tools.mjs, written by agent-surface.mjs), `schemas/agent/toolsets.json`, `gate` / `toolset` / `destructive` on `x-kn-agent` (jsonapi-lint › agent); kn-mcp `operations.rs` (the generated set, gates, arguments, request, results) and `schema_deref.rs`, the settings `operation-toolsets` and `max-operation-tools`, manifest 1.5.0 with `GENERATE_DOCUMENTS`; the toolsets records, config, approvals, flows, documents, checks and me.
     built: C9 (spec specs/p8/05-mcp-operation-tools.md §10 N1, Craig's design call 2026-12-08): the `files` toolset (`list_attachments`, `get_attachment`, `get_attachment_content` as a blob), module routes' `delegatedCallers` (kn-routes, `module-routes.v1`, the edge and core's proxy admit a delegated `GET` only), `permissions.delegated.moduleRoutes` (core-modules consent and widening), core's signed `caller.via` and two-sided record-access, kn-files 1.2.0 auditing `actor.via`, kn-sdk-rust `PlatformClient::{module_get, module_bytes}`, kn-mcp 1.13.0.
     built: slice p8/37 (spec specs/p8/37-mcp-fast-path.md): an operation tool reads only the collection index and the permissions.
+    built: slice p8/41 (spec specs/p8/41-mcp-small-tool-list.md): kn-mcp 1.34.0 lists each toolset on one of two addresses (`schemas/agent/toolsets.json` `server`; `/admin`, permission `KN_MCP__ADMIN`), a large argument in a short form that `describe_tool` answers whole, and a tool text from the tag's `about`; a list within a byte budget; `max-operation-tools` 200.
 
 - id: mcp.view-app
   name: "MCP view app: Kelta views drawn inside the agent's client (MCP Apps)"
@@ -5609,6 +5615,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-view-authoring-ui.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-fast-path.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/mcp-fast-path-ui.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts"
   notes: |
     built: slice p8/08 (spec specs/p8/08-mcp-view-app.md): kn-mcp 1.7.0 `view.rs` (`show_view`, `view_request`, the resource `ui://kn-mcp/view`, the setting `max-view-bytes`), kn-module `request_answer`, kn-protocol `schemas/mcp/view-result.v1` and `ui/mcp-view/catalog.json`, kn-sdk-web `@kn/mcp-view` (built and committed, the `MCP view app` CI job), kn-ui-core `models::tests::only_excluded_blocks_write_or_use_ports`. R6a passed on Claude Desktop; claude.ai is not yet run.
     Black-box: every `platform-modules` p8 MCP case (p8/08, p8/10, p8/11, p8/12, p8/17) passed twice on a local all-in-one stack on 2026-12-07 and is the Phase 8 gate list `acceptance/gate/p8.yaml` (groups `mcp-views`, `mcp-transport`), after four defects found there were fixed (spec p8/08 §10 → The black-box run). Still partial: R6a on claude.ai (Craig: Desktop only for now), a record field's reference in the View links nothing (p8/10 R18), and the `api` suite's p8/10 and p8/17 cases have not run against a stack.
@@ -5618,6 +5625,7 @@
     built: slice p8/10 (spec specs/p8/10-mcp-saved-views.md): saved views by name and record pages. kn-core `ui-views.offeredToAgents` (migration 0120), core-authz `agent_views` (`GET /api/agent-views`, `/{name}`, `/api/agent-record-pages/{collection}`) on `views::Views::admit_for_agent`, core-api `ui_manifest::{record_page_candidates, record_page_winner, opened_routes}`; kn-protocol `openapi/core/agent-views.yaml`, `schemas/ui/agent-view.v1`, `view-result.v1` contract version 2; kn-ui-core's read-only session (`read_only.rs`); kn-mcp 1.10.0 `show_view {view}`, `show_record`, the setting `max-listed-views`; `@kn/mcp-view` draws `kn.record-detail` and links into the workspace through `ui/open-link`; the view builder's toggle. Black-box: `platform-modules` `mcp-saved-views.spec.ts`, `mcp-saved-views-ui.spec.ts` passed on a local stack (2026-12-07; the record page and related lists of a delegated caller now read on the compiled bundle, and related rows link through the detail's `routes.detail` in the View); `api` `tests/views/agent-views.spec.ts` has not run against a stack.
     built: slice p8/17 (spec specs/p8/17-mcp-view-authoring.md): kn-mcp 1.12.0 `describe_view_components` (`components.rs`, kn-protocol `schemas/mcp/components.v1`), `show_record {definition}` draws a draft record page (origin `draft`, `view-result.v1` contract version 3), `kn.record-list` drawn read-only (kn-ui-core `read_only.rs`, `@kn/mcp-view`'s catalog); `kn://docs/views` is the authoring guide. Black-box: `mcp-view-authoring.spec.ts`, `mcp-view-authoring-ui.spec.ts` passed on a local stack (2026-12-07, gate list `p8.yaml`).
     built: slice p8/37 (spec specs/p8/37-mcp-fast-path.md): the app-only `view_open` answers a view's first reads in one call (`open.rs`, kn-ui-core run natively), and the View falls back to its relays without it.
+    built: slice p8/41 (spec specs/p8/41-mcp-small-tool-list.md): `definition` is listed short on both addresses, `describe_tool` answers the view language, and a long block index is shortened.
 
 - id: mcp.agent-parity
   name: "Agent parity guard: every API operation and system collection states its agent path"
@@ -5651,9 +5659,11 @@
     - "kn-dev:kn-mcp/docs/agents/operations.md"
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts"
   notes: |
     built: slice p8/06 (spec specs/p8/06-mcp-admin-read-plan.md): the catalog flag `delegationReadable` and manifest `permissions.delegated.readOnlySystem` (core-modules `installs::grants`, consent and widening), core-authz's read intent (`delegated::{COMPUTE_ONLY, read_intent, holds_for_read}`, `Principal::has_write`), `/api/me/permissions` `readOnlySystemPermissions`, the via-keyed internal principal read, kn-sdk-rust `PlatformClient::request_path`, kn-protocol `scripts/agent-grant.mjs`.
     built: R7 (spec specs/p8/06-mcp-admin-read-plan.md §10 D4, Craig's design call 2026-12-08, with p8/05 C9): kn-observability 1.3.0's eight `GET` routes declare `delegatedCallers`, kn-mcp's `moduleRoutes` and `KN_OBSERVABILITY__READ` are generated by `agent-grant.mjs`, the request-span operations, the admin tools `list_logs`, `list_requests`, `get_request`, `list_request_spans`, `get_request_span` and the metrics reads.
+    built: slice p8/41 (spec specs/p8/41-mcp-small-tool-list.md): the admin reads and drafts are on the admin address only, and so are the names of the collections of kind config or log.
 - id: mcp.operation-plans
   name: "Operation plans: an agent drafts a security change, the person carries it out"
   area: mcp

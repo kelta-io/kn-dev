@@ -28,6 +28,7 @@
 > discovery for MCP: `kelta-mcp/…/auth/McpAuthFilter.java:351-382` answers a missing token with
 > `WWW-Authenticate: Bearer` and nothing else, so every client pastes a PAT. The jobs come from
 > the MCP specification, not from the reference.
+> **Amended by p8/41** ([kn-dev spec p8/41](41-mcp-small-tool-list.md), 2026-12-30): C11, C12, C18: kn-mcp has two protected resources, `mcp` and `mcp-admin`, each with its own title, consent and token audience (R25–R27).
 
 Terms of earlier slices are used as defined there: endpoint, caller, tool catalog (spec p5/14);
 delegated token, acting route, source (spec p5/01); app, user token, the `app` authentication

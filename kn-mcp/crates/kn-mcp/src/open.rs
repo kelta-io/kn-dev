@@ -21,12 +21,13 @@ use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
 use crate::catalog::Catalog;
+use crate::describe::{Checked, Contract, Definition, bundled, refusal};
 use crate::metrics::{Metrics, ViewOpenOutcome, ViewRequestOutcome};
 use crate::operations::Operations;
 use crate::parts::Definitions;
 use crate::platform::{Api, ApiError};
 use crate::schema_deref;
-use crate::tools::{ToolResult, invalid, problems};
+use crate::tools::{ToolResult, invalid};
 use crate::transport::Settings;
 use crate::view::{self, Check, Checking, Problem, VIEW_URI};
 
@@ -61,38 +62,29 @@ static DOCUMENTS: LazyLock<[(&'static str, Value); 2]> = LazyLock::new(|| {
     ]
 });
 
-/// `view_open`'s input schema, dereferenced once per process.
-pub static INPUT: LazyLock<Value> = LazyLock::new(|| {
+/// `view_open`'s input, its shared definitions under `$defs`, compiled once per process.
+pub static INPUT: LazyLock<Arc<Contract>> = LazyLock::new(|| {
     let input = DOCUMENTS
         .first()
         .and_then(|(_, document)| document.pointer("/$defs/input"));
-    input
-        .and_then(|input| {
-            schema_deref::inline(
-                input,
-                OPEN_FILE,
-                &schema_deref::Files(&*DOCUMENTS),
-                schema_deref::Options {
-                    open_cycles: true,
-                    drop_identifiers: true,
-                },
-            )
-        })
-        .unwrap_or(Value::Null)
+    let input = input
+        .and_then(|input| bundled(input, OPEN_FILE, &schema_deref::Files(&*DOCUMENTS)))
+        .unwrap_or(Value::Null);
+    Arc::new(Contract::new(input))
 });
 
 static CORE: LazyLock<Value> = LazyLock::new(|| parsed(CORE_CATALOG));
 
 /// `tools/list`'s `view_open` (R16): offered to the View, never to the model.
-pub fn tool() -> Value {
-    json!({
+pub fn definition() -> Definition {
+    let head = json!({
         "name": VIEW_OPEN,
         "title": "View open",
         "description": "Used by the Kelta view app only. The first reads of a view, as you, in one call. Call the named tools instead.",
-        "inputSchema": INPUT.clone(),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
         "_meta": {"ui": {"resourceUri": VIEW_URI, "visibility": ["app"]}},
-    })
+    });
+    Definition::fixed(head, Checked::packaged(INPUT.clone(), Value::Null))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -304,8 +296,8 @@ fn input_of(arguments: &Value, max_view_bytes: usize) -> Result<Input, ToolResul
             format!("params, routes and context are over {MAX_INPUT_BYTES} bytes together"),
         ));
     }
-    if let Some((pointer, detail)) = problems(&INPUT, arguments).into_iter().next() {
-        return Err(invalid(&pointer, detail));
+    if let Some(refused) = refusal(INPUT.problems(arguments)) {
+        return Err(refused);
     }
     let member = |name: &str| arguments.get(name).cloned().unwrap_or(Value::Null);
     let context = member("context");

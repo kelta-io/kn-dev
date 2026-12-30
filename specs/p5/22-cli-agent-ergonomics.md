@@ -31,6 +31,7 @@
 > **Reference:** `kelta-io/kelta` at `2fe937b2c` (kn-cli's sources last changed at `0d93c0467`).
 > Trust the code at that SHA over any doc. It shows the jobs, not the shapes: Java compatibility is
 > dropped (Craig, 2026-11-02).
+> **Amended by p8/41** ([kn-dev spec p8/41](../p8/41-mcp-small-tool-list.md), 2026-12-30): C7, C12, C13: `kelta mcp serve` and `mcp install` take `--admin`, the second fixed address (R29); C16: the dialog offers the address when the caller holds both permissions (R29).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `CLI/` =
 `kelta-web/packages/cli/src/`, `UI/` = `kelta-ui/app/src/`, `SPEC/` =

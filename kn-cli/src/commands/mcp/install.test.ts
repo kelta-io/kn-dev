@@ -27,7 +27,7 @@ async function world(env: Record<string, string> = {}): Promise<World> {
   const platform = new FakePlatform();
   const mcpStatus = { value: 200 };
   platform.extra = async (request) => {
-    if (new URL(request.url).pathname === `/${SLUG}/modules/kn-mcp`) {
+    if ([`/${SLUG}/modules/kn-mcp`, `/${SLUG}/modules/kn-mcp/admin`].includes(new URL(request.url).pathname)) {
       if (!platform.authorized(request)) return json({ errors: [{ status: '401' }] }, 401);
       if (mcpStatus.value !== 200)
         return json({ errors: [{ status: String(mcpStatus.value), code: 'X' }] }, mcpStatus.value);
@@ -308,6 +308,35 @@ describe('kelta mcp install (kn-dev spec p5/22 C12)', () => {
     expect(errorOf(w.rt).detail).toContain('claude-code, claude-desktop, cursor, vscode, generic');
   });
 
+  // kn-dev spec p8/41 R29.
+  it('--admin writes its own entry beside the first', async () => {
+    const w = await world();
+    const base = `https://kelta.example/${SLUG}/modules/kn-mcp`;
+    expect(await install(w, ['cursor'])).toBe(0);
+    const first = readJson(cursorFile(w)).mcpServers[`kn-${SLUG}`];
+    // No consent is asked: the default name is another one.
+    expect(await install(w, ['cursor', '--admin'])).toBe(0);
+    const { mcpServers } = readJson(cursorFile(w));
+    expect(Object.keys(mcpServers)).toEqual([`kn-${SLUG}`, `kn-${SLUG}-admin`]);
+    expect(mcpServers[`kn-${SLUG}`]).toEqual(first);
+    expect(mcpServers[`kn-${SLUG}-admin`]).toEqual({ ...first, args: [...ARGS, '--admin'] });
+    // Each check went to the entry's own address.
+    expect(w.rt.requests.map((r) => r.url)).toEqual([base, `${base}/admin`]);
+    // A client's own command gets the same name and entry; --name still wins.
+    expect(await install(w, ['claude-code', '--admin'])).toBe(0);
+    expect(w.rt.children[0]?.args[4]).toBe(`kn-${SLUG}-admin`);
+    expect(JSON.parse(w.rt.children[0]?.args[5] as string).args).toEqual([...ARGS, '--admin']);
+    expect(await install(w, ['claude-code', '--admin', '--name', 'setup'])).toBe(0);
+    expect(w.rt.children[1]?.args[4]).toBe('setup');
+  });
+
+  it('--admin takes no value', async () => {
+    const w = await world();
+    expect(await install(w, ['cursor', '--admin=https://elsewhere.example/'])).toBe(2);
+    expect(existsSync(cursorFile(w))).toBe(false);
+    expect(w.rt.requests).toEqual([]);
+  });
+
   it('vscode writes the project file under /servers', async () => {
     const w = await world();
     expect(await install(w, ['vscode'])).toBe(0);
@@ -328,6 +357,15 @@ describe('the endpoint check (kn-dev spec p5/22 C13)', () => {
     expect(w.rt.children).toEqual([]);
     const sent = w.rt.requests.filter((r) => r.url.endsWith('/modules/kn-mcp'));
     expect(JSON.parse(sent[0]?.body ?? '{}').method).toBe('initialize');
+  });
+
+  it('404 at the admin address says kn-mcp may need an upgrade', async () => {
+    const w = await world();
+    w.mcpStatus.value = 404;
+    expect(await install(w, ['cursor', '--admin'])).toBe(4);
+    expect(errorOf(w.rt).code).toBe('MCP_NOT_INSTALLED');
+    expect(errorOf(w.rt).detail).toContain('admin address');
+    expect(existsSync(cursorFile(w))).toBe(false);
   });
 
   it('--no-check sends nothing', async () => {

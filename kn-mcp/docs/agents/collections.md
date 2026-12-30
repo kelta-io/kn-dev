@@ -1,5 +1,9 @@
 # Collection schemas
 
+`list_collections` names the collections you may read. In a large workspace, pass `search`: it keeps
+those whose name or display name holds that text. An answer marked `shortened` gives only `name`,
+`displayName` and `system`; search for less, or describe the one you want.
+
 `describe_collection` answers a collection as you see it, in a compact form: `name`,
 `displayName`, `displayField`, `schemaHash`, `schema`, `operators` and `relatedLists`. With
 `detail: "full"` it answers the platform's whole document (a JSON:API resource, the members under

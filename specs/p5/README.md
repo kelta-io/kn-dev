@@ -215,6 +215,8 @@ reason.
    CLI's are the per-item verbs over the plan/apply engine; whole-tree export, plan and apply stay
    `kn config`.) Because tools follow
    the caller's permissions, one MCP endpoint serves a tenant, with no admin and user profiles.
+   (Amended by [spec p8/41](../p8/41-mcp-small-tool-list.md) R14: two endpoints, one for everyday work
+   and one for setup, because one list no longer fits a model's context. Each is still the caller's.)
    Today's tool names get no aliases (Guiding rule 1): MCP clients list tools. The server is
    stateless streamable HTTP, so there is no session store (`PatSessionStore.evictIdle` goes).
 9. **Observability reads the telemetry backends; it never copies telemetry into Postgres.** The

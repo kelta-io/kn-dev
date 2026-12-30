@@ -1,12 +1,13 @@
-//! One dereferencer for every contract schema kn-mcp publishes (kn-dev spec p5/15 C4, p8/05 C3):
-//! every `$ref` is replaced by its target, itself dereferenced, so a tool's input schema holds no
-//! `$ref`. Not every MCP client resolves one. The documents are embedded kn-protocol files
-//! ([`Resolver`] says where a reference points); the copies are built once per process.
+//! Where a `$ref` of an embedded kn-protocol document points ([`Resolver`]; kn-dev spec p5/15 C4,
+//! p8/05 C3). `describe.rs` bundles the schemas with it (kn-dev spec p8/41 R6). `inline`, which
+//! replaces every `$ref` by its target, is kept for the tests that compare the bundled schemas with
+//! whole copies.
 
 use serde_json::{Map, Value};
 
 /// References nested deeper than this (a `$ref` inside a `$ref`'s target, and so on) are a contract
 /// error: the contracts nest a few levels. Plain object nesting does not count.
+#[cfg(test)]
 pub const MAX_DEPTH: usize = 32;
 
 /// Where a `$ref` points in a document set.
@@ -17,6 +18,7 @@ pub trait Resolver {
 }
 
 /// How a cycle and a schema's own identifiers are treated.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     /// A reference already being inlined (a recursive schema) becomes `{}` (any value: the
@@ -27,11 +29,13 @@ pub struct Options {
     pub drop_identifiers: bool,
 }
 
+#[cfg(test)]
 const IDENTIFIERS: [&str; 3] = ["$id", "$schema", "$comment"];
 
 /// `node` of document `base` with every `$ref` replaced by its target; the `$ref`'s sibling
 /// keywords (a `description`) are kept over the target's. `None` for a reference the set does not
 /// hold, or a nesting deeper than [`MAX_DEPTH`].
+#[cfg(test)]
 pub fn inline(
     node: &Value,
     base: &'static str,
@@ -42,6 +46,7 @@ pub fn inline(
     walk(node, base, resolver, options, 0, &mut stack)
 }
 
+#[cfg(test)]
 fn walk(
     node: &Value,
     base: &'static str,
@@ -105,7 +110,8 @@ fn walk(
     }
 }
 
-/// Whether `value` holds a `$ref` anywhere (C3: no generated schema keeps one).
+/// Whether `value` holds a `$ref` anywhere.
+#[cfg(test)]
 pub fn has_ref(value: &Value) -> bool {
     match value {
         Value::Object(members) => members.contains_key("$ref") || members.values().any(has_ref),
@@ -150,27 +156,34 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// C3: the moved inliner gives the config tools the same schemas as before: no `$ref`, the
-    /// bundle's definitions inlined, the `$ref`'s sibling description kept.
+    /// Kn-dev spec p8/41 R6: the config tools' contracts hold every definition they share once,
+    /// and no top-level combinator.
     #[test]
-    fn config_schemas_unchanged() {
-        for schema in [
+    fn config_schemas_are_bundled() {
+        for contract in [
             crate::config_schema::plan_input(),
             crate::config_schema::apply_input(),
             crate::config_schema::export_input(),
         ] {
+            let schema = contract.schema();
             assert!(schema.is_object(), "{schema}");
-            assert!(!has_ref(schema));
             for keyword in crate::config_schema::TOP_LEVEL_COMBINATORS {
                 assert!(schema.get(keyword).is_none(), "{keyword}");
             }
         }
-        // The plan's bundle is bundle.v1's BundleRequest, inlined from the other file.
-        let plan = crate::config_schema::plan_input();
+        // The plan's bundle is bundle.v1's BundleRequest, from the other file.
+        let plan = crate::config_schema::plan_input().schema();
+        let bundle = &plan["properties"]["bundle"];
+        let defs = plan["$defs"].as_object().unwrap();
         assert!(
-            plan.pointer("/properties/bundle/properties").is_some(),
-            "{plan}"
+            crate::describe::opened(bundle, defs)["properties"].is_object(),
+            "{bundle}"
         );
+    }
+
+    /// An identifier is kept when no option drops it.
+    #[test]
+    fn identifiers_are_kept_by_default() {
         // A config schema keeps its identifiers as before (no option is set for them).
         let files = Files(&[]);
         let copy = inline(

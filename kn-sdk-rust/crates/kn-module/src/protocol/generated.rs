@@ -2952,7 +2952,7 @@ pub mod manifest {
 }
 /// Types of kn-protocol `schemas/module/module-routes.v1.schema.json`.
 pub mod module_routes {
-    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may declare `principal: true` (kn-dev spec p5/01 C22): only a `required` `http` route with `actsFor`, without `oauthResource` and whose `permission` is not `API_ACCESS`, else the member is `notAllowed`. A route may declare `delegatedCallers: true` (kn-dev spec p8/05 C9, p8/06 R7): only a `required` `http` route without `actsFor` whose `methods` hold `GET`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may declare `oauthResource: true` (kn-dev spec p8/07 C1): only a `required` route with `actsFor` and a path without `*` or `**`, else the member is `notAllowed`. A route may declare `principal: true` (kn-dev spec p5/01 C22): only a `required` `http` route with `actsFor`, without `oauthResource` and whose `permission` is not `API_ACCESS`, else the member is `notAllowed`. A route may declare a `title` (kn-dev spec p8/41 R27): only with `oauthResource`, else the member is `notAllowed`. A route may declare `delegatedCallers: true` (kn-dev spec p8/05 C9, p8/06 R7): only a `required` `http` route without `actsFor` whose `methods` hold `GET`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct ModuleRoutes {
@@ -3024,6 +3024,9 @@ pub mod module_routes {
             default = "defaults::default_nzu64::<::std::num::NonZeroU64, 30000>"
         )]
         pub timeout_ms: ::std::num::NonZeroU64,
+        ///kn-dev spec p8/41 R27: what this resource is for, in a few words. When a module has more than one OAuth resource, a person approving an application must see which one it asks for: the consent page then reads `<module title>: <title>` (`schemas/internal/oauth-resource.v1`). The module's own title always stays in front, so a route cannot pose as something else. No control character. Only on a route that declares `oauthResource`: anywhere else the member is `notAllowed`. The derived edge route does not carry it: core reads it from the installed version's file. It grants nothing, so a changed title does not widen consent.
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub title: ::std::option::Option<RouteTitle>,
         ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub tree: ::std::option::Option<RouteTree>,
@@ -3588,6 +3591,71 @@ pub mod module_routes {
     impl ::std::default::Default for RouteResponseMode {
         fn default() -> Self {
             RouteResponseMode::Buffered
+        }
+    }
+    ///kn-dev spec p8/41 R27: what this resource is for, in a few words. When a module has more than one OAuth resource, a person approving an application must see which one it asks for: the consent page then reads `<module title>: <title>` (`schemas/internal/oauth-resource.v1`). The module's own title always stays in front, so a route cannot pose as something else. No control character. Only on a route that declares `oauthResource`: anywhere else the member is `notAllowed`. The derived edge route does not carry it: core reads it from the installed version's file. It grants nothing, so a changed title does not widen consent.
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct RouteTitle(::std::string::String);
+    impl ::std::ops::Deref for RouteTitle {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<RouteTitle> for ::std::string::String {
+        fn from(value: RouteTitle) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for RouteTitle {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 80usize {
+                return Err("longer than 80 characters".into());
+            }
+            if value.chars().count() < 1usize {
+                return Err("shorter than 1 characters".into());
+            }
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[^\\u0000-\\u001f\\u007f-\\u009f]*$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err(
+                    "doesn't match pattern \"^[^\\u0000-\\u001f\\u007f-\\u009f]*$\""
+                        .into(),
+                );
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for RouteTitle {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for RouteTitle {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for RouteTitle {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
         }
     }
     ///kn-dev spec p9/06 R44–R46: the route's org-tree scope, read by the edge's tree guard and core's tree gate when kn-protocol's `generated/tree-operations.json` has no entry for this module (an out-of-tree module); absent means `root-only`, refused to a credential bound below the tenant's root (`403 ORG_NODE_NOT_ENFORCED`). `self`: the module serves its own data only for the caller, scoped by `caller.nid`/`caller.aid`, and every platform call it makes for the route uses the caller's delegated token; a fetched or registered version needs `actsFor: caller` with it (`ROUTES` `treeNeedsActsFor`). `reach` needs the module's owner among the tree's enforcing owners, which only a reviewed in-tree module joins: in a fetched version it is `ROUTES` `treeReachNotEnforced`. `public` only on a `public` route, and a `public` route takes no other value (`enum`). The derived edge route carries it; the install consent lists a route opened below the root, and an upgrade that opens one, or moves it from `self` to `reach`, widens consent.

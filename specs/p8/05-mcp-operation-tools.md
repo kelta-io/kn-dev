@@ -5,6 +5,7 @@
 > of §6 has a test). §5 answered (extractor, 2026-12-01; revised the same day for the reviewer
 > bot's findings on #908, §9; Craig answered Q1–Q4 as recommended, 2026-12-01). **Security slice:** kn-mcp's crates are a security path whole (spec p5/14 C24), and
 > C9 and C10 amend kn-core's module-host and authz paths and kn-sdk-rust's platform client, so Craig
+> **Amended by p8/41** ([kn-dev spec p8/41](41-mcp-small-tool-list.md), 2026-12-30): C2: a description is the operation's `about` when it has one (R13); C3: a schema keeps its `$defs`, checked whole and listed short (R1–R7); C5: a write whose answer is too large answers `omitted` (R20); C7 and D1: a toolset is on one address, `max-operation-tools` defaults to 200, and a byte budget bounds the list (R10–R12, R15, R30).
 reviews this spec and its code PRs never auto-merge (CLAUDE.md rule 10).
 > **Depends on:** [p8/04](04-agent-parity-guard.md) (the tags) and [p8/06](06-mcp-admin-read-plan.md)
 > (its module-route consent R7, its permission rules R1–R4, its plan tools R18 and its Q5).

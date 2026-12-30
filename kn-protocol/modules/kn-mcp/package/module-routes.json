@@ -20,6 +20,27 @@
       ],
       "timeoutMs": 120000,
       "maxBodyBytes": 1048576
+    },
+    {
+      "key": "mcp-admin",
+      "path": "/admin",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "auth": "required",
+      "permission": "KN_MCP__ADMIN",
+      "kind": "sse",
+      "actsFor": "caller",
+      "oauthResource": true,
+      "title": "workspace setup",
+      "requestHeaders": [
+        "MCP-Protocol-Version",
+        "Mcp-Method",
+        "Mcp-Name"
+      ],
+      "timeoutMs": 120000,
+      "maxBodyBytes": 1048576
     }
   ]
 }

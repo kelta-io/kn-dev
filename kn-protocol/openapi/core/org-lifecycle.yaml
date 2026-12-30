@@ -251,6 +251,7 @@ paths:
         gate:
           system: MANAGE_ORG_TREE
         toolset: admin
+        about: "Create an org node from a template in one step: the node, its setting values, its seed records and, with admin, an invited administrator. All of it or nothing: one refused seed refuses the whole, with its pointer under /attributes/seed. The parent must be in the user's reach and may hold the template's node type. An externalKey in use is 400 unique, so a repeat makes no second node."
       x-kn-caller: admin
       x-kn-tree:
         scope: subtree-admin

@@ -34,10 +34,10 @@ import { forSlice } from '../support/slices';
 
 /**
  * Grants a module's package adds to the built-in profiles: kn-notify's (spec p2/07, p5/12; `SEND_PUSH`, kn-dev spec p8/02),
- * kn-mcp's `KN_MCP__USE` (spec p5/14 C7), kn-observability's `KN_OBSERVABILITY__READ`
+ * kn-mcp's `KN_MCP__USE` (spec p5/14 C7) and `KN_MCP__ADMIN` (spec p8/41 R25), kn-observability's `KN_OBSERVABILITY__READ`
  * (spec p5/17 C24) and kn-files' `KN_FILES__USE` (spec p6/04; only where kn-files runs, as in `kn`).
  */
-const MODULE_GRANTS = ['SEND_EMAIL', 'SEND_PUSH', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'SEND_NOTIFICATIONS', 'KN_MCP__USE', 'KN_OBSERVABILITY__READ', 'KN_FILES__USE'];
+const MODULE_GRANTS = ['SEND_EMAIL', 'SEND_PUSH', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'SEND_NOTIFICATIONS', 'KN_MCP__USE', 'KN_MCP__ADMIN', 'KN_OBSERVABILITY__READ', 'KN_FILES__USE'];
 
 test.describe('profiles', forSlice('p2/04'), () => {
   test('a profile admin creates, renames and deletes a custom profile', async ({ request }) => {

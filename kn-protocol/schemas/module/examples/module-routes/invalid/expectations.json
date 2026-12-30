@@ -322,5 +322,13 @@
   "principal-with-api-access": {
     "constraint": "notAllowed",
     "pointer": "/routes/0/principal"
+  },
+  "title-without-oauth-resource": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/title"
+  },
+  "title-too-long": {
+    "constraint": "maxLength",
+    "pointer": "/routes/0/title"
   }
 }

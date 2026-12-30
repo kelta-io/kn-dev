@@ -4,9 +4,9 @@ Besides the record, config, flow and approval tools, this server lists tools gen
 platform's own API: one tool per API operation, named after the operation in snake_case
 (`list_record_versions`, `decide_approval_assignment`, `get_me`). Each one acts exactly as that
 operation does when you call it yourself: the platform decides every call as you, and each change
-is recorded as yours, made through this MCP server. A tool's description is the operation's own,
-and its last line says whether it only reads ("Reads only.") or changes data ("Changes data as
-you.").
+is recorded as yours, made through this MCP server. A tool's description says what the operation
+does. One that changes data ends with "Changes data as you."; one that only reads is marked
+`readOnlyHint`.
 
 ## Arguments
 
@@ -29,12 +29,36 @@ you.").
   operation refuses is the tool error `INVALID_ARGUMENT` at the argument's pointer, before
   anything is sent.
 
+## Short arguments and `describe_tool`
+
+A large argument is listed in a short form: its type, what it is for, the names of its members, and
+the call that answers its schema. Make that call before you write the argument:
+
+```json
+{"tool": "create_own_list_view", "argument": "/attributes/filters"}
+```
+
+`describe_tool` answers `{tool, argument, schema}`. `schema` is a JSON Schema (2020-12), exactly what
+your call is checked against; `#/$defs/<name>` names a definition in its `$defs`. `argument` is a
+pointer into the arguments, as deep as you need (`/attributes/definition/body`); without it the
+answer is the whole tool. It describes every tool you have, on this server only.
+
+A call that breaks a schema answers every problem at once, at most 20, each with its pointer. When
+the problem is inside a short argument, the first error's `meta.describe` is the `describe_tool` call
+to make. Fix them all, then call again.
+
 ## Results
 
 A document the platform answers is the result, as `structuredContent` and as text. An operation
-that answers no content (a delete) is `{done: {operation, id}}`. A result over the install's
-`max-result-bytes` is `RESULT_TOO_LARGE`: ask for fewer `fields` or a smaller `page.size`. A
-platform error is a tool error with the platform's `status` and `errors`, unchanged: a `403` means
+that answers no content (a delete) is `{done: {operation, id}}`.
+
+A read that is too large to be useful (48 KB unless the install says otherwise) is
+`RESULT_TOO_LARGE`, with `meta: {bytes, maxBytes}`. Its detail names the arguments of that tool that
+make the answer smaller, such as `fields`, `page.size` or `filter`. A change whose answer is too large
+was still made: it answers `{done: {operation, id}, omitted: {bytes, maxBytes}}`. Never send it
+again; read the record with fewer `fields` if you need it.
+
+A platform error is a tool error with the platform's `status` and `errors`, unchanged: a `403` means
 you may not, and the tool would not have been listed if you could never.
 
 A few tools read a module's own routes, such as an attachment's file or the request log. They only
@@ -44,21 +68,27 @@ file over about three quarters of `max-result-bytes` is `RESULT_TOO_LARGE`: you 
 
 ## Toolsets
 
-The tools come in toolsets, which the install can switch off (`operation-toolsets`), and a catalog
-holds at most `max-operation-tools` of them, in this order:
+The workspace has two servers, two separate connections: **Kelta MCP** for everyday work and **Kelta
+MCP: workspace setup**, at the same address followed by `/admin`. Each toolset is on one of them. A
+few tools are on both: the collection and record reads, `search`, `get_me`, `get_my_permissions`, the
+view tools and `describe_tool`. A tool of the other server is refused here, and the error names its
+address: tell the person, who adds that connection to their client.
 
-| Toolset | What it does |
-|---|---|
-| `records` | a record's versions, one version and the diff of two (`list_record_versions`, `get_record_version`, `diff_record_versions`), a collection's versions (`list_collection_versions`, how a deleted record is found), `revert_record` (an ordinary update to an earlier version's values), and `aggregate_records` (counts and measures per group, instead of paging every row) |
-| `config` | the config reads the config tools leave out: the graph, an item's dependants, dependencies and packaged copy, the state, the applies, the audit and the git pushes |
-| `approvals` | one approval request or assignment; `decide_approval_assignment`; `update_approval_request` (a submitter's recall) |
-| `flows` | `cancel_flow_run`, a run's steps and signals, `aggregate_flow_runs`, and `create_flow_signal`, which resumes a run waiting for that signal |
-| `documents` | a record's documents and their pages, the templates a record offers, `generate_document` |
-| `checks` | `create_formula_check` and `preview_document`: check a formula or a document template without saving it |
-| `me` | `get_me`, `get_my_permissions`, your settings, and your own list views, menus and setting values |
-| `files` | a record's attachments and their bytes, read only |
-| `metrics` | the tenant's named metrics: `list_metric_definitions` (find one by meaning with `filter[q]`), `get_metric_definition`, `get_metric_results` (one metric over a range, with a breakdown and a comparison) and `list_metric_drivers` (what moved it); prefer them to `aggregate_records` (kn://docs/metrics) |
-| `admin` | security administration: its reads (credentials, admin settings, search indexes, tenant modules, sandboxes, the email log, connected-app grants, delivery work), one `draft_<operation>` tool per change a person must approve, and your plans (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`): kn://docs/administration |
+An install can switch a toolset off (`operation-toolsets`), and lists at most `max-operation-tools`
+of them on each server, in this order:
+
+| Toolset | Server | What it does |
+|---|---|---|
+| `records` | everyday | a record's versions, one version and the diff of two (`list_record_versions`, `get_record_version`, `diff_record_versions`), a collection's versions (`list_collection_versions`, how a deleted record is found), `revert_record` (an ordinary update to an earlier version's values), and `aggregate_records` (counts and measures per group, instead of paging every row), and `create_calendar_evaluation` (business days and hours between dates) |
+| `config` | setup | the config reads the config tools leave out: the graph, an item's dependants, dependencies and packaged copy, the state, the applies, the audit and the git pushes |
+| `approvals` | everyday | one approval request or assignment; `decide_approval_assignment`; `update_approval_request` (a submitter's recall) |
+| `flows` | everyday | `cancel_flow_run`, a run's steps and signals, `aggregate_flow_runs`, and `create_flow_signal`, which resumes a run waiting for that signal |
+| `documents` | everyday | a record's documents and their pages, the templates a record offers, `generate_document` |
+| `checks` | setup | `create_formula_check` and `preview_document`: check a formula or a document template without saving it |
+| `me` | everyday | `get_me`, `get_my_permissions`, your settings, and your own list views, menus and setting values |
+| `files` | everyday | a record's attachments and their bytes, read only |
+| `metrics` | everyday | the tenant's named metrics: `list_metric_definitions` (find one by meaning with `filter[q]`), `get_metric_definition`, `get_metric_results` (one metric over a range, with a breakdown and a comparison) and `list_metric_drivers` (what moved it); prefer them to `aggregate_records` (kn://docs/metrics) |
+| `admin` | setup | security administration: its reads (credentials, admin settings, search indexes, tenant modules, sandboxes, the email log, connected-app grants, delivery work), one `draft_<operation>` tool per change a person must approve, and your plans (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`): kn://docs/administration |
 
 ## Decisions that are yours
 

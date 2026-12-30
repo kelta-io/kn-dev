@@ -20,6 +20,7 @@
 > specification `2026-01-26` (Stable), `github.com/modelcontextprotocol/ext-apps`
 > `specification/2026-01-26/apps.mdx`. Its terms are used as defined there: host, View, UI resource,
 > tool visibility, host context.
+> **Amended by p8/41** ([kn-dev spec p8/41](41-mcp-small-tool-list.md), 2026-12-30): R2: `definition` is listed short; `describe_tool` answers the view language (R2, R3).
 
 "Spec pN/NN" is an earlier slice, and its terms are used as defined there. Spec p5/14's rules
 C8–C19 (transport, bearer tokens, per-request catalog, results, settings, limits, telemetry) bind

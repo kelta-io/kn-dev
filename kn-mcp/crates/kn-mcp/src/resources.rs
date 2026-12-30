@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::metrics::Metrics;
 use crate::parts::{Needs, Source};
 use crate::platform::{Api, ApiCall, ApiError};
+use crate::servers::Address;
 
 /// The docs index, embedded.
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
@@ -98,6 +99,14 @@ pub struct Doc {
     pub description: String,
     /// Its markdown file, beside the index.
     pub file: String,
+    /// The addresses it is served at (kn-dev spec p8/41 R28), by [`Address::name`].
+    pub addresses: Vec<String>,
+}
+
+impl Doc {
+    fn is_at(&self, address: Address) -> bool {
+        self.addresses.iter().any(|name| name == address.name())
+    }
 }
 
 /// The docs of [`INDEX`]; an entry whose file is not embedded is left out (a test keeps the two
@@ -126,8 +135,8 @@ pub enum ReadError {
     Platform(ApiError),
 }
 
-/// `resources/list`'s `resources`: the docs and `kn://collections`.
-pub fn list() -> Vec<Value> {
+/// `resources/list`'s `resources` at `address`: its docs and `kn://collections`.
+pub fn list(address: Address) -> Vec<Value> {
     let mut resources = vec![json!({
         "uri": COLLECTIONS_URI,
         "name": "collections",
@@ -137,21 +146,36 @@ pub fn list() -> Vec<Value> {
     })];
     // Kn-dev spec p8/17 R5: the blocks a view may place.
     resources.push(crate::components::resources());
-    resources.extend(docs().into_iter().map(|doc| {
-        json!({
-            "uri": format!("{DOC_PREFIX}{}", doc.topic),
-            "name": doc.topic,
-            "title": doc.title,
-            "description": doc.description,
-            "mimeType": MARKDOWN,
-        })
-    }));
+    resources.extend(
+        docs()
+            .into_iter()
+            .filter(|doc| doc.is_at(address))
+            .map(|doc| {
+                json!({
+                    "uri": format!("{DOC_PREFIX}{}", doc.topic),
+                    "name": doc.topic,
+                    "title": doc.title,
+                    "description": doc.description,
+                    "mimeType": MARKDOWN,
+                })
+            }),
+    );
     resources
 }
 
-/// `resources/templates/list`'s `resourceTemplates`.
-pub fn templates() -> Vec<Value> {
-    vec![
+/// Whether the template of `prefix` is `address`'s (kn-dev spec p8/41 R28), as the tool that
+/// answers the same is.
+fn templated(prefix: &str, address: Address) -> bool {
+    match prefix {
+        CONFIG_TYPE_PREFIX => address.admits(crate::catalog::DESCRIBE_CONFIG_TYPE),
+        FLOW_PREFIX => address.admits(crate::automation::DESCRIBE_FLOW),
+        _ => true,
+    }
+}
+
+/// `resources/templates/list`'s `resourceTemplates` at `address`.
+pub fn templates(address: Address) -> Vec<Value> {
+    let mut templates = vec![
         json!({
             "uriTemplate": COLLECTION_TEMPLATE,
             "name": "collection",
@@ -174,7 +198,12 @@ pub fn templates() -> Vec<Value> {
             "mimeType": JSON,
         }),
         crate::components::template(),
-    ]
+    ];
+    templates.retain(|template| {
+        let uri = template["uriTemplate"].as_str().unwrap_or_default();
+        templated(uri.split('{').next().unwrap_or_default(), address)
+    });
+    templates
 }
 
 /// `resources/read` of `uri` as the caller; `source` reads the catalog's parts.
@@ -198,7 +227,7 @@ pub async fn read(
     if let Some(topic) = uri.strip_prefix(DOC_PREFIX) {
         let doc = docs()
             .into_iter()
-            .find(|doc| doc.topic == topic)
+            .find(|doc| doc.topic == topic && doc.is_at(source.address()))
             .ok_or(ReadError::NotFound)?;
         let text = text_of(&doc.file).ok_or(ReadError::NotFound)?;
         return Ok(contents(uri, MARKDOWN, text.to_owned()));
@@ -223,8 +252,14 @@ pub async fn read(
         return Ok(contents(
             uri,
             JSON,
-            catalog.list_collections(false).to_string(),
+            catalog.list_collections(false, None).to_string(),
         ));
+    }
+    // Kn-dev spec p8/41 R16, R28: refused before any platform request.
+    for prefix in [CONFIG_TYPE_PREFIX, FLOW_PREFIX] {
+        if uri.starts_with(prefix) && !templated(prefix, source.address()) {
+            return Err(ReadError::NotFound);
+        }
     }
     if let Some(name) = uri.strip_prefix(FLOW_PREFIX) {
         if name.is_empty() || name.contains('/') {
@@ -341,7 +376,7 @@ mod tests {
             .expect("the administration topic");
         assert_eq!(doc.file, "administration.md");
         assert!(
-            list()
+            list(Address::Admin)
                 .iter()
                 .any(|r| r["uri"] == "kn://docs/administration")
         );
@@ -360,51 +395,132 @@ mod tests {
         ] {
             assert!(text.contains(needed), "{needed}");
         }
-        let instructions = include_str!("../../../instructions.md");
+        let instructions = include_str!("../../../instructions-admin.md");
         assert!(instructions.contains("kn://docs/administration"));
         assert!(instructions.contains("draft_*"));
     }
 
-    #[test]
-    fn the_list_names_the_docs_and_the_collections() {
-        let uris: Vec<String> = list()
+    fn uris(address: Address) -> Vec<String> {
+        list(address)
             .iter()
             .map(|r| r["uri"].as_str().unwrap().to_owned())
-            .collect();
-        assert_eq!(
-            uris,
-            [
-                "kn://collections",
-                "kn://components",
-                "kn://docs/api",
-                "kn://docs/records",
-                "kn://docs/collections",
-                "kn://docs/configuration",
-                "kn://docs/views",
-                "kn://docs/list-views",
-                "kn://docs/menus",
-                "kn://docs/flows",
-                "kn://docs/packages",
-                "kn://docs/automation",
-                "kn://docs/operations",
-                "kn://docs/view-app",
-                "kn://docs/metrics",
-                "kn://docs/administration"
-            ]
-        );
-        assert!(
-            uris.iter()
-                .all(|uri| !uri.starts_with(crate::view::UI_SCHEME))
-        );
-        assert_eq!(templates()[0]["uriTemplate"], COLLECTION_TEMPLATE);
-        assert_eq!(templates()[1]["uriTemplate"], CONFIG_TYPE_TEMPLATE);
-        assert_eq!(templates()[2]["uriTemplate"], FLOW_TEMPLATE);
+            .collect()
     }
 
+    #[test]
+    fn the_list_names_the_docs_and_the_collections() {
+        for address in Address::ALL {
+            let uris = uris(address);
+            assert_eq!(uris[..2], ["kn://collections", "kn://components"]);
+            assert!(
+                uris.iter()
+                    .all(|uri| !uri.starts_with(crate::view::UI_SCHEME))
+            );
+            assert_eq!(templates(address)[0]["uriTemplate"], COLLECTION_TEMPLATE);
+        }
+    }
+
+    /// Kn-dev spec p8/41 R17: each address lists the documents of its own tools, and answers no
+    /// other's.
+    #[tokio::test]
+    async fn docs_follow_the_address() {
+        let topics = |address| -> Vec<String> {
+            uris(address)
+                .iter()
+                .filter_map(|uri| uri.strip_prefix("kn://docs/").map(str::to_owned))
+                .collect()
+        };
+        assert_eq!(
+            topics(Address::User),
+            [
+                "api",
+                "records",
+                "collections",
+                "automation",
+                "operations",
+                "view-app",
+                "metrics"
+            ]
+        );
+        assert_eq!(
+            topics(Address::Admin),
+            [
+                "api",
+                "records",
+                "collections",
+                "configuration",
+                "views",
+                "list-views",
+                "menus",
+                "flows",
+                "packages",
+                "operations",
+                "view-app",
+                "administration"
+            ]
+        );
+        let fake = Fake::new(Vec::new());
+        for doc in docs() {
+            let uri = format!("kn://docs/{}", doc.topic);
+            for address in Address::ALL {
+                let read = read_at(&uri, &fake, 500, address).await;
+                assert_eq!(
+                    read.is_ok(),
+                    topics(address).contains(&doc.topic),
+                    "{address:?} {uri}"
+                );
+            }
+        }
+        assert!(fake.requests.lock().unwrap().is_empty());
+    }
+
+    /// Kn-dev spec p8/41 R17: the config types are the admin address's: the other neither offers
+    /// the template nor asks the platform. A flow is the user address's.
+    #[tokio::test]
+    async fn config_types_are_the_admin_addresss() {
+        let offered = |address: Address, template: &str| {
+            templates(address)
+                .iter()
+                .any(|t| t["uriTemplate"] == template)
+        };
+        assert!(offered(Address::Admin, CONFIG_TYPE_TEMPLATE));
+        assert!(!offered(Address::User, CONFIG_TYPE_TEMPLATE));
+        assert!(offered(Address::User, FLOW_TEMPLATE));
+        assert!(!offered(Address::Admin, FLOW_TEMPLATE));
+        let fake = Fake::new(Vec::new());
+        for (uri, address) in [
+            ("kn://config-types/flows", Address::User),
+            ("kn://flows/alpha", Address::Admin),
+        ] {
+            assert_eq!(
+                read_at(uri, &fake, 500, address).await,
+                Err(ReadError::NotFound),
+                "{uri}"
+            );
+        }
+        assert!(fake.requests.lock().unwrap().is_empty());
+    }
+
+    /// Reads `uri` at the address that has it.
     async fn read_as(uri: &str, fake: &Fake, max_collections: usize) -> Result<Value, ReadError> {
+        let address = if uri.starts_with("kn://config-types") {
+            Address::Admin
+        } else {
+            Address::User
+        };
+        read_at(uri, fake, max_collections, address).await
+    }
+
+    async fn read_at(
+        uri: &str,
+        fake: &Fake,
+        max_collections: usize,
+        address: Address,
+    ) -> Result<Value, ReadError> {
         let bounds = crate::parts::Bounds {
             catalog: crate::catalog::Limits {
                 max_collections,
+                address,
                 ..crate::catalog::Limits::default()
             },
             automation: crate::automation::Limits::default(),

@@ -1354,6 +1354,7 @@ It needs a session.
 
 | Option | Description |
 |---|---|
+| `--admin` | use kn-mcp's admin address: the tools that change the workspace's setup |
 | `--max-in-flight <n>` | requests sent at once, 1-32 (default 8) |
 | `--timeout <seconds>` | each request's deadline, 10-600 (default 130) |
 
@@ -1361,6 +1362,12 @@ It needs a session.
 
   ```bash
   kelta mcp serve --profile <profile>
+  ```
+
+- the same for the admin address (kelta mcp install --admin writes it):
+
+  ```bash
+  kelta mcp serve --profile <profile> --admin
   ```
 
 ### kelta mcp install
@@ -1375,7 +1382,8 @@ It needs a session; may ask for consent (`--yes`).
 
 | Option | Description |
 |---|---|
-| `--name <name>` | the server name in the client (default kn-<profile>) |
+| `--admin` | use kn-mcp's admin address: the tools that change the workspace's setup |
+| `--name <name>` | the server name in the client (default kn-<profile>, with --admin kn-<profile>-admin) |
 | `--print` | print the entry or the command; write and run nothing |
 | `--no-check` | do not check kn-mcp answers first |
 | `--yes` | replace an entry of the same name without asking |
@@ -1390,6 +1398,12 @@ It needs a session; may ask for consent (`--yes`).
 
   ```bash
   kelta mcp install claude-code --profile <profile>
+  ```
+
+- register the admin address beside the first entry:
+
+  ```bash
+  kelta mcp install claude-code --admin
   ```
 
 - replace the project's VS Code entry:

@@ -276,6 +276,30 @@ fn widening_table() {
         narrowed.iter().all(|w| w["kind"] != "system" && w["kind"] != "egress"),
         "a narrower version is no widening: {narrowed:?}"
     );
+    // Kn-dev spec p8/41 R14, R25, R27: a second address is a new route with its own permission,
+    // so the upgrade asks for consent again; another title alone grants nothing.
+    let route = |key: &str, path: &str, permission: &str, title: Option<&str>| {
+        let mut route = json!({"key": key, "path": path, "methods": ["GET", "POST"], "auth": "required",
+            "permission": permission, "kind": "sse", "actsFor": "caller", "oauthResource": true});
+        if let Some(title) = title {
+            route["title"] = json!(title);
+        }
+        route
+    };
+    let user = route("mcp", "/", "KN_MCP__USE", None);
+    let one = routes_file(json!([user]));
+    let two = |title: &str| {
+        routes_file(json!([
+            user,
+            route("mcp-admin", "/admin", "KN_MCP__ADMIN", Some(title))
+        ]))
+    };
+    let added = route_widening(Some(&one), Some(&two("workspace setup")));
+    assert_eq!(added.len(), 1, "{added:?}");
+    assert_eq!(added[0]["pointer"], "/routes/1");
+    assert_eq!(added[0]["after"]["permission"], "KN_MCP__ADMIN");
+    assert_eq!(added[0]["after"]["oauthResource"], true);
+    assert!(route_widening(Some(&two("workspace setup")), Some(&two("setup"))).is_empty());
 }
 
 /// Kn-dev spec p4/16 C6: a stored version whose manifest has a `ui` is retired. A plan to install

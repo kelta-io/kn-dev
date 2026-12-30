@@ -10,6 +10,16 @@
       "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
+    },
+    {
+      "name": "KN_MCP__ADMIN",
+      "displayName": "Use the admin MCP server",
+      "description": "Connect AI agents that change this workspace's setup as you.",
+      "category": "Integration & API",
+      "sortOrder": 20,
+      "setupGrade": false,
+      "platformOnly": false,
+      "dataActions": []
     }
   ]
 }

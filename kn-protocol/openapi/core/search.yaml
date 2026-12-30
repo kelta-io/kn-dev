@@ -91,7 +91,7 @@ paths:
   /api/admin/search-reindexes:
     post:
       operationId: startSearchReindex
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin, about: "Rebuild the search index of one user collection, or of all when none is named. It answers at once with a job that runs on its own; records do not change. A second start while one runs answers the same job, which then reads every record again."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Start a reindex of one user collection, or of all.

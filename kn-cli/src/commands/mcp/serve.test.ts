@@ -31,7 +31,10 @@ async function serve(answer: Answer, argv: string[] = [], env: Record<string, st
   const sent: Message[] = [];
   let current = answer;
   platform.extra = async (request) => {
-    if (new URL(request.url).pathname !== `/${SLUG}/modules/kn-mcp`) return new Response(null, { status: 599 });
+    const address = argv.includes('--admin') ? '/admin' : '';
+    if (new URL(request.url).pathname !== `/${SLUG}/modules/kn-mcp${address}`) {
+      return new Response(null, { status: 599 });
+    }
     if (!platform.authorized(request)) return json({ errors: [{ status: '401', code: 'UNAUTHENTICATED' }] }, 401);
     const message = JSON.parse(await request.text()) as Message;
     sent.push(message);
@@ -91,6 +94,23 @@ describe('kelta mcp serve: answers (kn-dev spec p5/22 C6, C8)', () => {
     ).toEqual(['initialize', 'tools/call', 'tools/list']);
     expect(s.rt.captured.out.split('\n').filter(Boolean)).toHaveLength(3);
     expect(s.rt.captured.err).toBe(`kelta mcp serve: https://kelta.example/${SLUG} as ${SLUG}\n`);
+  });
+
+  // kn-dev spec p8/41 R29.
+  it('--admin sends every message to the admin address', async () => {
+    const s = await serve((m) => (m.id === 1 ? json({}, 404) : result(m)), ['--admin']);
+    s.send(INIT);
+    s.send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    s.send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { address: 'user' } });
+    s.stdin.end();
+    expect(await s.exit).toBe(0);
+    expect(s.rt.requests.map((r) => r.url)).toEqual(
+      Array(3).fill(`https://kelta.example/${SLUG}/modules/kn-mcp/admin`),
+    );
+    const refused = s.out().find((m) => m.id === 1);
+    expect(refused?.error.message).toContain('MCP_NOT_INSTALLED');
+    expect(refused?.error.message).toContain('admin address');
+    expect(s.rt.captured.err).toBe(`kelta mcp serve: https://kelta.example/${SLUG} (admin) as ${SLUG}\n`);
   });
 
   it('ids and bodies unchanged', async () => {

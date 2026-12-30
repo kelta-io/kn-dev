@@ -16,6 +16,7 @@ use crate::catalog::{
 use crate::config_schema::{export_form_problem, plan_form_problem};
 use crate::metrics::ToolOutcome;
 use crate::platform::{Api, ApiCall, ApiError};
+use crate::results::Over;
 use crate::tools::{PLATFORM_TIMEOUT, ToolResult, escape, invalid, platform_error, sized, string};
 
 /// `get_config_item`'s not-found code (C3).
@@ -29,21 +30,9 @@ pub const SEED_REFERENCE_AMBIGUOUS: &str = "SEED_REFERENCE_AMBIGUOUS";
 /// The file the approval command names (C10): the agent writes its request there.
 pub const APPROVAL_FILE: &str = "plan-request.json";
 
-/// What a result over `max-result-bytes` asks for, by tool.
-fn too_large_hint(tool: &str) -> &'static str {
-    match tool {
-        EXPORT_CONFIG => {
-            "Ask for a selection: roots with a closure (exact or dependencies), or excludeTypes."
-        }
-        LIST_CONFIG_ITEMS => "Ask for a smaller page.size, or filter by key.",
-        SEED_RECORDS => "Seed fewer records in one call.",
-        _ => "Ask for less.",
-    }
-}
-
 /// The tool error of a platform refusal of `tool`.
-fn refused(tool: &str, error: ApiError, max_bytes: usize) -> ToolResult {
-    platform_error(error, max_bytes, too_large_hint(tool))
+fn refused(tool: &str, error: ApiError, arguments: &Value, max_bytes: usize) -> ToolResult {
+    platform_error(error, max_bytes, &Over::of(tool, arguments))
 }
 
 /// One config tool call, after the schema check.
@@ -54,7 +43,6 @@ pub(crate) async fn run(
     arguments: &Value,
     max_bytes: usize,
 ) -> ToolResult {
-    let hint = too_large_hint(tool);
     let (call, form) = match tool {
         LIST_CONFIG_TYPES => (
             ApiCall::get(&["admin", "config", "types"], Vec::new()),
@@ -88,9 +76,13 @@ pub(crate) async fn run(
         return invalid(&pointer, detail);
     }
     match api.send(call).await {
-        Ok(document) => sized(ToolResult::ok(document), max_bytes, hint),
+        Ok(document) => sized(
+            ToolResult::ok(document),
+            max_bytes,
+            &Over::of(tool, arguments),
+        ),
         Err(error) if tool == APPLY_CONFIG => apply_refused(error, arguments, max_bytes),
-        Err(error) => refused(tool, error, max_bytes),
+        Err(error) => refused(tool, error, arguments, max_bytes),
     }
 }
 
@@ -143,7 +135,7 @@ async fn get_item(api: &dyn Api, arguments: &Value, max_bytes: usize) -> ToolRes
     let key = string(arguments, "key");
     let document = match api.send(items_call(arguments)).await {
         Ok(document) => document,
-        Err(error) => return refused(GET_CONFIG_ITEM, error, max_bytes),
+        Err(error) => return refused(GET_CONFIG_ITEM, error, arguments, max_bytes),
     };
     let found = document
         .get("data")
@@ -158,7 +150,7 @@ async fn get_item(api: &dyn Api, arguments: &Value, max_bytes: usize) -> ToolRes
         Some(item) => sized(
             ToolResult::ok(json!({"data": item})),
             max_bytes,
-            too_large_hint(GET_CONFIG_ITEM),
+            &Over::of(GET_CONFIG_ITEM, arguments),
         ),
         None => {
             let mut extra = Map::new();
@@ -193,7 +185,7 @@ fn apply_refused(error: ApiError, arguments: &Value, max_bytes: usize) -> ToolRe
         ApiError::Api { status, errors } if *status == StatusCode::FORBIDDEN
             && errors.iter().any(|e| e.get("code").and_then(Value::as_str) == Some(DESTRUCTIVE_NEEDS_SESSION))
     );
-    let mut result = refused(APPLY_CONFIG, error, max_bytes);
+    let mut result = refused(APPLY_CONFIG, error, arguments, max_bytes);
     if needs_session && let Value::Object(members) = &mut result.structured {
         let digest = string(arguments, "planDigest");
         members.insert(
@@ -272,7 +264,11 @@ async fn seed(catalog: &Catalog, api: &dyn Api, arguments: &Value, max_bytes: us
                     .cloned()
                     .unwrap_or_default(),
                 Err(error) => {
-                    return with_progress(refused(SEED_RECORDS, error, max_bytes), &[], None);
+                    return with_progress(
+                        refused(SEED_RECORDS, error, arguments, max_bytes),
+                        &[],
+                        None,
+                    );
                 }
             };
             let code = match found.as_slice() {
@@ -354,7 +350,7 @@ async fn seed(catalog: &Catalog, api: &dyn Api, arguments: &Value, max_bytes: us
             }
             Err(error) => {
                 return with_progress(
-                    refused(SEED_RECORDS, error, max_bytes),
+                    refused(SEED_RECORDS, error, arguments, max_bytes),
                     &created,
                     Some(index),
                 );
@@ -364,7 +360,7 @@ async fn seed(catalog: &Catalog, api: &dyn Api, arguments: &Value, max_bytes: us
     sized(
         ToolResult::ok(json!({"created": created, "failed": null})),
         max_bytes,
-        too_large_hint(SEED_RECORDS),
+        &Over::of(SEED_RECORDS, arguments),
     )
 }
 

@@ -37,7 +37,7 @@ paths:
   /api/metric-definitions:
     get:
       operationId: listMetricDefinitions
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics, about: "The workspace's named metrics the user may query, by displayName, with their descriptions, synonyms, dimensions and format. filter.q searches name, displayName, synonyms and description in any case: search by meaning, such as backlog or revenue, before you ask for a result. A resource's id is the metric's name."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: The metrics you may query, with their descriptions, synonyms, dimensions and format.
@@ -78,7 +78,7 @@ paths:
       - { $ref: '#/components/parameters/name' }
     get:
       operationId: getMetricDefinition
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics, about: "One named metric the user may query, with its description, dimensions and format. An unknown metric, an inactive one and one the user cannot read are all 404 METRIC_NOT_FOUND."}
       x-kn-caller: member
       x-kn-tree: {scope: self}
       summary: One metric you may query.
@@ -108,7 +108,7 @@ paths:
       - { $ref: '#/components/parameters/name' }
     get:
       operationId: getMetricResults
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics, about: "A metric's value over a range, optionally per time bucket and dimension, and compared with an earlier range. Give rangePreset, or both rangeFrom and rangeTo; with neither it is the metric's own range. groupBy and filter take only the metric's dimensions. total covers the whole range; each group has its label. compareTo adds previous, delta and deltaRatio. Quote the metric's displayName and the answer's range in your report. A metric without a time field takes no range."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: A metric's value over a range, optionally by time bucket and dimension, with a comparison.
@@ -175,7 +175,7 @@ paths:
       - { $ref: '#/components/parameters/name' }
     get:
       operationId: listMetricDrivers
-      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics}
+      x-kn-agent: {expose: tool, tier: read, gate: none, toolset: metrics, about: "What moved a metric between a range and an earlier one: for each of its dimensions, the values with the largest change, each with its share of the total change. Use it to answer why a number changed. Takes the range, timeZone, dimension filters and compareTo (default previous) of get_metric_results, and no groupBy or timeBucket. Only a count or a sum metric with a time field has drivers."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: What moved a metric between a range and its comparison, per dimension.

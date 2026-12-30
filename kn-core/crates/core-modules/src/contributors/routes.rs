@@ -213,6 +213,11 @@ impl Contributor for Routes {
                 .filter(|route| route.principal)
                 .map(|route| route.key.clone())
                 .collect();
+            let titles = file
+                .routes
+                .iter()
+                .filter_map(|route| Some((route.key.clone(), route.title.clone()?)))
+                .collect();
             crate::routes::replace(
                 tx,
                 target.install_id,
@@ -221,6 +226,7 @@ impl Contributor for Routes {
                 &answers,
                 &request_headers,
                 &principals,
+                &titles,
             )
             .await
             .map_err(|e| e.to_string())?;

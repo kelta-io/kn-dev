@@ -413,11 +413,20 @@ export async function mcpServed(request: APIRequestContext): Promise<boolean> {
 
 let rpcId = 1;
 
-/** One JSON-RPC request to kn-mcp as `client`; returns the response message (SSE or JSON). */
-export async function mcp(request: APIRequestContext, client: Client, method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+/**
+ * One JSON-RPC request to kn-mcp as `client`; returns the response message (SSE or JSON). `address`
+ * is `/admin` for the admin address (spec p8/41 R14).
+ */
+export async function mcp(
+  request: APIRequestContext,
+  client: Client,
+  method: string,
+  params?: Record<string, unknown>,
+  address: '' | '/admin' = '',
+): Promise<Record<string, unknown>> {
   const message: Record<string, unknown> = { jsonrpc: '2.0', id: rpcId++, method };
   if (params !== undefined) message.params = params;
-  const response = await request.fetch(`${client.base}/modules/kn-mcp`, {
+  const response = await request.fetch(`${client.base}/modules/kn-mcp${address}`, {
     method: 'POST',
     headers: {
       Accept: 'application/json, text/event-stream',
@@ -443,8 +452,8 @@ export async function mcp(request: APIRequestContext, client: Client, method: st
   return parsed as Record<string, unknown>;
 }
 
-export async function toolNames(request: APIRequestContext, client: Client): Promise<string[]> {
-  const answer = await mcp(request, client, 'tools/list');
+export async function toolNames(request: APIRequestContext, client: Client, address: '' | '/admin' = ''): Promise<string[]> {
+  const answer = await mcp(request, client, 'tools/list', undefined, address);
   const result = isRecord(answer.result) ? answer.result : {};
   const tools = Array.isArray(result.tools) ? result.tools : [];
   return tools.map((tool) => String((tool as Record<string, unknown>).name)).sort();
