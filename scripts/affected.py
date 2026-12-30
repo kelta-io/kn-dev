@@ -14,7 +14,7 @@ images to rebuild with the reason each other image is not rebuilt.
 Fail-safe: no usable base, a failure of this script, or a change to a root build input means
 "everything", with two exceptions. Cargo.lock affects only the crates whose locked packages moved
 between the merge base and head (everything when that cannot be read). A [scoped.<job>] job runs
-on a root build input only if it reads it.
+on a root build input only if it reads it, and on one it reads in part only if that part moved.
 """
 from __future__ import annotations
 
@@ -178,6 +178,48 @@ def lock_closure(text: str | dict[str, list[dict]], roots: list[str]) -> list[st
 # LockChanged(roots) -> did Cargo.lock resolve another package set for these crates?
 LockChanged = Callable[[list[str]], bool]
 
+# PartChanged(path, job, crates) -> did the part of this file that the job reads change?
+PartChanged = Callable[[str, str, list[str]], bool]
+
+
+# --- the part of a shared file that one job reads ---------------------------------------------
+def dependency_keys(crates: list[str], pkgs: dict[str, Package], root: Path = ROOT) -> set[str]:
+    """The names under which these crates, and the workspace crates they reach, name dependencies."""
+    seen, todo, keys = set(crates), list(crates), set()
+    while todo:
+        pkg = pkgs[todo.pop()]
+        doc = tomllib.loads((root / pkg.dir / "Cargo.toml").read_text())
+        for tables in (doc, *doc.get("target", {}).values()):
+            for t in DEP_TABLES:
+                keys |= set(tables.get(t, {}))
+        todo += pkg.deps - seen
+        seen |= pkg.deps
+    return keys
+
+
+def cargo_part(text: str, keys: set[str]) -> dict:
+    """The root Cargo.toml as a release build of crates that name these dependencies reads it."""
+    doc = tomllib.loads(text)
+    ws = doc["workspace"]
+    for k in ("members", "exclude", "default-members"):
+        ws.pop(k, None)
+    ws["dependencies"] = {k: v for k, v in ws.get("dependencies", {}).items() if k in keys}
+    doc["profile"] = {k: v for k, v in doc.get("profile", {}).items() if k not in ("dev", "test")}
+    return doc
+
+
+def workflow_part(text: str, job: str) -> tuple[str, str]:
+    """A workflow's `env` and one job's block, without comment lines. KeyError without the job."""
+
+    def block(head: str, indent: str) -> str | None:
+        m = re.search(rf"^{indent}{re.escape(head)}:[^\n]*\n(?:(?:{indent} [^\n]*|[ \t]*)\n)*", text + "\n", re.M)
+        return m and "\n".join(ln.rstrip() for ln in m[0].splitlines() if ln.strip() and not ln.lstrip().startswith("#"))
+
+    found = block(job, "  ")
+    if found is None:
+        raise KeyError(job)
+    return block("env", "") or "", found
+
 
 # --- the computation ------------------------------------------------------------------------
 @dataclass
@@ -236,10 +278,12 @@ def load(root: Path = ROOT) -> tuple[dict, dict[str, Package], dict[str, Package
     return cfg, rust_packages(root), pnpm_packages(root), symlinks(root)
 
 
-def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None, lock_changed: LockChanged | None = None) -> Result:
+def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None, lock_changed: LockChanged | None = None,
+            part_changed: PartChanged | None = None) -> Result:
     """lock_changed: does Cargo.lock resolve other packages for these crates? With it, a
     Cargo.lock change affects only the crates whose locked packages moved (and their dependents);
-    without it (no base, --paths, a failure) a Cargo.lock change is everything."""
+    without it (no base, --paths, a failure) a Cargo.lock change is everything. part_changed: did
+    the part of a `reads-part` file that a scoped job reads move? Without it, it did."""
     cfg, rust, pnpm, links = ctx or load(root)
     scoped: dict[str, dict] = cfg.get("scoped", {})
     res = Result()
@@ -261,7 +305,14 @@ def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None, loc
         if matches(path, cfg["everything"]["paths"]):
             res.everything = True
             res.why.append(f"{path}: a root build input")
-            res.jobs |= {j for j, s in scoped.items() if matches(path, s.get("reads", []))}
+            for j, s in scoped.items():
+                if matches(path, s.get("reads", [])):
+                    res.jobs.add(j)
+                elif matches(path, s.get("reads-part", [])):
+                    if part_changed is None or part_changed(path, j, s.get("cargo", [])):
+                        res.jobs.add(j)
+                    else:
+                        res.why.append(f"{path}: not the part that {j} reads")
             lock_unknown |= path == "Cargo.lock"
             continue
         if matches(path, cfg["nothing"]["paths"]):
@@ -445,6 +496,30 @@ def git_lock_changed(base: str, head: str, root: Path = ROOT) -> LockChanged | N
     return changed
 
 
+def git_part_changed(base: str, head: str, root: Path = ROOT) -> PartChanged:
+    """Compares a job's part of a file at the merge base and at head. Any failure to read either
+    counts as a change. The dependency names come from the checkout: a crate that starts to name
+    another one is itself a change that runs the job."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+    def changed(path: str, job: str, crates: list[str]) -> bool:
+        try:
+            mb = git("merge-base", base, head).strip()
+            old, new = git("show", f"{mb}:{path}"), git("show", f"{head}:{path}")
+            if path == "Cargo.toml":
+                keys = dependency_keys(crates, rust_packages(root), root)
+                return cargo_part(old, keys) != cargo_part(new, keys)
+            if path.startswith(".github/workflows/"):
+                return workflow_part(old, job) != workflow_part(new, job)
+        except (subprocess.CalledProcessError, tomllib.TOMLDecodeError, KeyError, OSError):
+            pass
+        return True
+
+    return changed
+
+
 def changed_paths(base: str, head: str, root: Path = ROOT) -> list[str] | None:
     def git(*args: str) -> str:
         return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
@@ -559,7 +634,8 @@ def main(argv: list[str]) -> int:
             out = everything_outputs(passed, a.key_prefix)
         else:
             lock = git_lock_changed(a.base, a.head) if a.paths is None and "Cargo.lock" in changed else None
-            res = compute(changed, lock_changed=lock)
+            part = git_part_changed(a.base, a.head) if a.paths is None else None
+            res = compute(changed, lock_changed=lock, part_changed=part)
             for w in res.why:
                 print(w, file=sys.stderr)
             out = outputs(res, passed, prefix=a.key_prefix)

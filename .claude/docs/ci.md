@@ -23,9 +23,11 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   differ between the merge base and head, plus their dependents; when either lock cannot be read,
   or no crate moved, everything runs. `monorepo/affects.toml` maps every path outside a package:
   `[everything]` (the root build inputs, `ci.yml`, `.github/actions/**`), `[scoped.<job>]` (a job
-  that reads only some of them: `Apple` runs on `Cargo.toml`, the toolchain, `.cargo/`, `ci.yml`
-  and `.github/actions/**`; any change that reaches `kn-ui-core-ffi`, a moved lock included, runs
-  it; `migration acceptance`, ~30 minutes, runs on none of them, nor on a crate change: only the
+  that reads only some of them: `Apple` runs on the toolchain, `.cargo/` and the `pass-marker`
+  action, and on `ci.yml` and `Cargo.toml` only when its part of them changed (`reads-part`: its own
+  job block and the workflow's `env`; not the member list, the dev and test profiles, or a
+  dependency the UI core does not name); any change that reaches `kn-ui-core-ffi`, a moved lock
+  included, runs it; `migration acceptance`, ~30 minutes, runs on none of them, nor on a crate change: only the
   migration's own files in its `[[path]]` rule select it, and the nightly runs it every night),
   `[nothing]` (prose, specs, `.claude/`), `[[path]]` rules to packages, jobs or images; an
   unmatched file in an area runs that whole area. `kn-core/modules/**` (the link to kn-protocol's

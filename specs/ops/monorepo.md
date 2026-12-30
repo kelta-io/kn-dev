@@ -317,9 +317,13 @@ unit tests (`scripts/test_affected.py`, run by `Guards`):
   - `[scoped.<job>]`: a job that reads only some root build inputs. An `[everything]` path runs it
     only if it is in the job's `reads`; a change that reaches one of its `cargo` crates through the
     Cargo graph runs it, a moved `Cargo.lock` included, and an unknown `Cargo.lock` always does. Two jobs are
-    scoped. `apple` (`cargo = ["kn-ui-core-ffi"]`, `reads` the root `Cargo.toml`, `rust-toolchain.toml`,
-    `.cargo/**`, `ci.yml`, `.github/actions/**`): the macOS runner is one machine, and a pnpm,
-    nextest or map change never reaches the Swift build. `migration` (`reads = []`, no `cargo`): the
+    scoped. `apple` (`cargo = ["kn-ui-core-ffi"]`, `reads` `rust-toolchain.toml`, `.cargo/**`
+    and the `pass-marker` action): the macOS runner is one machine, and a pnpm, nextest or map
+    change never reaches the Swift build. It reads two files in part (`reads-part`), and a change to
+    one runs it only when that part differs between the merge base and head: of `ci.yml`, the job's
+    block and the workflow's `env`; of the root `Cargo.toml`, all but the member list, the dev and
+    test profiles, and the workspace dependencies that neither `kn-ui-core-ffi` nor a workspace
+    crate it reaches names. Comments do not count. A part that cannot be read, or no base, runs it. `migration` (`reads = []`, no `cargo`): the
     rehearsals take about 30 minutes, so only the migration's own files, listed in its `[[path]]`
     rule, run them, and the nightly (D7.5) catches what any other change broke (Craig, 2026-12-29);
   - `[nothing]`: prose and specs (`**/*.md`, `specs/**`, `docs/**`, `**/.claude/**`, `reports/**`,

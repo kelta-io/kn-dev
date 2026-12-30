@@ -156,8 +156,76 @@ class AffectedTest(unittest.TestCase):
         for path in ("Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml", ".github/workflows/ci.yml", ".github/actions/pass-marker/action.yml"):
             with self.subTest(path=path):
                 self.assertIn("apple", affected.compute([path]).jobs)
+        # Another action is not the one it uses.
+        self.assertNotIn("apple", affected.compute([".github/actions/rust-setup/action.yml"]).jobs)
         # An unmapped root path still runs every job.
         self.assertIn("apple", affected.compute(["a-new-root-file.txt"]).jobs)
+
+    def test_apple_uses_only_the_actions_it_reads(self):
+        _, job = affected.workflow_part((affected.ROOT / ".github/workflows/ci.yml").read_text(), "apple")
+        reads = affected.load()[0]["scoped"]["apple"]["reads"]
+        used = re.findall(r"uses: \./(\S+)", job)
+        self.assertTrue(used)
+        for action in used:
+            self.assertTrue(affected.matches(f"{action}/action.yml", reads), action)
+
+    def test_a_shared_file_runs_apple_only_when_its_part_moved(self):
+        for path in ("Cargo.toml", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                res = affected.compute([path], part_changed=lambda *_: False)
+                self.assertTrue(res.everything)
+                self.assertNotIn("apple", res.jobs)
+                self.assertTrue({"protocol", "acceptance", "ui-core-wasm"} <= res.jobs)
+                self.assertIn("apple", affected.compute([path], part_changed=lambda *_: True).jobs)
+        # Its own code still runs it.
+        res = affected.compute(["Cargo.toml", "kn-ui-core/crates/kn-ui-core/src/lib.rs"], part_changed=lambda *_: False)
+        self.assertIn("apple", res.jobs)
+
+    def test_the_part_of_the_workflow_a_job_reads(self):
+        text = (affected.ROOT / ".github/workflows/ci.yml").read_text()
+        base = affected.workflow_part(text, "apple")
+        self.assertIn("runs-on: [self-hosted, macOS, ARM64, kelta-macos]", base[1])
+        self.assertIn("SQLX_OFFLINE", base[0])
+        self.assertNotIn("ubuntu", base[1])
+        # The block ends where the next job starts: every step is in it, no other job is.
+        self.assertEqual(len(re.findall(r"^  \S", base[1], re.M)), 1)
+        self.assertIn("pass-marker", base[1])
+        same = text.replace("  quality-gate:", "  another-job:\n    runs-on: x\n\n  quality-gate:").replace(
+            "    # The apple renderer", "    # Reworded")
+        self.assertNotEqual(same, text)
+        self.assertEqual(affected.workflow_part(same, "apple"), base)
+        for old, new in (("run: swift test", "run: swift test -q"), ('SQLX_OFFLINE: "true"', 'SQLX_OFFLINE: "false"')):
+            self.assertIn(old, text)
+            self.assertNotEqual(affected.workflow_part(text.replace(old, new), "apple"), base)
+        with self.assertRaises(KeyError):
+            affected.workflow_part(text, "no-such-job")
+
+    def test_the_part_of_cargo_toml_a_release_build_reads(self):
+        text = (affected.ROOT / "Cargo.toml").read_text()
+        keys = affected.dependency_keys(["kn-ui-core-ffi"], affected.rust_packages(affected.ROOT))
+        self.assertTrue({"uniffi", "serde_json", "kn-ui-core"} <= keys)
+        self.assertNotIn("axum", keys)
+        base = affected.cargo_part(text, keys)
+        self.assertIn("serde_json", base["workspace"]["dependencies"])
+
+        def part(old: str, new: str) -> dict:
+            self.assertIn(old, text)
+            return affected.cargo_part(text.replace(old, new, 1), keys)
+
+        self.assertEqual(part("[profile.dev]\n", "[profile.dev]\nopt-level = 2\n"), base)
+        self.assertEqual(part("[workspace.dependencies]\n", '[workspace.dependencies]\nno-such-dep = "1"\n'), base)
+        self.assertNotEqual(affected.cargo_part(text + "\n[profile.release]\nopt-level = 1\n", keys), base)
+        line = next(ln for ln in text.splitlines() if ln.startswith("serde_json = "))
+        self.assertNotEqual(part(line, 'serde_json = "0.1"'), base)
+
+    def test_git_part_changed_fails_safe(self):
+        same = affected.git_part_changed("HEAD", "HEAD")
+        self.assertFalse(same("Cargo.toml", "apple", ["kn-ui-core-ffi"]))
+        self.assertFalse(same(".github/workflows/ci.yml", "apple", []))
+        self.assertTrue(same(".github/workflows/ci.yml", "no-such-job", []))
+        self.assertTrue(same("Cargo.toml", "apple", ["no-such-crate"]))
+        self.assertTrue(same("deny.toml", "apple", []))
+        self.assertTrue(affected.git_part_changed("0" * 40, "HEAD")("Cargo.toml", "apple", ["kn-ui-core-ffi"]))
 
     def test_cargo_lock_runs_only_the_crates_whose_locked_packages_moved(self):
         # A dependency bump of kn-edge: kn-edge and its dependents, nothing else.
