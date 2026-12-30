@@ -10,7 +10,7 @@
  * every tenant by the core package. Every case archives its sandbox. A lost or expired invitation
  * is replaced by "Forgot password?" on the sandbox's sign-in page (spec p5/03), not by a route.
  */
-import { withCollectionPrefix } from '../../support/wire';
+import { wire, withCollectionPrefix } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
@@ -189,7 +189,7 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
       expect(users.status, show(users)).toBe(200);
       const internal = rows(users).filter((u) => attrs(u).userType === 'INTERNAL');
       expect(internal.map((u) => String(attrs(u).email))).toEqual([email]);
-      expect(internal[0]?.id).toBe(box.adminUserId);
+      expect(internal[0]?.id).toBe(wire('usr', box.adminUserId));
     });
 
     test('no record of the parent is in the sandbox', async ({ playwright, request }) => {
