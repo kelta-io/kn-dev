@@ -207,7 +207,7 @@ impl Signer {
     /// A fresh assertion. `None` if the signing primitive fails, or for a subject without a
     /// binding (or a binding without a subject), which the caller answers with `503`.
     pub fn sign(&self, claims: &Claims<'_>) -> Option<String> {
-        self.sign_with_web_proof(claims, None)
+        self.sign_with_proofs(claims, None, None)
     }
 
     /// Sign only the exact web-discriminated native app POST. The transport must supply the
@@ -231,10 +231,36 @@ impl Signer {
         let mut nonce = [0_u8; 16];
         self.rng.fill(&mut nonce).ok()?;
         let proof = web_enrollment::Proof::bind(nonce, body);
-        self.sign_with_web_proof(claims, Some(&proof))
+        self.sign_with_proofs(claims, Some(&proof), None)
     }
 
-    fn sign_with_web_proof(&self, claims: &Claims<'_>, proof: Option<&web_enrollment::Proof>) -> Option<String> {
+    /// Called only after the exact native route's Guest ledger debit has succeeded.
+    pub(crate) fn sign_guest_media(
+        &self,
+        claims: &Claims<'_>,
+        operation: kn_service::assertion::GuestMediaAdmission,
+    ) -> Option<String> {
+        if claims.audience != "kn-core"
+            || claims.subject.is_some()
+            || claims.binding.is_some()
+            || claims.actor.is_some()
+            || claims.credential.is_some()
+            || claims.resource.is_some()
+            || claims.app.is_some()
+            || claims.host_node.is_some_and(|node| node != claims.tenant)
+            || operation.edge_target(claims.method, claims.target).is_none()
+        {
+            return None;
+        }
+        self.sign_with_proofs(claims, None, Some(operation))
+    }
+
+    fn sign_with_proofs(
+        &self,
+        claims: &Claims<'_>,
+        proof: Option<&web_enrollment::Proof>,
+        guest_media: Option<kn_service::assertion::GuestMediaAdmission>,
+    ) -> Option<String> {
         if claims.subject.is_some() != claims.binding.is_some() {
             return None;
         }
@@ -288,6 +314,9 @@ impl Signer {
         }
         if let Some(proof) = proof {
             body["webEnrollment"] = json!(proof);
+        }
+        if let Some(guest_media) = guest_media {
+            body["guestMediaAdmission"] = json!(guest_media);
         }
         self.compact(&self.header, &body)
     }

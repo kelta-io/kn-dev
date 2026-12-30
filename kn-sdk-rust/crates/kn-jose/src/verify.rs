@@ -550,8 +550,32 @@ impl CallVerifier {
         match (is_route_path(path), claims.get("route")) {
             (false, None) => {}
             (true, Some(route)) => {
-                if serde_json::from_value::<RouteClaim>(route.clone()).is_err() {
-                    return Err(refuse(Check::M14, "route claim malformed"));
+                let route = serde_json::from_value::<RouteClaim>(route.clone())
+                    .map_err(|_| refuse(Check::M14, "route claim malformed"))?;
+                use crate::guest_media::{GuestMediaAdmission, MODULE};
+                let native_files = self.native.as_deref() == Some(MODULE);
+                let expected = GuestMediaAdmission::for_key(&route.key).filter(|_| native_files);
+                let by_path = path
+                    .strip_prefix("/routes")
+                    .and_then(|rest| GuestMediaAdmission::for_request(request.method, rest))
+                    .filter(|_| native_files);
+                if expected != by_path
+                    || route.guest_media_admission != expected
+                    || expected.is_some_and(|operation| {
+                        text("sub") != Some(MODULE)
+                            || claims.contains_key("caller")
+                            || claims.contains_key("ath")
+                            || claims.contains_key("pth")
+                            || route.acts_for.is_some()
+                            || !route
+                                .client
+                                .as_deref()
+                                .is_some_and(|ip| ip.parse::<std::net::IpAddr>().is_ok())
+                            || !text("tenant_slug")
+                                .is_some_and(|slug| operation.native_target(request.method, below, slug, &route.url))
+                    })
+                {
+                    return Err(refuse(Check::M14, "invalid native public-media admission"));
                 }
             }
             (true, None) => return Err(refuse(Check::M14, "route path without a route claim")),
@@ -832,6 +856,70 @@ mod tests {
             verdict(&http, "platform-scope-at-an-http-module").await.unwrap_err(),
             refuse(Check::M13, "scope off a native credential test")
         );
+    }
+
+    #[tokio::test]
+    async fn native_public_media_requires_the_exact_ledger_proof() {
+        let (key, _) = SigningKey::generate().unwrap();
+        let keys = KeySet::new(vec![key.public_key().clone()]);
+        let base = "kn-native://kn-files";
+        let verifier = CallVerifier::new(ISSUER, base, 30).unwrap();
+        let check = async |route: Value| {
+            let call = OutgoingCall {
+                method: "POST",
+                base_url: base,
+                path: "/routes/public-media-uploads/id/completions",
+                query: None,
+                body: b"",
+                content_type: None,
+                idempotency_key: None,
+                access_token: None,
+                principal_token: None,
+            };
+            let subject = CallSubject {
+                issuer: ISSUER,
+                install_id: "kn-files",
+                tenant_id: "tenant",
+                tenant_slug: "acme",
+                caller: None,
+                route: None,
+            };
+            let mut claims =
+                serde_json::to_value(CallClaims::bind(subject, &call, 1000, 30, "jti".to_owned())).unwrap();
+            claims["route"] = route;
+            let authorization = format!("Bearer {}", key.sign(CALL_TYP, &claims).unwrap());
+            let request = CallRequest {
+                method: "POST",
+                url: claims["htu"].as_str().unwrap(),
+                authorization: Some(&authorization),
+                content_type: None,
+                idempotency_key: None,
+                access_token: None,
+                principal_token: None,
+                body: b"",
+            };
+            verifier
+                .verify_with(&request, &keys, 1000, &MemoryReplayGuard::default())
+                .await
+        };
+        let mut route = serde_json::json!({
+            "key": "public-media-completions",
+            "url": "https://example.com/acme/modules/kn-files/public-media-uploads/id/completions",
+            "client": "203.0.113.7",
+            "guestMediaAdmission": "completion"
+        });
+        assert!(check(route.clone()).await.is_ok());
+        route["guestMediaAdmission"] = serde_json::json!("intake");
+        assert!(check(route.clone()).await.is_err());
+        route.as_object_mut().unwrap().remove("guestMediaAdmission");
+        assert!(check(route.clone()).await.is_err());
+        route["key"] = serde_json::json!("ordinary-public-route");
+        assert!(check(route.clone()).await.is_err());
+        route["key"] = serde_json::json!("public-media-completions");
+        route["guestMediaAdmission"] = serde_json::json!("completion");
+        route["url"] =
+            serde_json::json!("https://example.com/other/modules/kn-files/public-media-uploads/id/completions");
+        assert!(check(route).await.is_err());
     }
 
     #[tokio::test]

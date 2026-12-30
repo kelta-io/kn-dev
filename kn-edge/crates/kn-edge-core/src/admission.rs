@@ -650,7 +650,12 @@ pub struct LedgerGuests(pub Arc<RateAdmission>);
 impl GuestLedger for LedgerGuests {
     fn debit(&self, debit: GuestDebit) -> BoxFuture<'_, LedgerAnswer> {
         async move {
-            let keys = kn_rate::guest_keys(&debit.policy, &debit.request.method);
+            let keys = kn_rate::guest_request_keys(
+                &debit.policy,
+                &debit.request.method,
+                debit.request.surface,
+                &debit.request.path,
+            );
             match self.0.guest(&keys, &debit.policy.revision(), &debit.request).await {
                 Answer::Allow(_) => LedgerAnswer::Debited,
                 Answer::Deny(denial) => LedgerAnswer::Spent(denial),

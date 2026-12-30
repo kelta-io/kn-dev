@@ -59,6 +59,24 @@
               }
             }
           }
+        },
+        {
+          "if": { "anyOf": [{ "required": ["guestMedia"] }, { "required": ["responseHeaders"], "properties": { "responseHeaders": { "const": "module-public-media" } } }] },
+          "then": {
+            "required": ["guestMedia", "methods", "maxBodyBytes", "responseHeaders"],
+            "properties": {
+              "owner": { "const": "module:kn-files" }, "base": { "const": "root" }, "tenant": { "const": true },
+              "target": { "const": { "service": "kn-core" } }, "auth": { "const": "public" }, "kind": { "const": "http" },
+              "forwardCredentials": { "const": false }, "cors": { "const": "edge" }, "tags": { "maxItems": 0 }, "tree": { "const": "root-only" }
+            },
+            "not": { "anyOf": [{ "required": ["permission"] }, { "required": ["actsFor"] }, { "required": ["oauthResource"] }, { "required": ["delegatedCallers"] }] },
+            "oneOf": [
+              { "properties": { "id": { "const": "module.kn-files.public-media-uploads" }, "path": { "const": "/modules/kn-files/public-media-uploads" }, "methods": { "const": ["POST"] }, "maxBodyBytes": { "maximum": 16384 }, "responseHeaders": { "const": "module" } } },
+              { "properties": { "id": { "const": "module.kn-files.public-media-completions" }, "path": { "const": "/modules/kn-files/public-media-uploads/*/completions" }, "methods": { "const": ["POST"] }, "maxBodyBytes": { "maximum": 2048 }, "responseHeaders": { "const": "module" } } },
+              { "properties": { "id": { "const": "module.kn-files.public-media-list" }, "path": { "const": "/modules/kn-files/public-media" }, "methods": { "const": ["GET"] }, "responseHeaders": { "const": "module" } } },
+              { "properties": { "id": { "const": "module.kn-files.public-media-content" }, "path": { "const": "/modules/kn-files/public-media/*/content" }, "methods": { "const": ["GET"] }, "responseHeaders": { "const": "module-public-media" }, "timeouts": { "required": ["idleMs"] } }, "required": ["timeouts"] }
+            ]
+          }
         }
       ],
       "additionalProperties": false,
@@ -202,6 +220,10 @@
         "delegatedCallers": {
           "const": true,
           "description": "(kn-dev spec p8/05 C9, p8/06 R7) Only on a route derived from a module route that declares `delegatedCallers: true` (owner `module:<moduleId>`, auth `required`, kind `http`, no `actsFor`, methods holding `GET`): the edge admits a delegated token (`amr` `delegated`) on the route's `GET`. Every other method, and every other module route, stays `403` to a delegated token. Core then admits the call only for an install that consented to the route (`permissions.delegated.moduleRoutes`) and never forwards the token. Serialized only when `true`, so an edge that predates it loads a document without flagged routes."
+        },
+        "guestMedia": {
+          "const": true,
+          "description": "Derived exclusively for an exact kn-files native distribution public-media route after validating the publicMedia manifest capability (p6/15 B3). Requires Guest budget admission. Never supplied by a declared route."
         },
         "tree": {
           "enum": ["reach", "self", "root-only", "public"],
@@ -478,6 +500,7 @@
           "description": "Who answers CORS. `public` (kn-dev spec p8/07 C3), allowed only with the handler `protected-resource-metadata`: the edge never refuses the route's CORS and answers `Access-Control-Allow-Origin: *` with no credentials, a preflight included."
         },
         "responseHeaders": {
+          "not": { "const": "module-public-media" },
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,63}$",
           "default": "api",

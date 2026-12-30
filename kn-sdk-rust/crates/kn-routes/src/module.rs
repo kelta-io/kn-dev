@@ -31,6 +31,8 @@ pub const SEGMENT: &str = "modules";
 
 /// The response-header profile of every derived route (spec p4/06 C11).
 pub const PROFILE: &str = "module";
+/// The immutable profile for the single native public image content route (p6/15 B6).
+pub const PUBLIC_MEDIA_PROFILE: &str = "module-public-media";
 
 /// The owner prefix of a derived route: `module:<moduleId>`.
 pub const OWNER_PREFIX: &str = "module:";
@@ -1163,6 +1165,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
         oauth_resource: route.oauth_resource,
         delegated_callers: route.delegated_callers,
+        guest_media: false,
         tree: route.tree,
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
@@ -1311,7 +1314,9 @@ fn shape_problems(module_id: &str, route: &Route) -> Vec<String> {
     if route.cors != Cors::Edge {
         reasons.push("a module route needs cors edge".into());
     }
-    if route.response_headers != PROFILE {
+    if route.response_headers != PROFILE
+        && crate::guest_media_operation(route) != Some(kn_jose::guest_media::GuestMediaAdmission::Content)
+    {
         reasons.push(format!("a module route's responseHeaders is {PROFILE}"));
     }
     if route.forward_credentials {
@@ -1404,6 +1409,44 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn native_media_marker_and_profile_are_exact() {
+        let mut route: Route = serde_json::from_value(json!({
+            "id": "module.kn-files.public-media-content", "owner": "module:kn-files",
+            "base": "root", "tenant": true, "path": "/modules/kn-files/public-media/*/content",
+            "methods": ["GET"], "target": {"service": "kn-core"}, "auth": "public",
+            "kind": "http", "maxBodyBytes": 1024, "guestMedia": true,
+            "timeouts": {"idleMs": 1000}, "responseHeaders": PUBLIC_MEDIA_PROFILE
+        }))
+        .unwrap();
+        assert_eq!(
+            crate::guest_media_operation(&route),
+            Some(kn_jose::guest_media::GuestMediaAdmission::Content)
+        );
+        for invalid in [
+            Route {
+                owner: "module:other".into(),
+                ..route.clone()
+            },
+            Route {
+                forward_credentials: true,
+                ..route.clone()
+            },
+            Route {
+                path: "/modules/kn-files/public-media/*/approvals".into(),
+                ..route.clone()
+            },
+            Route {
+                response_headers: PROFILE.into(),
+                ..route.clone()
+            },
+        ] {
+            assert!(crate::guest_media_operation(&invalid).is_none());
+        }
+        route.guest_media = false;
+        assert!(crate::guest_media_operation(&route).is_none());
+    }
 
     /// Spec p4/06 Annex A (kn-protocol's `valid/billing.json`).
     const ANNEX_A: &str = include_str!("../tests/module-routes/valid/billing.json");

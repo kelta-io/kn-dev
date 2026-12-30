@@ -96,6 +96,7 @@ pub struct Identity {
     /// The assertion's `hnid` on a guest request (kn-dev spec p9/10 R23, R33): the node of the
     /// custom host it came through. `None` for a signed-in caller, whose binding is its own.
     host_node: Option<Uuid>,
+    guest_media_admission: Option<kn_service::assertion::GuestMediaAdmission>,
 }
 
 /// The assignment a principal read binds to (kn-dev spec p9/02 R26).
@@ -123,7 +124,13 @@ impl Identity {
             client_ip: None,
             run: true,
             host_node: None,
+            guest_media_admission: None,
         }
+    }
+
+    /// The signed media debit, bound to this request by the edge assertion verifier.
+    pub fn guest_media_admission(&self) -> Option<kn_service::assertion::GuestMediaAdmission> {
+        self.guest_media_admission
     }
 
     /// The tenant's slug: the base of the answer's links.
@@ -2433,6 +2440,7 @@ impl RecordGate {
             run: false,
             // R33: only a guest is bound through the host; R23: never a signed-in caller.
             host_node: assertion.host_node.filter(|_| guest),
+            guest_media_admission: assertion.guest_media_admission,
         })
     }
 }

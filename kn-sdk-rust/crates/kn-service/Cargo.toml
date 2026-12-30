@@ -17,6 +17,7 @@ workspace = true
 testing = ["p256/getrandom"]
 
 [dependencies]
+kn-jose.workspace = true
 axum.workspace = true
 axum.features = ["http1", "http2", "json", "matched-path", "query", "tokio"]
 base64.workspace = true

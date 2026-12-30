@@ -299,6 +299,26 @@ pub fn app_key(client_id: &str, per_minute: u64, burst_seconds: u64) -> Key {
 /// The guest bundle: `guest-calls`, plus `guest-records` on a `POST`. Empty unless both budgets are
 /// finite.
 pub fn guest_keys(policy: &GuestPolicy, method: &str) -> Vec<Key> {
+    guest_keys_for_create(policy, method == "POST")
+}
+
+/// Determine the record-attempt debit from the actual request, identically on edge and core.
+/// P6/15 B3 makes the exact native completion POST call-only; all other POSTs retain their debit.
+pub fn guest_create_attempt(method: &str, surface: Surface, path: &str) -> bool {
+    use kn_jose::guest_media::{GuestMediaAdmission, PREFIX};
+    method == "POST"
+        && !(surface == Surface::App
+            && path
+                .strip_prefix(PREFIX)
+                .is_some_and(|rest| GuestMediaAdmission::Completion.matches(method, rest)))
+}
+
+/// The authoritative Guest ledger key set for the full request path and method.
+pub fn guest_request_keys(policy: &GuestPolicy, method: &str, surface: Surface, path: &str) -> Vec<Key> {
+    guest_keys_for_create(policy, guest_create_attempt(method, surface, path))
+}
+
+fn guest_keys_for_create(policy: &GuestPolicy, create: bool) -> Vec<Key> {
     let (Some(calls), Some(records)) = (policy.calls_per_day, policy.records_per_day) else {
         return Vec::new();
     };
@@ -307,7 +327,7 @@ pub fn guest_keys(policy: &GuestPolicy, method: &str) -> Vec<Key> {
         hash: hash(&["guest-calls"]),
         rate: Rate::per_day(calls, policy.burst_seconds),
     }];
-    if method == "POST" {
+    if create {
         keys.push(Key {
             kind: KeyKind::GuestRecords,
             hash: hash(&["guest-records"]),
@@ -320,6 +340,29 @@ pub fn guest_keys(policy: &GuestPolicy, method: &str) -> Vec<Key> {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+
+    #[test]
+    fn only_the_native_media_completion_post_is_call_only() {
+        assert!(!guest_create_attempt(
+            "POST",
+            Surface::App,
+            "/modules/kn-files/public-media-uploads/id/completions"
+        ));
+        for path in [
+            "/modules/kn-files/public-media-uploads",
+            "/modules/other/public-media-uploads/id/completions",
+            "/modules/kn-files/public-media-uploads/id/extra/completions",
+            "/api/orders",
+        ] {
+            assert!(guest_create_attempt("POST", Surface::App, path));
+        }
+        assert!(guest_create_attempt(
+            "POST",
+            Surface::Issuer,
+            "/modules/kn-files/public-media-uploads/id/completions"
+        ));
+        assert!(!guest_create_attempt("GET", Surface::App, "/api/orders"));
+    }
 
     use super::*;
     use crate::policy::rule_problems;

@@ -440,6 +440,17 @@ pub async fn platform_served(
         let key = key_of(module_id, &route)
             .ok_or_else(|| RouteStoreError::Definition(format!("{} is not module {module_id}'s", route.id)))?
             .to_owned();
+        // A stored route is never sufficient for the native capability. Recheck the current
+        // distribution manifest in the same registry read used by the route proxy.
+        if module_id == kn_jose::guest_media::MODULE
+            && kn_jose::guest_media::GuestMediaAdmission::for_key(&key).is_some()
+            && (!version.manifest.as_ref().is_some_and(|manifest| {
+                manifest.get("publicMedia").and_then(Value::as_bool) == Some(true)
+                    && crate::manifest::source_problems(manifest, crate::manifest::Source::Seed).is_empty()
+            }) || kn_routes::guest_media_operation(&route).is_none())
+        {
+            continue;
+        }
         routes.push(ServedRoute {
             key,
             route,

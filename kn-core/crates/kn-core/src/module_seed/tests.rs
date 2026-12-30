@@ -11,6 +11,38 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use super::*;
 use crate::testing::migrated;
 
+#[test]
+fn public_media_profile_and_admission_are_derived_only_for_the_native_distribution() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kn-protocol/modules/kn-files/");
+    let mut module = seed::check(
+        "kn-files",
+        std::fs::read(format!("{root}kn-module.json")).unwrap().into(),
+        std::fs::read(format!("{root}kn-package.json")).unwrap().into(),
+    )
+    .unwrap();
+    module.package.routes = Some(
+        kn_routes::module::check_value(&json!({
+            "formatVersion": 1, "routes": [{
+                "key": "public-media-content", "path": "/public-media/*/content", "methods": ["GET"],
+                "auth": "public", "kind": "http", "responseMode": "stream", "timeoutMs": 15000, "maxBodyBytes": 1024
+            }]
+        }))
+        .unwrap(),
+    );
+    let ordinary = platform_routes(&module);
+    assert_eq!(ordinary.len(), 1);
+    assert!(!ordinary[0].guest_media);
+    module.manifest.document["publicMedia"] = json!(true);
+    let derived = platform_routes(&module);
+    assert_eq!(
+        kn_routes::guest_media_operation(&derived[0]),
+        Some(kn_jose::guest_media::GuestMediaAdmission::Content)
+    );
+    assert_eq!(derived[0].response_headers, kn_routes::module::PUBLIC_MEDIA_PROFILE);
+    module.id = "other-module".to_owned();
+    assert!(!platform_routes(&module)[0].guest_media);
+}
+
 /// A seeded module of `id` at `version` whose package is one `package.json` (`package_json`),
 /// leaked so it is `'static` as the embedded seed is.
 fn module(id: &str, version: &str, package_json: &str) -> Result<SeedModule, Vec<String>> {

@@ -95,6 +95,10 @@
       "description": "(kn-dev spec p6/09 C2) The client id of the connected app whose user token (`amr` `app`) the edge verified. Only with `amr` `app`, and only on a route tagged `credential-source`: core records it as the creating credential and checks, before each later batch, that the app still exists and is active."
     },
     "rk": { "const": "ws", "description": "The existing app websocket credential context." },
+    "guestMediaAdmission": {
+      "enum": ["intake", "completion", "list", "content"],
+      "description": "P6/15 B3: the exact native kn-files public-media Guest debit, signed only after admission."
+    },
     "webEnrollment": {
       "description": "P6.14 A4. Proof for the exact app-authenticated native browser enrollment POST only. The nonce is 128 random bits and digest is SHA-256 of the exact forwarded body, in canonical unpadded base64url. No native Apple/Android enrollment carries this proof.",
       "type": "object",
@@ -113,6 +117,17 @@
     }
   },
   "allOf": [
+    { "if": { "required": ["guestMediaAdmission"] }, "then": {
+      "required": ["cip"],
+      "properties": { "aud": { "const": "kn-core" } },
+      "oneOf": [
+        { "properties": { "guestMediaAdmission": { "const": "intake" }, "htm": { "const": "POST" }, "htu": { "pattern": "^/[^/?]+/modules/kn-files/public-media-uploads(?:\\?.*)?$" } } },
+        { "properties": { "guestMediaAdmission": { "const": "completion" }, "htm": { "const": "POST" }, "htu": { "pattern": "^/[^/?]+/modules/kn-files/public-media-uploads/[^/?]+/completions(?:\\?.*)?$" } } },
+        { "properties": { "guestMediaAdmission": { "const": "list" }, "htm": { "const": "GET" }, "htu": { "pattern": "^/[^/?]+/modules/kn-files/public-media(?:\\?.*)?$" } } },
+        { "properties": { "guestMediaAdmission": { "const": "content" }, "htm": { "const": "GET" }, "htu": { "pattern": "^/[^/?]+/modules/kn-files/public-media/[^/?]+/content(?:\\?.*)?$" } } }
+      ],
+      "not": { "anyOf": [{ "required": ["sub"] }, { "required": ["amr"] }, { "required": ["webEnrollment"] }, { "required": ["cexp"] }, { "required": ["act"] }] }
+    } },
     { "if": { "required": ["cexp"] }, "then": { "required": ["sub"], "oneOf": [{ "required": ["cjti"] }, { "required": ["cpid"] }] } },
     { "if": { "required": ["amr"], "properties": { "amr": { "enum": ["delegated", "impersonation"] } } }, "then": { "required": ["act"] } },
     { "if": { "required": ["ro"] }, "then": { "required": ["amr"], "properties": { "amr": { "const": "impersonation" } } } },

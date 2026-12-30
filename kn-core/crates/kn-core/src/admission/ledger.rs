@@ -16,7 +16,7 @@ use kn_rate::wire::{
     Admission, CONTEXT_LIFETIME_MS, CloseThrough, Context, Decision, DecisionKind, LimitingKey, Realm, Verdict, WINDOW,
 };
 use kn_rate::{
-    Admit, GuestPolicy, IpPolicy, Key, PreauthFacts, Share, TenantPolicy, admit as gcra, guest_keys, node_key,
+    Admit, GuestPolicy, IpPolicy, Key, PreauthFacts, Share, TenantPolicy, admit as gcra, guest_request_keys, node_key,
     preauth_keys, tenant_keys,
 };
 use serde_json::Value;
@@ -360,7 +360,10 @@ async fn current_keys(tx: &mut Ledger<'_>, apps: &dyn AppBudgets, body: &Admissi
             if !policy.is_open() {
                 return Err(Unavailable::Stale.into());
             }
-            (policy.revision(), guest_keys(&policy, &body.method))
+            (
+                policy.revision(),
+                guest_request_keys(&policy, &body.method, body.surface, &body.path),
+            )
         }
     };
     if revision != body.policy_revision() || keys.is_empty() {
