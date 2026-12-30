@@ -18,7 +18,7 @@ paths:
   /api/calendar-evaluations:
     post:
       operationId: createCalendarEvaluation
-      x-kn-agent: {expose: tool, tier: read, detail: "Evaluates a calendar operation; stores nothing.", gate: none, toolset: checks}
+      x-kn-agent: {expose: tool, tier: read, detail: "Evaluates a calendar operation; stores nothing.", gate: none, toolset: records, about: "Work out one thing about business time and store nothing: whether a date is a working day, the next or previous one (roll), working days added to a date or between two, a period or its cutoff. operation says which, and each takes its own attributes: one it does not use is 400 notApplicable, a missing one 400 required. Without a calendar the workspace's default is used. A date that no calendar rule covers is 422 CALENDAR_NOT_DEFINED."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       x-kn-no-location: Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.

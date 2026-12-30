@@ -163,7 +163,7 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
     delete:
       operationId: deleteTenantModuleDeadLetter
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Discard an event that a module failed to handle. It cannot be undone: the module never gets that event. The discard is recorded in the audit log."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Discards one dead letter (`MANAGE_MODULES`); it is never delivered.
@@ -186,7 +186,7 @@ paths:
   /api/tenant-module-dead-letter-replays:
     post:
       operationId: createTenantModuleDeadLetterReplay
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Send an event that a module failed to handle to it once more, then drop it from the list of failed ones. The module handles it with the grants it has now, and may change data; when it fails again the event comes back to the list. An install that is not active is 409 MODULE_NOT_ACTIVE, and the event stays."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted replay; its fresh resource id has no GET, list or retained representation.

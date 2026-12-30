@@ -1794,7 +1794,7 @@ Immutable: `name`.
 | `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars | An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved). |
 | `model` | `STRING` | `model` | required, ≤ 200 chars | The provider's model id. |
 | `credential` | `STRING` | `credential` | required, ≤ 100 chars | The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch). |
-| `defaults` | `JSON` | `defaults` |  | {temperature 0-2 (default 0), maxOutputTokens, topP?}. |
+| `defaults` | `JSON` | `defaults` |  | {temperature? 0-2 (not sent when unset; some models refuse it), maxOutputTokens, topP?}. |
 | `limits` | `JSON` | `limits` |  | {maxInputBytes, maxOutputTokens}. |
 | `pricing` | `JSON` | `pricing` |  | {inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when the task sets none; at most llm.call.max-timeout-seconds. |

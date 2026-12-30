@@ -14,8 +14,10 @@ use crate::catalog::{
     APPLY_CONFIG, CONFIG_TOOL_NAMES, CREATE_RECORD, Catalog, DELETE_RECORD, DESCRIBE_COLLECTION,
     GET_RECORD, LIST_COLLECTIONS, LIST_RECORDS, TOOL_NAMES, UPDATE_RECORD,
 };
+use crate::describe::{Checked, refusal, size_of};
 use crate::metrics::{Metrics, ToolOutcome};
 use crate::platform::{Api, ApiCall, ApiError};
+use crate::results::Over;
 
 /// A local argument error's code (C13).
 pub const INVALID_ARGUMENT: &str = "INVALID_ARGUMENT";
@@ -113,15 +115,10 @@ pub(crate) fn invalid(pointer: &str, detail: impl Into<String>) -> ToolResult {
     )
 }
 
-/// What a record tool's result over `max-result-bytes` asks for.
-const RECORD_HINT: &str = "Ask for fewer fields, a smaller page.size or fewer include paths.";
-
-/// The result of a platform error (C13); `hint` is what a result too large asks for.
-pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> ToolResult {
+/// The result of a platform error (C13); `over` is what becomes of a result too large.
+pub(crate) fn platform_error(error: ApiError, max_bytes: usize, over: &Over) -> ToolResult {
     match error {
-        ApiError::Api { status, mut errors } => {
-            // A plan-tier refusal names the draft tool to use (kn-dev spec p8/06 R17).
-            crate::operations::name_draft_tools(&mut errors);
+        ApiError::Api { status, errors } => {
             let errors = if errors.is_empty() {
                 vec![json!({
                     "status": status.as_u16().to_string(),
@@ -143,7 +140,7 @@ pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> T
             result.outcome = ToolOutcome::PlatformError;
             result
         }
-        ApiError::TooLarge => too_large(max_bytes, hint),
+        ApiError::TooLarge => over.answer(None, None, max_bytes),
         ApiError::Unavailable | ApiError::Answer => {
             let mut result = ToolResult::local(
                 StatusCode::BAD_GATEWAY,
@@ -157,29 +154,10 @@ pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> T
     }
 }
 
-pub(crate) fn too_large(max_bytes: usize, hint: &str) -> ToolResult {
-    let mut extra = Map::new();
-    extra.insert("meta".into(), json!({"maxBytes": max_bytes}));
-    ToolResult::local(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        RESULT_TOO_LARGE,
-        format!("The result is over {max_bytes} bytes. {hint}"),
-        extra,
-    )
-}
-
-/// The problems of `arguments` against `schema`, each `(pointer, detail)`, in order.
+/// The problems of `arguments` against `schema`, each `(pointer, detail)`, in order (kn-dev spec
+/// p8/41 R8), compiled for this call: a small schema built for the caller.
 pub fn problems(schema: &Value, arguments: &Value) -> Vec<(String, String)> {
-    let Ok(validator) = jsonschema::draft202012::options().build(schema) else {
-        return vec![(
-            String::new(),
-            "the tool's input schema cannot be compiled".into(),
-        )];
-    };
-    validator
-        .iter_errors(arguments)
-        .map(|error| (error.instance_path().as_str().to_owned(), error.to_string()))
-        .collect()
+    crate::describe::problems(schema, arguments)
 }
 
 /// One `tools/call` (C13): `None` when `name` is no tool of this caller's catalog (JSON-RPC
@@ -193,9 +171,9 @@ pub async fn call(
     metrics: &Metrics,
 ) -> Option<ToolResult> {
     let tool = TOOL_NAMES.iter().copied().find(|t| *t == name)?;
-    let schema = catalog.input_schema(tool)?;
+    let checked = catalog.checked(tool)?;
     let started = Instant::now();
-    let result = run(catalog, api, tool, &schema, arguments, max_bytes).await;
+    let result = run(catalog, api, tool, &checked, arguments, max_bytes).await;
     metrics.tool_call(tool, result.outcome, started.elapsed());
     Some(result)
 }
@@ -204,7 +182,7 @@ async fn run(
     catalog: &Catalog,
     api: &dyn Api,
     tool: &'static str,
-    schema: &Value,
+    checked: &Checked,
     arguments: &Value,
     max_bytes: usize,
 ) -> ToolResult {
@@ -215,8 +193,8 @@ async fn run(
             "apply_config applies a plan: call plan_config with the same request, show the person its steps, then send its digest as planDigest",
         );
     }
-    if let Some((pointer, detail)) = problems(schema, arguments).into_iter().next() {
-        return invalid(&pointer, detail);
+    if let Some(refused) = refusal(checked.problems(arguments)) {
+        return refused;
     }
     if CONFIG_TOOL_NAMES.contains(&tool) {
         return crate::config_tools::run(catalog, api, tool, arguments, max_bytes).await;
@@ -224,16 +202,13 @@ async fn run(
     let request = match request_of(catalog, tool, arguments) {
         Ok(Some(request)) => request,
         Ok(None) => {
-            return sized(
-                local_answer(catalog, tool, arguments),
-                max_bytes,
-                RECORD_HINT,
-            );
+            return local_answer(catalog, tool, arguments, max_bytes);
         }
         Err(result) => return result,
     };
     let collection = string(arguments, "collection");
     let id = string(arguments, "id");
+    let over = Over::of(tool, arguments);
     match api.send(request).await {
         Ok(document) if tool == DELETE_RECORD => {
             let _ = document;
@@ -243,36 +218,47 @@ async fn run(
         Ok(document) if tool == DESCRIBE_COLLECTION && string(arguments, "detail") != "full" => {
             let attributes = document.pointer("/data/attributes");
             let compact = crate::compact::of(attributes.unwrap_or(&Value::Null));
-            sized(ToolResult::ok(compact), max_bytes, RECORD_HINT)
+            sized(ToolResult::ok(compact), max_bytes, &over)
         }
-        Ok(document) => sized(ToolResult::ok(document), max_bytes, RECORD_HINT),
-        Err(error) => platform_error(error, max_bytes, RECORD_HINT),
+        Ok(document) => sized(ToolResult::ok(document), max_bytes, &over),
+        Err(error) => platform_error(error, max_bytes, &over),
     }
 }
 
-/// A result over `max_bytes` serialized is [`RESULT_TOO_LARGE`], whose detail asks for `hint`.
-pub(crate) fn sized(result: ToolResult, max_bytes: usize, hint: &str) -> ToolResult {
+/// `result`, or what `over` answers in its place when it is over `max_bytes` serialized.
+pub(crate) fn sized(result: ToolResult, max_bytes: usize, over: &Over) -> ToolResult {
     // A result with `content` of its own (a blob, kn-dev spec p8/05 C5) counts it too.
-    let size = serde_json::to_vec(&result.structured)
-        .map_or(usize::MAX, |bytes| bytes.len())
-        .saturating_add(result.content.as_ref().map_or(0, |content| {
-            serde_json::to_vec(content).map_or(usize::MAX, |b| b.len())
-        }));
+    let size = size_of(&result.structured).saturating_add(
+        result
+            .content
+            .as_ref()
+            .map_or(0, |content| size_of(content)),
+    );
     if size > max_bytes {
-        too_large(max_bytes, hint)
+        over.answer(Some(&result.structured), Some(size), max_bytes)
     } else {
         result
     }
 }
 
-/// The answer of a tool kn-mcp answers from the catalog it already read.
-fn local_answer(catalog: &Catalog, tool: &str, arguments: &Value) -> ToolResult {
+/// The answer of a tool kn-mcp answers from the catalog it already read: `list_collections`, whose
+/// entries are cut to their names over the bound (kn-dev spec p8/41 R21).
+fn local_answer(catalog: &Catalog, tool: &str, arguments: &Value, max_bytes: usize) -> ToolResult {
     let include_system = arguments
         .get("includeSystem")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let search = arguments.get("search").and_then(Value::as_str);
     debug_assert_eq!(tool, LIST_COLLECTIONS);
-    ToolResult::ok(catalog.list_collections(include_system))
+    let mut answer = catalog.list_collections(include_system, search);
+    if size_of(&answer) > max_bytes {
+        crate::catalog::shorten(&mut answer);
+    }
+    sized(
+        ToolResult::ok(answer),
+        max_bytes,
+        &Over::of(tool, arguments),
+    )
 }
 
 pub(crate) fn string<'a>(arguments: &'a Value, key: &str) -> &'a str {
@@ -1397,11 +1383,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn seed_bound_is_the_setting() {
         let catalog = seed_catalog(2);
-        let schema = catalog.input_schema(SEED_RECORDS).unwrap();
+        let schema = catalog.checked(SEED_RECORDS).unwrap().whole();
         assert_eq!(schema["properties"]["records"]["maxItems"], 2);
         assert_eq!(schema["properties"]["records"]["minItems"], 1);
         assert_eq!(
-            seed_catalog(200).input_schema(SEED_RECORDS).unwrap()["properties"]["records"]["maxItems"],
+            seed_catalog(200).checked(SEED_RECORDS).unwrap().whole()["properties"]["records"]["maxItems"],
             200
         );
         let fake = Fake::new(Vec::new());
@@ -1477,9 +1463,14 @@ pub(crate) mod tests {
         }
     }
 
-    async fn listed(api: &dyn Api, reach: crate::tree::Reach) -> Vec<String> {
+    async fn listed(
+        api: &dyn Api,
+        reach: crate::tree::Reach,
+        address: crate::servers::Address,
+    ) -> Vec<String> {
         let settings = crate::transport::Settings {
             reach,
+            address,
             ..crate::transport::Settings::default()
         };
         let answer = crate::transport::answer(
@@ -1529,10 +1520,14 @@ pub(crate) mod tests {
                 "fieldPermissions": {},
             }}})),
         ]);
-        let root = listed(&at_root, crate::tree::Reach::ROOT).await;
+        let admin = crate::servers::Address::Admin;
+        let root = listed(&at_root, crate::tree::Reach::ROOT, admin).await;
         assert!(root.contains(&"list_config_types".to_owned()), "{root:?}");
 
-        let below = listed(&ByPath, crate::tree::Reach::BELOW_ROOT).await;
+        let mut below = Vec::new();
+        for address in crate::servers::Address::ALL {
+            below.extend(listed(&ByPath, crate::tree::Reach::BELOW_ROOT, address).await);
+        }
         assert!(
             below.contains(&"get_me".to_owned()),
             "a `self` tool stays: {below:?}"
@@ -1553,6 +1548,7 @@ pub(crate) mod tests {
         }
         let settings = crate::transport::Settings {
             reach: crate::tree::Reach::BELOW_ROOT,
+            address: crate::servers::Address::Admin,
             ..crate::transport::Settings::default()
         };
         let call = crate::transport::answer(
@@ -1617,11 +1613,17 @@ pub(crate) mod tests {
         ));
 
         assert!(!crate::tree::Reach::BELOW_ROOT.catalog_refused());
-        let below = listed(&ByPath, crate::tree::Reach::BELOW_ROOT).await;
+        let below = listed(
+            &ByPath,
+            crate::tree::Reach::BELOW_ROOT,
+            crate::servers::Address::User,
+        )
+        .await;
         assert!(below.contains(&"list_records".to_owned()), "{below:?}");
         let fake = Fake::new(Vec::new());
         let settings = crate::transport::Settings {
             reach: crate::tree::Reach::BELOW_ROOT,
+            address: crate::servers::Address::Admin,
             ..crate::transport::Settings::default()
         };
         let call = crate::transport::answer(
@@ -1849,5 +1851,342 @@ pub(crate) mod tests {
                 "own": {"deprecated": false},
             })
         );
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Kn-dev spec p8/41: the errors of a refused argument (R8) and the size of a result (R18–R20)
+    // ---------------------------------------------------------------------------------------
+
+    use crate::fixture::{self, Tenant};
+    use crate::servers::Address;
+    use crate::transport::Settings;
+
+    /// A call through the transport, at the address of `tool`.
+    async fn called(tenant: &Tenant, tool: &str, arguments: Value, settings: Settings) -> Value {
+        let settings = Settings {
+            address: fixture::address_of(tool),
+            ..settings
+        };
+        let answer = crate::transport::answer(
+            &rpc("tools/call", json!({"name": tool, "arguments": arguments})),
+            tenant,
+            &settings,
+            "1.0.0",
+            &Metrics::global(),
+            None,
+            &crate::transport::Host::default(),
+        )
+        .await;
+        assert!(answer.get("error").is_none(), "{tool}: {answer}");
+        answer["result"].clone()
+    }
+
+    async fn errors_of(tool: &str, arguments: Value) -> Vec<Value> {
+        let tenant = Tenant::new(fixture::rows());
+        let result = called(&tenant, tool, arguments, Settings::default()).await;
+        assert_eq!(result["isError"], true, "{result}");
+        let (_, sent) = tenant.take_parts();
+        assert!(sent.is_empty(), "refused before any request: {sent:?}");
+        result["structuredContent"]["errors"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn template(body: Value) -> Value {
+        json!({"attributes": {"record": "ord_0000000000000000000001", "definition":
+            {"key": "x", "label": "X", "collection": "orders", "body": body}}})
+    }
+
+    fn pointers(errors: &[Value]) -> Vec<&str> {
+        errors
+            .iter()
+            .map(|e| e["source"]["pointer"].as_str().unwrap())
+            .collect()
+    }
+
+    /// R8: a block's `type` says which contract it means, so its errors are that contract's; and
+    /// each mistake is one error.
+    #[tokio::test]
+    async fn a_union_answers_for_the_named_member() {
+        let errors = errors_of(
+            "preview_document",
+            template(json!([
+                {"type": "heading", "level": 9, "content": [{"type": "text", "text": "A"}]},
+                {"type": "spacer"},
+                {"type": "divider", "colour": "red"}
+            ])),
+        )
+        .await;
+        assert_eq!(
+            pointers(&errors),
+            [
+                "/attributes/definition/body/0/level",
+                "/attributes/definition/body/1",
+                "/attributes/definition/body/2"
+            ],
+            "{errors:?}"
+        );
+        assert!(errors.iter().all(|e| e["code"] == INVALID_ARGUMENT));
+        let detail = |index: usize| errors[index]["detail"].as_str().unwrap();
+        assert!(detail(1).contains("height"), "{}", detail(1));
+        assert!(detail(2).contains("colour"), "{}", detail(2));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_member_lists_the_allowed_values() {
+        let errors = errors_of("preview_document", template(json!([{"type": "typst"}]))).await;
+        assert_eq!(
+            pointers(&errors),
+            ["/attributes/definition/body/0/type"],
+            "{errors:?}"
+        );
+        let detail = errors[0]["detail"].as_str().unwrap();
+        for block in ["heading", "paragraph", "table", "spacer", "grid"] {
+            assert!(detail.contains(block), "{detail}");
+        }
+    }
+
+    #[tokio::test]
+    async fn errors_are_at_most_twenty_and_8_kb() {
+        let blocks: Vec<Value> = (0..60).map(|_| json!({"type": "spacer"})).collect();
+        let errors = errors_of("preview_document", template(json!(blocks))).await;
+        assert_eq!(errors.len(), 20);
+        let long: Vec<Value> = (0..60)
+            .map(|i| json!({"type": format!("{i}-{}", "x".repeat(2_000))}))
+            .collect();
+        let errors = errors_of("preview_document", template(json!(long))).await;
+        assert!((1..=20).contains(&errors.len()));
+        assert!(
+            size_of(&json!(errors)) <= 8_192,
+            "{}",
+            size_of(&json!(errors))
+        );
+    }
+
+    /// R8: a model that wrote from a short argument is told where its schema is; one that saw the
+    /// whole schema is not.
+    #[tokio::test]
+    async fn a_short_argument_names_describe_tool() {
+        let errors = errors_of("preview_document", template(json!([{"type": "typst"}]))).await;
+        assert_eq!(
+            errors[0]["meta"]["describe"],
+            json!({"tool": "preview_document", "argument": "/attributes/definition"})
+        );
+        let small = errors_of("list_records", json!({"collection": "orders", "page": 7})).await;
+        assert!(small[0].pointer("/meta/describe").is_none(), "{small:?}");
+        let beside = errors_of(
+            "preview_document",
+            json!({"attributes": {"template": "a", "record": "ord_0000000000000000000001", "dpi": 7}}),
+        )
+        .await;
+        assert_eq!(pointers(&beside), ["/attributes/dpi"]);
+        assert!(beside[0].pointer("/meta/describe").is_none(), "{beside:?}");
+    }
+
+    fn page_of(bytes: usize) -> Value {
+        json!({"data": [{"type": "orders", "id": "ord_1", "attributes": {"title": "x".repeat(bytes)}}]})
+    }
+
+    /// Every request of `path` answers `document`.
+    fn answering(path: &str, document: Value) -> Tenant {
+        let tenant = Tenant::new(fixture::rows());
+        tenant.change(|rows| {
+            rows.answers.insert(path.to_owned(), Ok(document.clone()));
+        });
+        tenant
+    }
+
+    /// R18, R19: a read over `max-model-result-bytes` says its size, the bound and what makes it
+    /// smaller; one under it answers.
+    #[tokio::test]
+    async fn the_model_bound_holds_for_reads() {
+        let arguments = json!({"collection": "orders"});
+        let tenant = answering("orders", page_of(60_000));
+        let over = called(
+            &tenant,
+            "list_records",
+            arguments.clone(),
+            Settings::default(),
+        )
+        .await;
+        assert_eq!(over["isError"], true);
+        let error = &over["structuredContent"]["errors"][0];
+        assert_eq!(error["code"], RESULT_TOO_LARGE);
+        assert_eq!(error["meta"]["maxBytes"], 49_152);
+        assert!(error["meta"]["bytes"].as_u64().unwrap() > 60_000, "{error}");
+        let detail = error["detail"].as_str().unwrap();
+        for argument in ["fields", "page.size", "filter"] {
+            assert!(detail.contains(argument), "{detail}");
+        }
+        let tenant = answering("orders", page_of(40_000));
+        let under = called(&tenant, "list_records", arguments, Settings::default()).await;
+        assert_ne!(under["isError"], true);
+    }
+
+    /// R18: a person approves a plan they can see whole.
+    #[test]
+    fn a_plan_is_not_bounded_by_it() {
+        let settings = Settings::default();
+        for tool in [
+            PLAN_CONFIG,
+            APPLY_CONFIG,
+            "get_operation_plan",
+            "draft_refresh_sandbox",
+        ] {
+            assert_eq!(
+                settings.result_bytes(tool),
+                settings.max_result_bytes,
+                "{tool}"
+            );
+        }
+    }
+
+    /// R18: an install that lowered `max-result-bytes` keeps it.
+    #[test]
+    fn the_smaller_bound_holds() {
+        let settings = |model: usize, all: usize| Settings {
+            max_model_result_bytes: model,
+            max_result_bytes: all,
+            ..Settings::default()
+        };
+        assert_eq!(settings(49_152, 20_000).result_bytes(LIST_RECORDS), 20_000);
+        assert_eq!(
+            settings(16_384, 1_048_576).result_bytes(LIST_RECORDS),
+            16_384
+        );
+        assert_eq!(
+            settings(16_384, 1_048_576).result_bytes(PLAN_CONFIG),
+            1_048_576
+        );
+    }
+
+    /// Whether a value of `tool`'s arguments may have a member at `path` (`page.size`).
+    fn takes(tool: &str, path: &str) -> bool {
+        let address = fixture::address_of(tool);
+        let settings = Settings {
+            address,
+            ..Settings::default()
+        };
+        let definitions = crate::transport::tests::budget_definitions(&settings, &[], 1);
+        let definition = definitions.iter().find(|d| d.name() == tool).unwrap();
+        let pointer = format!("/{}", path.replace('.', "/"));
+        crate::describe::answer(tool, definition.checked(), Some(&pointer)).is_ok()
+    }
+
+    /// R19: today `RESULT_TOO_LARGE` told every caller to use `fields` and `page.size`, whether the
+    /// tool had them or not.
+    #[test]
+    fn a_hint_names_only_arguments_the_tool_has() {
+        let mut hinted = 0;
+        for tool in fixture::every_tool() {
+            for argument in crate::results::narrowing(&tool) {
+                assert!(takes(&tool, argument), "{tool} has no {argument}");
+                hinted += 1;
+            }
+        }
+        assert!(hinted > 50, "{hinted}");
+    }
+
+    /// R19: the reads that no argument makes smaller, bounded by `max-result-bytes` alone. A new one
+    /// is added here with its reason, or given an argument.
+    #[test]
+    fn tools_that_cannot_be_narrowed() {
+        let settings = Settings::default();
+        let found: Vec<String> = fixture::every_tool()
+            .into_iter()
+            .filter(|tool| !crate::automation::is_action_name(tool))
+            .filter(|tool| !crate::results::WHOLE.contains(&tool.as_str()))
+            .filter(|tool| crate::operations::draft(tool).is_none())
+            .filter(|tool| !crate::operations::generated(tool).is_some_and(|op| op.blob))
+            .filter(|tool| settings.result_bytes(tool) == settings.max_result_bytes)
+            .collect();
+        assert_eq!(found, UNNARROWED);
+        for tool in &found {
+            assert!(crate::results::narrowing(tool).is_empty(), "{tool}");
+        }
+    }
+
+    /// One thing's own document, a check's or a preview's answer, or a list without pages.
+    const UNNARROWED: [&str; 47] = [
+        "describe_collection",
+        "list_config_types",
+        "describe_config_type",
+        "get_config_item",
+        "describe_flow",
+        "get_flow_run",
+        "describe_report_format",
+        "create_calendar_evaluation",
+        "diff_record_versions",
+        "get_record_version",
+        "get_config_apply",
+        "get_config_audit_entry",
+        "get_config_state",
+        "get_packaged_config_item",
+        "list_config_item_dependants",
+        "list_config_item_dependencies",
+        "get_document",
+        "get_document_page",
+        "get_form_document",
+        "create_decision_table_evaluation",
+        "create_formula_check",
+        "inspect_form_template",
+        "preview_document",
+        "preview_form_template",
+        "get_me",
+        "get_my_permissions",
+        "get_my_setting",
+        "get_own_list_view",
+        "get_own_menu",
+        "get_own_setting_value",
+        "list_my_org_assignments",
+        "list_own_menus",
+        "get_attachment",
+        "get_metric_definition",
+        "get_admin_setting",
+        "get_connected_app_grant",
+        "get_delivery",
+        "get_request",
+        "get_request_span",
+        "get_sandbox",
+        "get_search_reindex",
+        "get_setting_value",
+        "get_user_delivery_work",
+        "list_channel_usage",
+        "list_request_spans",
+        "list_search_indexes",
+        "plan_tenant_module",
+    ];
+
+    /// R20: an error would make a model write twice.
+    #[tokio::test]
+    async fn a_large_answer_to_a_write_is_done() {
+        let id = "ord_0000000000000000000001";
+        let written = json!({"data": {"type": "orders", "id": id, "attributes": {"title": "x".repeat(60_000)}}});
+        for (tool, path, arguments, operation) in [
+            (
+                "update_record",
+                format!("orders/{id}"),
+                json!({"collection": "orders", "id": id, "attributes": {"title": "A"}}),
+                "patchRecord",
+            ),
+            (
+                "create_record",
+                "orders".to_owned(),
+                json!({"collection": "orders", "attributes": {"title": "A"}}),
+                "createRecord",
+            ),
+        ] {
+            let tenant = answering(&path, written.clone());
+            let result = called(&tenant, tool, arguments, Settings::default()).await;
+            assert_ne!(result["isError"], true, "{tool}: {result}");
+            let answer = &result["structuredContent"];
+            assert_eq!(answer["done"], json!({"operation": operation, "id": id}));
+            assert_eq!(answer["omitted"]["maxBytes"], 49_152);
+            assert!(answer["omitted"]["bytes"].as_u64().unwrap() > 60_000);
+            let (_, sent) = tenant.take_parts();
+            assert_eq!(sent.len(), 1, "written once: {sent:?}");
+        }
+        assert_eq!(Address::User, fixture::address_of("update_record"));
     }
 }

@@ -16,6 +16,8 @@ use crate::tools::{ToolResult, invalid, problems};
 pub const DESCRIBE_REPORT_FORMAT: &str = "describe_report_format";
 /// The operation whose definition it describes.
 pub const PREVIEW: &str = "previewReport";
+/// That operation's tool.
+pub const PREVIEW_REPORT: &str = "preview_report";
 /// The format: `kn://docs/reports`.
 pub const FORMAT: &str = include_str!("../../../docs/agents/reports.md");
 

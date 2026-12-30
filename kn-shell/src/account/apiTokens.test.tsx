@@ -211,8 +211,40 @@ describe('shell.api-tokens', () => {
       });
     });
 
-    it('without KN_MCP__USE the dialog is as before', async () => {
-      await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: false });
+    // kn-dev spec p8/41 R29.
+    it('the address choice shows only with both permissions', async () => {
+      const { user } = await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: true, KN_MCP__ADMIN: true });
+      const select = screen.getByLabelText('Use it for') as HTMLSelectElement;
+      expect(select).toBe(screen.getByTestId('api-token-use-with-address'));
+      expect([...select.options].map((option) => option.value)).toEqual(['user', 'admin']);
+      expect(select.value).toBe('user');
+      const base = `${window.location.origin}/${WORKSPACE.slug}/modules/kn-mcp`;
+      const servers = () => JSON.parse(screen.getByTestId('api-token-snippet').textContent ?? '').mcpServers;
+      expect(servers()).toMatchObject({ [`kn-${WORKSPACE.slug}`]: { url: base } });
+      await user.selectOptions(select, 'admin');
+      expect(Object.keys(servers())).toEqual([`kn-${WORKSPACE.slug}-admin`]);
+      expect(servers()[`kn-${WORKSPACE.slug}-admin`]).toMatchObject({
+        url: `${base}/admin`,
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+      expect(screen.getByTestId('api-token-use-with')).toHaveTextContent('kelta mcp install claude-code --admin');
+    });
+
+    it.each([
+      ['KN_MCP__USE', '', ''],
+      ['KN_MCP__ADMIN', '/admin', '-admin'],
+    ])('with %s alone the dialog shows that address and no choice', async (permission, path, suffix) => {
+      await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: false, KN_MCP__ADMIN: false, [permission]: true });
+      expect(screen.queryByTestId('api-token-use-with-address')).toBeNull();
+      const { mcpServers } = JSON.parse(screen.getByTestId('api-token-snippet').textContent ?? '');
+      expect(Object.keys(mcpServers)).toEqual([`kn-${WORKSPACE.slug}${suffix}`]);
+      expect(mcpServers[`kn-${WORKSPACE.slug}${suffix}`].url).toBe(
+        `${window.location.origin}/${WORKSPACE.slug}/modules/kn-mcp${path}`,
+      );
+    });
+
+    it('without either permission the dialog shows the token only', async () => {
+      await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: false, KN_MCP__ADMIN: false });
       expect(screen.getByTestId('api-token-value')).toHaveValue(TOKEN);
       expect(screen.queryByTestId('api-token-use-with')).toBeNull();
     });

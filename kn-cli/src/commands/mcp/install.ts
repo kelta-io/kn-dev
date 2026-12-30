@@ -3,6 +3,8 @@
  * that runs `kelta mcp serve --profile <p>`, from the catalog. Security path: it writes a command
  * line into another program's configuration and runs that program's own registration command.
  *
+ * - `--admin` (kn-dev spec p8/41 R29): the entry runs `serve` with `--admin`, and its default name
+ *   ends in `-admin`, so it sits beside the user address's entry.
  * - The entry names a profile and never holds a token, a base URL or any other variable: `{env}`
  *   is `KN_CONFIG_DIR` and `KN_CREDENTIAL_STORE` when they are set here, else nothing.
  * - A `--name` outside `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` (so no leading `-` or `.`) and an
@@ -13,7 +15,7 @@
  *   rename, keeping the file's mode.
  * - `command`: run without a shell, with a 30 s deadline, with this environment minus
  *   `KN_API_TOKEN` and `KN_BASE_URL`; `--yes` runs `remove` first.
- * - Before writing or running, one `initialize` through kn-mcp's endpoint (`--no-check` skips it).
+ * - Before writing or running, one `initialize` through the entry's kn-mcp endpoint (`--no-check` skips it).
  */
 import { randomBytes } from 'node:crypto';
 import {
@@ -42,7 +44,7 @@ import { loadConfig } from '../../config/store.ts';
 import { CliError } from '../../errors.ts';
 import { failureOf } from '../../http/api.ts';
 import { LostAnswer } from '../../http/fetch.ts';
-import { sendModule } from '../../http/module.ts';
+import { type McpAddress, sendModule } from '../../http/module.ts';
 import type { Runtime } from '../../runtime.ts';
 import {
   CATALOG,
@@ -54,7 +56,7 @@ import {
   renderStdioEntry,
   type StdioValues,
 } from './catalog.ts';
-import { initializeBody } from './protocol.ts';
+import { addressOf, initializeBody, notInstalled } from './protocol.ts';
 
 /** Terms → server name. */
 export const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -77,13 +79,19 @@ export function commandOf(rt: Pick<Runtime, 'process'>, build: BuildInfo): { com
   return { command: path.resolve(file), compiled: true };
 }
 
-export function stdioValues(rt: Pick<Runtime, 'env' | 'process'>, build: BuildInfo, profile: string): StdioValues {
+export function stdioValues(
+  rt: Pick<Runtime, 'env' | 'process'>,
+  build: BuildInfo,
+  profile: string,
+  address: McpAddress,
+): StdioValues {
   const env: Record<string, string> = {};
   for (const name of PASSED_ENV) {
     const value = rt.env[name];
     if (value !== undefined && value !== '') env[name] = value;
   }
-  return { command: commandOf(rt, build).command, args: ['mcp', 'serve', '--profile', profile], env };
+  const args = ['mcp', 'serve', '--profile', profile, ...(address === 'admin' ? ['--admin'] : [])];
+  return { command: commandOf(rt, build).command, args, env };
 }
 
 /** The profile `install` points at: `--profile`, `KN_PROFILE` or the default; never the environment. */
@@ -102,11 +110,12 @@ function profileName(ctx: Context): string {
 }
 
 /** C13: one `initialize` through the endpoint with the profile's session. */
-async function checkEndpoint(ctx: Context): Promise<void> {
+async function checkEndpoint(ctx: Context, address: McpAddress): Promise<void> {
   const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
   let answer: Awaited<ReturnType<typeof sendModule>>;
   try {
     answer = await sendModule(ctx.rt, connection, ctx.verbose, {
+      address,
       body: initializeBody(1),
       timeoutMs: CHECK_TIMEOUT_MS,
     });
@@ -116,8 +125,8 @@ async function checkEndpoint(ctx: Context): Promise<void> {
   }
   if (answer.status === 200) return;
   if (answer.status === 404) {
-    throw new CliError('MCP_NOT_INSTALLED', 'kn-mcp is not installed or is disabled on this tenant', {
-      hint: 'an administrator installs kn-mcp on this tenant',
+    throw new CliError('MCP_NOT_INSTALLED', notInstalled(address), {
+      hint: `an administrator installs ${address === 'admin' ? 'or upgrades ' : ''}kn-mcp on this tenant`,
     });
   }
   if (answer.status === 401) {
@@ -317,7 +326,11 @@ export const mcpInstall: CommandDefinition = {
   summary: "Write an MCP client's entry that runs kelta mcp serve for a profile (no token in it)",
   arguments: [{ name: 'client', description: CATALOG.clients.map((c) => c.id).join(', '), required: true }],
   options: [
-    { flags: '--name <name>', description: 'the server name in the client (default kn-<profile>)' },
+    { flags: '--admin', description: "use kn-mcp's admin address: the tools that change the workspace's setup" },
+    {
+      flags: '--name <name>',
+      description: 'the server name in the client (default kn-<profile>, with --admin kn-<profile>-admin)',
+    },
     { flags: '--print', description: 'print the entry or the command; write and run nothing' },
     { flags: '--no-check', description: 'do not check kn-mcp answers first' },
     { flags: '--yes', description: 'replace an entry of the same name without asking' },
@@ -329,6 +342,10 @@ export const mcpInstall: CommandDefinition = {
     {
       command: 'kelta mcp install claude-code --profile <profile>',
       description: 'register a profile with Claude Code',
+    },
+    {
+      command: 'kelta mcp install claude-code --admin',
+      description: 'register the admin address beside the first entry',
     },
     { command: 'kelta mcp install vscode --yes', description: "replace the project's VS Code entry" },
     { command: 'kelta mcp install generic --print', description: 'print the entry for any stdio client' },
@@ -349,9 +366,10 @@ export const mcpInstall: CommandDefinition = {
       );
     }
     const profile = profileName(ctx);
-    const name = given ?? `kn-${profile}`;
+    const address = addressOf(options);
+    const name = given ?? `kn-${profile}${address === 'admin' ? '-admin' : ''}`;
     if (!SERVER_NAME.test(name)) throw new CliError('INVALID_ARGUMENTS', `${name} is not a server name; pass --name`);
-    const values = stdioValues(ctx.rt, ctx.build, profile);
+    const values = stdioValues(ctx.rt, ctx.build, profile, address);
     const entry = renderStdioEntry(client.stdio.entry, values);
     if (!commandOf(ctx.rt, ctx.build).compiled) {
       ctx.rt.io.err('note: this is not a compiled build; the entry runs `kelta` from PATH\n');
@@ -376,7 +394,7 @@ export const mcpInstall: CommandDefinition = {
       }
       return { data: null, text: JSON.stringify(printed, null, 2) };
     }
-    if (options.check !== false) await checkEndpoint(ctx);
+    if (options.check !== false) await checkEndpoint(ctx, address);
     const yes = options.yes === true;
     if (client.stdio.kind === 'file') {
       return installFile(ctx, client as McpClient & { stdio: { kind: 'file' } }, name, entry, yes);

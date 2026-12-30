@@ -157,7 +157,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: getPackagedConfigItem
-      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config, about: "The platform's own packaged form of one configuration item, to compare with the workspace's before you reset it. id is <type>/<key>. An item that no package holds, such as one the workspace made, is 404."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: The embedded package's item form for one item, for a diff before a reset.

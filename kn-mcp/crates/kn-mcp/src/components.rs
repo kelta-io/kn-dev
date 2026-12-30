@@ -19,10 +19,12 @@ use http::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
+use crate::describe::{Definition, refusal};
 use crate::metrics::{CatalogPart, Metrics};
 use crate::parts::{Needs, Source};
 use crate::platform::{Api, ApiCall, ApiError};
-use crate::tools::{ToolResult, invalid, platform_error, problems, sized, too_large};
+use crate::results::Over;
+use crate::tools::{ToolResult, platform_error, problems, sized};
 
 /// The tool's name.
 pub const DESCRIBE_VIEW_COMPONENTS: &str = "describe_view_components";
@@ -47,7 +49,16 @@ pub const MAX_KEYS: usize = 20;
 /// At most this many tenant rows are read.
 pub const MAX_TENANT_ROWS: usize = 500;
 
-const HINT: &str = "Pass keys (at most 20) to read the descriptors of the blocks you use.";
+/// What a block keeps in an index that is over the bound: enough to choose it, then `keys` reads it.
+/// A `setup` block, which no view of a tenant places, keeps no `description` either.
+const SHORT: [&str; 6] = [
+    "key",
+    "version",
+    "displayName",
+    "description",
+    "viewApp",
+    "setup",
+];
 
 /// kn-shell's seeded catalog: the packaged `displayName` and `description` of every block.
 const SHELL_CATALOG: &str = include_str!("../shell-catalog/components.json");
@@ -112,17 +123,14 @@ pub fn input(catalog: &Catalog) -> Value {
 }
 
 /// `tools/list`'s entry, when [`listed`].
-pub fn tools(catalog: &Catalog) -> Vec<Value> {
-    if !listed(catalog) {
-        return Vec::new();
-    }
-    vec![json!({
+pub fn definition(catalog: &Catalog) -> Option<Definition> {
+    listed(catalog).then(|| Definition::own(json!({
         "name": DESCRIBE_VIEW_COMPONENTS,
         "title": "Describe view components",
         "description": "Describes the blocks a view.v1 definition may place: without keys an index (each block's key, version, description, placements, slots, events, bindable props and required props), with keys each block's whole descriptor (its props schema with the x-kn-* annotations, stateInit and a11y). Read it before writing a view for show_view, show_record or plan_config; read kn://docs/views for the language. The plan checks views and fields, so plan_config names a wrong prop at its pointer.",
         "inputSchema": input(catalog),
         "annotations": {"readOnlyHint": true, "openWorldHint": false},
-    })]
+    })))
 }
 
 /// The JSON pointers, into a block's props, of the props whose schema says `x-kn-bindable: true`,
@@ -283,6 +291,24 @@ impl Blocks {
             .collect();
         json!({"catalog": self.name, "components": components})
     }
+
+    /// The index, or over `max_bytes` each block's [`SHORT`] members only (kn-dev spec p8/41 R21).
+    fn listing(&self, max_bytes: usize, over: &Over) -> ToolResult {
+        let mut index = self.index();
+        if serde_json::to_vec(&index).is_ok_and(|bytes| bytes.len() <= max_bytes) {
+            return ToolResult::ok(index);
+        }
+        for entry in index["components"].as_array_mut().into_iter().flatten() {
+            if let Some(entry) = entry.as_object_mut() {
+                let setup = entry.contains_key("setup");
+                entry.retain(|member, _| {
+                    SHORT.contains(&member.as_str()) && !(setup && member == "description")
+                });
+            }
+        }
+        index["shortened"] = json!(true);
+        sized(ToolResult::ok(index), max_bytes, over)
+    }
 }
 
 /// `GET /api/admin/config/types/components/items` as the caller: the live rows' `content`, by key.
@@ -345,21 +371,17 @@ pub async fn call(
     max_result_bytes: usize,
     metrics: &Metrics,
 ) -> ToolResult {
-    if let Some((pointer, detail)) = problems(&input(catalog), arguments).into_iter().next() {
-        return invalid(&pointer, detail);
+    if let Some(refused) = refusal(problems(&input(catalog), arguments)) {
+        return refused;
     }
+    let over = Over::of(DESCRIBE_VIEW_COMPONENTS, arguments);
     let asked = arguments.get("catalog").and_then(Value::as_str);
     let blocks = match blocks(catalog, api, asked, metrics).await {
         Ok(blocks) => blocks,
-        Err(error) => return platform_error(error, max_result_bytes, HINT),
+        Err(error) => return platform_error(error, max_result_bytes, &over),
     };
     let Some(keys) = arguments.get("keys").and_then(Value::as_array) else {
-        let index = blocks.index();
-        let size = serde_json::to_vec(&index).map_or(usize::MAX, |bytes| bytes.len());
-        if size > max_result_bytes {
-            return too_large(max_result_bytes, HINT);
-        }
-        return ToolResult::ok(index);
+        return blocks.listing(max_result_bytes, &over);
     };
     let (found, errors) = described(&blocks, keys.iter().filter_map(Value::as_str));
     let mut document = json!({"catalog": blocks.name, "components": found});
@@ -379,7 +401,7 @@ pub async fn call(
             extra,
         );
     }
-    sized(ToolResult::ok(document), max_result_bytes, HINT)
+    sized(ToolResult::ok(document), max_result_bytes, &over)
 }
 
 fn found_none(document: &Value) -> bool {
@@ -563,5 +585,39 @@ mod tests {
                 validator.iter_errors(&document).next()
             );
         }
+    }
+
+    /// Kn-dev spec p8/41 R21: the seeded tenant's index is over the model's bound, so it is
+    /// answered short, with every block's key; `keys` is asked for only when that is too large.
+    #[test]
+    fn an_index_over_the_bound_is_shortened() {
+        let over = Over::of(DESCRIBE_VIEW_COMPONENTS, &json!({}));
+        let blocks = Blocks::tenant(&SEEDED);
+        let bytes = |document: &Value| serde_json::to_vec(document).expect("json").len();
+        let bound = crate::results::DEFAULT_MAX_MODEL_RESULT_BYTES;
+        assert!(bytes(&blocks.index()) > bound);
+        let answered = blocks.listing(bound, &over);
+        assert!(!answered.is_error);
+        let document = answered.structured;
+        assert!(bytes(&document) <= bound, "{}", bytes(&document));
+        assert_eq!(document["shortened"], true);
+        assert_eq!(
+            document["components"].as_array().map(Vec::len),
+            Some(SEEDED.len())
+        );
+        let schema: Value = serde_json::from_str(SCHEMA).expect("json");
+        let validator = jsonschema::validator_for(&schema).expect("compiles");
+        assert!(validator.is_valid(&document));
+
+        let refused = blocks.listing(1024, &over);
+        assert!(refused.is_error);
+        let error = &refused.structured["errors"][0];
+        assert_eq!(error["code"], crate::tools::RESULT_TOO_LARGE);
+        assert!(error["detail"].as_str().is_some_and(|d| d.contains("keys")));
+
+        // The view app's own index fits whole.
+        let whole = Blocks::view_app(None).listing(bound, &over).structured;
+        assert!(whole.get("shortened").is_none());
+        assert!(whole["components"][0].get("bindable").is_some());
     }
 }

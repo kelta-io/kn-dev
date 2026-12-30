@@ -33,6 +33,29 @@
         }
       },
       "hash": "67e6d7f51f4f0734dab823a0ab7d67882f8463a85a5c669b585c6f6b0ba35d55"
+    },
+    {
+      "name": "no temperature",
+      "protocol": "chat-completions",
+      "providerModel": "gpt-x",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Résumé: 日本"
+        }
+      ],
+      "parameters": {
+        "maxOutputTokens": 100
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string"
+          }
+        }
+      },
+      "hash": "da0667e33447fc8c975fb6478c024cdecab9cdbf2ac4b02111c985480908277f"
     }
   ]
 }

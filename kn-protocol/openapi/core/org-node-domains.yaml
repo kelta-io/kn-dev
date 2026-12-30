@@ -81,6 +81,7 @@ paths:
         gate:
           system: MANAGE_DOMAINS
         toolset: admin
+        about: "Add a custom domain to an org node. It stays PENDING, and serves nothing, until its proof is checked: the answer's verification has the DNS TXT record to publish (recordName and recordValue). A host that is not valid, or is reserved, is 400; one the workspace already has is 409 with its id in meta.id; more than the quota is 409 QUOTA_EXCEEDED."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -182,6 +183,7 @@ paths:
         gate:
           system: MANAGE_DOMAINS
         toolset: admin
+        about: "Move a custom domain to another org node of the workspace: people who open it then get that node's sign-in and look. Only the relationship orgNode can change, never the host."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -242,6 +244,7 @@ paths:
         gate:
           system: MANAGE_DOMAINS
         toolset: admin
+        about: "Remove a custom domain and its checks, whatever its status. A domain in use stops serving soon after, its certificate is revoked and its key deleted. It cannot be undone; add the domain and prove it again to get it back."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only
@@ -338,6 +341,7 @@ paths:
         gate:
           system: MANAGE_DOMAINS
         toolset: admin
+        about: "Check now whether a custom domain's DNS proof is published. result is VERIFIED, RECORD_MISSING, IN_USE, TAKEOVER_PENDING or DNS_ERROR; a verified domain starts to serve its org node. A second check too soon is 429 and nothing runs."
       x-kn-caller: admin
       x-kn-tree:
         scope: root-only

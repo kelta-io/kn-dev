@@ -1,7 +1,8 @@
 /**
  * kn-mcp's endpoint and its install (kn-dev specs/p5/14-mcp.md). Not a test file.
  *
- * The endpoint is the module route `{base}/modules/kn-mcp` (spec C6): MCP Streamable HTTP,
+ * The endpoint is the module route `{base}/modules/kn-mcp` (spec C6), and `/admin` below it for the
+ * tools that change the workspace's setup (spec p8/41 R14; `onAdmin`): MCP Streamable HTTP,
  * stateless, in the 2025 revisions and 2026-07-28 (spec p8/12; `modernSend`). A `POST` of a JSON-RPC request answers `200 text/event-stream` with one
  * `message` event holding the response (C8); `post` parses it. Every bearer token sent is in the
  * run's secret inventory (support/run-secrets.ts).
@@ -26,9 +27,20 @@ export const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
 export const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo';
 export const ACCEPT = 'application/json, text/event-stream';
 
-/** The endpoint's URL for `client`'s tenant. */
-export function endpoint(client: Client): string {
-  return `${client.base}/modules/${MODULE_ID}`;
+/** A client whose calls go to one of kn-mcp's two addresses (spec p8/41 R14). */
+export interface McpClient extends Client {
+  /** `admin`: the workspace's setup. Default: the user address, for everyday work. */
+  readonly address?: 'user' | 'admin';
+}
+
+/** `client` at the admin address: config, checks, admin and module-setup tools (spec p8/41 R15). */
+export function onAdmin(client: Client): McpClient {
+  return { ...client, address: 'admin' };
+}
+
+/** The endpoint's URL for `client`'s tenant and address. */
+export function endpoint(client: McpClient): string {
+  return `${client.base}/modules/${MODULE_ID}${client.address === 'admin' ? '/admin' : ''}`;
 }
 
 export interface McpAnswer {
@@ -71,7 +83,7 @@ export interface SendOptions {
   readonly contentType?: string;
   /** `MCP-Protocol-Version`; `null` sends none. Default: PROTOCOL. */
   readonly protocolVersion?: string | null;
-  readonly endpointOf?: Client;
+  readonly endpointOf?: McpClient;
   /** More request headers (the 2026 `Mcp-Method` and `Mcp-Name`). */
   readonly headers?: Record<string, string>;
   /**
@@ -82,7 +94,7 @@ export interface SendOptions {
 }
 
 /** One HTTP call to the endpoint with `body` as text; asserts nothing. */
-export async function send(request: APIRequestContext, client: Client, body: string | undefined, options: SendOptions = {}): Promise<McpAnswer> {
+export async function send(request: APIRequestContext, client: McpClient, body: string | undefined, options: SendOptions = {}): Promise<McpAnswer> {
   const headers: Record<string, string> = { Accept: options.accept ?? ACCEPT };
   const token = options.token === undefined ? client.token : options.token;
   if (token !== null && token !== '') headers.Authorization = `Bearer ${registerSecret(token)}`;
@@ -122,7 +134,7 @@ let nextId = 1;
 /** One JSON-RPC request; asserts the `200` event stream and returns the response message. */
 export async function rpc(
   request: APIRequestContext,
-  client: Client,
+  client: McpClient,
   method: string,
   params?: Record<string, unknown>,
   options: SendOptions = {},
@@ -184,7 +196,7 @@ export interface ModernOptions extends SendOptions {
  */
 export async function modernSend(
   request: APIRequestContext,
-  client: Client,
+  client: McpClient,
   method: string,
   params: Record<string, unknown> = {},
   options: ModernOptions = {},
@@ -208,7 +220,7 @@ export async function modernSend(
 /** A 2026 request answered `200` on the event stream; returns its last message, the response. */
 export async function modernRpc(
   request: APIRequestContext,
-  client: Client,
+  client: McpClient,
   method: string,
   params: Record<string, unknown> = {},
   options: ModernOptions = {},
@@ -230,7 +242,7 @@ export interface Tool {
 }
 
 /** `tools/list`'s tools. */
-export async function toolsOf(request: APIRequestContext, client: Client): Promise<Tool[]> {
+export async function toolsOf(request: APIRequestContext, client: McpClient): Promise<Tool[]> {
   const result = resultOf(await rpc(request, client, 'tools/list'));
   expect(Array.isArray(result.tools)).toBe(true);
   return result.tools as Tool[];
@@ -255,7 +267,7 @@ export interface ToolResult {
 /** `tools/call` of `name`; returns the tool result (which may be a tool error). */
 export async function callTool(
   request: APIRequestContext,
-  client: Client,
+  client: McpClient,
   name: string,
   args: Record<string, unknown>,
 ): Promise<ToolResult> {
@@ -344,24 +356,31 @@ export async function ensureInstalled(request: APIRequestContext, client: Client
 /** The first kn-mcp version with the compact collection schema setting (spec p8/37 R23, C5). */
 const COMPACT_COLLECTIONS_VERSION = '1.32.0';
 
+/** The first kn-mcp version that lists large arguments short (spec p8/41 R1). */
+const SHORT_ARGUMENTS_VERSION = '1.34.0';
+
 /**
- * Kn-dev spec p8/37 R23: suites that inspect collection enums ask for all names, even when an
- * earlier cumulative gate is testing a later distribution. Check the installed version because
- * older versions do not support this setting.
+ * Kn-dev specs p8/37 R23 and p8/41 R1: suites that inspect the enums of `tools/list` ask for all
+ * names and long arguments, even when an earlier cumulative gate is testing a later distribution.
+ * Check the installed version because older versions do not support these settings.
+ * `mcp-tool-list.spec.ts` has the defaults.
  */
 async function listEveryName(request: APIRequestContext, client: Client, installId: string): Promise<void> {
   const read = await call(request, client, 'GET', `/api/tenant-modules/${installId}`);
   expect(read.status, show(read)).toBe(200);
   const install = resourceOf(read);
   const settings = isRecord(install.attributes.settings) ? install.attributes.settings : {};
-  if (settings['max-listed-collection-names'] === 2000) return;
   const linkage = install.relationships?.moduleVersion?.data;
   const versionId = isRecord(linkage) ? String(linkage.id) : '';
   expect(versionId, 'the installed kn-mcp module version').not.toBe('');
   const version = await call(request, client, 'GET', `/api/module-versions/${versionId}`);
   expect(version.status, show(version)).toBe(200);
-  if (compareVersions(String(resourceOf(version).attributes.version), COMPACT_COLLECTIONS_VERSION) < 0) return;
-  await setSettings(request, client, installId, { ...settings, 'max-listed-collection-names': 2000 });
+  const installed = String(resourceOf(version).attributes.version);
+  const wanted: Record<string, unknown> = {};
+  if (compareVersions(installed, COMPACT_COLLECTIONS_VERSION) >= 0) wanted['max-listed-collection-names'] = 2000;
+  if (compareVersions(installed, SHORT_ARGUMENTS_VERSION) >= 0) wanted['max-listed-tool-bytes'] = 65_536;
+  if (Object.entries(wanted).every(([name, value]) => settings[name] === value)) return;
+  await setSettings(request, client, installId, { ...settings, ...wanted });
 }
 
 /** Compares two `x.y.z` versions numerically. */

@@ -20,7 +20,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, resourceOf, show, tenantB, uniqueName, until } from '../support/api';
 import { configDir, env, firstError, login, run, storedSecrets, type Run } from '../support/cli';
-import { dropScratch, ensureInstalled, mintPat, scratchCollection, type Scratch } from '../support/mcp';
+import { dropScratch, ensureInstalled, ensureLatest, mintPat, scratchCollection, type Scratch } from '../support/mcp';
 import { registerSecret } from '../support/run-secrets';
 import { forSlice, sliceBuilt } from '../support/slices';
 
@@ -295,6 +295,26 @@ test.describe('P5.22 kn-cli: mcp serve', forSlice('p5/22'), () => {
       expect(result.stdout).not.toContain(secret);
       expect(result.stderr).not.toContain(secret);
     }
+  });
+});
+
+test.describe('P8.41 kn-cli: the admin address', forSlice('p8/41'), () => {
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+  });
+
+  test('mcp serve --admin lists plan_config', async () => {
+    const messages = lines(initialize(1), INITIALIZED, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const toolsOf = (result: Run): string[] => {
+      expect(result.status, result.stderr).toBe(0);
+      const tools = (answerOf(answers(result), 2).result as Record<string, unknown>).tools as Array<{ name: string }>;
+      return tools.map((tool) => tool.name);
+    };
+    const [setup, everyday] = [await serve(messages, { args: ['--admin'] }), await serve(messages)];
+    expect(toolsOf(setup)).toContain('plan_config');
+    expect(toolsOf(setup)).not.toContain('create_record');
+    expect(toolsOf(everyday)).not.toContain('plan_config');
+    expect((answerOf(answers(setup), 1).result as { serverInfo: { name: string } }).serverInfo.name).toBe('kn-mcp-admin');
   });
 });
 

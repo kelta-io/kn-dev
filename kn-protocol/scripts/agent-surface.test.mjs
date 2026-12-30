@@ -99,7 +99,7 @@ test('agent-surface › writes agent-tools with every tool, records and config o
   assert.deepEqual(doc.operations.map((o) => o.name), ['get_widget', 'update_widget'], 'never is left out')
   const [get, update] = doc.operations
   assert.deepEqual(get.tag, toolOps[0].agent, 'the tag as written')
-  assert.equal(get.description.length, 1000, 'the description is cut at 1000 characters')
+  assert.equal(get.description.length, 1200, 'no text is cut: the lint asks for an about instead (kn-dev spec p8/41 R13)')
   assert.deepEqual(get.parameters.map((p) => [p.name, p.in, p.required, p.family]), [
     ['id', 'path', true, undefined],
     ['fields[{type}]', 'query', false, 'fields'],

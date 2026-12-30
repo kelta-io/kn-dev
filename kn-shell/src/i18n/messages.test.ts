@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
 import { APP_CONSENT_MESSAGES } from '../account/AppConsents.tsx';
 import { DEVICE_SESSION_MESSAGES } from '../account/DeviceSessions.tsx';
+import { MCP_ADDRESSES } from '../account/useWith.ts';
 import { APPROVAL_COPY_KEYS } from '../approvals/kinds.ts';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
@@ -65,6 +66,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'shell.password.': ['currentPassword', 'newPassword', 'confirmPassword'],
   'shell.theme.': THEME_MODES,
   'shell.density.': DENSITIES,
+  'shell.apiTokens.useWithAddress.': MCP_ADDRESSES.map((address) => address.id),
 };
 
 describe('i18n/messages', () => {

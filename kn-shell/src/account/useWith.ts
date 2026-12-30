@@ -5,8 +5,8 @@
 //   symlink beside this file and compiled into the bundle), never tenant settings. Only clients
 //   with an `http` template are offered.
 // - Placeholders are whole JSON values (the schema refuses anything else): `{url}` is always
-//   `<the shell's origin>/<slug>/modules/kn-mcp`, `{authorization}` is `Bearer <token>`. The value
-//   is built as an object and rendered with `JSON.stringify`, so no token or slug can break out of
+//   `<the shell's origin>/<slug>/modules/kn-mcp`, or its `/admin` for the admin address (kn-dev spec
+//   p8/41 R29), `{authorization}` is `Bearer <token>`. The value is built as an object and rendered with `JSON.stringify`, so no token or slug can break out of
 //   its string.
 // - The snippet is computed during render from the token in the dialog's state: nothing is stored.
 import catalogJson from './mcp-clients.json';
@@ -36,14 +36,23 @@ export const USE_WITH_CLIENTS: readonly UseWithClient[] = (
   client.http === undefined ? [] : [{ id: client.id, title: client.title, http: client.http }],
 );
 
-/** kn-mcp's endpoint for a workspace (spec p5/14 C6). */
-export function mcpEndpoint(origin: string, slug: string): string {
-  return `${origin}/${encodeURIComponent(slug)}/modules/kn-mcp`;
+/** kn-mcp's two addresses: everyday work, and the workspace's setup (kn-dev spec p8/41 R14). */
+export type McpAddress = 'user' | 'admin';
+
+/** Each address and the permission that opens it, the default first. */
+export const MCP_ADDRESSES: readonly { readonly id: McpAddress; readonly permission: string }[] = [
+  { id: 'user', permission: 'KN_MCP__USE' },
+  { id: 'admin', permission: 'KN_MCP__ADMIN' },
+];
+
+/** kn-mcp's endpoint for a workspace (spec p5/14 C6; p8/41 R14). */
+export function mcpEndpoint(origin: string, slug: string, address: McpAddress): string {
+  return `${origin}/${encodeURIComponent(slug)}/modules/kn-mcp${address === 'admin' ? '/admin' : ''}`;
 }
 
-/** The server's name in the client's configuration: the CLI's default (`kelta mcp install`). */
-export function serverName(slug: string): string {
-  return `kn-${slug}`;
+/** The server's name in the client's configuration: `kn-<slug>`, with `-admin` as the CLI adds it. */
+export function serverName(slug: string, address: McpAddress): string {
+  return `kn-${slug}${address === 'admin' ? '-admin' : ''}`;
 }
 
 function substitute(value: unknown, values: Readonly<Record<string, string>>): unknown {
@@ -69,13 +78,18 @@ function pointerSegments(pointer: string): string[] {
 /** The whole document: `{<pointer>: {<name>: <entry>}}`, two-space JSON. */
 export function renderSnippet(
   client: UseWithClient,
-  values: { readonly origin: string; readonly slug: string; readonly token: string },
+  values: {
+    readonly origin: string;
+    readonly slug: string;
+    readonly address: McpAddress;
+    readonly token: string;
+  },
 ): string {
   const entry = substitute(client.http.entry, {
-    '{url}': mcpEndpoint(values.origin, values.slug),
+    '{url}': mcpEndpoint(values.origin, values.slug, values.address),
     '{authorization}': `Bearer ${values.token}`,
   });
-  let document: unknown = { [serverName(values.slug)]: entry };
+  let document: unknown = { [serverName(values.slug, values.address)]: entry };
   for (const segment of pointerSegments(client.http.pointer).reverse()) {
     document = { [segment]: document };
   }

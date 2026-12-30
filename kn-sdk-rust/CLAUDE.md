@@ -1015,3 +1015,11 @@ not match its subject), before the next event is handled; a follower that sets n
 `admit`, on `InFlight::try_acquire`. Additions only. Tests: `kn_nats::config::tests::{a_discarded_event_calls_the_hook_before_the_next,
 a_follower_without_the_hook_is_unchanged}`, `kn_module::client::tests::{an_answer_is_read_only_to_the_given_bound,
 the_authority_digest_is_not_the_token}`.
+
+## P8/41 a route's title
+
+kn-dev spec p8/41 R27 (a security path: `crates/kn-routes/`). `ModuleRoute.title`: what the consent page calls
+an OAuth resource, 1 to `MAX_TITLE_CHARS` (80) characters without a control character, only beside
+`oauthResource`. `ModuleRoute` gains a field, so a consumer that builds one by hand adds it. The derived
+edge route does not carry it. Vectors: `valid/oauth-resource-title`, `invalid/title-too-long`,
+`invalid/title-without-oauth-resource`.

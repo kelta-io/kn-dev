@@ -364,6 +364,7 @@ pub(crate) fn every_tool() -> Vec<String> {
         .copied()
         .chain([
             crate::components::DESCRIBE_VIEW_COMPONENTS,
+            crate::describe::DESCRIBE_TOOL,
             crate::reports::DESCRIBE_REPORT_FORMAT,
             "acme.refund",
         ])
@@ -379,6 +380,14 @@ pub(crate) fn every_tool() -> Vec<String> {
                 .map(|operation| operation.draft_name.clone()),
         )
         .collect()
+}
+
+/// The address a test calls `tool` at: the user address when it is on both, or on neither.
+pub(crate) fn address_of(tool: &str) -> crate::servers::Address {
+    crate::servers::addresses(tool)
+        .first()
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Arguments `tool` takes, about [`rows`]'s `orders`.
@@ -414,6 +423,7 @@ pub(crate) fn arguments(tool: &str) -> Value {
         "search" => json!({"query": "a"}),
         "get_flow_run" => json!({"id": id}),
         "acme.refund" => json!({"parameters": {"n": 1}}),
+        "describe_tool" => json!({"tool": "list_records"}),
         _ => json!({}),
     }
 }

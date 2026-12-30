@@ -28,6 +28,7 @@ import {
   grant,
   installApply,
   MODULE_ID,
+  onAdmin,
   profileId,
   resultOf,
   rpc,
@@ -55,17 +56,17 @@ const HAND_WRITTEN = [
   "search",
 ];
 /** The toolsets in `toolsets.json`'s order (spec p8/05 C7). */
-const TOOLSETS = ["records", "config", "approvals", "flows", "documents", "checks", "me"];
-/** One generated tool of each toolset. */
+const TOOLSETS = ["records", "approvals", "flows", "documents", "me"];
+/** One generated tool of each of the user address's toolsets. */
 const ONE_PER_TOOLSET: Record<string, string> = {
   records: "list_record_versions",
-  config: "get_config_graph",
   approvals: "decide_approval_assignment",
   flows: "cancel_flow_run",
   documents: "generate_document",
-  checks: "create_formula_check",
   me: "get_me",
 };
+/** One of each of the admin address's (spec p8/41 R15). */
+const ONE_PER_ADMIN_TOOLSET = ["get_config_graph", "create_formula_check"];
 /** Operations the platform refuses to a delegated caller: never generated (C11, §5 Q4). */
 const REFUSED = ["render_ui_view", "create_ui_view_validation", "update_document", "delete_document"];
 const HOUR = 3600;
@@ -257,10 +258,13 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
     expect(byName.get("revert_record")?.annotations?.readOnlyHint).toBe(false);
     expect(byName.get("revert_record")?.annotations?.destructiveHint).toBe(true);
     expect(JSON.stringify(byName.get("revert_record")?.inputSchema)).not.toContain("$ref");
+    const setup = names(await toolsOf(request, onAdmin(admin)));
+    for (const name of ONE_PER_ADMIN_TOOLSET) expect(setup, name).toContain(name);
+    for (const name of ONE_PER_ADMIN_TOOLSET) expect(listed, name).not.toContain(name);
   });
 
   test("no refused operation is listed", async ({ request }) => {
-    const listed = names(await toolsOf(request, admin));
+    const listed = [...names(await toolsOf(request, admin)), ...names(await toolsOf(request, onAdmin(admin)))];
     for (const name of REFUSED) expect(listed, name).not.toContain(name);
     for (const name of listed) expect(name, name).not.toMatch(/bulk/);
   });
@@ -298,8 +302,8 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       await callTool(request, admin, "diff_record_versions", {
         collection: sc().name,
         id,
-        fromVersion: "1",
-        toVersion: "2",
+        fromVersion: 1,
+        toVersion: 2,
       }),
     );
     expect(JSON.stringify(diff)).toContain("second");
@@ -457,11 +461,11 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       ),
     );
     expect(generated.type).toBe("documents");
-    const page = documentOf(await callTool(request, admin, "get_document_page", { id: generated.id, n: 1 }));
+    const page = documentOf(await callTool(request, admin, "get_document_page", { id: generated.id, n: "1" }));
     expect(JSON.stringify(page)).toContain("documented");
     const check = dataOf(
       documentOf(
-        await callTool(request, admin, "create_formula_check", {
+        await callTool(request, onAdmin(admin), "create_formula_check", {
           attributes: { expression: "1 +", returnType: "NUMBER" },
         }),
       ),
@@ -480,6 +484,9 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       const listed = names(await toolsOf(request, admin));
       for (const name of Object.values(ONE_PER_TOOLSET)) expect(listed, name).not.toContain(name);
       for (const name of HAND_WRITTEN) expect(listed, name).toContain(name);
+      const setup = names(await toolsOf(request, onAdmin(admin)));
+      for (const name of ONE_PER_ADMIN_TOOLSET) expect(setup, name).not.toContain(name);
+      expect(setup).toContain("plan_config");
     } finally {
       await setSettings(request, admin, installId, before);
     }
@@ -513,7 +520,7 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       expect(JSON.stringify(versions)).toContain("v2");
       expect(JSON.stringify(versions)).not.toContain("zq-hidden");
       const diff = documentOf(
-        await callTool(request, reader, "diff_record_versions", { collection: sc().name, id, fromVersion: "1", toVersion: "2" }),
+        await callTool(request, reader, "diff_record_versions", { collection: sc().name, id, fromVersion: 1, toVersion: 2 }),
       );
       expect(JSON.stringify(diff)).not.toContain("zq-hidden");
     });
@@ -714,8 +721,8 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
     const refused = await callTool(request, reader, "list_records", { collection: "metrics" });
     expect(refused.isError, JSON.stringify(refused.structuredContent)).toBe(true);
     expect(JSON.stringify(refused)).not.toContain(keys.readable);
-    // The admin, a setup reader, reads the rows.
-    const rows = documentOf(await callTool(request, admin, "list_records", { collection: "metrics" }));
+    // The admin, a setup reader, reads the rows at the admin address (spec p8/41 R17).
+    const rows = documentOf(await callTool(request, onAdmin(admin), "list_records", { collection: "metrics" }));
     expect(JSON.stringify(rows)).toContain(keys.readable);
   });
 
@@ -738,7 +745,7 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
     expect(uris).toContain("kn://docs/metrics");
     const read = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/metrics" })));
     for (const word of ["list_metric_definitions", "aggregate_records", "displayName", "drivers"]) expect(read, word).toContain(word);
-    const configuration = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/configuration" })));
+    const configuration = JSON.stringify(resultOf(await rpc(request, onAdmin(admin), "resources/read", { uri: "kn://docs/configuration" })));
     expect(configuration).toContain("metrics");
   });
 });

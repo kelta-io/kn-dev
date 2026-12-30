@@ -25,6 +25,7 @@ paths:
         gate:
           system: START_FORM_DOCUMENTS
         toolset: documents
+        about: "Start a form for a record, for one person to fill in and sign; the template says who that is. A template the user cannot use now is 422 FORM_TEMPLATE_UNAVAILABLE. When the same person already has this form open for this record it is 409 FORM_DOCUMENT_OPEN, with that form's id in meta.formDocument: use it, also after a lost answer. An inactive signer, or one who cannot read a fixed field, is 422."
       x-kn-caller: member
       x-kn-tree:
         scope: reach
@@ -83,6 +84,7 @@ paths:
         tier: read
         gate: none
         toolset: documents
+        about: "The forms the user has to fill in or sign, or a record's forms, newest first. Give either filter.signer me, or both filter.collection and filter.record."
       x-kn-caller: member
       x-kn-tree:
         scope: reach
@@ -173,6 +175,7 @@ paths:
         tier: read
         gate: none
         toolset: documents
+        about: "One form document with its status and, when the user may see them, its values. include form adds the form's pages and fields. meta.unavailableFields names the prefilled fields the signer cannot read. The signer's read is recorded in the audit log."
       x-kn-caller: member
       x-kn-tree:
         scope: reach
@@ -236,6 +239,7 @@ paths:
         detail: Fills in answers for the signer it acts for; the signer reviews and signs.
         gate: none
         toolset: documents
+        about: "Save answers of a form the user has to sign. A field you leave out is unchanged, null removes the answer so that the prefilled value shows again, and an empty string is an answer. An unknown or locked field and a value of the wrong type are 400; missing required fields are not checked yet. A form in review goes back to draft. A signed form cannot change (409 FORM_DOCUMENT_SIGNED)."
       x-kn-caller: member
       x-kn-tree:
         scope: reach
@@ -572,6 +576,7 @@ paths:
         gate:
           system: CUSTOMIZE_APPLICATION
         toolset: checks
+        about: "Read an uploaded PDF's pages, form fields and page images, to design a form template on it. Nothing is stored. A file that is not a readable PDF is 400 formSourceUnreadable, one that is too large 400 formSourceTooLarge."
       x-kn-no-location: An inspection is not stored, so there is nothing to locate.
       x-kn-caller: admin
       x-kn-tree:
@@ -627,6 +632,7 @@ paths:
         gate:
           system: CUSTOMIZE_APPLICATION
         toolset: checks
+        about: "Draw pages of a form template with a sample record's values as images, and store nothing. Give either template, the key of a saved one, or definition, an unsaved one. Prefilled values are read as the user, sample text fills the signer's fields, and a protected value is always drawn as dots."
       x-kn-no-location: A preview is not stored, so there is nothing to locate.
       x-kn-caller: admin
       x-kn-tree:

@@ -16,8 +16,8 @@ pub struct Call<'a> {
     pub system: &'a str,
     /// The conversation: `(role, content)`, `user` and `assistant` only.
     pub messages: &'a [(String, String)],
-    /// Sampling temperature.
-    pub temperature: f64,
+    /// Sampling temperature, sent only when set: some models refuse the member.
+    pub temperature: Option<f64>,
     /// The cap on output tokens.
     pub max_output_tokens: u64,
     /// Nucleus sampling, when set.
@@ -100,10 +100,12 @@ pub fn build(protocol: &str, call: &Call<'_>) -> Option<Wire> {
             let mut body = json!({
                 "model": call.model,
                 "max_tokens": call.max_output_tokens,
-                "temperature": call.temperature,
                 "system": call.system,
                 "messages": messages,
             });
+            if let Some(t) = call.temperature {
+                body["temperature"] = json!(t);
+            }
             if let Some(p) = call.top_p {
                 body["top_p"] = json!(p);
             }
@@ -119,13 +121,15 @@ pub fn build(protocol: &str, call: &Call<'_>) -> Option<Wire> {
             let mut body = json!({
                 "model": call.model,
                 "max_tokens": call.max_output_tokens,
-                "temperature": call.temperature,
                 "messages": all,
                 "response_format": {
                     "type": "json_schema",
                     "json_schema": {"name": "answer", "schema": call.output_schema},
                 },
             });
+            if let Some(t) = call.temperature {
+                body["temperature"] = json!(t);
+            }
             if let Some(p) = call.top_p {
                 body["top_p"] = json!(p);
             }
@@ -209,7 +213,7 @@ mod tests {
             model: "m",
             system: "sys",
             messages: &messages,
-            temperature: 0.0,
+            temperature: None,
             max_output_tokens: 100,
             top_p: None,
             output_schema: &schema,
@@ -240,5 +244,25 @@ mod tests {
         assert_eq!((a.finish, a.input_tokens), (Finish::ContentFilter, None));
         assert_eq!(parse("chat-completions", &json!({"choices": []})), Err(InvalidResponse));
         assert_eq!(Finish::ContentFilter.name(), "content-filter");
+    }
+
+    #[test]
+    fn no_temperature_unless_set() {
+        let schema = json!({"type": "object"});
+        let mut call = Call {
+            model: "m",
+            system: "sys",
+            messages: &[],
+            temperature: None,
+            max_output_tokens: 100,
+            top_p: None,
+            output_schema: &schema,
+        };
+        for protocol in ["messages", "chat-completions"] {
+            call.temperature = None;
+            assert!(build(protocol, &call).unwrap().body.get("temperature").is_none());
+            call.temperature = Some(0.0);
+            assert_eq!(build(protocol, &call).unwrap().body["temperature"], json!(0.0));
+        }
     }
 }

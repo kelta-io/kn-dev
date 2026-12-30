@@ -1,15 +1,23 @@
-# kn-mcp's module route (kn-dev spec p5/14 C6, C8, C9; p8/12): one MCP endpoint, Streamable HTTP,
-# stateless, in two protocol eras: MCP 2026-07-28, and the 2025 revisions (2025-11-25 and older).
-# Served by the edge at `/{slug}/modules/kn-mcp` to the tenants that installed kn-mcp, each call
-# checked for `KN_MCP__USE` and forwarded by core as a signed native route call with the caller's
+# kn-mcp's module routes (kn-dev spec p5/14 C6, C8, C9; p8/12; p8/41 R14): two MCP endpoints, the
+# user address and the admin address, Streamable HTTP, stateless, in two protocol eras: MCP 2026-07-28, and the 2025 revisions (2025-11-25 and older).
+# Served by the edge at `/{slug}/modules/kn-mcp` and `/{slug}/modules/kn-mcp/admin` to the tenants
+# that installed kn-mcp, each call checked for `KN_MCP__USE` or `KN_MCP__ADMIN` and forwarded by core as a signed native route call with the caller's
 # delegated token. The body and the answer are MCP's JSON-RPC 2.0 messages, a standard JSON:API
 # does not cover (rule 2): this contract documents their envelope, it does not restate the MCP
 # schema. A platform refusal before kn-mcp is the JSON:API error document (`errors.yaml`).
 openapi: 3.1.0
 info:
   title: Kelta Next MCP
-  version: 1.3.0
+  version: 1.4.0
   description: |
+    **Two addresses** (kn-dev spec p8/41 R14–R17). `/` is for what a person does with their data:
+    records, search, their views, the flows they may launch, approvals, documents and their own
+    settings. `/admin` is for what an administrator changes: the workspace's configuration, the
+    checks of it, the admin reads and the drafts a person approves. Each lists and calls only its
+    own tools; a call of the other's is `-32602`, whose message names the other address when the
+    tool is one of the package's. An address gives nothing: core decides every call by the
+    caller's own permissions and the install's consent. Everything below is the same on both.
+
     Supported protocol versions, newest first: `2026-07-28`, `2025-11-25`, `2025-06-18`,
     `2025-03-26` (kn-dev spec p8/12 C1). An install whose version predates kn-mcp 1.11.0 serves the
     three 2025 versions only (C11). Nothing is kept between requests: no `Mcp-Session-Id`, no
@@ -39,6 +47,13 @@ info:
     `_meta["io.modelcontextprotocol/serverInfo"]`; `server/discover`, the three lists and
     `resources/read` also carry `ttlMs` (the install's `list-ttl-ms`) and `cacheScope: "private"`.
     A resource not found is `-32602`. A notification is `202`.
+
+    **Short schemas** (kn-dev spec p8/41 R1–R9). `tools/list` gives an argument whose schema is
+    large by its type and a sentence; the tool `describe_tool {tool, argument?}`, on both
+    addresses, answers its whole schema (`schemas/mcp/describe-tool.v1.schema.json`), and a call
+    is checked against the whole one. A read's answer over the install's
+    `max-model-result-bytes` is the tool error `RESULT_TOO_LARGE`, which names the arguments that
+    narrow it.
 
     Tools are generic, built per request from the caller's view (kn-dev spec p5/14 D1): no
     per-collection tool and no alias; the same tools, results and permission decisions in both
@@ -128,6 +143,68 @@ paths:
       responses:
         '405':
           description: Method Not Allowed.
+  /admin:
+    post:
+      operationId: mcpAdminMessage
+      x-kn-agent: {expose: never, reason: transport}
+      summary: One JSON-RPC message, on the admin address.
+      x-kn-caller: user
+      x-kn-tree: {scope: reach}
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          required: false
+          schema: { enum: ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'] }
+          description: Required on every 2026 request; absent on a 2025 request, `2025-03-26` is assumed. Another value is `400` `-32022`.
+        - name: Mcp-Method
+          in: header
+          required: false
+          schema: { type: string }
+          description: 2026 era only, required there; the body's `method`, else `400` `-32020`.
+        - name: Mcp-Name
+          in: header
+          required: false
+          schema: { type: string }
+          description: 2026 era only, required for `tools/call` (`params.name`) and `resources/read` (`params.uri`), else `400` `-32020`. A value of the form `=?base64?<RFC 4648 standard, padded>?=` is decoded first.
+        - name: Accept
+          in: header
+          required: true
+          schema: { type: string }
+          description: Lists `text/event-stream` (or `*/*`), else `406`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/message' }
+      responses:
+        '200':
+          description: "A request's answer: one SSE event `message` whose data is the JSON-RPC response (two for a 2026 `subscriptions/listen`: the `notifications/subscriptions/acknowledged` notification, then the response), with `: keep-alive` comments while a tool call runs."
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '202':
+          description: A notification or a response; empty body.
+          content:
+            text/event-stream:
+              schema: { type: string, maxLength: 0 }
+        '400': { $ref: '#/components/responses/RpcError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '406': { $ref: '#/components/responses/RpcError' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/RpcError' }
+        '429': { $ref: '#/components/responses/BusyCaller' }
+        '503': { $ref: '#/components/responses/Busy' }
+    get:
+      operationId: mcpAdminStream
+      x-kn-agent: {expose: never, reason: transport}
+      summary: Not served; there is no server-initiated stream.
+      x-kn-caller: user
+      x-kn-tree: {scope: reach}
+      responses:
+        '405':
+          description: Method Not Allowed.
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
@@ -142,7 +219,7 @@ components:
       headers:
         WWW-Authenticate:
           schema: { type: string }
-          description: '`Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/{slug}/modules/kn-mcp"`, with `error="invalid_token"` when a token was sent. On an older install: `Bearer` (with `error="invalid_token"` when a token was sent).'
+          description: '`Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/{slug}/modules/kn-mcp"` (`…/kn-mcp/admin` on the admin address, which is its own resource), with `error="invalid_token"` when a token was sent. On an older install: `Bearer` (with `error="invalid_token"` when a token was sent).'
       content:
         application/vnd.api+json:
           schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }

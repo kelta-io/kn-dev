@@ -15,11 +15,11 @@ use uuid::Uuid;
 
 const DELETE: &str = "DELETE FROM tenant_module_route WHERE tenant_id = $1 AND tenant_module_id = $2";
 const INSERT: &str = "INSERT INTO tenant_module_route (tenant_id, tenant_module_id, module_id, route_key, definition, \
-     answer, request_headers, principal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
+     answer, request_headers, principal, title) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
 const ALL: &str = "SELECT module_id, definition FROM tenant_module_route WHERE tenant_id = $1 \
      ORDER BY module_id COLLATE \"C\", route_key COLLATE \"C\"";
 const SERVED_OF: &str = "SELECT m.id, m.version, m.base_url, m.principal_id, m.setting_defaults, m.settings, \
-     r.route_key, r.definition, r.answer, r.request_headers, r.principal \
+     r.route_key, r.definition, r.answer, r.request_headers, r.principal, r.title \
      FROM tenant_module m \
      LEFT JOIN tenant_module_route r ON r.tenant_id = m.tenant_id AND r.tenant_module_id = m.id \
      WHERE m.tenant_id = $1 AND m.module_id = $2 AND m.status = 'active' \
@@ -82,11 +82,12 @@ fn redirect_hosts(answer: Option<&Value>) -> Result<Option<Vec<String>>, RouteSt
 
 /// Makes the install's rows exactly `routes` (install and upgrade); `answers` holds each
 /// declared answer by route key, `request_headers` each route's declared `requestHeaders`
-/// (kn-dev spec p5/14 C4), and `principals` the keys of the routes that declare `principal`
-/// (kn-dev spec p5/01 C22).
+/// (kn-dev spec p5/14 C4), `principals` the keys of the routes that declare `principal`
+/// (kn-dev spec p5/01 C22), and `titles` each declared `title` (kn-dev spec p8/41 R27).
 ///
 /// # Errors
 /// The database's refusal, or a route whose id is not `module.<moduleId>.<key>`.
+#[expect(clippy::too_many_arguments, reason = "one member per column")]
 pub async fn replace(
     tx: &mut TenantTx<'_>,
     install_id: Uuid,
@@ -95,6 +96,7 @@ pub async fn replace(
     answers: &BTreeMap<String, Value>,
     request_headers: &BTreeMap<String, Vec<String>>,
     principals: &BTreeSet<String>,
+    titles: &BTreeMap<String, String>,
 ) -> Result<(), RouteStoreError> {
     delete(tx, install_id).await?;
     let tenant = tx.tenant().as_uuid();
@@ -111,6 +113,7 @@ pub async fn replace(
             .bind(answers.get(key))
             .bind(request_headers.get(key).map_or(&[][..], Vec::as_slice))
             .bind(principals.contains(key))
+            .bind(titles.get(key))
             .execute(tx.conn())
             .await?;
     }
@@ -237,6 +240,8 @@ pub struct ServedRoute {
     /// install's acting principal token beside the delegated token (C25). Read from the row for
     /// each call, never from a cached token (review finding 7).
     pub principal: bool,
+    /// Its declared `title` (kn-dev spec p8/41 R27): what the consent page adds to the module's.
+    pub title: Option<String>,
 }
 
 /// The `active` install of `module_id` and its routes, in one read (C7's query); `None` when the
@@ -254,6 +259,7 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
         Option<Value>,
         Option<Vec<String>>,
         Option<bool>,
+        Option<String>,
     );
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Row> = sqlx::query_as(SERVED_OF)
@@ -274,6 +280,7 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
         answer,
         request_headers,
         principal,
+        title,
     ) in rows
     {
         let entry = served.get_or_insert_with(|| Served {
@@ -292,6 +299,7 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
                 redirect_hosts: redirect_hosts(answer.as_ref())?,
                 request_headers: request_headers.unwrap_or_default(),
                 principal: principal.unwrap_or(false),
+                title,
             });
         }
     }
@@ -310,7 +318,8 @@ pub struct OauthResource {
     pub install_id: Uuid,
     /// The install's service principal.
     pub principal_id: Uuid,
-    /// The installed version's name, for the consent page.
+    /// The installed version's name, for the consent page, with the route's own title when it has
+    /// one ([`resource_title`]).
     pub title: String,
     /// The route's permission.
     pub permission: String,
@@ -325,6 +334,21 @@ fn resource_module<'a>(public_base: &str, slug: &str, resource: &'a str) -> Opti
     let rest = resource.strip_prefix(prefix)?;
     let module_id = rest.split('/').next()?;
     kn_routes::module::is_module_id(module_id).then_some(module_id)
+}
+
+/// The most characters of a resource's title (`oauth-resource.v1`).
+const MAX_RESOURCE_TITLE: usize = 200;
+
+/// What the consent page calls a resource (kn-dev spec p8/41 R27): the module's title, or its id
+/// when it has none, then the route's own. The module's always comes first, so a route cannot pose
+/// as something else, and is the one cut when both do not fit.
+fn resource_title(module: &str, module_id: &str, route: Option<&str>) -> String {
+    let module = if module.trim().is_empty() { module_id } else { module };
+    let after = route.map(|route| format!(": {route}")).unwrap_or_default();
+    let room = MAX_RESOURCE_TITLE.saturating_sub(after.chars().count());
+    let mut title: String = module.chars().take(room).collect();
+    title.push_str(&after);
+    title
 }
 
 /// Kn-dev spec p8/07 C11: the resource route of an `active` install of this tenant whose resource
@@ -347,24 +371,20 @@ pub async fn oauth_resource(
     let Some(served) = served_of(tx, module_id).await? else {
         return Ok(None);
     };
-    let Some((uri, permission)) = served.routes.iter().find_map(|served| {
-        let route = &served.route;
+    let Some((uri, permission, route_title)) = served.routes.iter().find_map(|found| {
+        let route = &found.route;
         if !route.oauth_resource || route.acts_for.is_none() {
             return None;
         }
         let uri = kn_routes::module::route_resource_uri(public_base, slug, route)?;
-        (uri == resource).then(|| (uri, route.permission.clone()))
+        (uri == resource).then(|| (uri, route.permission.clone(), found.title.clone()))
     }) else {
         return Ok(None);
     };
     let Some(install) = crate::installs::store::by_module(tx, module_id, false).await? else {
         return Ok(None);
     };
-    let title = if install.name.trim().is_empty() {
-        module_id.to_owned()
-    } else {
-        install.name.chars().take(200).collect()
-    };
+    let title = resource_title(&install.name, module_id, route_title.as_deref());
     Ok(Some(OauthResource {
         resource: uri,
         module_id: module_id.to_owned(),
@@ -428,6 +448,7 @@ pub async fn platform_served(
             request_headers: Vec::new(),
             // A platform module's own call carries no token at all (kn-dev spec p5/01 C25 (4)).
             principal: false,
+            title: None,
         });
     }
     if routes.is_empty() {
@@ -526,6 +547,25 @@ mod tests {
             resource_module("not a base", "acme", "https://kelta.example.com/acme/modules/kn-mcp"),
             None
         );
+    }
+
+    /// Kn-dev spec p8/41 R27: the module's title stays in front, and is cut so that both fit.
+    #[test]
+    fn resource_title_names_the_route_after_the_module() {
+        assert_eq!(resource_title("Kelta MCP", "kn-mcp", None), "Kelta MCP");
+        assert_eq!(
+            resource_title("Kelta MCP", "kn-mcp", Some("workspace setup")),
+            "Kelta MCP: workspace setup"
+        );
+        assert_eq!(
+            resource_title(" ", "kn-mcp", Some("workspace setup")),
+            "kn-mcp: workspace setup"
+        );
+        assert_eq!(resource_title(&"é".repeat(300), "kn-mcp", None), "é".repeat(200));
+        let route = "x".repeat(kn_routes::module::MAX_TITLE_CHARS);
+        let both = resource_title(&"é".repeat(300), "kn-mcp", Some(&route));
+        assert_eq!(both, format!("{}: {route}", "é".repeat(118)));
+        assert_eq!(both.chars().count(), 200);
     }
 
     /// Kn-dev spec p4/16: a `responseMode: stream` route's derived route streams its answer; a

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{Catalog, UPDATE_RECORD};
+use crate::describe::Definition;
 use crate::platform::{Api, ApiCall, ApiError};
 
 /// `describe_flow`.
@@ -344,14 +345,20 @@ impl Automation {
         self.max_wait_seconds
     }
 
+    /// Every tool with the whole schema it is checked against.
+    #[cfg(test)]
+    pub(crate) fn tools(&self) -> Vec<Value> {
+        self.definitions().map(|d| d.whole()).collect()
+    }
+
     /// `tools/list`'s tools of this slice: the built-in ones this caller may use, then one per
     /// direct action, by key.
-    pub fn tools(&self) -> Vec<Value> {
+    pub fn definitions(&self) -> impl Iterator<Item = Definition> + '_ {
         AUTOMATION_TOOL_NAMES
             .iter()
             .filter_map(|name| self.tool(name))
             .chain(self.actions.iter().map(action_tool))
-            .collect()
+            .map(Definition::own)
     }
 
     /// The definition of tool `name` for this caller, `None` when it is not listed.

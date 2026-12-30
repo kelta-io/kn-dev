@@ -313,6 +313,7 @@ kelta manifest --group mcp
 kelta docs                           # the topics: agent, commands, mcp
 kelta docs agent                     # the CLI for an agent: sign-in, output, exit codes, consent
 kelta mcp install claude-code        # register kn-mcp with an MCP client (claude-code, claude-desktop, cursor, vscode, generic)
+kelta mcp install claude-code --admin # the same for kn-mcp's admin address, as a second entry
 kelta mcp install cursor --print     # print the entry instead of writing it
 kelta mcp serve                      # what the client runs: a stdio proxy to the tenant's kn-mcp
 kelta sdk types --out src/kn-types.ts
@@ -327,16 +328,19 @@ kelta sdk types --out src/kn-types.ts --check
   (`--yes`). `claude-code` runs `claude mcp add-json` (with `--yes`, `remove` first). It needs a
   profile: `KN_BASE_URL`+`KN_API_TOKEN` is refused (`PROFILE_REQUIRED`). The clients and their
   files are platform data: kn-protocol `cli/mcp-clients.json`.
+- `--admin` on `mcp install` and `mcp serve` uses kn-mcp's admin address, whose tools change the
+  workspace's setup; it needs the permission `KN_MCP__ADMIN`, the user address `KN_MCP__USE`. The
+  entry is named `kn-<profile>-admin`, so both can be installed.
 - `mcp serve` forwards each JSON-RPC line on standard input to `<origin>/<slug>/modules/kn-mcp`
-  with the profile's session and writes each answer as one line; up to `--max-in-flight` (8)
+  (with `--admin`, `…/kn-mcp/admin`) with the profile's session and writes each answer as one line; up to `--max-in-flight` (8)
   requests at once, each within `--timeout` (130 s). A session that ends answers `SESSION_ENDED`,
   then `AUTH_REQUIRED` until `kelta auth login` signs in again; the proxy keeps running.
 - `sdk types` writes the TypeScript types of the collections you can read (`@kn/sdk` codegen);
   `--check` writes nothing and fails `TYPES_STALE` when the file differs; `--schemas <dir>`
   reads `*.schema.json` files instead, with no session.
 - An API token made in the web app's API tokens page can also be used by a client that speaks
-  MCP over HTTP: with kn-mcp's permission, the created-token dialog shows that client's
-  configuration with the token.
+  MCP over HTTP: with one of kn-mcp's permissions, the created-token dialog shows that
+  client's configuration with the token; with both, it asks which address.
 
 ## Output and exit codes
 
@@ -349,7 +353,7 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 | 1 | The request or the machine failed (network, store, server, digest) |
 | 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`); an assignment that is not one of your live ones (`ASSIGNMENT_NOT_LIVE`) or that needs `kelta auth login --select-account` (`STEP_UP_REQUIRED`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
-| 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`, `SANDBOX_NOT_FOUND`) |
+| 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp (or its admin address) is not on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`, `SANDBOX_NOT_FOUND`) |
 | 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`), an operation plan this kelta does not know (`PLAN_UNKNOWN_OPERATION`) or that is not pending (`PLAN_NOT_PENDING`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
 
 Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a

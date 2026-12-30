@@ -506,9 +506,9 @@ here. It is the first list with **gate groups** (C2):
   (p6/01, p6/02), `sandboxes` (p6/03), `files` (p6/04), `support` (p6/05–p6/07, needs `files`),
   `api-calls` (p6/10), and, since C9's PR (2026-12-08), `campaigns` (p6/08) and `bulk-jobs` (p6/09);
   `browser-push` (p6/14, against `compose/push-stand-in.yaml`, whose admin API `gate.sh` gives the
-  runner as `PUSH_STAND_IN_URL`).
-- `notGated:` lists the slices with no group yet, with their reasons (p6/12, gated at a tenant's
-  move). Their
+  runner as `PUSH_STAND_IN_URL`), `billing-external-return` (p6/16), and `documents`
+  (p6/12, p6/17, p6/18 part A, approved 2026-12-30).
+- `notGated:` lists the slices with no group yet, with their reasons. Their
   cases are marked `notGated` in `cases.json`, counted apart (`counts.notGated`) and never decide a
   verdict; they need no exclusion.
 - `verdict.mjs validate` refuses an entry with no group or an unknown one, a slice in two groups, a

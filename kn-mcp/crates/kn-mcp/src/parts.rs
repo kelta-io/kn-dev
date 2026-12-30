@@ -25,8 +25,9 @@ use crate::cache::{CatalogCache, Key, What};
 use crate::catalog::{self, Catalog, ConfigType};
 use crate::metrics::{CacheOutcome, CatalogPart, Metrics};
 use crate::platform::{Api, ApiCall, ApiError};
+use crate::servers::Address;
 use crate::tree::Reach;
-use crate::{components, operations, view};
+use crate::{components, describe, operations, view};
 
 /// The attributes of the index read (R6: core answers this fieldset without building a schema).
 pub const INDEX_FIELDS: &str = "name,displayName,systemCollection";
@@ -85,6 +86,18 @@ impl Needs {
         config_types: true,
         ..Self::INDEX
     };
+    /// Every part a listing at `address` is built from (kn-dev spec p8/41 R15): the config types
+    /// are the admin address's, the caller's id, flows and actions the user address's.
+    pub fn list(address: Address) -> Self {
+        let user = address == Address::User;
+        Self {
+            me: user,
+            flows: user,
+            actions: user,
+            config_types: !user,
+            ..Self::LIST
+        }
+    }
     /// `list_collections` and `kn://collections`.
     pub const SUMMARY: Self = Self {
         summary: true,
@@ -141,6 +154,9 @@ pub fn needs(tool: &str) -> Option<Needs> {
             ..index
         },
         automation::LIST_APPROVALS => Needs { me: true, ..index },
+        // Kn-dev spec p8/41 R5: what a listing reads, from the cache; the transport narrows it to
+        // the address ([`Needs::list`]).
+        describe::DESCRIBE_TOOL => Needs::LIST,
         automation::GET_FLOW_RUN | automation::SUBMIT_FOR_APPROVAL | automation::SEARCH => index,
         action if automation::is_action_name(action) => Needs {
             actions: true,
@@ -437,6 +453,11 @@ impl<'a> Source<'a> {
     pub fn fresh(mut self) -> Self {
         self.fresh = true;
         self
+    }
+
+    /// The address the call came to (kn-dev spec p8/41 R14).
+    pub fn address(&self) -> Address {
+        self.bounds.catalog.address
     }
 
     /// Whether any part so far was read before this call began (a kept part, or another call's

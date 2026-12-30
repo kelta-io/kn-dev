@@ -23225,12 +23225,16 @@
             "id": "api-token-created-dialog"
           },
           {
-            "description": "With KN_MCP__USE: the new token as the chosen MCP client's configuration.",
+            "description": "With KN_MCP__USE or KN_MCP__ADMIN: the new token as the chosen MCP client's configuration.",
             "id": "api-token-snippet"
           },
           {
-            "description": "With KN_MCP__USE: the section that shows the new token as an MCP client's configuration.",
+            "description": "With KN_MCP__USE or KN_MCP__ADMIN: the section that shows the new token as an MCP client's configuration.",
             "id": "api-token-use-with"
+          },
+          {
+            "description": "With both permissions: chooses kn-mcp's user or admin address.",
+            "id": "api-token-use-with-address"
           },
           {
             "description": "Chooses the MCP client whose configuration the snippet shows.",
@@ -23255,7 +23259,7 @@
         ],
         "root": "api-tokens-page"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

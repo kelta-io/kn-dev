@@ -62,7 +62,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     post:
       operationId: fetchModuleVersion
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Fetch a module version by its manifest's https URL into the workspace's own store. It installs nothing: plan and apply an install after it. sha256 pins the manifest that was reviewed; another digest is 422 MODULE_DIGEST_MISMATCH. A version already stored with the same content is answered again, and one with other content is 409 MODULE_VERSION_EXISTS. The workspace's quota, storage and rate of fetches may refuse it."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Fetches a module version by its manifest's URL into the tenant's own store.
@@ -149,7 +149,7 @@ paths:
         '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
     delete:
       operationId: deleteModuleVersion
-      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin}
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: MANAGE_MODULES}, toolset: admin, about: "Delete one of the workspace's own stored module versions and its files. It cannot be undone; fetch it again to get it back. A version from the platform's registry is 409 MODULE_VERSION_READ_ONLY, and one that is installed 409 MODULE_VERSION_IN_USE."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Deletes one of the tenant's own versions and the blobs no other version references.

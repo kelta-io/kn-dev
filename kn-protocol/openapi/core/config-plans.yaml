@@ -94,7 +94,7 @@ paths:
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
     post:
       operationId: applyConfigTree
-      x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin}
+      x-kn-agent: {expose: config, tier: plan, gate: {system: CUSTOMIZE_APPLICATION}, toolset: admin, about: "Apply one reviewed configuration plan, all or nothing. Needs the digest of the plan: a tenant that changed since is 409 PLAN_STALE, so plan again. A refusal or a timeout leaves the tenant as it was, its tables included. Destructive steps (a deleted item, a dropped field with its data) cannot be undone. An empty plan writes nothing and answers meta.outcome no-changes; seed-failed means the configuration was saved and the same request finishes the seed records."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Apply one reviewed plan, all or nothing.
@@ -168,7 +168,7 @@ paths:
   /api/admin/config/state:
     get:
       operationId: getConfigState
-      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config}
+      x-kn-agent: {expose: config, tier: read, gate: {system: VIEW_SETUP}, toolset: config, about: "Whether git manages the workspace's configuration, and what changed since the last apply. changesSinceApply counts the configuration changes made by hand, not by an apply, since the newest one. Only one such resource exists."}
       x-kn-caller: admin
       x-kn-tree: {scope: root-only}
       summary: Whether git manages the configuration, and what changed since the last apply.

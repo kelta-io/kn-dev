@@ -55,7 +55,7 @@ paths:
   /api/report-previews:
     post:
       operationId: previewReport
-      x-kn-agent: {expose: tool, tier: read, detail: "Runs a report definition as you and answers its tables; stores nothing.", gate: {system: CREATE_REPORTS}, toolset: reports}
+      x-kn-agent: {expose: tool, tier: read, detail: "Runs a report definition as you and answers its tables; stores nothing.", gate: {system: CREATE_REPORTS}, toolset: reports, about: "Checks a report definition and runs it as the user: records counted and measured by their own and related fields. Read describe_report_format before you write one. A wrong definition answers every problem with its pointer and a hint: fix them and call again. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Keep the answer short with limit in the definition and with datasets."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       x-kn-no-location: Nonpersisted run; its fresh resource id has no GET, list or retained representation.

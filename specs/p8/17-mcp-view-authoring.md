@@ -22,6 +22,7 @@
 > [p8/11](11-view-check-gaps.md) (the corpus), p2/29 (view admission and the definition checker),
 > p2/31 (plan and apply), p5/15 (kn-mcp's config tools, `unwritable` reasons), p8/09 R5 (the first
 > check a plan runs).
+> **Amended by p8/41** ([kn-dev spec p8/41](41-mcp-small-tool-list.md), 2026-12-30): R4: a block index over `max-model-result-bytes` is shortened (R21); R19: `show_record`'s `definition` is listed short (R2).
 
 "Spec pN/NN" is an earlier slice, and its terms are used as defined there. p8/08's terms (view app,
 view tool, relay tool, relayable operation, excluded blocks) and p8/10's (read-only session, origin)

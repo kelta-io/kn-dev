@@ -33,6 +33,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/mcp-view-authoring-ui.spec.ts` | [p8/17](../../specs/p8/17-mcp-view-authoring.md) §6: the View in p8/08's test host draws `kn.record-list` read-only, links its rows on a saved view only, and draws a draft inert and unlinked under its own caption and toast (R17, R21; 6 cases) |
 | `tests/mcp-fast-path.spec.ts` | [p8/37](../../specs/p8/37-mcp-fast-path.md) §6 (`forSlice('p8/37')`): what a call sees with a kept catalog (names filtered by permission, two callers in turn, a new collection, a revoked read), `view_open`'s listing, bounds, checks and answers, and the compact `describe_collection` (16 cases; the member cases skip without `MEMBER_TOKEN`) |
 | `tests/mcp-fast-path-ui.spec.ts` | [p8/37](../../specs/p8/37-mcp-fast-path.md) §6 R19a, R19b: the View in p8/08's test host draws a 12-source view from one `view_open`, and through relays with `max-view-open-reads` 0 (2 cases) |
+| `tests/mcp-tool-list.spec.ts` | [p8/41](../../specs/p8/41-mcp-small-tool-list.md) §6 (`forSlice('p8/41')`): kn-mcp's two addresses, their tools and refusals, the size of a listed tool, `describe_tool`, a refused argument's pointers, and the 48 KB bound on what a model reads (20 cases; the member cases skip without `MEMBER_TOKEN`) |
 | `tests/mcp-view-ui.spec.ts` | [p8/08](../../specs/p8/08-mcp-view-app.md) §6 R23: the view app in a test page that plays the MCP Apps host under the recorded Claude Desktop policy: it draws, refuses a tool without `app` visibility, shows its error state, and the extension's default CSP; and `› P8.21` ([p8/21](../../specs/p8/21-mcp-load-bounds.md) §6, `forSlice('p8/21')`): a View whose host echoes its size changes opens once (1 case) |
 | `tests/mcp-admin.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: kn-mcp's admin reads through read-only delegated permissions (system collections, kn-identity's grant and delivery-work reads), the delegated refusals, plan-tier drafts and the consent (13 cases, two of them R7's kn-observability reads through `delegatedCallers` routes) |
 | `tests/cli-approve.spec.ts` | [p8/06](../../specs/p8/06-mcp-admin-read-plan.md) §6: a person carries out an operation plan with `Kn-Operation-Plan` on their session: module and config bases, the sandbox refresh, every `PLAN_MISMATCH` reason, kn-identity's reported outcome, the audit, and the person's own authority (11 cases) |
@@ -43,7 +44,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
 | `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
 | `tests/cli-config.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: `kelta config <type> list\|get\|schema\|apply\|delete` through the served binary (15 cases) |
-| `tests/cli-agent.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: `manifest`, `docs`, `mcp serve`, `mcp install` and `sdk types` through the served binary (20 cases) |
+| `tests/cli-agent.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: `manifest`, `docs`, `mcp serve`, `mcp install` and `sdk types` through the served binary (20 cases); and [p8/41](../../specs/p8/41-mcp-small-tool-list.md) R29's `mcp serve --admin` (1 case) |
 | `tests/token-snippet.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: the created-token dialog's "use with an MCP client" snippet, in a browser (2 cases) |
 
 ## Environment
@@ -150,6 +151,9 @@ them). They mint and revoke their own personal access tokens, install kn-mcp on 
 The configuration cases (spec p5/15) upgrade that install to the newest kn-mcp version first (its
 setup grants are a consent widening) and remove every item they write.
 
+kn-mcp has two addresses (spec p8/41): the suites call a setup tool with `onAdmin(…)` of
+[`support/mcp.ts`](support/mcp.ts), and everything else at the user address.
+
 The kn-mcp automation cases (spec p5/16) upgrade the install to the newest kn-mcp version first (its `MANAGE_WORKFLOWS` and `directActions` grants are a consent widening), read `API_TOKEN` and `MEMBER_TOKEN` (a Standard User; the
 member cases skip without it, and the approval cases then use a self-approved process). They make
 their own flows, approval process and searchable scratch collection, cancel their approval requests
@@ -167,6 +171,7 @@ KN_PHASE=8 npx playwright test --workers=1 --grep "@p8-08|@p8-10|@p8-11|@p8-17" 
 KN_PHASE=8 npx playwright test --workers=1 --grep @p8-12                          # gate list p8.yaml, kn-mcp-transport
 KN_PHASE=8 KN_SLICES=p8/09 npx playwright test tests/mcp-operations.spec.ts tests/mcp-config.spec.ts --grep @p8-09
 KN_PHASE=8 KN_SLICES=p8/05,p8/06 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/mcp-admin.spec.ts tests/cli-approve.spec.ts
+KN_PHASE=8 KN_SLICES=p8/41 npx playwright test tests/mcp-tool-list.spec.ts
 KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
@@ -239,6 +244,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp-fast-path.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.operation-tools`, `mcp.user-automation-tools`, `mcp.user-search-tools`, `mcp.view-app` |
 | `tests/mcp-fast-path-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-operations.spec.ts` | `mcp.operation-tools` |
+| `tests/mcp-tool-list.spec.ts` | `mcp.operation-tools`, `mcp.view-app`, `mcp.admin-read`, `mcp.admin-package-tools`, `mcp.user-record-tools` |
 | `tests/mcp-view.spec.ts` | `mcp.view-app` |
 | `tests/mcp-view-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-saved-views.spec.ts` | `mcp.view-app` |

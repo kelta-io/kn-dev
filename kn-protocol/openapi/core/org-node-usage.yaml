@@ -28,6 +28,7 @@ paths:
         gate:
           system: VIEW_NODE_USAGE
         toolset: admin
+        about: "The usage of one org node, or of each child of a node: give filter.orgNode.eq for one node or filter.parent.eq for the children, never both. A node out of the user's reach is 404, and no children for a parent."
       x-kn-caller: admin
       x-kn-tree:
         scope: reach

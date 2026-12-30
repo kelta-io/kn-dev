@@ -12,11 +12,11 @@ use crate::automation::{
     Automation, DESCRIBE_FLOW, FINAL_RUN_STATUSES, Flow, GET_FLOW_RUN, LIST_APPROVALS,
     LIST_FLOW_RUNS, MANAGE_WORKFLOWS, MODULE_ACTION, RUN_FLOW, SEARCH, SUBMIT_FOR_APPROVAL,
 };
+use crate::describe::{Checked, refusal};
 use crate::metrics::Metrics;
 use crate::platform::{Api, ApiCall, ApiError};
-use crate::tools::{
-    PLATFORM_TIMEOUT, ToolResult, invalid, platform_error, problems, sized, too_large,
-};
+use crate::results::Over;
+use crate::tools::{PLATFORM_TIMEOUT, ToolResult, platform_error, sized};
 
 /// The first poll of `run_flow`'s wait (spec p5/21 C18's schedule).
 pub const FIRST_POLL: Duration = Duration::from_secs(1);
@@ -32,9 +32,6 @@ pub const ACTION_TIMEOUT_MS: (u64, u64) = (100, 120_000);
 pub const DEFAULT_PAGE_SIZE: u64 = 20;
 /// `search`'s default size (C16).
 pub const DEFAULT_SEARCH_SIZE: u64 = 20;
-
-/// What an automation tool's result over `max-result-bytes` asks for.
-const HINT: &str = "Ask for a smaller page.size or a narrower filter.";
 
 /// What a tool call knows of its route call.
 #[derive(Clone, Copy, Debug)]
@@ -55,11 +52,11 @@ pub async fn call(
     context: Call,
     metrics: &Metrics,
 ) -> Option<ToolResult> {
-    let schema = automation.input_schema(name)?;
+    let checked = Checked::own(automation.input_schema(name)?);
     let label = label_of(automation, name)?;
     let started = Instant::now();
-    let result = match problems(&schema, arguments).into_iter().next() {
-        Some((pointer, detail)) => invalid(&pointer, detail),
+    let result = match refusal(checked.problems(arguments)) {
+        Some(refused) => refused,
         None => run(automation, api, name, arguments, context).await,
     };
     metrics.tool_call(label, result.outcome, started.elapsed());
@@ -86,9 +83,10 @@ async fn run(
     context: Call,
 ) -> ToolResult {
     let max = context.max_bytes;
+    let over = &Over::of(name, arguments);
     let answered = |sent: Result<Value, ApiError>| match sent {
-        Ok(document) => sized(ToolResult::ok(document), max, HINT),
-        Err(error) => platform_error(error, max, HINT),
+        Ok(document) => sized(ToolResult::ok(document), max, over),
+        Err(error) => platform_error(error, max, over),
     };
     match name {
         // Kn-dev spec p8/19 R22: from the catalog's launchable-flows read.
@@ -96,7 +94,7 @@ async fn run(
             Some(flow) => sized(
                 ToolResult::ok(describe(api, flow, automation.workflows()).await),
                 max,
-                HINT,
+                over,
             ),
             None => not_found("/flow", "No such flow."),
         },
@@ -106,7 +104,7 @@ async fn run(
         SUBMIT_FOR_APPROVAL => answered(api.send(submit(arguments)).await),
         LIST_APPROVALS => match list_approvals(automation, arguments) {
             Some(request) => answered(api.send(request).await),
-            None => platform_error(ApiError::Answer, max, HINT),
+            None => platform_error(ApiError::Answer, max, over),
         },
         SEARCH => answered(api.send(search(arguments)).await),
         key => match action_call(key, arguments, context.deadline) {
@@ -272,12 +270,13 @@ async fn run_flow(
     context: Call,
 ) -> ToolResult {
     let max = context.max_bytes;
+    let over = &Over::of(RUN_FLOW, arguments);
     let Some(flow) = automation.flow(string(arguments, "flow")) else {
         return not_found("/flow", "No such flow.");
     };
     let created = match api.send(launch(&flow.id, arguments)).await {
         Ok(document) => document,
-        Err(error) => return platform_error(error, max, HINT),
+        Err(error) => return platform_error(error, max, over),
     };
     let wait = arguments
         .get("waitSeconds")
@@ -289,7 +288,7 @@ async fn run_flow(
         .and_then(Value::as_str)
         .map(str::to_owned)
     else {
-        return sized(ToolResult::ok(created), max, HINT);
+        return sized(ToolResult::ok(created), max, over);
     };
     let now = tokio::time::Instant::now();
     let mut limit = now + Duration::from_secs(wait);
@@ -322,7 +321,7 @@ async fn run_flow(
             break;
         }
     }
-    sized(ToolResult::ok(last), max, HINT)
+    sized(ToolResult::ok(last), max, over)
 }
 
 /// C12: one poll of the run.
@@ -345,12 +344,13 @@ pub fn poll_projected(id: &str) -> ApiCall {
 /// C13: the run, with `steps: true` also every page of its steps, at most `max` bytes in all.
 async fn get_flow_run(api: &dyn Api, arguments: &Value, max: usize) -> ToolResult {
     let id = string(arguments, "id");
+    let over = &Over::of(GET_FLOW_RUN, arguments);
     let run = match api.send(ApiCall::get(&["flow-runs", id], Vec::new())).await {
         Ok(run) => run,
-        Err(error) => return platform_error(error, max, HINT),
+        Err(error) => return platform_error(error, max, over),
     };
     if arguments.get("steps").and_then(Value::as_bool) != Some(true) {
-        return sized(ToolResult::ok(run), max, HINT);
+        return sized(ToolResult::ok(run), max, over);
     }
     let mut used = serde_json::to_vec(&run).map_or(usize::MAX, |bytes| bytes.len());
     let mut steps = Vec::new();
@@ -367,14 +367,14 @@ async fn get_flow_run(api: &dyn Api, arguments: &Value, max: usize) -> ToolResul
             .await
         {
             Ok(page) => page,
-            Err(error) => return platform_error(error, max, HINT),
+            Err(error) => return platform_error(error, max, over),
         };
         let Some(Value::Array(rows)) = page.get("data") else {
-            return platform_error(ApiError::Answer, max, HINT);
+            return platform_error(ApiError::Answer, max, over);
         };
         used = used.saturating_add(serde_json::to_vec(rows).map_or(usize::MAX, |b| b.len()));
         if used > max {
-            return too_large(max, HINT);
+            return over.answer(None, None, max);
         }
         let last = rows.len() < 200 || page.pointer("/links/next").is_none();
         steps.extend(rows.iter().cloned());
@@ -386,7 +386,7 @@ async fn get_flow_run(api: &dyn Api, arguments: &Value, max: usize) -> ToolResul
     sized(
         ToolResult::ok(json!({"run": run, "steps": {"data": steps}})),
         max,
-        HINT,
+        over,
     )
 }
 

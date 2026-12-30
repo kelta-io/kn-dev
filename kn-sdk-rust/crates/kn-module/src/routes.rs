@@ -1054,6 +1054,7 @@ mod tests {
     fn declared(key: &str, kind: kn_routes::Kind, access: Access, max_body_bytes: u64) -> ModuleRoute {
         ModuleRoute {
             key: key.to_owned(),
+            title: None,
             path: "/".to_owned(),
             methods: Vec::new(),
             access,

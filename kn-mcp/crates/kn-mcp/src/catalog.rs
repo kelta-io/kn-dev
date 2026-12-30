@@ -18,7 +18,9 @@ use std::sync::{Arc, LazyLock};
 use serde_json::{Map, Value, json};
 
 use crate::config_schema;
+use crate::describe::{Checked, Definition};
 use crate::parts::{Entry, Index, Schemas};
+use crate::servers::Address;
 
 /// The record tools (spec p5/14 C12), in the order `tools/list` answers them.
 pub const RECORD_TOOL_NAMES: [&str; 7] = [
@@ -113,6 +115,8 @@ pub struct Limits {
     pub max_seed_records: usize,
     /// `max-listed-collection-names` (kn-dev spec p8/37 R23).
     pub max_listed_collection_names: usize,
+    /// The address the call came to (kn-dev spec p8/41 R17), not a module setting.
+    pub address: Address,
 }
 
 impl Default for Limits {
@@ -121,6 +125,7 @@ impl Default for Limits {
             max_collections: 500,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
             max_listed_collection_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
+            address: Address::User,
         }
     }
 }
@@ -176,9 +181,17 @@ pub fn holds(permissions: &Value, name: &str) -> bool {
 /// collection's `agent` and `readPermission`.
 pub const SYSTEM_COLLECTION_AGENTS: &str = include_str!("../agent/system-collection-agents.json");
 
-/// The system collections tagged `agent.read: true`, each with its `readPermission` (an any-of
-/// list; empty when the collection needs none).
-static AGENT_READABLE: LazyLock<BTreeMap<String, Vec<String>>> = LazyLock::new(|| {
+/// A system collection tagged `agent.read: true`.
+struct AgentReadable {
+    /// Its `readPermission`, an any-of list; empty when the collection needs none.
+    needs: Vec<String>,
+    /// The user address's read tools name it (kn-dev spec p8/41 R17): it holds data (`kind`), or
+    /// anyone may read it. Configuration and logs are the admin address's.
+    everyday: bool,
+}
+
+/// The system collections tagged `agent.read: true`, by name.
+static AGENT_READABLE: LazyLock<BTreeMap<String, AgentReadable>> = LazyLock::new(|| {
     let Ok(doc) = serde_json::from_str::<Value>(SYSTEM_COLLECTION_AGENTS) else {
         return BTreeMap::new();
     };
@@ -189,7 +202,7 @@ static AGENT_READABLE: LazyLock<BTreeMap<String, Vec<String>>> = LazyLock::new(|
         .filter(|c| c.pointer("/agent/read").and_then(Value::as_bool) == Some(true))
         .filter_map(|c| {
             let name = c.get("name").and_then(Value::as_str)?.to_owned();
-            let needs = c
+            let needs: Vec<String> = c
                 .get("readPermission")
                 .and_then(Value::as_array)
                 .map(|names| {
@@ -200,7 +213,9 @@ static AGENT_READABLE: LazyLock<BTreeMap<String, Vec<String>>> = LazyLock::new(|
                         .collect()
                 })
                 .unwrap_or_default();
-            Some((name, needs))
+            let everyday =
+                needs.is_empty() || c.get("kind").and_then(Value::as_str) == Some("data");
+            Some((name, AgentReadable { needs, everyday }))
         })
         .collect()
 });
@@ -233,7 +248,7 @@ static GRANT_READS: LazyLock<Vec<String>> = LazyLock::new(|| {
 /// tagged `agent.read`, the grant reads it, and the meet holds a member of its `readPermission`
 /// (`systemPermissions` or `readOnlySystemPermissions`), or it needs none.
 pub fn agent_readable(name: &str, permissions: &Value) -> bool {
-    let Some(needs) = AGENT_READABLE.get(name) else {
+    let Some(AgentReadable { needs, .. }) = AGENT_READABLE.get(name) else {
         return false;
     };
     if !GRANT_READS.iter().any(|c| c == name) {
@@ -250,6 +265,15 @@ pub fn agent_readable(name: &str, permissions: &Value) -> bool {
         || needs
             .iter()
             .any(|p| held("systemPermissions", p) || held("readOnlySystemPermissions", p))
+}
+
+/// Whether `address`'s read tools reach the agent-readable system collection `name` (kn-dev spec
+/// p8/41 R17).
+pub fn on_address(name: &str, address: Address) -> bool {
+    address == Address::Admin
+        || AGENT_READABLE
+            .get(name)
+            .is_some_and(|readable| readable.everyday)
 }
 
 /// The system collections the agent writes as records (kn-dev spec p8/25 R16): tagged
@@ -420,6 +444,7 @@ pub struct Catalog {
     config_types: Option<Arc<Vec<ConfigType>>>,
     max_seed_records: usize,
     max_listed_names: usize,
+    address: Address,
     /// The system permissions the meet holds (`systemPermissions`), by name (spec p5/16 C10).
     system: Vec<String>,
     /// The `principal-permissions` attributes as served: the operation tools' gates read them
@@ -437,6 +462,7 @@ impl Default for Catalog {
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
             max_listed_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
+            address: Address::User,
             system: Vec::new(),
             permissions: Arc::default(),
         }
@@ -510,6 +536,7 @@ impl Catalog {
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
             max_listed_names: DEFAULT_MAX_LISTED_COLLECTION_NAMES,
+            address: Address::User,
             system,
             permissions,
         }
@@ -537,7 +564,19 @@ impl Catalog {
     pub fn with_bounds(mut self, limits: Limits) -> Self {
         self.max_seed_records = limits.max_seed_records;
         self.max_listed_names = limits.max_listed_collection_names;
+        self.address = limits.address;
         self
+    }
+
+    /// The address the call came to.
+    pub fn address(&self) -> Address {
+        self.address
+    }
+
+    /// Whether the read tools reach system collection `c` here (spec p8/06 R6; kn-dev spec p8/41
+    /// R17).
+    fn agent_reads(&self, c: &Collection) -> bool {
+        c.agent_read && on_address(&c.name, self.address)
     }
 
     /// Whether the caller's view (the two-sided meet of `/api/me/permissions`) holds system
@@ -621,7 +660,7 @@ impl Catalog {
             UPDATE_RECORD => c.actions.edit && (!c.system || agent_writes(&c.name, "edit")),
             DELETE_RECORD => !c.system && c.actions.delete,
             LIST_RECORDS | GET_RECORD | DESCRIBE_COLLECTION => {
-                c.actions.read && (!c.system || c.agent_read)
+                c.actions.read && (!c.system || self.agent_reads(c))
             }
             _ => !c.system && c.actions.read,
         };
@@ -635,29 +674,74 @@ impl Catalog {
 
     /// `tools/list`'s `tools` (spec p5/14 C12, p5/15 C2): every tool of [`TOOL_NAMES`] this
     /// caller may call, leaving out one whose enum would be empty.
-    pub fn tools(&self) -> Vec<Value> {
-        TOOL_NAMES
-            .iter()
-            .filter_map(|name| self.tool(name))
-            .collect()
+    pub fn definitions(&self) -> impl Iterator<Item = Definition> + '_ {
+        TOOL_NAMES.iter().filter_map(|name| self.definition(name))
     }
 
     /// The definition of `tool` for this caller, `None` for an unknown name or a tool whose enum
     /// is empty.
-    pub fn tool(&self, tool: &str) -> Option<Value> {
+    pub fn definition(&self, tool: &str) -> Option<Definition> {
         let (title, description, annotations) = describe(tool)?;
-        let schema = self.input_schema(tool)?;
-        Some(json!({
+        let head = json!({
             "name": tool,
             "title": title,
             "description": description,
-            "inputSchema": schema,
             "annotations": annotations,
-        }))
+        });
+        Some(Definition::fixed(head, self.checked(tool)?))
     }
 
-    /// The `inputSchema` of `tool` (JSON Schema 2020-12, `additionalProperties: false`).
-    pub fn input_schema(&self, tool: &str) -> Option<Value> {
+    /// This catalog at `address`.
+    #[cfg(test)]
+    pub(crate) fn at(mut self, address: Address) -> Self {
+        self.address = address;
+        self
+    }
+
+    /// Every tool with the whole schema it is checked against.
+    #[cfg(test)]
+    pub(crate) fn tools(&self) -> Vec<Value> {
+        self.definitions().map(|d| d.whole()).collect()
+    }
+
+    /// `tool` with the whole schema it is checked against.
+    #[cfg(test)]
+    pub(crate) fn tool(&self, tool: &str) -> Option<Value> {
+        self.definition(tool).map(|d| d.whole())
+    }
+
+    /// The schema a call of `tool` is checked against (kn-dev spec p8/41 R6): the packaged
+    /// contract of a write of configuration with the caller's types, else [`Self::input_schema`].
+    pub fn checked(&self, tool: &str) -> Option<Checked> {
+        if ![PLAN_CONFIG, APPLY_CONFIG, EXPORT_CONFIG].contains(&tool) {
+            return self.input_schema(tool).map(Checked::own);
+        }
+        self.config_types.as_ref()?;
+        if !self.writer {
+            return None;
+        }
+        if tool == EXPORT_CONFIG {
+            let contract = config_schema::export_input().clone();
+            return Some(Checked::packaged(contract, Value::Null));
+        }
+        let writable = self.writable_types();
+        if writable.is_empty() {
+            return None;
+        }
+        let contract = if tool == PLAN_CONFIG {
+            config_schema::plan_input()
+        } else {
+            config_schema::apply_input()
+        };
+        Some(Checked::packaged(
+            contract.clone(),
+            config_schema::type_enums(&writable),
+        ))
+    }
+
+    /// The `inputSchema` of `tool` (JSON Schema 2020-12, `additionalProperties: false`), for a
+    /// tool that has no packaged contract.
+    fn input_schema(&self, tool: &str) -> Option<Value> {
         if CONFIG_TOOL_NAMES.contains(&tool) {
             return self.config_input_schema(tool);
         }
@@ -669,6 +753,12 @@ impl Catalog {
                     "includeSystem": {
                         "type": "boolean",
                         "description": "Also list the system collections the caller may read; agentRead says whether list_records, get_record and describe_collection reach each one."
+                    },
+                    "search": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "Only the collections whose name or label holds this text, in any case."
                     }
                 }
             }));
@@ -856,22 +946,6 @@ impl Catalog {
                 json!({"type": readable()?, "key": key}),
                 &["type", "key"],
             )),
-            PLAN_CONFIG | APPLY_CONFIG => {
-                if !self.writer {
-                    return None;
-                }
-                let writable = self.writable_types();
-                if writable.is_empty() {
-                    return None;
-                }
-                let base = if tool == PLAN_CONFIG {
-                    config_schema::plan_input()
-                } else {
-                    config_schema::apply_input()
-                };
-                Some(config_schema::with_type_enums(base, &writable))
-            }
-            EXPORT_CONFIG => self.writer.then(|| config_schema::export_input().clone()),
             SEED_RECORDS => {
                 if !self.writer {
                     return None;
@@ -942,8 +1016,16 @@ impl Catalog {
         tool
     }
 
-    /// The `list_collections` answer (C12), also the resource `kn://collections` (C15).
-    pub fn list_collections(&self, include_system: bool) -> Value {
+    /// The `list_collections` answer (C12), also the resource `kn://collections` (C15); with
+    /// `search`, only the collections whose name or label holds it, in any case (kn-dev spec
+    /// p8/41 R21).
+    pub fn list_collections(&self, include_system: bool, search: Option<&str>) -> Value {
+        let search = search.map(str::to_lowercase);
+        let found = |text: Option<&str>| {
+            search
+                .as_deref()
+                .is_none_or(|search| text.is_some_and(|t| t.to_lowercase().contains(search)))
+        };
         let collections: Vec<Value> = self
             .collections
             .iter()
@@ -951,6 +1033,7 @@ impl Catalog {
             // Kn-dev spec p8/37 R5a: core's index names every active collection; one the caller
             // may do nothing with is not theirs to know of.
             .filter(|c| !c.actions.names().is_empty())
+            .filter(|c| found(Some(&c.name)) || found(c.display_name.as_deref()))
             .map(|c| {
                 let mut entry = json!({
                     "name": c.name,
@@ -962,13 +1045,24 @@ impl Catalog {
                 });
                 // Spec p8/06 R6: whether the read tools name it.
                 if c.system {
-                    entry["agentRead"] = json!(c.agent_read);
+                    entry["agentRead"] = json!(self.agent_reads(c));
                 }
                 entry
             })
             .collect();
         json!({"collections": collections, "truncated": self.truncated})
     }
+}
+
+/// A `list_collections` answer cut to each collection's `name`, `displayName` and `system`, with
+/// `shortened: true` (kn-dev spec p8/41 R21).
+pub fn shorten(answer: &mut Value) {
+    if let Some(collections) = answer.get_mut("collections").and_then(Value::as_array_mut) {
+        for collection in collections.iter_mut().filter_map(Value::as_object_mut) {
+            collection.retain(|key, _| ["name", "displayName", "system"].contains(&key.as_str()));
+        }
+    }
+    answer["shortened"] = json!(true);
 }
 
 /// A tool's title, description and annotations (C12; `openWorldHint: false` on all, and an
@@ -979,7 +1073,7 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
     Some(match tool {
         LIST_COLLECTIONS => (
             "List collections",
-            "Lists the collections you can read: name, label, description, whether it is a system collection (and, for one, agentRead: whether the read tools reach it), its schema hash and your actions on it.",
+            "Lists the collections you can read: name, label, description, whether it is a system collection (and, for one, agentRead: whether the read tools reach it), its schema hash and your actions on it. search finds one by its name or label; a very long list has names and labels only (shortened: true).",
             read_only,
         ),
         DESCRIBE_COLLECTION => (
@@ -1097,7 +1191,7 @@ pub(crate) mod tests {
     /// The counting allocator of [`catalog_read_peak_is_bounded`]: kn-mcp's unit test binary
     /// allocates through it. nextest runs each test in its own process, so the counts a test reads
     /// are its own.
-    mod alloc_probe {
+    pub(crate) mod alloc_probe {
         use std::alloc::System;
 
         use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};
@@ -1114,7 +1208,7 @@ pub(crate) mod tests {
         }
 
         /// A region: what was allocated from its start, growth by `realloc` included.
-        pub(super) fn region() -> Region<'static, System> {
+        pub(crate) fn region() -> Region<'static, System> {
             Region::new(GLOBAL)
         }
     }
@@ -1238,14 +1332,14 @@ pub(crate) mod tests {
         assert_eq!(enum_names(&catalog, CREATE_RECORD), ["orders"]);
         assert_eq!(enum_names(&catalog, UPDATE_RECORD), ["orders"]);
         assert_eq!(enum_names(&catalog, DELETE_RECORD), ["orders"]);
-        let listed = catalog.list_collections(false);
+        let listed = catalog.list_collections(false, None);
         assert_eq!(listed["collections"].as_array().unwrap().len(), 2);
         assert_eq!(
             listed["collections"][0]["actions"],
             json!(["read"]),
             "{listed}"
         );
-        let with_system = catalog.list_collections(true);
+        let with_system = catalog.list_collections(true, None);
         assert_eq!(with_system["collections"].as_array().unwrap().len(), 3);
     }
 
@@ -1321,6 +1415,7 @@ pub(crate) mod tests {
             ("auth-methods", true, false),
             ("profile-system-permissions", false, false),
         ]))
+        .at(Address::Admin)
     }
 
     /// Kn-dev spec p8/17 R7: `plan_config`'s, `show_view`'s and `show_record`'s descriptions say
@@ -1671,30 +1766,34 @@ pub(crate) mod tests {
         );
     }
 
-    fn every_key(value: &Value, out: &mut BTreeSet<String>) {
-        match value {
-            Value::Object(members) => {
-                for (key, value) in members {
-                    out.insert(key.clone());
-                    every_key(value, out);
-                }
-            }
-            Value::Array(items) => items.iter().for_each(|item| every_key(item, out)),
-            _ => {}
-        }
-    }
-
-    /// C4: the published write schemas hold no `$ref` and no top-level combinator, and keep the
-    /// contract's members.
+    /// C4, kn-dev spec p8/41 R6: a write schema's references are all to its own `$defs`, it holds
+    /// no top-level combinator, and it keeps the contract's members.
     #[test]
     fn write_schemas_are_self_contained() {
+        fn refs(value: &Value, out: &mut BTreeSet<String>) {
+            match value {
+                Value::Object(members) => {
+                    if let Some(Value::String(to)) = members.get("$ref") {
+                        out.insert(to.clone());
+                    }
+                    members.values().for_each(|value| refs(value, out));
+                }
+                Value::Array(items) => items.iter().for_each(|item| refs(item, out)),
+                _ => {}
+            }
+        }
         let catalog = writer_catalog();
         for name in [PLAN_CONFIG, APPLY_CONFIG, EXPORT_CONFIG] {
             let schema = catalog.tool(name).unwrap()["inputSchema"].clone();
-            let mut keys = BTreeSet::new();
-            every_key(&schema, &mut keys);
-            assert!(!keys.contains("$ref"), "{name}: {schema}");
-            assert!(!keys.contains("$defs"), "{name}");
+            let mut to = BTreeSet::new();
+            refs(&schema, &mut to);
+            for to in to {
+                let pointer = to
+                    .strip_prefix('#')
+                    .unwrap_or_else(|| panic!("{name}: {to}"));
+                assert!(pointer.starts_with("/$defs/"), "{name}: {to}");
+                assert!(schema.pointer(pointer).is_some(), "{name}: {to}");
+            }
             for keyword in config_schema::TOP_LEVEL_COMBINATORS {
                 assert!(schema.get(keyword).is_none(), "{name}: {keyword}");
             }
@@ -1714,11 +1813,12 @@ pub(crate) mod tests {
             members,
             BTreeSet::from(["bundle", "deletes", "environment", "files", "items", "mode"])
         );
-        assert_eq!(plan["properties"]["mode"]["enum"], json!(["full", "merge"]));
-        assert!(
-            plan["properties"]["bundle"]["properties"]["manifest"]["properties"]["name"]["pattern"]
-                .is_string()
-        );
+        let part = |argument: &str| {
+            let checked = catalog.checked(PLAN_CONFIG).unwrap();
+            crate::describe::answer(PLAN_CONFIG, &checked, Some(argument)).unwrap()["schema"].take()
+        };
+        assert_eq!(part("/mode")["enum"], json!(["full", "merge"]));
+        assert!(part("/bundle/manifest/name")["pattern"].is_string());
         let apply = catalog.tool(APPLY_CONFIG).unwrap()["inputSchema"].clone();
         assert_eq!(apply["required"], json!(["planDigest"]));
         for member in ["planDigest", "allowDestructive", "touchesAdministrators"] {
@@ -1775,7 +1875,7 @@ pub(crate) mod tests {
                 config_schema::export_form_problem(attributes),
             ),
         };
-        crate::tools::problems(schema, attributes).is_empty() && form.is_none()
+        schema.problems(attributes).is_empty() && form.is_none()
     }
 
     /// C4: the dereferenced schema plus kn-mcp's form check give kn-protocol's verdict on the
@@ -1903,7 +2003,10 @@ pub(crate) mod tests {
         let catalog = Catalog::of(&definitions, &permissions(&[]), 2);
         assert!(catalog.truncated());
         assert_eq!(enum_names(&catalog, LIST_RECORDS), ["a", "b"]);
-        assert_eq!(catalog.list_collections(false)["truncated"], json!(true));
+        assert_eq!(
+            catalog.list_collections(false, None)["truncated"],
+            json!(true)
+        );
         let whole = Catalog::of(&definitions, &permissions(&[]), 4);
         assert!(!whole.truncated());
     }
@@ -2039,7 +2142,7 @@ pub(crate) mod tests {
         ]);
         granted["systemPermissions"] = json!({"BULK_RECORD_JOBS": true, "MANAGE_SANDBOXES": false});
         granted["readOnlySystemPermissions"] = json!({"MANAGE_CONNECTED_APPS": true});
-        let catalog = Catalog::of(&definitions, &granted, 500);
+        let catalog = Catalog::of(&definitions, &granted, 500).at(Address::Admin);
         for tool in [LIST_RECORDS, GET_RECORD, DESCRIBE_COLLECTION] {
             assert_eq!(
                 enum_names(&catalog, tool),
@@ -2052,10 +2155,10 @@ pub(crate) mod tests {
         }
         // A system collection the caller cannot read through the meet's actions stays out.
         granted["objectPermissions"]["connected-apps"]["canRead"] = json!(false);
-        let unread = Catalog::of(&definitions, &granted, 500);
+        let unread = Catalog::of(&definitions, &granted, 500).at(Address::Admin);
         assert_eq!(enum_names(&unread, LIST_RECORDS), ["collections", "orders"]);
         // max-collections bounds the sum, system collections included.
-        let cut = Catalog::of(&definitions, &granted, 2);
+        let cut = Catalog::of(&definitions, &granted, 2).at(Address::Admin);
         assert_eq!(cut.collections().len(), 2);
         assert!(cut.truncated());
     }
@@ -2072,8 +2175,8 @@ pub(crate) mod tests {
         let mut granted = permissions(&[]);
         granted["readOnlySystemPermissions"] = json!({"MANAGE_SANDBOXES": true});
         granted["systemPermissions"] = json!({"BULK_RECORD_JOBS": true});
-        let catalog = Catalog::of(&definitions, &granted, 500);
-        let listed = catalog.list_collections(true);
+        let catalog = Catalog::of(&definitions, &granted, 500).at(Address::Admin);
+        let listed = catalog.list_collections(true, None);
         let by_name = |name: &str| {
             listed["collections"]
                 .as_array()
@@ -2087,7 +2190,7 @@ pub(crate) mod tests {
         assert_eq!(by_name("bulk-jobs")["agentRead"], json!(false));
         assert!(by_name("orders").get("agentRead").is_none());
         assert_eq!(
-            catalog.list_collections(false)["collections"]
+            catalog.list_collections(false, None)["collections"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -2127,7 +2230,11 @@ pub(crate) mod tests {
 
     async fn call_tool(tenant: &Tenant, tool: &str, arguments: Value) -> Value {
         let params = json!({"name": tool, "arguments": arguments});
-        ask(tenant, "tools/call", params, &Settings::default()).await
+        let settings = Settings {
+            address: fixture::address_of(tool),
+            ..Settings::default()
+        };
+        ask(tenant, "tools/call", params, &settings).await
     }
 
     /// The parts a call of `tool` about `orders` reads beside the index and the permissions
@@ -2152,6 +2259,8 @@ pub(crate) mod tests {
                 vec!["flows", "index", "permissions"]
             }
             "list_approvals" => vec!["index", "me", "permissions"],
+            // What the user address's listing reads (kn-dev spec p8/41 R5).
+            "describe_tool" => vec!["actions", "flows", "index", "me", "permissions"],
             "acme.refund" => vec!["actions", "index", "permissions"],
             _ => vec!["index", "permissions"],
         }
@@ -2435,5 +2544,172 @@ pub(crate) mod tests {
             assert_eq!(error["source"]["pointer"], "/collection");
             assert!(error["detail"].to_string().contains("orders"), "{error}");
         }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // The two addresses and list_collections (kn-dev spec p8/41 R17, R21)
+    // ---------------------------------------------------------------------------------------
+
+    /// Every system collection, for a caller who may read them all.
+    fn every_system_collection(address: Address) -> Catalog {
+        let agents: Value = serde_json::from_str(SYSTEM_COLLECTION_AGENTS).unwrap();
+        let rows = agents["collections"].as_array().unwrap();
+        let mut definitions = vec![definition("orders", false, json!({}))];
+        let mut gates: Vec<&str> = Vec::new();
+        for row in rows {
+            definitions.push(definition(row["name"].as_str().unwrap(), true, json!({})));
+            let needs = row["readPermission"].as_array().into_iter().flatten();
+            gates.extend(needs.filter_map(Value::as_str));
+        }
+        Catalog::of(&definitions, &system(&gates), 500).at(address)
+    }
+
+    fn reads_of(catalog: &Catalog) -> Vec<String> {
+        at(catalog, LIST_RECORDS, "/properties/collection/enum")
+    }
+
+    /// R17: data, and what everyone may read; not configuration or logs.
+    #[test]
+    fn the_user_address_names_data_and_open_system_collections() {
+        let named = reads_of(&every_system_collection(Address::User));
+        for name in [
+            "orders",
+            "users",
+            "record-entries",
+            "list-views",
+            "org-nodes",
+        ] {
+            assert!(named.iter().any(|n| n == name), "{name}: {named:?}");
+        }
+        for name in [
+            "profile-system-permissions",
+            "config-applies",
+            "audit-events",
+            "connected-apps",
+            "bulk-jobs",
+        ] {
+            assert!(!named.iter().any(|n| n == name), "{name}");
+        }
+        let agents: Value = serde_json::from_str(SYSTEM_COLLECTION_AGENTS).unwrap();
+        for row in agents["collections"].as_array().unwrap() {
+            let name = row["name"].as_str().unwrap();
+            let open =
+                row["kind"] == "data" || row["readPermission"].as_array().is_none_or(Vec::is_empty);
+            if !open {
+                assert!(!named.iter().any(|n| n == name), "{name}");
+            }
+        }
+    }
+
+    /// R17: the admin address names every one the caller may read, the user address's too.
+    #[test]
+    fn the_admin_address_names_every_readable_one() {
+        let admin = reads_of(&every_system_collection(Address::Admin));
+        for name in [
+            "orders",
+            "profile-system-permissions",
+            "config-applies",
+            "audit-events",
+        ] {
+            assert!(admin.iter().any(|n| n == name), "{name}: {admin:?}");
+        }
+        for name in reads_of(&every_system_collection(Address::User)) {
+            assert!(admin.contains(&name), "{name}");
+        }
+    }
+
+    fn found(catalog: &Catalog, search: &str) -> Vec<String> {
+        catalog.list_collections(true, Some(search))["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// R21: part of a name or a label, in any case.
+    #[tokio::test]
+    async fn list_collections_searches() {
+        let mut labelled = definition("sales-orders", false, json!({}));
+        labelled["attributes"]["displayName"] = json!("What we sold");
+        let definitions = [
+            labelled,
+            definition("customers", false, json!({})),
+            definition("orders", false, json!({})),
+        ];
+        let catalog = Catalog::of(&definitions, &permissions(&[]), 500);
+        assert_eq!(found(&catalog, "ORDER"), ["orders", "sales-orders"]);
+        assert_eq!(found(&catalog, "we SOLD"), ["sales-orders"]);
+        assert!(found(&catalog, "nothing").is_empty());
+        // Through the tool.
+        let tenant = Tenant::new(fixture::rows());
+        let answer = call_tool(&tenant, LIST_COLLECTIONS, json!({"search": "cust"})).await;
+        let collections = answer["result"]["structuredContent"]["collections"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(collections.len(), 1, "{answer}");
+        assert_eq!(collections[0]["name"], "customers");
+        assert_eq!(collections[0]["description"], "Who buys");
+    }
+
+    /// R21: over the bound the answer has every collection, by name and label.
+    #[tokio::test]
+    async fn list_collections_is_shortened_over_the_bound() {
+        let definitions: Vec<Value> = (0..200)
+            .map(|i| {
+                let about = json!({"description": "What it holds. ".repeat(20)});
+                definition(&format!("collection-{i:03}"), false, about)
+            })
+            .collect();
+        let catalog = Catalog::of(&definitions, &permissions(&[]), 500);
+        let fake = crate::tools::tests::Fake::new(Vec::new());
+        let list = async |bytes: usize, arguments: Value| {
+            crate::tools::call(
+                &catalog,
+                &fake,
+                LIST_COLLECTIONS,
+                &arguments,
+                bytes,
+                &Metrics::global(),
+            )
+            .await
+            .unwrap()
+        };
+        let whole = list(1_048_576, json!({})).await;
+        assert!(whole.structured.get("shortened").is_none());
+        let size = crate::describe::size_of(&whole.structured);
+        let bound = size / 2;
+        let short = list(bound, json!({})).await;
+        assert!(!short.is_error, "{}", short.structured);
+        assert_eq!(short.structured["shortened"], true);
+        assert!(crate::describe::size_of(&short.structured) <= bound);
+        let collections = short.structured["collections"].as_array().unwrap();
+        assert_eq!(collections.len(), 200);
+        for collection in collections {
+            let keys: Vec<&String> = collection.as_object().unwrap().keys().collect();
+            assert_eq!(keys, ["name", "displayName", "system"]);
+        }
+        // Too many even so: the hint is the search.
+        let over = list(2_048, json!({})).await;
+        assert!(over.is_error);
+        let detail = over.structured["errors"][0]["detail"].as_str().unwrap();
+        assert!(detail.contains("search"), "{detail}");
+        let one = list(2_048, json!({"search": "collection-07"})).await;
+        assert!(!one.is_error, "{}", one.structured);
+    }
+
+    /// R21, p8/37 R5a: a search says nothing of a collection the caller may do nothing with.
+    #[tokio::test]
+    async fn an_unreadable_collection_matches_no_search() {
+        let tenant = Tenant::new(fixture::rows());
+        for search in [HIDDEN, &HIDDEN[..3]] {
+            let answer = call_tool(&tenant, LIST_COLLECTIONS, json!({"search": search})).await;
+            let result = &answer["result"]["structuredContent"];
+            assert!(!result.to_string().contains(HIDDEN), "{answer}");
+        }
+        let one = call_tool(&tenant, LIST_COLLECTIONS, json!({"search": HIDDEN})).await;
+        let none = call_tool(&tenant, LIST_COLLECTIONS, json!({"search": "no-such"})).await;
+        assert_eq!(one, none);
     }
 }

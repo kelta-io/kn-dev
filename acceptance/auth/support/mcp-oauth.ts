@@ -78,6 +78,8 @@ export const CLIENT_NAME = 'Acme Agent';
 export const LOOPBACK_CLIENT_NAME = 'Acme Desktop Agent';
 /** kn-mcp's first version whose route sets `oauthResource` (spec C18). */
 export const FLAGGED_VERSION = '1.6.0';
+/** kn-mcp's first version with the admin address (spec p8/41 R14). */
+export const ADMIN_ADDRESS_VERSION = '1.34.0';
 export const MCP = 'kn-mcp';
 export const PROTOCOL = '2025-11-25';
 
@@ -121,9 +123,12 @@ export async function forgetClients(request: APIRequestContext): Promise<void> {
 // The protected resource (C2–C4)
 // ---------------------------------------------------------------------------------------------
 
+/** kn-mcp's two addresses, each a resource of its own (spec p8/41 R14, R26). */
+export type McpAddress = 'user' | 'admin';
+
 /** kn-mcp's endpoint in tenant A. */
-export function mcpEndpoint(): string {
-  return `${env.apiBase}/modules/${MCP}`;
+export function mcpEndpoint(address: McpAddress = 'user'): string {
+  return `${env.apiBase}/modules/${MCP}${address === 'admin' ? '/admin' : ''}`;
 }
 
 export interface McpAnswer {
@@ -133,14 +138,14 @@ export interface McpAnswer {
 }
 
 /** `POST` a JSON-RPC `ping` to kn-mcp's endpoint with `token` (null: none); asserts nothing. */
-export async function mcpPing(request: APIRequestContext, token: string | null): Promise<McpAnswer> {
+export async function mcpPing(request: APIRequestContext, token: string | null, address: McpAddress = 'user'): Promise<McpAnswer> {
   const headers: Record<string, string> = {
     Accept: 'application/json, text/event-stream',
     'Content-Type': 'application/json',
     'MCP-Protocol-Version': PROTOCOL,
   };
   if (token !== null) headers.Authorization = `Bearer ${secret(token)}`;
-  const response = await request.post(mcpEndpoint(), {
+  const response = await request.post(mcpEndpoint(address), {
     headers,
     data: Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }), 'utf8'),
     failOnStatusCode: false,
@@ -155,22 +160,24 @@ export function resourceMetadataOf(challenge: string | undefined): string | null
   return match === null ? null : match[1];
 }
 
-let resource: string | null = null;
+const resources = new Map<McpAddress, string>();
 
 /**
  * kn-mcp's resource URI, as a client learns it: the endpoint's `401` names the protected-resource
  * metadata, whose `resource` it is. Waits for the edge's tenant document to carry the flag.
  */
-export async function mcpResource(request: APIRequestContext): Promise<string> {
-  if (resource !== null) return resource;
-  const answer = await until(() => mcpPing(request, null), (a) => resourceMetadataOf(a.headers['www-authenticate']) !== null, 30_000);
+export async function mcpResource(request: APIRequestContext, address: McpAddress = 'user'): Promise<string> {
+  const known = resources.get(address);
+  if (known !== undefined) return known;
+  const answer = await until(() => mcpPing(request, null, address), (a) => resourceMetadataOf(a.headers['www-authenticate']) !== null, 30_000);
   const url = resourceMetadataOf(answer.headers['www-authenticate']);
   expect(url, `the endpoint's 401 names its metadata: ${answer.headers['www-authenticate'] ?? '(no challenge)'}`).not.toBeNull();
   const metadata = await request.get(url as string, { headers: { Accept: 'application/json' }, failOnStatusCode: false });
   expect(metadata.status(), url as string).toBe(200);
   const body: unknown = await metadata.json();
   expect(isRecord(body) && typeof body.resource === 'string', JSON.stringify(body)).toBe(true);
-  resource = String((body as Record<string, unknown>).resource);
+  const resource = String((body as Record<string, unknown>).resource);
+  resources.set(address, resource);
   return resource;
 }
 
@@ -219,23 +226,23 @@ export async function setMcpEnabled(request: APIRequestContext, installId: strin
 }
 
 /**
- * Installs kn-mcp in tenant A, or upgrades an install older than FLAGGED_VERSION to the newest
+ * Installs kn-mcp in tenant A, or upgrades an install older than `minimum` to the newest
  * listed version, through the admin's plan and apply (the plan's digest is the consent, and it
  * shows the `oauthResource` widening, C1); leaves it enabled and answers its id once the endpoint's
  * `401` names its metadata (the edge holds the new document).
  */
-export async function ensureMcpFlagged(request: APIRequestContext): Promise<string> {
+export async function ensureMcpFlagged(request: APIRequestContext, minimum = FLAGGED_VERSION): Promise<string> {
   const versions = await api(request, env.adminToken, 'GET', `/api/module-versions?filter%5BmoduleId%5D=${MCP}`);
   expect(versions.status, show(versions)).toBe(200);
   const listed = resourcesOf(versions).filter((version) => version.attributes.moduleId === MCP);
   listed.sort((a, b) => compareVersions(String(b.attributes.version), String(a.attributes.version)));
   const newest = listed[0];
   expect(newest, show(versions)).toBeDefined();
-  expect(compareVersions(String(newest.attributes.version), FLAGGED_VERSION), `kn-mcp ${FLAGGED_VERSION} or later is listed`).toBeGreaterThanOrEqual(0);
+  expect(compareVersions(String(newest.attributes.version), minimum), `kn-mcp ${minimum} or later is listed`).toBeGreaterThanOrEqual(0);
 
   const install = await mcpInstall(request);
   const current = install === null ? null : listed.find((version) => version.id === relatedId(install, 'moduleVersion')) ?? null;
-  const older = current === null || compareVersions(String(current.attributes.version), FLAGGED_VERSION) < 0;
+  const older = current === null || compareVersions(String(current.attributes.version), minimum) < 0;
   if (install === null || older) {
     const operation = install === null ? 'install' : 'upgrade';
     const relationships: Record<string, unknown> = { moduleVersion: { data: { type: 'module-versions', id: newest.id } } };
@@ -407,7 +414,7 @@ export function expectErrorPage(outcome: UrlOutcome, what: string): void {
   expect(outcome.callback === null, `${what}: no redirect to the client`).toBe(true);
   expect(outcome.consentPage === null, `${what}: no consent page`).toBe(true);
   expect(outcome.lastStatus, `${what}: the error page`).toBe(400);
-  expect(outcome.errorPage ?? '', `${what}: the sign-in error page`).toMatch(/<title>Sign-in error<\/title>/);
+  expect(outcome.errorPage ?? '', `${what}: the sign-in error page`).toMatch(/<h1[^>]*>Sign-in error<\/h1>/);
 }
 
 /** The code of a callback (registered), or fails the case without printing the URL. */
@@ -468,11 +475,12 @@ export async function signInUrlClient(
     context?: APIRequestContext;
     user?: UrlAuthorize['user'];
     scope?: string;
+    address?: McpAddress;
   } = {},
 ): Promise<UrlTokens> {
   const clientId = options.clientId ?? familyClient();
   const redirectUri = options.redirectUri ?? CALLBACK;
-  const resourceValue = await mcpResource(request);
+  const resourceValue = await mcpResource(request, options.address);
   const outcome = await urlAuthorize(playwright, {
     clientId,
     redirectUri,
@@ -537,14 +545,16 @@ export async function cimdSupported(request: APIRequestContext, url: string): Pr
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Runs `use` with a new user of tenant A on a scratch profile the case creates, which holds no
- * system permission (so neither `API_ACCESS` nor kn-mcp's `KN_MCP__USE`), and a first password.
+ * Runs `use` with a new user of tenant A on a scratch profile the case creates, which holds only
+ * `permissions` (none by default, so neither `API_ACCESS` nor kn-mcp's `KN_MCP__USE`), and a first
+ * password.
  * Afterwards the user moves to Standard User and is deactivated, and the profile is deleted.
  */
 export async function withoutMcpUser(
   playwright: PlaywrightWorkerArgs['playwright'],
   request: APIRequestContext,
   use: (user: { username: string; password: string }) => Promise<void>,
+  permissions: readonly string[] = [],
 ): Promise<void> {
   const admin = adminForMutation();
   const name = `acc-p807-${randomUUID().slice(0, 8)}`;
@@ -555,6 +565,16 @@ export async function withoutMcpUser(
   const profileId = String((made.body.data as Record<string, unknown>).id);
   let userId: string | null = null;
   try {
+    for (const permissionName of permissions) {
+      const granted = await authCall(request, admin, 'POST', '/api/profile-system-permissions', {
+        data: {
+          type: 'profile-system-permissions',
+          attributes: { permissionName },
+          relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
+        },
+      });
+      expect(granted.status, showAuth(granted)).toBe(201);
+    }
     const user = await createUser(request, admin, name);
     userId = user.id;
     const password = await claimPassword(playwright, request, admin, user);

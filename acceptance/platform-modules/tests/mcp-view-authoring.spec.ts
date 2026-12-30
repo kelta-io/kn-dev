@@ -14,6 +14,7 @@ import {
   ensureLatest,
   expectToolError,
   grant,
+  onAdmin,
   profileId,
   rpc,
   rpcErrorOf,
@@ -36,7 +37,7 @@ const DESCRIBE = "describe_view_components";
 const COMPONENTS_URI = "kn://components";
 const VIEW_V1_ID = "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json";
 /** The module setting `max-result-bytes`'s minimum (kn-mcp `module-settings.json`). */
-const MIN_RESULT_BYTES = 65_536;
+const MIN_MODEL_RESULT_BYTES = 16_384;
 
 function tool(tools: readonly Tool[], name: string): Tool {
   const found = tools.find((entry) => entry.name === name);
@@ -103,7 +104,7 @@ function expectInvalid(result: ToolResult, pointer: string, code?: string): Reco
 }
 
 /** The components document of a successful `describe_view_components` call. */
-function documentOf(result: ToolResult): { catalog: unknown; components: Record<string, unknown>[]; errors?: unknown } {
+function documentOf(result: ToolResult): { catalog: unknown; components: Record<string, unknown>[]; errors?: unknown; shortened?: unknown } {
   expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
   const components = result.structuredContent.components;
   expect(Array.isArray(components), JSON.stringify(result.structuredContent).slice(0, 500)).toBe(true);
@@ -182,7 +183,7 @@ test.describe("P8.17 kn-mcp view authoring", forSlice("p8/17"), () => {
 
   test.describe("the view language", () => {
     test("describe_config_type ui-views answers the action kinds", async ({ request }) => {
-      const described = await callTool(request, admin, "describe_config_type", { type: "ui-views" });
+      const described = await callTool(request, onAdmin(admin), "describe_config_type", { type: "ui-views" });
       expect(described.isError, JSON.stringify(described.structuredContent)).toBe(false);
       const data = described.structuredContent.data;
       const attributes = isRecord(data) && isRecord(data.attributes) ? data.attributes : {};
@@ -197,7 +198,7 @@ test.describe("P8.17 kn-mcp view authoring", forSlice("p8/17"), () => {
         expect(language, kind).toContain(`"${kind}"`);
       }
       // The resource answers the same document as the caller.
-      const read = resultOf(await rpc(request, admin, "resources/read", { uri: "kn://config-types/ui-views" }));
+      const read = resultOf(await rpc(request, onAdmin(admin), "resources/read", { uri: "kn://config-types/ui-views" }));
       const text = (Array.isArray(read.contents) ? read.contents.filter(isRecord) : []).map((item) => String(item.text)).join("");
       expect(text).toContain(VIEW_V1_ID);
       expect(text).toContain("flowLaunchInput");
@@ -294,12 +295,12 @@ test.describe("P8.17 kn-mcp view authoring", forSlice("p8/17"), () => {
       for (const entry of setup) expect(viewAppKeys.has(entry.key), String(entry.key)).toBe(false);
     });
 
-    test("an index over max-result-bytes hints keys", async ({ request }) => {
-      const index = documentOf(await callTool(request, admin, DESCRIBE, {}));
-      const size = Buffer.byteLength(JSON.stringify({ catalog: index.catalog, components: index.components }), "utf8");
-      // The setting's minimum is 64 KiB: the tenant's index is over it on a seeded tenant.
-      test.skip(size <= MIN_RESULT_BYTES, `the tenant's index is ${size} bytes, not over max-result-bytes' minimum`);
-      await setSettings(request, admin, installId, { ...saved, "max-result-bytes": MIN_RESULT_BYTES });
+    test("an index over the bound is shortened, then hints keys", async ({ request }) => {
+      // Spec p8/41 R18, R21: the seeded tenant's index is over the 48 KB a model reads.
+      const index = documentOf(await callTool(request, admin, DESCRIBE, { catalog: "tenant" }));
+      expect(index.shortened, "the tenant's index").toBe(true);
+      expect(Object.keys(entryOf(index.components, "kn.button")).sort()).toEqual(["description", "displayName", "key", "version", "viewApp"]);
+      await setSettings(request, admin, installId, { ...saved, "max-model-result-bytes": MIN_MODEL_RESULT_BYTES });
       try {
         const error = expectToolError(await callTool(request, admin, DESCRIBE, {}), 413, "RESULT_TOO_LARGE");
         expect(String(error.detail)).toMatch(/\bkeys\b/);

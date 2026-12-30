@@ -12,6 +12,20 @@ use std::time::Duration;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Gauge, Histogram};
 
+/// The buckets of `kn.mcp.tools_list.bytes`, around the byte budgets (kn-dev spec p8/41 R10).
+const LIST_BYTES_BOUNDARIES: [f64; 10] = [
+    8_192.0,
+    32_768.0,
+    65_536.0,
+    98_304.0,
+    131_072.0,
+    163_840.0,
+    196_608.0,
+    262_144.0,
+    524_288.0,
+    1_048_576.0,
+];
+
 /// The methods C9 and kn-dev spec p8/12 C5 serve; any other is counted as [`OTHER`].
 pub const METHODS: [&str; 8] = [
     "initialize",
@@ -357,6 +371,7 @@ pub struct Metrics {
     phases: Histogram<f64>,
     cache: Counter<u64>,
     cache_bytes: Gauge<u64>,
+    list_bytes: Histogram<u64>,
     view_opens: Counter<u64>,
     /// The counts of an attempt that may be decided again ([`Metrics::attempt`]).
     held: Option<Arc<Mutex<Vec<Count>>>>,
@@ -423,6 +438,12 @@ impl Metrics {
             cache_bytes: meter
                 .u64_gauge("kn.mcp.catalog_cache.bytes")
                 .with_description("Bytes the catalog cache holds (kn-dev spec p8/37 R24).")
+                .build(),
+            list_bytes: meter
+                .u64_histogram("kn.mcp.tools_list.bytes")
+                .with_description("Bytes of an answered tools/list (kn-dev spec p8/41 R12).")
+                .with_unit("By")
+                .with_boundaries(LIST_BYTES_BOUNDARIES.to_vec())
                 .build(),
             view_opens: meter
                 .u64_counter("kn.mcp.view_opens")
@@ -504,6 +525,12 @@ impl Metrics {
     /// The bytes the catalog cache holds now (kn-dev spec p8/37 R24); no label.
     pub fn catalog_cache_bytes(&self, bytes: usize) {
         self.cache_bytes
+            .record(u64::try_from(bytes).unwrap_or(u64::MAX), &[]);
+    }
+
+    /// The bytes of one answered `tools/list` (kn-dev spec p8/41 R12); no label.
+    pub fn tools_list_bytes(&self, bytes: usize) {
+        self.list_bytes
             .record(u64::try_from(bytes).unwrap_or(u64::MAX), &[]);
     }
 
@@ -637,6 +664,15 @@ mod tests {
             let labels = tool_labels(crate::operations::label_of(toolset), ToolOutcome::Ok);
             assert_eq!(labels[0].value.as_str(), format!("operation:{toolset}"));
         }
+        // Kn-dev spec p8/41: `describe_tool` is one of the closed labels; `kn.mcp.tools_list.bytes`
+        // has none (its recorder takes the size alone).
+        assert_eq!(
+            tool_labels(crate::describe::DESCRIBE_TOOL, ToolOutcome::Ok)[0]
+                .value
+                .as_str(),
+            crate::describe::DESCRIBE_TOOL
+        );
+        let _: fn(&Metrics, usize) = Metrics::tools_list_bytes;
         assert_eq!(
             crate::operations::label_of("acme-tenant-secret"),
             "operation"

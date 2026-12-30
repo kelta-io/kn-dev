@@ -43,7 +43,7 @@ paths:
     get:
       operationId: listAttachments
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files, about: "A record's file attachments, newest first. Both filters, the record's collection and its id, are required. meta.editable says whether the user may add or delete files on it. A record the user cannot read is 404."}
       summary: The parent's STORED attachments, newest first.
       description: |
         Needs read access to the parent. Both filters are required: a missing one is `400
@@ -230,7 +230,7 @@ paths:
     get:
       operationId: getAttachmentContent
       x-kn-app-surface: true
-      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
+      x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files, about: "The bytes of one attachment, as a file. The user needs to read the record it is on, else it is 404. An upload that is not finished is 409 ATTACHMENT_NOT_STORED. The download is recorded in the audit log."}
       summary: The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).
       description: |
         Needs read access to the parent, the check a get makes: a parent the caller cannot read is

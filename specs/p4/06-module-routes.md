@@ -31,6 +31,7 @@
 > `{native address}/routes{rest}`. Tenant-tier versions keep this spec's rules unchanged.
 > **Amended by p8/07** ([kn-dev spec p8/07](../p8/07-mcp-oauth-discovery.md)): C1, C9 and R2: a route entry may set `oauthResource: true`, only on a required acting route with a literal path. Adding the flag is a consent widening, and the derived route carries it. An anonymous caller now learns that a tenant offers such a route: its protected-resource metadata answers `200`, and its `401` names it (C1–C4).
 > **Amended by p5/01 C22–C28** ([kn-dev spec p5/01](../p5/01-delegated-tokens.md), 2026-12-13): C1 (`principal: true` on an acting `http` route), C5 and C6 (its consent disclosure and widening), C14 (`Kn-Principal-Token` is reserved and never forwarded).
+> **Amended by p8/41** ([kn-dev spec p8/41](../p8/41-mcp-small-tool-list.md), 2026-12-30): C1: an entry with `oauthResource` may have a `title`, the resource's name on the consent page (R27).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `RC/` =

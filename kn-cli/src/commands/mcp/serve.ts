@@ -3,7 +3,8 @@
  * with the profile's session. Security path: a long-running process that sends the session's token.
  *
  * - stdin is MCP's stdio transport: one JSON-RPC message per line. Each message is `POST`ed to
- *   `<origin>/<slug>/modules/kn-mcp` (`http/module.ts`) unchanged, and each answer is written to
+ *   `<origin>/<slug>/modules/kn-mcp`, or with `--admin` its admin address (kn-dev spec p8/41 R29;
+ *   `http/module.ts` builds both URLs), unchanged, and each answer is written to
  *   stdout as one line. A 2026-07-28 message carries its own `_meta` version: the proxy sends it as
  *   `MCP-Protocol-Version` with `Mcp-Method` and `Mcp-Name` (`mcpHeaders`); a 2025 message gets
  *   the version `initialize` answered. stdout carries JSON-RPC lines only; stderr a start line and error lines.
@@ -22,7 +23,8 @@ import { type CommandDefinition, type Context, intOption, PRINTED } from '../../
 import { resolveConnection } from '../../config/resolve.ts';
 import { CliError, type ErrorObject, errorObjectsOf } from '../../errors.ts';
 import { type Exchange, LostAnswer } from '../../http/fetch.ts';
-import { mcpNameHeader, plainHeader, sendModule } from '../../http/module.ts';
+import { type McpAddress, mcpNameHeader, plainHeader, sendModule } from '../../http/module.ts';
+import { addressOf, notInstalled } from './protocol.ts';
 
 /** kn-mcp's `maxBodyBytes` (spec p5/14): a longer line is refused unread. */
 export const MAX_LINE_BYTES = 1_048_576;
@@ -163,6 +165,7 @@ interface Flight {
 }
 
 export interface ServeOptions {
+  address: McpAddress;
   maxInFlight: number;
   timeoutMs: number;
 }
@@ -288,6 +291,7 @@ export class McpProxy {
       let answer: Exchange;
       try {
         answer = await sendModule(this.ctx.rt, this.connect(), this.ctx.verbose, {
+          address: this.options.address,
           body: JSON.stringify(message),
           timeoutMs: this.options.timeoutMs,
           signal: controller.signal,
@@ -370,7 +374,7 @@ export class McpProxy {
       answer.status === 401
         ? 'kn-mcp refused the session'
         : answer.status === 404
-          ? 'kn-mcp is not installed or is disabled on this tenant'
+          ? notInstalled(this.options.address)
           : (errors[0]?.detail ?? errors[0]?.title ?? `HTTP ${answer.status}`);
     this.write(errorAnswer(id, -32000, `${code}: ${detail}`, { status: answer.status, errors }));
   }
@@ -382,6 +386,7 @@ export const mcpServe: CommandDefinition = {
   summary: "A stdio MCP server that forwards each message to the tenant's kn-mcp with the profile's session",
   arguments: [],
   options: [
+    { flags: '--admin', description: "use kn-mcp's admin address: the tools that change the workspace's setup" },
     { flags: '--max-in-flight <n>', description: `requests sent at once, 1-32 (default ${DEFAULT_MAX_IN_FLIGHT})` },
     {
       flags: '--timeout <seconds>',
@@ -395,16 +400,22 @@ export const mcpServe: CommandDefinition = {
       command: 'kelta mcp serve --profile <profile>',
       description: 'what an MCP client runs (kelta mcp install writes it)',
     },
+    {
+      command: 'kelta mcp serve --profile <profile> --admin',
+      description: 'the same for the admin address (kelta mcp install --admin writes it)',
+    },
   ],
   async run(ctx, _args, options) {
     const { rt } = ctx;
     const serveOptions: ServeOptions = {
+      address: addressOf(options),
       maxInFlight: intOption(options, 'maxInFlight', '--max-in-flight', 1, 32, DEFAULT_MAX_IN_FLIGHT),
       timeoutMs: intOption(options, 'timeout', '--timeout', 10, 600, DEFAULT_TIMEOUT_SECONDS) * 1000,
     };
     // C6: no connection at all fails before stdin is read.
     const first = resolveConnection(rt, ctx.verbose, ctx.profile);
-    rt.io.err(`kelta mcp serve: ${first.base.origin}/${first.base.slug} as ${first.profileName ?? 'environment'}\n`);
+    const where = `${first.base.origin}/${first.base.slug}${serveOptions.address === 'admin' ? ' (admin)' : ''}`;
+    rt.io.err(`kelta mcp serve: ${where} as ${first.profileName ?? 'environment'}\n`);
     const proxy = new McpProxy(ctx, () => resolveConnection(rt, ctx.verbose, ctx.profile), serveOptions);
     const iterator = rt.io.stdinChunks()[Symbol.asyncIterator]();
     const chunks: AsyncIterable<Uint8Array> = { [Symbol.asyncIterator]: () => iterator };

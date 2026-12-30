@@ -1,9 +1,11 @@
 /**
- * Requests to kn-mcp's endpoint with the connection's credential (kn-dev spec p5/22 C7). Security
+ * Requests to kn-mcp's endpoints with the connection's credential (kn-dev spec p5/22 C7). Security
  * path: with `api.ts`, the only code that attaches `Authorization`.
  *
- * - The URL is exactly `<origin>/<slug>/modules/kn-mcp` (spec p5/14 C6): no flag, setting or
- *   message changes it, so the session's token reaches the tenant's API and this endpoint only.
+ * - The URL is exactly `<origin>/<slug>/modules/kn-mcp` or, for the admin address,
+ *   `<origin>/<slug>/modules/kn-mcp/admin` (spec p8/41 R14, R29). A command picks one of the two
+ *   by name; no flag's value, setting or message is part of the URL, so the session's token
+ *   reaches the tenant's API and these two endpoints only.
  * - No redirect is followed (`fetch.ts`).
  * - A `401` refreshes once and resends once (spec p5/19 C1).
  * - Headers: `Content-Type`, `Accept`, `Authorization`, and the MCP headers the caller gives
@@ -15,10 +17,14 @@ import type { Runtime } from '../runtime.ts';
 import { type Exchange, exchange } from './fetch.ts';
 import type { Verbose } from './verbose.ts';
 
-/** The one module endpoint the CLI sends a session's token to. */
+/** The one module the CLI sends a session's token to. */
 export const MCP_MODULE = 'kn-mcp';
 
+/** kn-mcp's two addresses: everyday work, and the workspace's setup (kn-dev spec p8/41 R14). */
+export type McpAddress = 'user' | 'admin';
+
 export interface ModuleRequest {
+  address: McpAddress;
   /** The JSON-RPC message, as sent. */
   body: string;
   /**
@@ -52,8 +58,10 @@ export function plainHeader(value: string): boolean {
   return PLAIN_HEADER.test(value);
 }
 
-export function moduleUrl(connection: Connection): URL {
-  return new URL(`${connection.base.origin}/${connection.base.slug}/modules/${MCP_MODULE}`);
+/** One of the two fixed endpoints; anything but `admin` is the user address. */
+export function moduleUrl(connection: Connection, address: McpAddress): URL {
+  const path = address === 'admin' ? `${MCP_MODULE}/admin` : MCP_MODULE;
+  return new URL(`${connection.base.origin}/${connection.base.slug}/modules/${path}`);
 }
 
 /**
@@ -66,7 +74,7 @@ export async function sendModule(
   log: Verbose,
   req: ModuleRequest,
 ): Promise<Exchange> {
-  const url = moduleUrl(connection);
+  const url = moduleUrl(connection, req.address);
   const once = async (): Promise<Exchange> => {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',

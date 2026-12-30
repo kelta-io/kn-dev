@@ -3,90 +3,140 @@
     "topic": "api",
     "title": "The record API",
     "description": "How list_records reads: filters and their operators, sort, sparse fields, include, pages and their clamps, and the error envelope.",
-    "file": "api.md"
+    "file": "api.md",
+    "addresses": [
+      "user",
+      "admin"
+    ]
   },
   {
     "topic": "records",
     "title": "Records",
     "description": "The record form: attributes, relationships, the four audit fields and reading a record by its display value.",
-    "file": "records.md"
+    "file": "records.md",
+    "addresses": [
+      "user",
+      "admin"
+    ]
   },
   {
     "topic": "collections",
     "title": "Collection schemas",
-    "description": "Reading a collection's JSON Schema: x-kn-type, x-kn-ref, readOnly, required and picklists.",
-    "file": "collections.md"
+    "description": "Finding a collection, and reading its JSON Schema: x-kn-type, x-kn-ref, readOnly, required and picklists.",
+    "file": "collections.md",
+    "addresses": [
+      "user",
+      "admin"
+    ]
   },
   {
     "topic": "configuration",
     "title": "Configuration",
     "description": "The config tools: the types this server's consent opens and what each grant means, item forms, natural keys and separators, plan then apply, digests, destructive steps and approvals, unwritable reasons, both pointer bases and the deadline rule.",
-    "file": "configuration.md"
+    "file": "configuration.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "views",
     "title": "Views and record pages",
     "description": "ui-views definitions and record pages, ui-slot-assignments and ui-routes.",
-    "file": "views.md"
+    "file": "views.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "list-views",
     "title": "List views",
     "description": "list-views: columns, filters, sort, display modes and their fields.",
-    "file": "list-views.md"
+    "file": "list-views.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "menus",
     "title": "Menus",
     "description": "ui-menus and the copy, themes and setup categories they use.",
-    "file": "menus.md"
+    "file": "menus.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "flows",
     "title": "Flows",
     "description": "flows, flow-tools and scheduled-jobs: triggers, the flow language, and why a saved flow is inactive.",
-    "file": "flows.md"
+    "file": "flows.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "packages",
     "title": "Packages",
     "description": "export_config, the files form, bundles and their seed records, and seed_records.",
-    "file": "packages.md"
+    "file": "packages.md",
+    "addresses": [
+      "admin"
+    ]
   },
   {
     "topic": "automation",
     "title": "Flows, approvals, search and module actions",
     "description": "Launching and reading flow runs (the run state's $.input, statuses, waiting, test runs), approvals (submit, the record lock, assignments), search (the minimum length, labels, hits to records) and module-action tools (outcome versus error).",
-    "file": "automation.md"
+    "file": "automation.md",
+    "addresses": [
+      "user"
+    ]
   },
   {
     "topic": "operations",
     "title": "Tools named after API operations",
-    "description": "The generated operation tools: their names, arguments (path parameters, the JSON:API families, attributes and relationships), results and done, toolsets and the cut list, and that an approval decision or a flow signal is your own.",
-    "file": "operations.md"
+    "description": "The generated operation tools: their names, arguments (path parameters, the JSON:API families, attributes and relationships) and short ones that describe_tool explains, results and done, toolsets and the cut list, and that an approval decision or a flow signal is your own.",
+    "file": "operations.md",
+    "addresses": [
+      "user",
+      "admin"
+    ]
   },
   {
     "topic": "view-app",
     "title": "Showing views",
     "description": "show_view: when to show a view instead of text, the blocks the view app draws and the ones it does not, why views only read, three example definitions (a chart, a table, stat tiles over a date range) and how to keep a view as a page.",
-    "file": "view-app.md"
+    "file": "view-app.md",
+    "addresses": [
+      "user",
+      "admin"
+    ]
   },
   {
     "topic": "metrics",
     "title": "Metrics",
     "description": "The tenant's named metrics: prefer one to aggregate_records, find it with filter[q], read it over a range with a breakdown and a comparison, quote its displayName and range, and ask list_metric_drivers why it moved.",
-    "file": "metrics.md"
+    "file": "metrics.md",
+    "addresses": [
+      "user"
+    ]
   },
   {
     "topic": "reports",
     "title": "Reports",
     "description": "Tables worked out from records: write a definition (rows, columns, values, calculations, filters, comparison, blends), check it, run it as the person, prefer a metric, and say whose data it is and what was left out.",
-    "file": "reports.md"
+    "file": "reports.md",
+    "addresses": [
+      "user"
+    ]
   },
   {
     "topic": "administration",
     "title": "Security administration",
     "description": "Reading security administration through the read-only grants, drafting a change as an operation plan that changes nothing until the person runs kelta approve, reading the plan's state, no secret coming back, and that a plan protects nothing when you run with the person's own CLI profile.",
-    "file": "administration.md"
+    "file": "administration.md",
+    "addresses": [
+      "admin"
+    ]
   }
 ]

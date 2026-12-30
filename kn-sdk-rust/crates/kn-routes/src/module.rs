@@ -187,6 +187,9 @@ pub const PUBLIC_STRIPPED_PREFIXES: [&str; 4] = ["x-forwarded-", "kn-", "proxy-"
 /// The most names a route's `requestHeaders` lists (kn-dev spec p5/14 C4).
 pub const MAX_REQUEST_HEADERS: usize = 8;
 
+/// The most characters of a route's `title` (kn-dev spec p8/41 R27).
+pub const MAX_TITLE_CHARS: usize = 80;
+
 /// The longest value of a listed request header core forwards, in bytes (kn-dev spec p5/14 C4).
 pub const MAX_REQUEST_HEADER_VALUE_BYTES: usize = 256;
 
@@ -249,6 +252,10 @@ pub struct ModuleRoute {
     /// `true`: an OAuth protected resource (kn-dev spec p8/07 C1); only on a `required` acting
     /// route whose path holds no `*` and no `**`.
     pub oauth_resource: bool,
+    /// What the consent page calls the resource, after the module's title (kn-dev spec p8/41
+    /// R27): 1 to [`MAX_TITLE_CHARS`] characters, only with `oauthResource`. The derived edge
+    /// route does not carry it.
+    pub title: Option<String>,
     /// `true`: core also sends the install's principal token on the route's call, as
     /// `Kn-Principal-Token` bound by `pth` (kn-dev spec p5/01 C22); only on a `required` `http`
     /// route that acts for its caller, is not an OAuth resource and whose permission is not
@@ -498,7 +505,7 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 16] = [
+const MEMBERS: [&str; 17] = [
     "key",
     "path",
     "methods",
@@ -507,6 +514,7 @@ const MEMBERS: [&str; 16] = [
     "kind",
     "actsFor",
     "oauthResource",
+    "title",
     "principal",
     "delegatedCallers",
     "requestHeaders",
@@ -785,6 +793,8 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         }
     };
 
+    let title = entry_title(object, &at, problems);
+
     // Kn-dev spec p5/01 C22: `principal` is `true`, and only on a required http route that acts
     // for its caller and is not an OAuth resource: an sse stream outlives its tokens, and an OAuth
     // resource's third-party callers must not trigger the module's own access (§5 Q8); and never
@@ -955,6 +965,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         kind: kind?,
         acts_for,
         oauth_resource,
+        title,
         principal,
         delegated_callers,
         request_headers,
@@ -964,6 +975,36 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         response_mode,
         tree,
     })
+}
+
+/// The entry's `title` (kn-dev spec p8/41 R27): 1 to [`MAX_TITLE_CHARS`] characters, no control
+/// character, only with `oauthResource`.
+fn entry_title(object: &Map<String, Value>, at: &str, problems: &mut Vec<FileProblem>) -> Option<String> {
+    let at = format!("{at}/title");
+    let refused = |constraint: &'static str, detail: &str| problem(constraint, at.clone(), detail);
+    let title = match object.get("title")? {
+        // The contract refuses the member itself before its value.
+        _ if !object.contains_key("oauthResource") => {
+            problems.push(refused("notAllowed", "title is only on a route with oauthResource"));
+            return None;
+        }
+        Value::String(title) => title,
+        _ => {
+            problems.push(refused("type", "title must be a string"));
+            return None;
+        }
+    };
+    if title.is_empty() {
+        problems.push(refused("minLength", "title is empty"));
+    } else if title.chars().count() > MAX_TITLE_CHARS {
+        problems.push(refused(
+            "maxLength",
+            &format!("title is at most {MAX_TITLE_CHARS} characters"),
+        ));
+    } else if title.chars().any(char::is_control) {
+        problems.push(refused("pattern", "title has a control character"));
+    }
+    Some(title.clone())
 }
 
 /// The entry's `requestHeaders` (kn-dev spec p5/14 C4): 1 to [`MAX_REQUEST_HEADERS`] names of
@@ -1450,6 +1491,44 @@ mod tests {
             }
         }
         route
+    }
+
+    /// Kn-dev spec p8/41 R27: a `title` of 1 to 80 characters, only beside `oauthResource`.
+    #[test]
+    fn title_only_on_an_oauth_resource() {
+        let titled = |title: Value| acting(json!({"oauthResource": true, "title": title}));
+        for title in ["workspace setup", "x", &"é".repeat(80)] {
+            let checked = check_value(&file(json!([titled(json!(title))]))).unwrap();
+            assert_eq!(checked.routes[0].title.as_deref(), Some(title));
+        }
+        let none = check_value(&file(json!([acting(json!({"oauthResource": true}))]))).unwrap();
+        assert_eq!(none.routes[0].title, None);
+        assert_eq!(
+            one(acting(json!({"title": "workspace setup"}))),
+            ["notAllowed /routes/0/title"]
+        );
+        for (title, constraint) in [
+            (json!(""), "minLength"),
+            (json!("é".repeat(81)), "maxLength"),
+            (json!("two\nlines"), "pattern"),
+            (json!("a\u{85}b"), "pattern"),
+            (json!(1), "type"),
+        ] {
+            assert_eq!(
+                one(titled(title.clone())),
+                [format!("{constraint} /routes/0/title")],
+                "{title}"
+            );
+        }
+    }
+
+    /// Kn-dev spec p8/41 R27: the edge has no use for a title, so its route has none.
+    #[test]
+    fn the_derived_route_has_no_title() {
+        let with = |extra: Value| compile("kn-mcp", &check_value(&file(json!([acting(extra)]))).unwrap());
+        let titled = with(json!({"oauthResource": true, "title": "workspace setup"}));
+        assert_eq!(titled, with(json!({"oauthResource": true})));
+        assert!(serde_json::to_value(&titled[0]).unwrap().get("title").is_none());
     }
 
     /// Kn-dev spec p8/07 C1: `oauthResource` only on a required route that acts for its caller;
