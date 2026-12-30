@@ -260,7 +260,7 @@ Unit tests are in `core_reporting` unless another crate is named. "DB" tests are
 | What | Where | Result |
 |---|---|---|
 | Unit and DB tests of §6 | the implementer's laptop, PostgreSQL 15 | pass |
-| The 26 `@p11-01` cases (`acceptance/gate/p11.yaml`: api 23, org-tree 2, platform-modules 1) | a native stack (`scripts/dev-native.sh`, all services in one `kn`), 2026-12-30 | pass |
+| The 26 `@p11-01` cases (`acceptance/gate/p11.yaml`: api 23, org-tree 2, platform-modules 1) | a native stack (`scripts/dev-native.sh`, all services in one `kn`), 2026-12-30; the platform-modules case again after R47 and R47a changed the tools | pass |
 | The same cases in a gate run, both topologies | | not run: `p11.yaml` joins the gate when `distribution.yaml` reaches Phase 11 |
 | The benchmark (R53), a million deals on 50,000 accounts, debug build | the same laptop | pass: the slowest report within 2 s, the limit is 20 s ([`engine-benchmark.md`](../../reports/p11/engine-benchmark.md)) |
 
