@@ -3258,6 +3258,9 @@ constraints:
   - code: documentTooComplex
     since: p6/12
     description: "A template past a size limit (kn-dev spec p6/12 C6): `meta.reason` `blocks` (`documents.templates.max-blocks` nodes), `depth` (16), `assets` (`documents.templates.max-assets`), `assetBytes` (`documents.templates.max-asset-bytes`) or `inputBytes` (the template, its assets, its fonts and `documents.max-data-bytes` exceed `wasm.render.max-input-bytes`); `meta.limit`."
+  - code: documentGridInvalid
+    since: p6/18
+    description: "A `grid` whose cells do not cover its columns exactly, spans counted (kn-dev spec p6/18 R2). `meta.reason` is `overlap` (it runs into a cell that spans from above) or `span` (it passes the last column or row), at the cell, or `gap` (a column no cell covers), at the row's `cells`."
   - code: documentCollectionNotAllowed
     since: p6/12
     description: "A document template whose `collection` is not of kind `data` (kn-dev spec p6/12 → The template). Pointer `/data/attributes/collection`."

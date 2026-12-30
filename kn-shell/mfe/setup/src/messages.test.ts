@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
 import { GRANT_HEADERS } from './blocks/config/AnalyticsGrants.tsx';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
+import { BORDER_PRESETS, SIDES } from './blocks/documents/grid.ts';
 import {
   BLOCK_TYPES,
   FONTS,
@@ -72,6 +73,9 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.documents.firstPage.': ['header', 'footer'],
   'setup.documents.fontName.': FONTS,
   'setup.documents.format.': FORMAT_STYLES,
+  'setup.documents.grid.border.': BORDER_PRESETS,
+  'setup.documents.grid.padding.': SIDES,
+  'setup.documents.grid.vertical.': ['top', 'middle', 'bottom'],
   'setup.documents.inline.': INLINE_TYPES,
   'setup.documents.length.': ['short', 'medium', 'long', 'full'],
   'setup.documents.margin.': ['top', 'right', 'bottom', 'left'],
@@ -80,7 +84,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'setup.documents.op.': OPERATORS,
   'setup.documents.region.': REGIONS,
   'setup.documents.source.': ['tenant', 'generator', 'field', 'fixed'],
-  'setup.documents.warning.': ['missingGlyphs', 'localeFallback'],
+  'setup.documents.warning.': ['missingGlyphs', 'cellOverflow', 'localeFallback'],
   'setup.forms.': ['min', 'max'],
   'setup.forms.border.': BORDERS,
   'setup.forms.name.': ['grammar', 'taken'],

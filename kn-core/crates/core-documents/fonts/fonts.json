@@ -100,6 +100,50 @@
       "source": "https://github.com/notofonts/latin-greek-cyrillic/releases/download/NotoSansMono-v2.014/NotoSansMono-v2.014.zip",
       "sourceSha256": "090cf6c5e03f337a755630ca888b1fef463e64ae7b33ee134e9309c05f978732",
       "path": "NotoSansMono/unhinted/ttf/NotoSansMono-Bold.ttf"
+    },
+    {
+      "file": "Arimo-Regular.ttf",
+      "family": "arimo",
+      "style": "Regular",
+      "sha256": "41b22bc8f0b51f932825d37bc55b5eb6ba67dfe599a626e4aff2b43b624f9f8c",
+      "bytes": 478712,
+      "licence": "OFL-Arimo.txt",
+      "source": "https://raw.githubusercontent.com/googlefonts/Arimo/22e482e2ce0ebb2e6f88ba49d029d60f558d5d67/fonts/ttf/Arimo-Regular.ttf",
+      "sourceSha256": "41b22bc8f0b51f932825d37bc55b5eb6ba67dfe599a626e4aff2b43b624f9f8c",
+      "path": "fonts/ttf/Arimo-Regular.ttf"
+    },
+    {
+      "file": "Arimo-Bold.ttf",
+      "family": "arimo",
+      "style": "Bold",
+      "sha256": "d7a8b187cf8444d4cfee102e8eae9e3043682fd5106d5d33ed677fe268a0e2ba",
+      "bytes": 485872,
+      "licence": "OFL-Arimo.txt",
+      "source": "https://raw.githubusercontent.com/googlefonts/Arimo/22e482e2ce0ebb2e6f88ba49d029d60f558d5d67/fonts/ttf/Arimo-Bold.ttf",
+      "sourceSha256": "d7a8b187cf8444d4cfee102e8eae9e3043682fd5106d5d33ed677fe268a0e2ba",
+      "path": "fonts/ttf/Arimo-Bold.ttf"
+    },
+    {
+      "file": "Arimo-Italic.ttf",
+      "family": "arimo",
+      "style": "Italic",
+      "sha256": "ffdf690e4357a392e4edcc3df0b3adb0302920f75e54f2e6eec355afbe7edcba",
+      "bytes": 502332,
+      "licence": "OFL-Arimo.txt",
+      "source": "https://raw.githubusercontent.com/googlefonts/Arimo/22e482e2ce0ebb2e6f88ba49d029d60f558d5d67/fonts/ttf/Arimo-Italic.ttf",
+      "sourceSha256": "ffdf690e4357a392e4edcc3df0b3adb0302920f75e54f2e6eec355afbe7edcba",
+      "path": "fonts/ttf/Arimo-Italic.ttf"
+    },
+    {
+      "file": "Arimo-BoldItalic.ttf",
+      "family": "arimo",
+      "style": "BoldItalic",
+      "sha256": "77c967d49d4ef4a63c39fbcd1e27892102e503e35a20983cb058430c4f268b34",
+      "bytes": 508508,
+      "licence": "OFL-Arimo.txt",
+      "source": "https://raw.githubusercontent.com/googlefonts/Arimo/22e482e2ce0ebb2e6f88ba49d029d60f558d5d67/fonts/ttf/Arimo-BoldItalic.ttf",
+      "sourceSha256": "77c967d49d4ef4a63c39fbcd1e27892102e503e35a20983cb058430c4f268b34",
+      "path": "fonts/ttf/Arimo-BoldItalic.ttf"
     }
   ]
 }

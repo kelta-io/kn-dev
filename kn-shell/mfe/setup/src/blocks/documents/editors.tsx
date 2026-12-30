@@ -1,7 +1,7 @@
 // The inline editor, the format editor and the condition builder of the document template editor
 // (kn-dev spec p6/12 C4, C32). Each edits the stored tree in place: an inline list is the
 // template's `inlines` (text runs with marks, fields, page number, page count, generation time,
-// line breaks), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
+// line breaks, checkboxes, leaders), a condition is the template's `condition` (`all`, `any`, `not` and comparisons).
 import { Button, Icon, Input, NativeSelect, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
 import { FieldPath, type PathOption, PathSelect } from './fields.tsx';
@@ -9,6 +9,7 @@ import { Labeled } from './labels.tsx';
 import {
   FORMAT_STYLES,
   INLINE_TYPES,
+  type InlineType,
   isObject,
   type Json,
   type JsonObject,
@@ -213,12 +214,15 @@ export function InlinesEditor({
   path,
   value,
   collection,
+  types = INLINE_TYPES,
 }: {
   readonly label: string;
   readonly path: Path;
   readonly value: Json | undefined;
   /** The collection whose fields are offered. */
   readonly collection: string;
+  /** The inlines the list takes. */
+  readonly types?: readonly InlineType[];
 }): ReactNode {
   const t = useT();
   const { update, values } = useEditor();
@@ -271,6 +275,13 @@ export function InlinesEditor({
                   onChange={(event) => update([...at, 'text'], event.target.value)}
                 />
                 <Marks inline={inline} path={at} />
+                <NumberInput
+                  label={t('setup.documents.textSize')}
+                  value={inline.size}
+                  min={4}
+                  max={72}
+                  onChange={(next) => update([...at, 'size'], next)}
+                />
               </>
             ) : null}
             {type === 'field' ? (
@@ -283,6 +294,25 @@ export function InlinesEditor({
                 />
                 <FormatEditor path={[...at, 'format']} format={inline.format} />
                 <Marks inline={inline} path={at} />
+                <NumberInput
+                  label={t('setup.documents.textSize')}
+                  value={inline.size}
+                  min={4}
+                  max={72}
+                  onChange={(next) => update([...at, 'size'], next)}
+                />
+              </>
+            ) : null}
+            {type === 'checkbox' ? (
+              <>
+                <ConditionEditor path={[...at, 'when']} value={inline.when} collection={collection} />
+                <NumberInput
+                  label={t('setup.documents.boxSize')}
+                  value={inline.size}
+                  min={4}
+                  max={40}
+                  onChange={(next) => update([...at, 'size'], next)}
+                />
               </>
             ) : null}
             {type === 'generatedAt' ? <FormatEditor path={[...at, 'format']} format={inline.format} /> : null}
@@ -291,7 +321,7 @@ export function InlinesEditor({
         );
       })}
       <div className="flex flex-wrap gap-1">
-        {INLINE_TYPES.map((type) => (
+        {types.map((type) => (
           <Button key={type} variant="ghost" size="sm" onClick={() => replace([...list, newInline(type)])}>
             <Icon name="plus" />
             {t(`setup.documents.inline.${type}`)}

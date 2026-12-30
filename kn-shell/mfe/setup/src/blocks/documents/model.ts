@@ -9,7 +9,7 @@ export type JsonObject = { readonly [key: string]: Json };
 /** A member path from the template item's root: `['body', 0, 'columns', 1, 'blocks', 0]`. */
 export type Path = readonly (string | number)[];
 
-/** The block types of C4, in palette order. */
+/** The block types of C4 and, `grid`, of spec p6/18 R1, in palette order. */
 export const BLOCK_TYPES = [
   'heading',
   'paragraph',
@@ -17,6 +17,7 @@ export const BLOCK_TYPES = [
   'fields',
   'table',
   'columns',
+  'grid',
   'image',
   'richText',
   'if',
@@ -26,16 +27,27 @@ export const BLOCK_TYPES = [
 ] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 
-/** The inline types of C4, in the inline editor's order. */
-export const INLINE_TYPES = ['text', 'field', 'pageNumber', 'pageCount', 'generatedAt', 'lineBreak'] as const;
+/** The inline types of C4 and of spec p6/18 R7 and R8, in the inline editor's order. */
+export const INLINE_TYPES = [
+  'text',
+  'field',
+  'pageNumber',
+  'pageCount',
+  'generatedAt',
+  'lineBreak',
+  'checkbox',
+  'leader',
+] as const;
 export type InlineType = (typeof INLINE_TYPES)[number];
+/** What a document's name is made of (C22). */
+export const FILE_NAME_INLINES: readonly InlineType[] = ['text', 'field'];
 
 export const REGIONS = ['header', 'body', 'footer'] as const;
 export type Region = (typeof REGIONS)[number];
 
 export const MARKS = ['bold', 'italic', 'underline', 'strike'] as const;
 export const PAGE_SIZES = ['A4', 'A3', 'A5', 'LETTER', 'LEGAL'] as const;
-export const FONTS = ['noto-sans', 'noto-serif', 'noto-sans-mono'] as const;
+export const FONTS = ['noto-sans', 'noto-serif', 'noto-sans-mono', 'arimo'] as const;
 export const OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'isNull', 'isNotNull', 'contains'] as const;
 export const FORMAT_STYLES = ['decimal', 'percent', 'currency', 'date', 'datetime', 'time', 'boolean'] as const;
 
@@ -88,6 +100,12 @@ export function newBlock(type: BlockType): JsonObject {
       return { type, source: '', columns: [{ header: [text('Column')], cell: [] }] };
     case 'columns':
       return { type, columns: [{ blocks: [] }, { blocks: [] }] };
+    case 'grid':
+      return {
+        type,
+        columns: [{ fr: 1 }, { fr: 1 }],
+        rows: [{ cells: [{ blocks: [] }, { blocks: [] }] }, { cells: [{ blocks: [] }, { blocks: [] }] }],
+      };
     case 'image':
       return { type, asset: '' };
     case 'richText':
@@ -109,6 +127,8 @@ export function newInline(type: InlineType): JsonObject {
       return text('Text');
     case 'field':
       return { type, path: '' };
+    case 'checkbox':
+      return { type, when: { path: '', op: 'isNotNull' } };
     default:
       return { type };
   }
@@ -198,8 +218,24 @@ export function within(pointer: string, path: Path): boolean {
   return pointer === at || pointer.startsWith(`${at}/`);
 }
 
-/** The block lists a block holds, each with its path and its label's message key. */
-export function childLists(block: JsonObject, path: Path): readonly { readonly path: Path; readonly label: string }[] {
+/** A block list a block holds: its path and its label's message key and values. */
+export interface ChildList {
+  readonly path: Path;
+  readonly label: string;
+  readonly values?: Readonly<Record<string, number>>;
+}
+
+/** The block lists a block holds. A grid's are its cells', in reading order. */
+export function childLists(block: JsonObject, path: Path): readonly ChildList[] {
+  if (block.type === 'grid' && Array.isArray(block.rows)) {
+    return (block.rows as readonly Json[]).flatMap((row, r) =>
+      ((isObject(row) ? (row.cells as readonly Json[] | undefined) : undefined) ?? []).map((_, c) => ({
+        path: [...path, 'rows', r, 'cells', c, 'blocks'],
+        label: 'setup.documents.grid.cellBlocks',
+        values: { row: r + 1, cell: c + 1 },
+      })),
+    );
+  }
   if (block.type === 'columns' && Array.isArray(block.columns)) {
     return (block.columns as readonly Json[]).map((_, index) => ({
       path: [...path, 'columns', index, 'blocks'],

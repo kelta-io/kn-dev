@@ -6,6 +6,7 @@ use typst::layout::{Frame, FrameItem};
 use super::*;
 use crate::forms::{Border, FieldKind, FormOutput, FormRequest, inspect, lay_out, render_form};
 
+mod grid;
 pub(crate) mod pdf;
 
 use pdf::Source;

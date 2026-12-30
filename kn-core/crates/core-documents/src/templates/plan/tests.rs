@@ -20,7 +20,15 @@ fn fields_used_cover_every_source() {
             {"header": [{"type": "text", "text": "Product"}], "cell": [field("product")]},
             {"header": [{"type": "text", "text": "Customer"}], "cell": [field("customer.name")]}
         ], "sort": [{"path": "qty", "direction": "desc"}]},
-        {"type": "if", "when": {"path": "paid", "op": "eq", "value": true}, "then": [paragraph(field("total"))]}
+        {"type": "if", "when": {"path": "paid", "op": "eq", "value": true}, "then": [paragraph(field("total"))]},
+        // Spec p6/18 R7, R10: a cell's field, and a checkbox's condition at the root and in a row.
+        {"type": "grid", "columns": [{"fr": 1}], "rows": [{"cells": [{"blocks": [
+            paragraph(field("issuedOn")),
+            paragraph(json!({"type": "checkbox", "when": {"path": "count", "op": "gt", "value": 0}})),
+            {"type": "table", "source": "lines", "columns": [{"header": [], "cell": [
+                {"type": "checkbox", "when": {"path": "customer.parent", "op": "isNull"}}
+            ]}]}
+        ]}]}]}
     ]));
     let plan = read_plan(&model(), &item).unwrap();
     assert_eq!(plan.root, "invoices");
@@ -41,6 +49,8 @@ fn fields_used_cover_every_source() {
         ("invoice-lines", "qty"),
         ("invoices", "paid"),
         ("invoices", "total"),
+        ("invoices", "issuedOn"),
+        ("invoices", "count"),
     ])));
     // A money value is one attribute: its currency travels in the object (spec p10/03 R36).
     assert!(plan.fieldsets["invoices"].contains("lines"), "{:?}", plan.fieldsets);

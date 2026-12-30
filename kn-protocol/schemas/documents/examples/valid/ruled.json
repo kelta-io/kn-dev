@@ -1,0 +1,352 @@
+{
+  "key": "delivery-note",
+  "label": "Delivery note",
+  "description": "A ruled page: a static grid, sizes, checkboxes and leaders (kn-dev spec p6/18).",
+  "collection": "invoices",
+  "page": {
+    "size": "LETTER",
+    "margin": {
+      "top": 12,
+      "right": 12,
+      "bottom": 12,
+      "left": 12
+    }
+  },
+  "style": {
+    "font": "arimo",
+    "size": 9
+  },
+  "body": [
+    {
+      "type": "grid",
+      "columns": [
+        {
+          "mm": 32
+        },
+        {
+          "fr": 3
+        },
+        {
+          "fr": 1
+        }
+      ],
+      "rows": [
+        {
+          "height": {
+            "exact": 14
+          },
+          "cells": [
+            {
+              "borders": {
+                "right": {
+                  "width": 1
+                }
+              },
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Note",
+                      "size": 8
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "D-1",
+                      "marks": [
+                        "bold"
+                      ],
+                      "size": 18
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "align": "center",
+              "verticalAlign": "middle",
+              "borders": {
+                "right": {
+                  "width": 1
+                }
+              },
+              "blocks": [
+                {
+                  "type": "heading",
+                  "level": 2,
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Delivery note"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Keep this page with the goods.",
+                      "size": 7
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "align": "center",
+              "verticalAlign": "middle",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "field",
+                      "path": "issuedOn",
+                      "size": 12,
+                      "marks": [
+                        "bold"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "grid",
+      "columns": [
+        {
+          "mm": 18
+        },
+        {
+          "fr": 3
+        },
+        {
+          "fr": 2
+        }
+      ],
+      "rows": [
+        {
+          "height": {
+            "exact": 9
+          },
+          "cells": [
+            {
+              "rowSpan": 2,
+              "fill": {
+                "color": "#eeeeee"
+              },
+              "borders": {
+                "top": {
+                  "width": 1
+                },
+                "bottom": {
+                  "width": 1
+                }
+              },
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Part 1",
+                      "marks": [
+                        "bold"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "size": 7,
+              "borders": {
+                "top": {
+                  "width": 1
+                },
+                "right": {
+                  "width": 0.5
+                },
+                "bottom": {
+                  "width": 0.5
+                },
+                "left": {
+                  "width": 0.5
+                }
+              },
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Name"
+                    }
+                  ]
+                },
+                {
+                  "type": "spacer",
+                  "height": 0.5
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "field",
+                      "path": "customer.name",
+                      "size": 9
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "size": 7,
+              "borders": {
+                "top": {
+                  "width": 1
+                },
+                "bottom": {
+                  "width": 0.5
+                }
+              },
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Number"
+                    }
+                  ]
+                },
+                {
+                  "type": "spacer",
+                  "height": 0.5
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "field",
+                      "path": "number",
+                      "size": 9
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "height": {
+            "min": 9
+          },
+          "cells": [
+            {
+              "colSpan": 2,
+              "spacing": 1,
+              "borders": {
+                "bottom": {
+                  "width": 1
+                },
+                "left": {
+                  "width": 0.5
+                }
+              },
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "checkbox",
+                      "when": {
+                        "path": "approved",
+                        "op": "eq",
+                        "value": true
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "  Checked by us    "
+                    },
+                    {
+                      "type": "checkbox",
+                      "when": {
+                        "path": "approved",
+                        "op": "eq",
+                        "value": false
+                      },
+                      "size": 10
+                    },
+                    {
+                      "type": "text",
+                      "text": "  Not checked"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Total"
+                    },
+                    {
+                      "type": "leader"
+                    },
+                    {
+                      "type": "field",
+                      "path": "total",
+                      "format": {
+                        "style": "currency"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "spacer",
+      "height": 4
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Left"
+        },
+        {
+          "type": "leader"
+        },
+        {
+          "type": "text",
+          "text": "middle"
+        },
+        {
+          "type": "leader"
+        },
+        {
+          "type": "text",
+          "text": "right"
+        }
+      ]
+    }
+  ]
+}

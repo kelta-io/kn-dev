@@ -1,4 +1,4 @@
-package kn:render@1.1.0;
+package kn:render@1.2.0;
 
 /// The world of the document renderer `documents-render` (kn-dev spec p6/12 C17, C18; spec p6/17
 /// R27 adds the two exports for form PDFs): three exports and no import at all, not even a types interface, so kn-core instantiates it through an
@@ -10,7 +10,7 @@ world renderer {
 
     /// A font the template uses, from kn-core's vendored set (C20).
     record font {
-        /// `noto-sans`, `noto-serif` or `noto-sans-mono`.
+        /// `noto-sans`, `noto-serif`, `noto-sans-mono` or `arimo`.
         family: string,
         /// The font file's bytes (TrueType or OpenType).
         data: list<u8>,
@@ -86,6 +86,9 @@ world renderer {
     enum warning-code {
         /// Characters the fonts cannot draw, drawn as the missing glyph (C20).
         missing-glyphs,
+        /// Blocks and cells of a grid whose drawn extent leaves their cell or page (kn-dev spec
+        /// p6/18 R3). They are drawn whole.
+        cell-overflow,
     }
 
     record warning {

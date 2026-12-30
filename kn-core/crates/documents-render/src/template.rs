@@ -159,6 +159,8 @@ pub enum FontFamily {
     NotoSerif,
     /// Noto Sans Mono.
     NotoSansMono,
+    /// Arimo, with Arial's letter widths (kn-dev spec p6/18 R9).
+    Arimo,
 }
 
 impl FontFamily {
@@ -168,6 +170,7 @@ impl FontFamily {
             Self::NotoSans => "noto-sans",
             Self::NotoSerif => "noto-serif",
             Self::NotoSansMono => "noto-sans-mono",
+            Self::Arimo => "arimo",
         }
     }
 
@@ -177,6 +180,7 @@ impl FontFamily {
             Self::NotoSans => "Noto Sans",
             Self::NotoSerif => "Noto Serif",
             Self::NotoSansMono => "Noto Sans Mono",
+            Self::Arimo => "Arimo",
         }
     }
 }
@@ -401,6 +405,9 @@ pub enum Inline {
         /// `https:` or `mailto:`.
         #[serde(default)]
         link: Option<String>,
+        /// Points, 4 to 72; default the text around it (kn-dev spec p6/18 R6).
+        #[serde(default)]
+        size: Option<f64>,
     },
     /// A formatted value.
     Field {
@@ -418,6 +425,9 @@ pub enum Inline {
         /// `#rrggbb`.
         #[serde(default)]
         color: Option<String>,
+        /// Points, 4 to 72; default the text around it (kn-dev spec p6/18 R6).
+        #[serde(default)]
+        size: Option<f64>,
     },
     /// The current page's number.
     PageNumber {},
@@ -431,6 +441,16 @@ pub enum Inline {
     },
     /// A line break.
     LineBreak {},
+    /// A square with a cross when its condition holds (kn-dev spec p6/18 R7).
+    Checkbox {
+        /// From the record a `field` in the same place starts at.
+        when: Condition,
+        /// Points, 4 to 40; default 8.
+        #[serde(default)]
+        size: Option<f64>,
+    },
+    /// Dots that fill the rest of the line (kn-dev spec p6/18 R8).
+    Leader {},
 }
 
 /// A list item.
@@ -520,6 +540,154 @@ pub struct LayoutColumn {
     pub blocks: Vec<Block>,
 }
 
+/// A grid column's width.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum GridWidth {
+    /// Millimetres.
+    Mm {
+        /// 1 to 1000.
+        mm: f64,
+    },
+    /// A share of the width the other columns leave.
+    Fr {
+        /// Relative.
+        fr: f64,
+    },
+}
+
+/// A grid's row. Its cells fill the columns no cell above spans into, from the first.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridRow {
+    /// Its cells.
+    pub cells: Vec<GridCell>,
+    /// Default as tall as its content.
+    #[serde(default)]
+    pub height: Option<GridHeight>,
+}
+
+/// A grid row's height.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum GridHeight {
+    /// At least this.
+    Min {
+        /// Millimetres.
+        min: f64,
+    },
+    /// This.
+    Exact {
+        /// Millimetres.
+        exact: f64,
+    },
+}
+
+/// A grid's cell.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GridCell {
+    /// Its blocks; none for an empty cell.
+    pub blocks: Vec<Block>,
+    /// Columns covered; default 1.
+    #[serde(default)]
+    pub col_span: Option<usize>,
+    /// Rows covered; default 1.
+    #[serde(default)]
+    pub row_span: Option<usize>,
+    /// The lines of its edges; default none.
+    #[serde(default)]
+    pub borders: Borders,
+    /// Millimetres per side; default 1.
+    #[serde(default)]
+    pub padding: Padding,
+    /// Its background.
+    #[serde(default)]
+    pub fill: Option<Fill>,
+    /// Default `start`.
+    #[serde(default)]
+    pub align: Option<Align>,
+    /// Default `top`.
+    #[serde(default)]
+    pub vertical_align: Option<VerticalAlign>,
+    /// Points, 4 to 72; default the enclosing cell's, else the template's.
+    #[serde(default)]
+    pub size: Option<f64>,
+    /// A multiple of the font size, 1.0 to 2.0; default as `size`.
+    #[serde(default)]
+    pub line_height: Option<f64>,
+    /// Millimetres between its blocks; default 0.
+    #[serde(default)]
+    pub spacing: Option<f64>,
+}
+
+/// A cell's edges.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Borders {
+    /// Its top edge.
+    #[serde(default)]
+    pub top: Option<Border>,
+    /// Its right edge.
+    #[serde(default)]
+    pub right: Option<Border>,
+    /// Its bottom edge.
+    #[serde(default)]
+    pub bottom: Option<Border>,
+    /// Its left edge.
+    #[serde(default)]
+    pub left: Option<Border>,
+}
+
+/// The line of one edge.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Border {
+    /// Points, 0.25 to 6.
+    pub width: f64,
+    /// `#rrggbb`; default the text's colour.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A cell's padding, millimetres.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Padding {
+    /// Default 1.
+    #[serde(default)]
+    pub top: Option<f64>,
+    /// Default 1.
+    #[serde(default)]
+    pub right: Option<f64>,
+    /// Default 1.
+    #[serde(default)]
+    pub bottom: Option<f64>,
+    /// Default 1.
+    #[serde(default)]
+    pub left: Option<f64>,
+}
+
+/// A cell's background.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fill {
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+/// A cell's vertical alignment.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VerticalAlign {
+    /// At the top.
+    Top,
+    /// In the middle.
+    Middle,
+    /// At the bottom.
+    Bottom,
+}
+
 /// An image's width.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(untagged)]
@@ -603,6 +771,13 @@ pub enum Block {
         /// Millimetres between columns; default 6.
         #[serde(default)]
         gap: Option<f64>,
+    },
+    /// A static grid of fixed columns and rows (kn-dev spec p6/18 R1).
+    Grid {
+        /// 1 to 24.
+        columns: Vec<GridWidth>,
+        /// The rows.
+        rows: Vec<GridRow>,
     },
     /// An image asset.
     Image {

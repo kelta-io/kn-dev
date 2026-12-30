@@ -104,3 +104,20 @@ fn locale_and_zone_fall_back_to_the_tenants() {
     );
     assert_eq!(source(&item(json!({})), "locale"), Source::Tenant);
 }
+
+/// Spec p6/18 R4: a cell's `fill` and borders hold their colours under `color`, so their tokens
+/// resolve like every other.
+#[test]
+fn a_fill_token_resolves() {
+    let cell = json!({"blocks": [], "fill": {"color": "primary"}, "borders": {"top": {"width": 1, "color": "fg"}}});
+    let out = render_template(
+        &item(
+            json!({"label": "Ruled", "body": [{"type": "grid", "columns": [{"fr": 1}], "rows": [{"cells": [cell]}]}]}),
+        ),
+        &built_in_light(),
+        None,
+    );
+    let cell = &out["body"][0]["rows"][0]["cells"][0];
+    assert_eq!(cell["fill"]["color"], "#3554d1");
+    assert_eq!(cell["borders"]["top"]["color"], "#161a21");
+}

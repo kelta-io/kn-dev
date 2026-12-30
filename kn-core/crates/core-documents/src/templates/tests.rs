@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use core_model::SystemCollectionRegistry;
+use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
@@ -416,4 +417,158 @@ fn fields_used_names_every_hop() {
             ("invoices", "paid"),
         ]
     );
+}
+
+fn grid(columns: usize, rows: Value) -> Value {
+    json!({"type": "grid", "columns": vec![json!({"fr": 1}); columns], "rows": rows})
+}
+
+fn row_of(cells: &[(u64, u64)]) -> Value {
+    let cells: Vec<Value> = cells
+        .iter()
+        .map(|(across, down)| json!({"blocks": [], "colSpan": across, "rowSpan": down}))
+        .collect();
+    json!({"cells": cells})
+}
+
+/// Spec p6/18 R2: where a grid's cells do not fit, and the reason.
+#[test]
+fn a_grid_that_does_not_fit_is_refused_at_its_cell() {
+    for (rows, at, reason) in [
+        (json!([row_of(&[(1, 1)])]), "rows/0/cells", "gap"),
+        (json!([row_of(&[])]), "rows/0/cells", "gap"),
+        (json!([row_of(&[(3, 1)])]), "rows/0/cells/0", "span"),
+        (json!([row_of(&[(1, 2), (1, 1)])]), "rows/0/cells/0", "span"),
+        (json!([row_of(&[(1, 1), (1, 1), (1, 1)])]), "rows/0/cells/2", "span"),
+        (json!([row_of(&[(2, 2)]), row_of(&[(1, 1)])]), "rows/1/cells/0", "span"),
+    ] {
+        let errors = run(&template(json!([grid(2, rows)])));
+        assert_eq!(
+            one(&errors),
+            (format!("/data/attributes/body/0/{at}"), GRID_INVALID.into())
+        );
+        assert_eq!(errors[0].meta["reason"], json!(reason), "{at}");
+    }
+    // The first column is free, the second is taken from above.
+    let rows = json!([row_of(&[(1, 1), (1, 2), (1, 1)]), row_of(&[(2, 1), (1, 1)])]);
+    let errors = run(&template(json!([grid(3, rows)])));
+    assert_eq!(
+        one(&errors),
+        ("/data/attributes/body/0/rows/1/cells/0".into(), GRID_INVALID.into())
+    );
+    assert_eq!(errors[0].meta["reason"], json!("overlap"));
+}
+
+/// Cells that cover `columns` by `rows` exactly: each free place takes the next span that fits.
+fn tiled(columns: usize, rows: usize, spans: &[(usize, usize)]) -> Vec<Vec<(u64, u64)>> {
+    let mut taken = vec![vec![false; columns]; rows];
+    let mut spans = spans.iter().cycle();
+    let mut out = vec![Vec::new(); rows];
+    for y in 0..rows {
+        for x in 0..columns {
+            if taken[y][x] {
+                continue;
+            }
+            let (across, down) = spans.next().copied().unwrap();
+            let free = taken[y][x..].iter().take_while(|t| !**t).count();
+            let (across, down) = (across.min(free), down.min(rows - y));
+            for row in &mut taken[y..y + down] {
+                row[x..x + across].fill(true);
+            }
+            out[y].push((across as u64, down as u64));
+        }
+    }
+    out
+}
+
+proptest! {
+    /// Spec p6/18 R2: cells that cover the columns exactly pass; with one cell less, more or wider
+    /// they never do.
+    #[test]
+    fn grid_cover(
+        columns in 1_usize..=24,
+        rows in 1_usize..=12,
+        spans in prop::collection::vec((1_usize..=6, 1_usize..=4), 1..40),
+        at in any::<prop::sample::Index>(),
+    ) {
+        let cells = tiled(columns, rows, &spans);
+        let of = |cells: &[Vec<(u64, u64)>]| grid(columns, cells.iter().map(|r| row_of(r)).collect());
+        prop_assert_eq!(uncovered(&of(&cells)), None);
+        let places: Vec<(usize, usize)> =
+            cells.iter().enumerate().flat_map(|(y, r)| (0..r.len()).map(move |i| (y, i))).collect();
+        let (y, i) = places[at.index(places.len())];
+        let (mut less, mut more, mut wider, mut taller) = (cells.clone(), cells.clone(), cells.clone(), cells);
+        less[y].remove(i);
+        more[y].insert(i, (1, 1));
+        wider[y][i].0 += 1;
+        taller[y][i].1 += 1;
+        for wrong in [less, more, wider, taller] {
+            prop_assert!(uncovered(&of(&wrong)).is_some(), "{:?}", wrong);
+        }
+    }
+}
+
+/// Spec p6/18 R10: a grid's rows and cells are nodes, and count toward the depth.
+#[test]
+fn grid_nodes_count() {
+    let cell = json!({"blocks": [paragraph(field("number"))]});
+    // The grid, two rows, four cells, and a paragraph and an inline in each.
+    let item = template(json!([grid(
+        2,
+        json!([{"cells": [cell, cell]}, {"cells": [cell, cell]}])
+    )]));
+    let walked = Walked::of(&item);
+    assert_eq!((walked.nodes, walked.depth), (15, 5));
+    let limits = |max_blocks| Limits {
+        max_blocks,
+        ..Limits::default()
+    };
+    assert!(check(&model(), &item, &limits(15), &BTreeMap::new()).is_empty());
+    let errors = check(&model(), &item, &limits(14), &BTreeMap::new());
+    assert_eq!(one(&errors).1, TOO_COMPLEX);
+    let mut deep = json!({"type": "divider"});
+    for _ in 0..6 {
+        deep = grid(1, json!([{"cells": [{"blocks": [deep]}]}]));
+    }
+    let errors = run(&template(json!([deep])));
+    assert_eq!(errors[0].meta["reason"], json!("depth"), "{:?}", codes(&errors));
+}
+
+/// Spec p6/18 R7, R10, R11: what is in a cell is checked at its own pointer, and a checkbox's
+/// condition reads the row inside a table, the root record outside one.
+#[test]
+fn cells_and_checkboxes_are_checked_in_place() {
+    let of = |blocks: Value| template(json!([grid(1, json!([{"cells": [{"blocks": blocks}]}]))]));
+    let at = "/data/attributes/body/0/rows/0/cells/0/blocks/0";
+    let tick = |path: &str, op: &str| json!({"type": "checkbox", "when": {"path": path, "op": op, "value": 1}});
+    let table =
+        |inline: Value| json!([{"type": "table", "source": "lines", "columns": [{"header": [], "cell": [inline]}]}]);
+    for (blocks, pointer, code) in [
+        (json!([paragraph(field("nope"))]), "content/0/path", PATH_UNKNOWN),
+        (
+            json!([paragraph(field("taxId"))]),
+            "content/0/path",
+            FIELD_NOT_MERGEABLE,
+        ),
+        (
+            json!([paragraph(tick("taxId", "eq"))]),
+            "content/0/when/path",
+            FIELD_NOT_MERGEABLE,
+        ),
+        (
+            json!([paragraph(tick("nope", "eq"))]),
+            "content/0/when/path",
+            PATH_UNKNOWN,
+        ),
+        (
+            json!([paragraph(tick("paid", "gt"))]),
+            "content/0/when/path",
+            CONDITION_INVALID,
+        ),
+        (table(tick("count", "gt")), "columns/0/cell/0/when/path", PATH_UNKNOWN),
+    ] {
+        assert_eq!(one(&run(&of(blocks))), (format!("{at}/{pointer}"), code.into()));
+    }
+    assert!(run(&of(json!([paragraph(tick("count", "gt"))]))).is_empty());
+    assert!(run(&of(table(tick("qty", "gt")))).is_empty());
 }

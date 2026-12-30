@@ -1,5 +1,5 @@
 //! kn's document renderer (kn-dev spec p6/12 C17-C20): a guest of the wasm sandbox that
-//! implements the world `kn:render/renderer@1.1.0` (kn-protocol `wit/kn-render/`) on Typst.
+//! implements the world `kn:render/renderer@1.2.0` (kn-protocol `wit/kn-render/`) on Typst.
 //!
 //! One call renders one template for one record's values: the template's block tree is compiled
 //! to Typst source (`compile`, with every text and value passed as a Typst input, never as
@@ -29,6 +29,7 @@ mod guest;
 
 pub mod compile;
 pub mod condition;
+pub mod extent;
 pub mod format;
 pub mod forms;
 pub mod template;
@@ -60,7 +61,7 @@ pub const MAX_PREVIEW_PAGES: usize = 10;
 /// A font of the request.
 #[derive(Clone, Debug)]
 pub struct FontFile {
-    /// `noto-sans`, `noto-serif` or `noto-sans-mono`.
+    /// `noto-sans`, `noto-serif`, `noto-sans-mono` or `arimo`.
     pub family: String,
     /// TrueType or OpenType bytes.
     pub data: Vec<u8>,
@@ -143,6 +144,8 @@ pub struct Output {
     pub values: Vec<(String, String)>,
     /// Characters no font of the request can draw.
     pub missing_glyphs: u32,
+    /// Blocks and cells of a grid whose ink leaves their cell or page (kn-dev spec p6/18 R3).
+    pub cell_overflow: u32,
 }
 
 /// Why a render failed: the WIT's closed `error-kind`.
@@ -205,6 +208,8 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
     let assets: BTreeMap<String, Vec<u8>> = request.assets.into_iter().map(|a| (a.key, a.data)).collect();
     let images = compiled.images;
     let spans = compiled.spans;
+    let marks = compiled.marks;
+    let margins = compile::margins(&template);
     let world = RenderWorld::new(compiled.source, inputs, fonts, assets, moment.today);
 
     let document: PagedDocument = typst::compile(&world).output.map_err(|errors| {
@@ -224,6 +229,9 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
         };
         RenderError { kind, pointer }
     })?;
+    let overflow = extent::check(&document, &marks, margins);
+    let cell_overflow = u32::try_from(overflow.len()).unwrap_or(u32::MAX);
+    let document = extent::strip(document, &marks);
     let page_count = u32::try_from(document.pages().len()).unwrap_or(u32::MAX);
 
     match request.output {
@@ -237,6 +245,7 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
                 pages,
                 values: compiled.file_name,
                 missing_glyphs,
+                cell_overflow,
             })
         }
         OutputKind::Preview { pages, dpi } => {
@@ -247,6 +256,7 @@ pub fn render(request: Request) -> Result<Output, RenderError> {
                 pages,
                 values: compiled.placed,
                 missing_glyphs,
+                cell_overflow,
             })
         }
     }

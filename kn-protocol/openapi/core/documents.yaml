@@ -527,6 +527,7 @@ components:
                   description: The IANA release of the time-zone data that converted the document's date-times (`2025b`).
             warnings:
               type: array
+              description: 'What the reader should look at. `missingGlyphs` counts characters no font of the template can draw; `cellOverflow` counts the blocks and cells of the template''s grids whose drawn extent leaves their cell or page: they are drawn whole, but may lie over their neighbours (kn-dev spec p6/18 R3).'
               items:
                 type: object
                 additionalProperties: false
@@ -537,6 +538,7 @@ components:
                   code:
                     enum:
                     - missingGlyphs
+                    - cellOverflow
                     - localeFallback
                     - timeZoneFallback
                   count:
@@ -782,6 +784,7 @@ components:
                     type: string
             warnings:
               type: array
+              description: 'What the reader should look at. `missingGlyphs` counts characters no font of the template can draw; `cellOverflow` counts the blocks and cells of the template''s grids whose drawn extent leaves their cell or page: they are drawn whole, but may lie over their neighbours (kn-dev spec p6/18 R3).'
               items:
                 type: object
                 additionalProperties: false
@@ -792,6 +795,7 @@ components:
                   code:
                     enum:
                     - missingGlyphs
+                    - cellOverflow
                     - localeFallback
                     - timeZoneFallback
                   count:

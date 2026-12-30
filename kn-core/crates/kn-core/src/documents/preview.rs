@@ -475,6 +475,7 @@ async fn render(
         .map(|w| {
             let code = match w.code {
                 core_wasm::render::WarningCode::MissingGlyphs => "missingGlyphs",
+                core_wasm::render::WarningCode::CellOverflow => "cellOverflow",
             };
             json!({"code": code, "count": w.count})
         })

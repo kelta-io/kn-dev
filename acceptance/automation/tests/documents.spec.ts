@@ -8,6 +8,8 @@
  * Status (2026-11-24): all 39 cases pass twice in a row on a local test stack (KN_PHASE=6,
  * KN_SLICES=p6/12). Routes, attribute names and error codes are the spec's. `forSlice('p6/12')`
  * skips them until a stack lists the slice (KN_SLICES).
+ * The seven layout block cases (spec: kn-dev/specs/p6/18-form-layouts.md §6, part A) are in the same
+ * groups under `forSlice('p6/18')`: a stack that lists only p6/12 skips them.
  * Environment: support/api.ts and support/documents.ts. The member cases need MEMBER_TOKEN, the
  * cross-tenant case TENANT_B_*, and the byte budget case PLATFORM_BASE_URL with PLATFORM_TOKEN.
  * The limit cases set tenant A's tenant-scope `documents.*` values for their own duration and put
@@ -54,14 +56,18 @@ import {
   SVG,
   TEMPLATES,
   addField,
+  cell,
+  checkbox,
   createTemplate,
   deleted,
   documentIds,
   drop,
   dropField,
   field,
+  firstPage,
   generate,
   generated,
+  grid,
   hideField,
   isPngDataUri,
   listDocuments,
@@ -398,6 +404,47 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
       expect(forMember).not.toContain(keyOf(gated));
       expect(forMember).not.toContain(keyOf(inactive));
     });
+
+    test('a grid with a gap, an overlap or a long span is refused at its cell', forSlice('p6/18'), async ({ request }) => {
+      const cases: readonly [string, Node, string][] = [
+        // The second row covers one column of two: no cell to name, so the row's cells.
+        ['gap', grid(2, [cell(), cell()], [cell()]), '/rows/1/cells'],
+        // Two columns wide, and the second is under the cell that spans from above.
+        ['overlap', grid(2, [cell(), cell([], { rowSpan: 2 })], [cell([], { colSpan: 2 })]), '/rows/1/cells/0'],
+        ['span', grid(2, [cell(), cell([], { colSpan: 2 })]), '/rows/0/cells/1'],
+      ];
+      for (const [reason, block, at] of cases) {
+        const result = await postTemplate(request, admin, templateAttributes(inv().name, [block]));
+        if (result.status === 201) templates.push(resourceOf(result).id);
+        const refused = expectError(result, 400, 'documentGridInvalid', `/data/attributes/body/0${at}`);
+        expect(refused.meta).toMatchObject({ reason });
+      }
+    });
+
+    test('an unknown path inside a cell is refused at its pointer', forSlice('p6/18'), async ({ request }) => {
+      const body = [grid(2, [cell(), cell([paragraph(text('No. '), field('noSuchField'))])])];
+      const refused = await postTemplate(request, admin, templateAttributes(inv().name, body));
+      expectError(refused, 400, 'documentPathUnknown', '/data/attributes/body/0/rows/0/cells/1/blocks/0/content/1/path');
+    });
+
+    test('an encrypted field cannot be merged inside a grid', forSlice('p6/18'), async ({ request }) => {
+      const fields: ScratchField[] = [
+        { name: 'title', type: 'STRING' },
+        { name: 'sealed', type: 'STRING', encrypted: true },
+      ];
+      await withCollection(request, fields, async (sealed) => {
+        const body = [grid(1, [cell([paragraph(field('sealed'))])])];
+        const result = await postTemplate(request, admin, templateAttributes(sealed.name, body));
+        if (result.status === 201) await deleted(request, admin, `${TEMPLATES}/${resourceOf(result).id}`);
+        const refused = expectError(
+          result,
+          400,
+          'documentFieldNotMergeable',
+          '/data/attributes/body/0/rows/0/cells/0/blocks/0/content/0/path',
+        );
+        expect(refused.meta).toMatchObject({ reason: 'protected' });
+      });
+    });
   });
 
   test.describe('generate', () => {
@@ -664,6 +711,20 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
         expect(resourcesOf(after), 'a document is not a record write').toHaveLength(versions);
       });
     });
+
+    test('content taller than an exact row is a warning', forSlice('p6/18'), async ({ request }) => {
+      const record = await invoice(request);
+      const warningsAt = async (exact: number): Promise<unknown> => {
+        const lines = ['one', 'two', 'three', 'four'].map((line) => paragraph(text(line)));
+        const made = await template(request, [
+          { type: 'grid', columns: [{ mm: 60 }], rows: [{ height: { exact }, cells: [cell(lines)] }] },
+        ]);
+        const document = await generated(request, admin, { template: keyOf(made), collection: inv().name, record: record.id });
+        return document.attributes.warnings;
+      };
+      expect(await warningsAt(8)).toEqual([{ code: 'cellOverflow', count: expect.any(Number) }]);
+      expect(await warningsAt(60)).toEqual([]);
+    });
   });
 
   test.describe('preview', () => {
@@ -740,6 +801,81 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
         'documentPathUnknown',
         '/data/attributes/definition/body/0/content/0/path',
       );
+    });
+
+    test('a grid draws its cells', forSlice('p6/18'), async ({ request }) => {
+      const record = await invoice(request);
+      const line = { width: 1 };
+      const drawn = async (extra: Node, merged: Node): Promise<Resource> =>
+        previewed(request, admin, {
+          definition: templateAttributes(inv().name, [
+            grid(2, [cell([paragraph(field('customerName'))], extra), cell([paragraph(text('Number'))])], [
+              cell([paragraph(field('number'))], merged),
+              ...(merged.colSpan === undefined ? [cell()] : []),
+            ]),
+          ]),
+          record: record.id,
+        });
+      const plain = await drawn({}, {});
+      expect(valueAt(plain, '/body/0/rows/0/cells/0/blocks/0/content/0')).toBe('Ada Lovelace');
+      expect(valueAt(plain, '/body/0/rows/1/cells/0/blocks/0/content/0')).toBe(record.attributes.number);
+      expect(plain.attributes.warnings).toEqual([]);
+      // The same request draws the same page, so a page that differs shows what was asked for.
+      expect(firstPage(await drawn({}, {}))).toBe(firstPage(plain));
+      const looks: readonly [Node, Node][] = [
+        [{ fill: { color: '#ffcc00' } }, {}],
+        [{ borders: { top: line, right: line, bottom: line, left: line } }, {}],
+        [{ size: 20 }, {}],
+        [{ padding: { left: 10 } }, {}],
+        [{}, { colSpan: 2, align: 'end' }],
+      ];
+      const pages = [firstPage(plain)];
+      for (const [extra, merged] of looks) pages.push(firstPage(await drawn(extra, merged)));
+      expect(new Set(pages).size, 'every look is drawn, each its own way').toBe(looks.length + 1);
+    });
+
+    test('a checkbox follows its condition', forSlice('p6/18'), async ({ request }) => {
+      const record = await invoice(request);
+      const drawn = async (when: Node): Promise<string> =>
+        firstPage(
+          await previewed(request, admin, {
+            definition: templateAttributes(inv().name, [grid(1, [cell([paragraph(checkbox(when), text(' Ada'))])])]),
+            record: record.id,
+          }),
+        );
+      const ticked = await drawn({ path: 'number', op: 'isNotNull' });
+      const empty = await drawn({ path: 'number', op: 'isNull' });
+      expect(ticked).not.toBe(empty);
+      expect(await drawn({ path: 'customerName', op: 'eq', value: 'Ada Lovelace' })).toBe(ticked);
+      expect(await drawn({ path: 'customerName', op: 'eq', value: 'Someone else' })).toBe(empty);
+    });
+
+    test('a checkbox in a table row reads its row', forSlice('p6/18'), async ({ request }) => {
+      const record = await invoice(request);
+      await addLine(request, record.id, 'a', 1);
+      await addLine(request, record.id, 'b', 2);
+      const drawn = async (when: Node): Promise<string> =>
+        firstPage(
+          await previewed(request, admin, {
+            definition: templateAttributes(inv().name, [
+              {
+                type: 'table',
+                source: 'lines',
+                columns: [{ header: [text('Many')], cell: [checkbox(when)] }],
+                sort: [{ path: 'description', direction: 'asc' }],
+              },
+            ]),
+            record: record.id,
+          }),
+        );
+      const second = await drawn({ path: 'qty', op: 'gt', value: 1 });
+      expect(await drawn({ path: 'qty', op: 'eq', value: 2 })).toBe(second);
+      const others = [
+        await drawn({ path: 'qty', op: 'eq', value: 1 }),
+        await drawn({ path: 'qty', op: 'gt', value: 0 }),
+        await drawn({ path: 'qty', op: 'gt', value: 2 }),
+      ];
+      expect(new Set([second, ...others]).size, 'the first row, the second, both and neither differ').toBe(4);
     });
   });
 

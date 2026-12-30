@@ -1295,6 +1295,7 @@ dependencies = [
  "kn-rich-text",
  "kn-service",
  "kn-settings",
+ "proptest",
  "regex",
  "rust_decimal",
  "serde",

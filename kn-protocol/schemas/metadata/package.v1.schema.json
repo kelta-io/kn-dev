@@ -61935,6 +61935,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.block.grid",
+          "locale": "en",
+          "text": "Grid"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.block.heading",
           "locale": "en",
           "text": "Heading"
@@ -61986,6 +61992,12 @@
           "key": "setup.documents.block.table",
           "locale": "en",
           "text": "Table"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.boxSize",
+          "locale": "en",
+          "text": "Box size (pt)"
         },
         {
           "area": "setup",
@@ -62193,6 +62205,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.fontName.arimo",
+          "locale": "en",
+          "text": "Arimo (Arial widths)"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.fontName.noto-sans",
           "locale": "en",
           "text": "Noto Sans"
@@ -62283,6 +62301,228 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.grid.auto",
+          "locale": "en",
+          "text": "As tall as its content"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.border.all",
+          "locale": "en",
+          "text": "All"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.border.bottom",
+          "locale": "en",
+          "text": "Bottom"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.border.none",
+          "locale": "en",
+          "text": "None"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.border.outside",
+          "locale": "en",
+          "text": "Outside"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.borderWidth",
+          "locale": "en",
+          "text": "Line width (pt)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.borders",
+          "locale": "en",
+          "text": "Borders"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.cell",
+          "locale": "en",
+          "text": "Row {row}, column {column}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.cellBlocks",
+          "locale": "en",
+          "text": "Row {row}, cell {cell}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.columnAfter",
+          "locale": "en",
+          "text": "Add column after"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.columnBefore",
+          "locale": "en",
+          "text": "Add column before"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.columnWidth",
+          "locale": "en",
+          "text": "Column width"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.exact",
+          "locale": "en",
+          "text": "Exactly"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.fill",
+          "locale": "en",
+          "text": "Background"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.hint",
+          "locale": "en",
+          "text": "The arrow keys move between cells; with Shift they select more. The tools change every selected cell."
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.lineHeight",
+          "locale": "en",
+          "text": "Line height"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.map",
+          "locale": "en",
+          "text": "Cells of the grid"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.merge",
+          "locale": "en",
+          "text": "Merge cells"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.min",
+          "locale": "en",
+          "text": "At least"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.mixed",
+          "locale": "en",
+          "text": "Different"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.padding.bottom",
+          "locale": "en",
+          "text": "Bottom padding (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.padding.left",
+          "locale": "en",
+          "text": "Left padding (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.padding.right",
+          "locale": "en",
+          "text": "Right padding (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.padding.top",
+          "locale": "en",
+          "text": "Top padding (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.removeColumns",
+          "locale": "en",
+          "text": "Remove columns"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.removeRows",
+          "locale": "en",
+          "text": "Remove rows"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.rowAbove",
+          "locale": "en",
+          "text": "Add row above"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.rowBelow",
+          "locale": "en",
+          "text": "Add row below"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.rowHeight",
+          "locale": "en",
+          "text": "Row height"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.share",
+          "locale": "en",
+          "text": "Share"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.spacing",
+          "locale": "en",
+          "text": "Space between blocks (mm)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.split",
+          "locale": "en",
+          "text": "Split cells"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.tools",
+          "locale": "en",
+          "text": "Grid tools"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.vertical.bottom",
+          "locale": "en",
+          "text": "Bottom"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.vertical.middle",
+          "locale": "en",
+          "text": "Middle"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.vertical.top",
+          "locale": "en",
+          "text": "Top"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.grid.verticalAlign",
+          "locale": "en",
+          "text": "Vertical alignment"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.gridColumns",
           "locale": "en",
           "text": "Columns"
@@ -62319,6 +62559,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.inline.checkbox",
+          "locale": "en",
+          "text": "Checkbox"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.inline.field",
           "locale": "en",
           "text": "Field"
@@ -62328,6 +62574,12 @@
           "key": "setup.documents.inline.generatedAt",
           "locale": "en",
           "text": "Generation time"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.inline.leader",
+          "locale": "en",
+          "text": "Dot leader"
         },
         {
           "area": "setup",
@@ -62853,6 +63105,12 @@
         },
         {
           "area": "setup",
+          "key": "setup.documents.textSize",
+          "locale": "en",
+          "text": "Text size (pt)"
+        },
+        {
+          "area": "setup",
           "key": "setup.documents.theme",
           "locale": "en",
           "text": "Theme key"
@@ -62892,6 +63150,15 @@
           "key": "setup.documents.value",
           "locale": "en",
           "text": "Value"
+        },
+        {
+          "area": "setup",
+          "key": "setup.documents.warning.cellOverflow",
+          "locale": "en",
+          "text": {
+            "one": "{count} item does not fit its grid cell or the page. It is drawn whole and may cover other content.",
+            "other": "{count} items do not fit their grid cells or the page. They are drawn whole and may cover other content."
+          }
         },
         {
           "area": "setup",

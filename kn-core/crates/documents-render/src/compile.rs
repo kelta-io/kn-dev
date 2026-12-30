@@ -14,10 +14,11 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use crate::condition;
+use crate::extent::{CellMark, MAX_CELLS, Margins, Marks, mark_of};
 use crate::format::{Formatter, Unformattable};
 use crate::template::{
-    Align, Block, Column, FieldRow, FooterRow, Format, ImageWidth, Inline, LayoutColumn, ListItem, Mark, Orientation,
-    PageSize, Paper, Template, TextAlign,
+    Align, Block, Border, Column, FieldRow, FooterRow, Format, GridCell, GridHeight, GridRow, GridWidth, ImageWidth,
+    Inline, LayoutColumn, ListItem, Mark, Orientation, PageSize, Paper, Template, TextAlign, VerticalAlign,
 };
 use crate::values::{Fields, Member, RichBlock, RichInline, Values, lookup};
 
@@ -41,6 +42,8 @@ pub struct Compiled {
     pub assets: Vec<String>,
     /// The pointers of the image blocks: an error there is an `image` error.
     pub images: Vec<String>,
+    /// What [`crate::extent`] reads on the laid-out pages.
+    pub marks: Marks,
 }
 
 /// A node that cannot be compiled: kn-core's validator refuses each such template, so this is a
@@ -63,6 +66,11 @@ pub fn compile(
         formatter,
         now,
         root: &values.root.fields,
+        text: CellText {
+            size: template.style.size.unwrap_or(10.0).clamp(6.0, 24.0),
+            line_height: template.style.line_height.unwrap_or(DEFAULT_LINE_HEIGHT),
+        },
+        in_cell: false,
     };
     c.document(template)?;
     let mut compiled = c.out;
@@ -76,16 +84,52 @@ struct Compiler<'a> {
     formatter: &'a Formatter,
     now: &'a str,
     root: &'a Fields,
+    /// The text of the cell around, else the template's.
+    text: CellText,
+    /// Whether the blocks are in a grid's cell, so marked.
+    in_cell: bool,
 }
 
-/// A colour of the template: `#rrggbb` (kn-core has resolved every theme token).
-fn rgb(color: &str) -> Option<String> {
+/// What a cell's text takes from the cell around it (kn-dev spec p6/18 R6).
+#[derive(Clone, Copy, Debug)]
+struct CellText {
+    /// Points.
+    size: f64,
+    /// A multiple of the size.
+    line_height: f64,
+}
+
+/// The spacing of lines when a template sets none: Typst's own, 0.65 em between them.
+const DEFAULT_LINE_HEIGHT: f64 = 1.35;
+
+/// A cell's padding when it names none, millimetres.
+const DEFAULT_PADDING: f64 = 1.0;
+
+/// A checkbox's size when it names none, points.
+const DEFAULT_CHECKBOX: f64 = 8.0;
+
+/// The width of a checkbox's frame, points: a form's (`crate::forms`).
+const CHECKBOX_STROKE: f64 = 0.5;
+
+/// The space between lines of a line height, in em.
+fn leading(line_height: f64) -> String {
+    num(line_height - 0.7, 0.3, 1.3)
+}
+
+/// The channels of a colour of the template: `#rrggbb`.
+fn channels(color: &str) -> Option<[u8; 3]> {
     let hex = color.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-    Some(format!("rgb({}, {}, {})", channel(0)?, channel(2)?, channel(4)?))
+    Some([channel(0)?, channel(2)?, channel(4)?])
+}
+
+/// A colour of the template: `#rrggbb` (kn-core has resolved every theme token).
+fn rgb(color: &str) -> Option<String> {
+    let [red, green, blue] = channels(color)?;
+    Some(format!("rgb({red}, {green}, {blue})"))
 }
 
 /// A number of the template, within the schema's range, as Typst source.
@@ -106,6 +150,23 @@ fn align(align: Align) -> &'static str {
         Align::Start => "start",
         Align::Center => "center",
         Align::End => "end",
+    }
+}
+
+/// The page's margins, top, right, bottom, left, in millimetres.
+fn margin(t: &Template) -> (f64, f64, f64, f64) {
+    t.page
+        .margin
+        .map_or((20.0, 20.0, 20.0, 20.0), |m| (m.top, m.right, m.bottom, m.left))
+}
+
+/// The top and bottom margins of the pages, for [`crate::extent`].
+pub fn margins(t: &Template) -> Margins {
+    let (top, _, bottom, _) = margin(t);
+    let points = |mm: f64| mm.clamp(0.0, 100.0) * 72.0 / 25.4;
+    Margins {
+        top: points(top),
+        bottom: points(bottom),
     }
 }
 
@@ -141,6 +202,12 @@ impl Compiler<'_> {
 
     fn document(&mut self, t: &Template) -> Result<(), CompileError> {
         self.push("#let s = sys.inputs.at(\"s\")\n");
+        // Before the page: a header draws rules too.
+        let color = match &t.style.color {
+            None => "black".to_owned(),
+            Some(color) => rgb(color).ok_or_else(|| Self::error("/style/color"))?,
+        };
+        let _ = writeln!(self.out.source, "#let ink = {color}\n#let rule = ink.lighten(60%)");
         // The page.
         let mut page = String::from("#set page(");
         match &t.page.size {
@@ -167,10 +234,7 @@ impl Compiler<'_> {
         if t.page.orientation == Some(Orientation::Landscape) {
             page.push_str(", flipped: true");
         }
-        let (top, right, bottom, left) = t
-            .page
-            .margin
-            .map_or((20.0, 20.0, 20.0, 20.0), |m| (m.top, m.right, m.bottom, m.left));
+        let (top, right, bottom, left) = margin(t);
         let _ = write!(
             page,
             ", margin: (top: {}mm, right: {}mm, bottom: {}mm, left: {}mm)",
@@ -196,10 +260,6 @@ impl Compiler<'_> {
         self.push(")\n");
 
         // The text.
-        let color = match &t.style.color {
-            None => "black".to_owned(),
-            Some(color) => rgb(color).ok_or_else(|| Self::error("/style/color"))?,
-        };
         let font = t.style.font.unwrap_or_default();
         let lang = self.string(self.formatter.language(), false);
         let _ = write!(
@@ -214,13 +274,8 @@ impl Compiler<'_> {
         }
         self.push(")\n");
         if let Some(line_height) = t.style.line_height {
-            let _ = writeln!(
-                self.out.source,
-                "#set par(leading: {}em)",
-                num(line_height - 0.7, 0.3, 1.3)
-            );
+            let _ = writeln!(self.out.source, "#set par(leading: {}em)", leading(line_height));
         }
-        let _ = writeln!(self.out.source, "#let rule = {color}.lighten(60%)");
 
         // The name: the PDF's title, and the document's name kn-core stores.
         if let Some(inlines) = &t.file_name {
@@ -259,6 +314,14 @@ impl Compiler<'_> {
     fn blocks(&mut self, blocks: &[Block], pointer: &str, scope: &Fields) -> Result<(), CompileError> {
         for (i, block) in blocks.iter().enumerate() {
             let pointer = format!("{pointer}/{i}");
+            if self.in_cell {
+                self.out.marks.blocks.push(pointer.clone());
+                let mark = self.out.marks.blocks.len();
+                let _ = write!(self.out.source, "#{{ metadata({mark}); ");
+                self.block(block, &pointer, scope)?;
+                let _ = write!(self.out.source, "; metadata(-{mark}) }}\n\n");
+                continue;
+            }
             self.push("#");
             self.block(block, &pointer, scope)?;
             self.push("\n\n");
@@ -312,6 +375,7 @@ impl Compiler<'_> {
                 )
             }
             Block::Columns { columns, gap } => c.columns(columns, *gap, pointer, scope),
+            Block::Grid { columns, rows } => c.grid(columns, rows, pointer, scope),
             Block::Image {
                 asset,
                 width,
@@ -543,11 +607,195 @@ impl Compiler<'_> {
             num(gap.unwrap_or(6.0), 0.0, 100.0)
         );
         for (i, column) in columns.iter().enumerate() {
+            if self.in_cell {
+                let mark = self.cell_mark(format!("{pointer}/columns/{i}"), None, true)?;
+                let _ = writeln!(
+                    self.out.source,
+                    ", grid.cell(fill: {}, [#block(width: 100%)[",
+                    mark_of(mark)
+                );
+                self.blocks(&column.blocks, &format!("{pointer}/columns/{i}/blocks"), scope)?;
+                let _ = write!(self.out.source, "]<c{mark}>])");
+                continue;
+            }
             self.push(", [\n");
             self.blocks(&column.blocks, &format!("{pointer}/columns/{i}/blocks"), scope)?;
             self.push("]");
         }
         self.push(")");
+        Ok(())
+    }
+
+    /// Marks a cell for [`crate::extent`], and answers its number.
+    fn cell_mark(&mut self, pointer: String, fill: Option<[u8; 3]>, column: bool) -> Result<usize, CompileError> {
+        let number = self.out.marks.cells.len();
+        if number >= MAX_CELLS {
+            return Err(CompileError { pointer });
+        }
+        self.out.marks.cells.push(CellMark { pointer, fill, column });
+        Ok(number)
+    }
+
+    /// A static grid (kn-dev spec p6/18 R1-R6).
+    fn grid(
+        &mut self,
+        columns: &[GridWidth],
+        rows: &[GridRow],
+        pointer: &str,
+        scope: &Fields,
+    ) -> Result<(), CompileError> {
+        let placed = place_cells(columns.len(), rows, pointer)?;
+        // Typst has no least height: a row with one holds a block of that height in a column of no
+        // width after the last. It cannot break, so neither does its row.
+        let strut = rows
+            .iter()
+            .any(|row| matches!(row.height, Some(GridHeight::Min { .. })));
+        // Grids in a row touch (R5).
+        self.push("block(above: 0pt, below: 0pt, grid(columns: (");
+        for column in columns {
+            let _ = match column {
+                GridWidth::Mm { mm } => write!(self.out.source, "{}mm, ", num(*mm, 0.1, 1000.0)),
+                GridWidth::Fr { fr } => write!(self.out.source, "{}fr, ", num(*fr, 0.001, 100.0)),
+            };
+        }
+        if strut {
+            self.push("0pt, ");
+        }
+        self.push("), rows: (");
+        for row in rows {
+            match row.height {
+                Some(GridHeight::Exact { exact }) => {
+                    let _ = write!(self.out.source, "{}mm, ", num(exact, 0.1, 1000.0));
+                }
+                _ => self.push("auto, "),
+            }
+        }
+        self.push("), inset: 0pt, stroke: none");
+        self.grid_lines(columns.len(), rows, &placed)?;
+        for (y, row) in rows.iter().enumerate() {
+            if let Some(GridHeight::Min { min }) = row.height {
+                let _ = write!(
+                    self.out.source,
+                    ", grid.cell(x: {}, y: {y}, breakable: false, block(width: 0pt, height: {}mm))",
+                    columns.len(),
+                    num(min, 0.1, 1000.0)
+                );
+            }
+        }
+        for cell in &placed {
+            self.push(", ");
+            self.node(&cell.pointer, |c| c.grid_cell(cell, scope))?;
+        }
+        self.push("))");
+        Ok(())
+    }
+
+    fn grid_cell(&mut self, placed: &PlacedCell<'_>, scope: &Fields) -> Result<(), CompileError> {
+        let cell = placed.cell;
+        let fill = match &cell.fill {
+            None => None,
+            Some(fill) => {
+                Some(channels(&fill.color).ok_or_else(|| Self::error(&format!("{}/fill/color", placed.pointer)))?)
+            }
+        };
+        let mark = self.cell_mark(placed.pointer.clone(), fill, false)?;
+        let _ = write!(
+            self.out.source,
+            "grid.cell(x: {}, y: {}, colspan: {}, rowspan: {}, fill: {}, align: {} + {}, [",
+            placed.x,
+            placed.y,
+            placed.columns,
+            placed.rows,
+            mark_of(mark),
+            align(cell.align.unwrap_or(Align::Start)),
+            match cell.vertical_align.unwrap_or(VerticalAlign::Top) {
+                VerticalAlign::Top => "top",
+                VerticalAlign::Middle => "horizon",
+                VerticalAlign::Bottom => "bottom",
+            }
+        );
+        if !cell.blocks.is_empty() {
+            let side = |side: Option<f64>| num(side.unwrap_or(DEFAULT_PADDING), 0.0, 50.0);
+            let text = CellText {
+                size: cell.size.unwrap_or(self.text.size),
+                line_height: cell.line_height.unwrap_or(self.text.line_height),
+            };
+            // Two blocks of text are as far apart as two lines, and `spacing` more. A line's box ends at
+            // its baseline, so without the gap the second would lie on the first's descenders.
+            let leading = leading(text.line_height);
+            let spacing = num(cell.spacing.unwrap_or(0.0), 0.0, 50.0);
+            let _ = write!(
+                self.out.source,
+                "#block(width: 100%, inset: (top: {}mm, right: {}mm, bottom: {}mm, left: {}mm))[\n\
+                 #set text(size: {}pt)\n\
+                 #set par(leading: {leading}em, spacing: {leading}em + {spacing}mm, justify: false)\n\
+                 #set block(spacing: {spacing}mm)\n\
+                 #show selector.or(heading, list, enum): set block(spacing: {leading}em + {spacing}mm)\n",
+                side(cell.padding.top),
+                side(cell.padding.right),
+                side(cell.padding.bottom),
+                side(cell.padding.left),
+                num(text.size, 4.0, 72.0),
+            );
+            let around = (
+                std::mem::replace(&mut self.text, text),
+                std::mem::replace(&mut self.in_cell, true),
+            );
+            self.blocks(&cell.blocks, &format!("{}/blocks", placed.pointer), scope)?;
+            (self.text, self.in_cell) = around;
+            let _ = write!(self.out.source, "]<c{mark}>");
+        }
+        self.push("])");
+        Ok(())
+    }
+
+    /// The grid's lines. An edge two cells share is drawn once: when both name it, the later cell in
+    /// reading order wins (R4). Typst's own rule looks at the side, not the order, so the lines are
+    /// written one by one.
+    fn grid_lines(&mut self, columns: usize, rows: &[GridRow], placed: &[PlacedCell<'_>]) -> Result<(), CompileError> {
+        let count = rows.len();
+        // Above row `y` at column `x`, and left of column `x` at row `y`. Reading order: later wins.
+        let mut across: Vec<Vec<Option<&Border>>> = vec![vec![None; columns]; count + 1];
+        let mut down: Vec<Vec<Option<&Border>>> = vec![vec![None; count]; columns + 1];
+        for cell in placed {
+            let borders = &cell.cell.borders;
+            for (name, border) in [
+                ("top", &borders.top),
+                ("right", &borders.right),
+                ("bottom", &borders.bottom),
+                ("left", &borders.left),
+            ] {
+                let Some(border) = border else { continue };
+                if border.color.as_deref().is_some_and(|color| rgb(color).is_none()) {
+                    return Err(Self::error(&format!("{}/borders/{name}/color", cell.pointer)));
+                }
+                let (line, from, length) = match name {
+                    "top" => (&mut across[cell.y], cell.x, cell.columns),
+                    "bottom" => (&mut across[cell.y + cell.rows], cell.x, cell.columns),
+                    "left" => (&mut down[cell.x], cell.y, cell.rows),
+                    _ => (&mut down[cell.x + cell.columns], cell.y, cell.rows),
+                };
+                line[from..from + length].fill(Some(border));
+            }
+        }
+        for (kind, axis, lines) in [("hline", 'y', &across), ("vline", 'x', &down)] {
+            for (at, line) in lines.iter().enumerate() {
+                let mut start = 0;
+                for run in line.chunk_by(|a, b| a == b) {
+                    let end = start + run.len();
+                    if let Some(border) = run[0] {
+                        let color = border.color.as_deref().and_then(rgb);
+                        let _ = write!(
+                            self.out.source,
+                            ", grid.{kind}({axis}: {at}, start: {start}, end: {end}, stroke: {}pt + {})",
+                            num(border.width, 0.25, 6.0),
+                            color.as_deref().unwrap_or("ink")
+                        );
+                    }
+                    start = end;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -576,10 +824,11 @@ impl Compiler<'_> {
                 marks,
                 color,
                 link,
+                size,
             } => {
                 let index = self.string(text.clone(), true);
                 let link = link.as_ref().map(|link| self.string(link.clone(), false));
-                self.styled(index, marks, color.as_deref(), link, pointer)
+                self.styled(index, marks, color.as_deref(), *size, link, pointer)
             }
             Inline::Field {
                 path,
@@ -587,6 +836,7 @@ impl Compiler<'_> {
                 empty,
                 marks,
                 color,
+                size,
             } => match self.field_text(scope, path, format.as_ref(), empty.as_deref(), pointer)? {
                 None => {
                     self.push("none");
@@ -595,7 +845,7 @@ impl Compiler<'_> {
                 Some(text) => {
                     self.out.placed.push((pointer.to_owned(), text.clone()));
                     let index = self.string(text, true);
-                    self.styled(index, marks, color.as_deref(), None, pointer)
+                    self.styled(index, marks, color.as_deref(), *size, None, pointer)
                 }
             },
             Inline::PageNumber {} => {
@@ -619,7 +869,47 @@ impl Compiler<'_> {
                 self.push("linebreak()");
                 Ok(())
             }
+            Inline::Checkbox { when, size } => {
+                self.checkbox(size.unwrap_or(DEFAULT_CHECKBOX), condition::holds(when, scope));
+                Ok(())
+            }
+            Inline::Leader {} => {
+                // The dots of two lines stand under each other: they are set from the end.
+                self.push("box(width: 1fr, align(end, repeat(gap: 0.15em, justify: false, \".\")))");
+                Ok(())
+            }
         }
+    }
+
+    /// A drawn square with a cross from corner to corner, as a form's mark is drawn: no font needs
+    /// the character.
+    fn checkbox(&mut self, size: f64, ticked: bool) {
+        let size = if size.is_finite() {
+            size.clamp(4.0, 40.0)
+        } else {
+            DEFAULT_CHECKBOX
+        };
+        let half = CHECKBOX_STROKE / 2.0;
+        let side = num(size, 4.0, 40.0);
+        let _ = write!(
+            self.out.source,
+            "box(width: {side}pt, height: {side}pt, {{ place(top + left, dx: {half}pt, dy: {half}pt, \
+             rect(width: {inner}pt, height: {inner}pt, stroke: {CHECKBOX_STROKE}pt + ink))",
+            inner = num(size - CHECKBOX_STROKE, 0.0, 40.0)
+        );
+        if ticked {
+            let stroke = (size * 0.12).clamp(0.2, 1.5);
+            let from = num(stroke + CHECKBOX_STROKE, 0.0, 40.0);
+            let to = num(size - stroke - CHECKBOX_STROKE, 0.0, 40.0);
+            for (start, end) in [(&from, &to), (&to, &from)] {
+                let _ = write!(
+                    self.out.source,
+                    "; place(top + left, line(start: ({from}pt, {start}pt), end: ({to}pt, {end}pt), stroke: {}pt + ink))",
+                    num(stroke, 0.2, 1.5)
+                );
+            }
+        }
+        self.push(" })");
     }
 
     /// A field's text: `None` for a null value with no `empty` text.
@@ -647,6 +937,7 @@ impl Compiler<'_> {
         index: usize,
         marks: &[Mark],
         color: Option<&str>,
+        size: Option<f64>,
         link: Option<usize>,
         pointer: &str,
     ) -> Result<(), CompileError> {
@@ -663,6 +954,9 @@ impl Compiler<'_> {
                 "fill: {}",
                 rgb(color).ok_or_else(|| Self::error(&format!("{pointer}/color")))?
             ));
+        }
+        if let Some(size) = size {
+            text_args.push(format!("size: {}pt", num(size, 4.0, 72.0)));
         }
         if !text_args.is_empty() {
             expr = format!("text({}, {expr})", text_args.join(", "));
@@ -730,7 +1024,7 @@ impl Compiler<'_> {
                 RichInline::Text { text, marks } => {
                     let index = self.string(text.clone(), true);
                     // Rich text carries no colour, so styling cannot fail.
-                    let _ = self.styled(index, marks, None, None, "");
+                    let _ = self.styled(index, marks, None, None, None, "");
                 }
                 RichInline::LineBreak {} => self.push("linebreak()"),
                 RichInline::Link { href, content } => {
@@ -743,6 +1037,59 @@ impl Compiler<'_> {
         }
         self.push(" }");
     }
+}
+
+/// A grid's cell in its place.
+struct PlacedCell<'a> {
+    cell: &'a GridCell,
+    pointer: String,
+    x: usize,
+    y: usize,
+    columns: usize,
+    rows: usize,
+}
+
+/// Puts each cell in the first column no cell covers yet, row by row. kn-core's validator has
+/// refused a gap, an overlap and a long span (R2), so one here is a compile error.
+fn place_cells<'a>(columns: usize, rows: &'a [GridRow], pointer: &str) -> Result<Vec<PlacedCell<'a>>, CompileError> {
+    let mut covered = vec![vec![false; columns]; rows.len()];
+    let mut placed = Vec::new();
+    for (y, row) in rows.iter().enumerate() {
+        for (i, cell) in row.cells.iter().enumerate() {
+            let pointer = format!("{pointer}/rows/{y}/cells/{i}");
+            let (across, down) = (cell.col_span.unwrap_or(1), cell.row_span.unwrap_or(1));
+            let x = covered[y].iter().position(|covered| !covered);
+            let fits = |x: usize| {
+                across >= 1
+                    && down >= 1
+                    && across <= columns - x
+                    && down <= rows.len() - y
+                    && covered[y..y + down]
+                        .iter()
+                        .all(|row| !row[x..x + across].contains(&true))
+            };
+            let Some(x) = x.filter(|&x| fits(x)) else {
+                return Err(CompileError { pointer });
+            };
+            for row in &mut covered[y..y + down] {
+                row[x..x + across].fill(true);
+            }
+            placed.push(PlacedCell {
+                cell,
+                pointer,
+                x,
+                y,
+                columns: across,
+                rows: down,
+            });
+        }
+        if covered[y].contains(&false) {
+            return Err(CompileError {
+                pointer: format!("{pointer}/rows/{y}"),
+            });
+        }
+    }
+    Ok(placed)
 }
 
 #[cfg(test)]
@@ -774,6 +1121,10 @@ mod tests {
             (
                 "letter",
                 include_str!("../../../../kn-protocol/schemas/documents/examples/valid/letter.json"),
+            ),
+            (
+                "ruled",
+                include_str!("../../../../kn-protocol/schemas/documents/examples/valid/ruled.json"),
             ),
         ] {
             let t: Template = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -877,7 +1228,24 @@ mod tests {
                  "columns": [{"header": [{"type": "text", "text": static_text}], "cell": [{"type": "field", "path": "note"}]}],
                  "empty": [{"type": "text", "text": static_text}]},
                 {"type": "image", "asset": asset},
-                {"type": "richText", "path": "notes"}
+                {"type": "richText", "path": "notes"},
+                {"type": "grid", "columns": [{"mm": 30}, {"fr": 1}], "rows": [
+                    {"height": {"min": 9}, "cells": [
+                        {"rowSpan": 2, "size": 7, "borders": {"top": {"width": 1}}, "blocks": [
+                            {"type": "paragraph", "content": [
+                                {"type": "text", "text": static_text, "size": 12},
+                                {"type": "leader"},
+                                {"type": "field", "path": "name", "size": 5}
+                            ]}
+                        ]},
+                        {"fill": {"color": "#eeeeee"}, "blocks": [
+                            {"type": "paragraph", "content": [
+                                {"type": "checkbox", "when": {"path": "name", "op": "eq", "value": static_text}}
+                            ]}
+                        ]}
+                    ]},
+                    {"height": {"exact": 9}, "cells": [{"blocks": [{"type": "image", "asset": asset}]}]}
+                ]}
             ]));
             let v = values(json!({
                 "name": {"type": "text", "value": value},

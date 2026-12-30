@@ -58,6 +58,33 @@ export function paragraph(...content: Node[]): Node {
   return { type: 'paragraph', content };
 }
 
+/** A paragraph's box, ticked when `when` holds (spec p6/18 R7). */
+export function checkbox(when: Node, extra: Node = {}): Node {
+  return { type: 'checkbox', when, ...extra };
+}
+
+/** A grid's cell holding `blocks` (spec p6/18 R1). */
+export function cell(blocks: readonly Node[] = [], extra: Node = {}): Node {
+  return { blocks, ...extra };
+}
+
+/** A grid of `columns` equal columns, its rows the cells of each (spec p6/18 R1). */
+export function grid(columns: number, ...rows: readonly (readonly Node[])[]): Node {
+  return {
+    type: 'grid',
+    columns: Array.from({ length: columns }, () => ({ fr: 1 })),
+    rows: rows.map((cells) => ({ cells })),
+  };
+}
+
+/** The first page's image of a preview (`isPngDataUri` checks it), to compare two drawings. */
+export function firstPage(answer: Resource): string {
+  const pages = answer.attributes.pages;
+  const image: unknown = Array.isArray(pages) && isRecord(pages[0]) ? pages[0].image : undefined;
+  if (!isPngDataUri(image)) throw new Error('the preview has no first page image');
+  return image as string;
+}
+
 /** A template key no other case uses (`^[a-z][a-z0-9-]{0,62}$`). */
 export function templateKey(prefix = 'acc-doc'): string {
   return uniqueName(prefix).replace(/_/g, '-');

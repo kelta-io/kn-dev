@@ -229,6 +229,9 @@ pub enum WarningCode {
     /// Text the fonts cannot draw.
     #[component(name = "missing-glyphs")]
     MissingGlyphs,
+    /// Blocks and cells of a grid that leave their cell or page (kn-dev spec p6/18 R3).
+    #[component(name = "cell-overflow")]
+    CellOverflow,
 }
 
 /// `warning`.

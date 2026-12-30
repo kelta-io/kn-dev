@@ -25,7 +25,7 @@ pub const RENDERER: &[u8] = include_bytes!("../engine/kn-render.wasm");
 pub const RENDERER_SHA256: &str = include_str!("../engine/kn-render.wasm.sha256");
 /// The renderer's version: `documents-render`'s crate version, stored on each document with its
 /// digest (C7, C17).
-pub const RENDERER_VERSION: &str = "1.1.0";
+pub const RENDERER_VERSION: &str = "1.2.0";
 
 /// Why the vendored renderer cannot run.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

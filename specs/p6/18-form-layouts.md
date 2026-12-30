@@ -1,6 +1,7 @@
 # P6.18 — Form layouts: design a form from scratch, then fill and sign it (security)
 
-> **Status:** ⚪ Draft (2026-12-30), for Craig's review. Nothing is built. §5 is decided (Craig, 2026-12-30). The security reviewer bot
+> **Status:** 🟡 Part A (R1–R11, R23's grid tools in the document editor) is built, 2026-12-30: spike S1 is a **go** (§4), and §10 lists what the
+> build changed in this spec. Part B (R12–R22, R24–R27) is the next PR and is not built. §5 is decided (Craig, 2026-12-30). The security reviewer bot
 > reviewed it on kelta-io/kn-dev#1276 (1 blocker, 9 should-fix, 7 nits) and reviewed the fixes (6 should-fix, 4 nits); §9 answers each finding. §4 names what a scratch prototype proved and what it did not.
 > **Security slice:** it adds a second source for the PDF a person signs, and changes the renderer every tenant's documents run
 > on. Craig reviews the spec and its PRs (CLAUDE.md rule 10); the reviewer bot reviews the spec.
@@ -52,12 +53,12 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 | # | Rule |
 |---|---|
 | R1 | **`grid` is a block** of fixed columns and rows: `{type: grid, columns, rows}`. It holds the template's own cells and never repeats per record; `table` stays the block for related records. `columns` is 1–24 widths, each `{mm}` or `{fr}`. A row is `{cells, height?}`. A cell is `{blocks, colSpan?, rowSpan?, borders?, padding?, fill?, align?, verticalAlign?, size?, lineHeight?, spacing?}`, and its `blocks` are any blocks, a grid included. |
-| R2 | **Cells fill the columns exactly.** Counting spans, every row covers each column once: a gap, an overlap or a span past the last column or row is `400 documentGridInvalid` at the cell, with `meta.reason` `gap`, `overlap` or `span`. An empty cell is written, as `{"blocks": []}`. |
-| R3 | **Row height** is absent (as tall as its content), `{min: mm}` (at least this) or `{exact: mm}`. A row never breaks across pages unless its height is absent. **Content that does not fit is never lost silently.** The renderer reports every node of a grid whose **drawn extent** leaves its cell, in either direction, or leaves its page. The drawn extent is what is on the page, read from the laid-out page's items: a text run by its advance width and its font's ascent and descent, an image, a shape or an answer box by its bounds. It is never a paragraph's or a line's own frame, which Typst caps at the width it was given, so a long word would not show. A cell is measured to its outer edge, padding included, with 0.1 pt of tolerance. In a document that is the warning `cellOverflow` with the count, on the preview and on the generated document, as `missingGlyphs` is: the content is drawn whole, but may lie over or under its neighbours. In a form layout it refuses the save (R16). |
+| R2 | **Cells fill the columns exactly.** Counting spans, every row covers each column once: anything else is `400 documentGridInvalid`, the first problem of the grid: `meta.reason` `overlap` (a cell runs into one that spans from above) or `span` (past the last column or row) at the cell, `gap` at the row's `cells`, since no cell is there to name. An empty cell is written, as `{"blocks": []}`. |
+| R3 | **Row height** is absent (as tall as its content), `{min: mm}` (at least this) or `{exact: mm}`. A row never breaks across pages unless its height is absent, and a `pageBreak` inside a cell is a layout error at its pointer (`422 DOCUMENT_RENDER_FAILED`). **Content that does not fit is never lost silently.** The renderer reports every node of a grid whose **drawn extent** leaves its cell, in either direction, or leaves its page. The drawn extent is what is on the page, read from the laid-out page's items: a text run by the outlines of its glyphs, an image or an answer box by its bounds, a rule by its centre line. It is never a paragraph's or a line's own frame, which Typst caps at the width it was given, so a long word would not show. A cell is measured to its outer edge, padding included, with 0.1 pt of tolerance. A body cell that runs past the body area, over the footer, has left it too. Each node counts once. In a document that is the warning `cellOverflow` with the count, on the preview and on the generated document, as `missingGlyphs` is: the content is drawn whole, but may lie over or under its neighbours. In a form layout it refuses the save (R16). |
 | R4 | **Borders, padding, fill.** `borders` has `top`, `right`, `bottom`, `left`, each `{width, color?}`, 0.25–6 pt, default none and the text colour. Where two cells share an edge and both name it, the later cell in reading order wins, so an edge is drawn once. `padding` is per side, 0–50 mm, default 1 mm. `fill` is `{color}`. Every colour is a theme token or `#rrggbb` under the key `color`, the only key core resolves tokens in (`core-documents/src/prepare.rs`). |
 | R5 | **Two grids in a row touch.** A `grid` has no space above or below it; a `spacer` adds some. A form is a stack of grids with different columns, and any gap between them would break its rules. |
-| R6 | **Text size.** `text` and `field` inlines take `size`, 4–72 pt. A cell takes `size`, `lineHeight` (1.0–2.0) and `spacing` (between its blocks, 0–50 mm) for everything in it. **Defaults in a cell:** `size` and `lineHeight` are the enclosing cell's, else the template's (`lineHeight` 1.35 when it sets none, today's spacing of lines); `spacing` 0; `align` start; `verticalAlign` top. The compiler writes them all, so none is left to Typst. The template's own `style.size` keeps its 6–24. |
-| R7 | **`checkbox` is an inline**: `{type: checkbox, when, size?}`, a square of 4–40 pt (default 8) with a cross when the condition `when` holds. `when` is p6/12's condition, with its checks (`400 documentConditionInvalid`) and its place in the fields used (C15). Its paths start where a `field` in the same place starts: at the root record, or at the row inside a `table` cell. A null value never ticks it. |
+| R6 | **Text size.** `text` and `field` inlines take `size`, 4–72 pt. A cell takes `size`, `lineHeight` (1.0–2.0) and `spacing` (between its blocks, 0–50 mm) for everything in it. **Defaults in a cell:** `size` and `lineHeight` are the enclosing cell's, else the template's (`lineHeight` 1.35 when it sets none, today's spacing of lines); `spacing` 0 (paragraphs, headings and lists that follow each other keep the gap between lines, and `spacing` is added to it); `align` start; `verticalAlign` top. The compiler writes them all, so none is left to Typst. The template's own `style.size` keeps its 6–24. |
+| R7 | **`checkbox` is an inline**: `{type: checkbox, when, size?}`, a square of 4–40 pt (default 8) with a cross when the condition `when` holds. `when` is p6/12's condition, with its checks (`400 documentConditionInvalid`) and its place in the fields used (C15). Its paths start where a `field` in the same place starts: at the root record, or at the row inside a `table` cell. A null value ticks it only through `isNull` or `not`, as in every condition of p6/12. |
 | R8 | **`leader` is an inline**: dots that fill the rest of its line. Two on one line share the space. |
 | R9 | **The font `arimo`** joins C20's vendored set in regular, bold, italic and bold italic: a free font with Arial's letter widths, so a form designed for Arial or Helvetica breaks its lines nearly alike. Pinned by `sha256`, its licence file beside it, and passed to the renderer only when a template uses it. |
 | R10 | **The same guarantees.** C6's checks reach every inline inside a cell, at its own pointer. Every node counts toward `documents.templates.max-blocks`, a grid's rows and cells included, and toward depth 16. No text or value becomes Typst source (C19): the source holds numbers the compiler formats, its own words and indices. |
@@ -92,7 +93,7 @@ issuer's rules for substitutes. That is for the tenant's counsel. Nothing about 
 ## 3. Contract
 
 Written before any code (rule 9): `document-template.v1.schema.json` gains `grid`, `checkbox`, `leader`, `size` and `arimo`;
-`form-template.v1.schema.json` gains `layout` and makes `source` one of two; the WIT goes to `kn:render/renderer@1.2.0`.
+`form-template.v1.schema.json` gains `layout` and makes `source` one of two; the WIT goes to `kn:render/renderer@1.2.0` with part A (the warning) and to 1.3.0 with part B (the two lists below).
 
 **The layout's schema is its own.** `document-template.v1` is closed, so a cell using its `block` could hold no answer box, and adding
 one there would admit it in every invoice. `form-template.v1` therefore defines `layoutBlock` and `layoutInline`, closed lists of
@@ -132,10 +133,10 @@ example `text-without-place` moves from the schema's vectors to kn-core's tests.
 }
 ```
 
-**The renderer.** `render` answers two more lists: `boxes`, each `{pointer, page, x, y, width, height}` in points from the page's top
+**The renderer.** Part A adds only the warning `cell-overflow`. With part B, `render` answers two more lists: `boxes`, each `{pointer, page, x, y, width, height}` in points from the page's top
 left, for every answer box; and `overflows`, each `{pointer, reason}` with R16's `cell`, `margin` or `page`. A
 document template is asked only about its grids (R3), a layout about every node. A layout is a `render` with no values; its result goes to `render-form` as `source`. The guest still imports
-nothing and gains no export. `warning-code` gains `cell-overflow`.
+nothing and gains no export.
 
 **Storage.** `form_template` gains `layout jsonb`, `source` becomes nullable, and a check holds exactly one of them. A new table
 `form_template_drawing` (`tenant_id`, forced RLS and `tenant_isolation`; one row per template with a layout, deleted with it) holds
@@ -178,6 +179,12 @@ reported: a row taller than the page, a column, image, nested grid or answer wid
 taller than its margin;
 render the example of §3; and measure fuel, memory and the guest's size with the change. No-go is a box whose reported place is wrong
 in any nesting, or one of those cases going unreported.
+
+**S1's result: go** (2026-12-30, in the sandboxed component; `kn-core/docs/documents.md` → Spike S1: answer boxes and overflow has the table).
+Fourteen answer boxes of every kind, two grids deep, in columns, on page 1 and after a page break, lie at most **0.275 pt** from the
+cell as drawn and from the frame `render-form` draws. The two-page form took 0.63 G of fuel (of 80 G), 20 MiB and 27 ms; §3's example
+0.32 G, 18 MiB and 15 ms, with no overflow. The guest with the spike's code is 38.58 MB, 0.07 MB more. Every case listed above is
+reported. The answer boxes are not in part A's PR.
 
 | Not built | Why, and the seam |
 |---|---|
@@ -301,3 +308,20 @@ The second review checked these answers and found 10 more, all accepted. The fix
 | N2 "in one statement" | R17: one snapshot, and what a missing drawing answers |
 | N3 a box for the `statement` | Contract: dropped; R16 checks it as any text |
 | N4 `layout` left out by name | Storage |
+
+## 10. What part A's build changed here
+
+The fixes to the second review had no review of their own, so the build checked them against the code.
+
+| Rule | Found | Now |
+|---|---|---|
+| R2 | A gap has no cell to name | `gap` is at the row's `cells`; one problem per grid |
+| R3 | Measured by its font's ascent and descent, one line of 10 pt Noto Sans leaves a cell with the default 1 mm of padding, though nothing drawn does | Text is measured by its glyphs' outlines |
+| R3 | A row that runs over the footer stays on its page | Leaving the body area counts |
+| R3 | A `pageBreak` cannot stand in a cell | A layout error at its pointer |
+| R6 | `spacing` 0 between two paragraphs would set their lines closer than one paragraph's own | The gap between lines stays, `spacing` is added |
+| R7 | `isNull` is a condition too | A null ticks through `isNull` or `not` |
+| Contract | `boxes` and `overflows` have no reader in part A | They come with part B, as WIT 1.3.0 |
+
+One fault that was there before: a template with a divider in its header did not render, because the generated source used `rule` before
+defining it. The definition now stands first.

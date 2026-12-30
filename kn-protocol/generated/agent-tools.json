@@ -13578,6 +13578,9 @@
               "maxLength": 2048,
               "pattern": "^(https://|mailto:)",
               "description": "An `https:` or `mailto:` URL only."
+            },
+            "size": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
             }
           }
         },
@@ -13609,6 +13612,9 @@
             },
             "color": {
               "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+            },
+            "size": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
             }
           }
         },
@@ -13686,6 +13692,12 @@
             },
             {
               "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/lineBreak"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/checkbox"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/leader"
             }
           ]
         },
@@ -14207,6 +14219,9 @@
             },
             {
               "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock"
+            },
+            {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBlock"
             }
           ]
         },
@@ -14309,7 +14324,8 @@
               "enum": [
                 "noto-sans",
                 "noto-serif",
-                "noto-sans-mono"
+                "noto-sans-mono",
+                "arimo"
               ]
             },
             "size": {
@@ -14398,6 +14414,297 @@
               "type": "boolean"
             }
           }
+        },
+        "textSize": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 72,
+          "description": "Points; default the size of the text around it (kn-dev spec p6/18 R6)."
+        },
+        "checkbox": {
+          "type": "object",
+          "description": "A drawn square, crossed when the condition holds (kn-dev spec p6/18 R7). Its paths start where a `field` in the same place starts.",
+          "required": [
+            "type",
+            "when"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "checkbox"
+            },
+            "when": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/condition"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 4,
+              "maximum": 40,
+              "description": "The square's side in points; default 8."
+            }
+          }
+        },
+        "leader": {
+          "type": "object",
+          "description": "Dots that fill the rest of the line; two on one line share the space (kn-dev spec p6/18 R8).",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "leader"
+            }
+          }
+        },
+        "gridBlock": {
+          "type": "object",
+          "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "grid"
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 24,
+              "description": "The columns' widths.",
+              "items": {
+                "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridWidth"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+              "items": {
+                "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridRow"
+              }
+            }
+          }
+        },
+        "gridWidth": {
+          "description": "A column's width: millimetres, or a fraction of what the others leave.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "mm"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mm": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1000,
+                  "description": "Millimetres."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "fr"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fr": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100,
+                  "description": "A fraction (fr)."
+                }
+              }
+            }
+          ]
+        },
+        "gridRow": {
+          "type": "object",
+          "required": [
+            "cells"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "type": "array",
+              "maxItems": 24,
+              "items": {
+                "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridCell"
+              }
+            },
+            "height": {
+              "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "min"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 1000,
+                      "description": "At least this, in millimetres."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "exact"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "exact": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 1000,
+                      "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`."
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "gridCell": {
+          "type": "object",
+          "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+          "required": [
+            "blocks"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "blocks": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/blocks"
+            },
+            "colSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24,
+              "description": "Columns covered; default 1."
+            },
+            "rowSpan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "description": "Rows covered; default 1."
+            },
+            "borders": {
+              "type": "object",
+              "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "right": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "bottom": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                },
+                "left": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+                }
+              }
+            },
+            "padding": {
+              "type": "object",
+              "description": "Millimetres; default 1 on each side.",
+              "additionalProperties": false,
+              "properties": {
+                "top": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "right": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "bottom": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                },
+                "left": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 50
+                }
+              }
+            },
+            "fill": {
+              "type": "object",
+              "description": "Its background.",
+              "required": [
+                "color"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+                }
+              }
+            },
+            "align": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/align"
+            },
+            "verticalAlign": {
+              "type": "string",
+              "enum": [
+                "top",
+                "middle",
+                "bottom"
+              ],
+              "description": "Default `top`."
+            },
+            "size": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+            },
+            "lineHeight": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 2,
+              "description": "A multiple of the font size."
+            },
+            "spacing": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50,
+              "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines."
+            }
+          }
+        },
+        "gridBorder": {
+          "type": "object",
+          "required": [
+            "width"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "width": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 6,
+              "description": "Points."
+            },
+            "color": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color",
+              "description": "Default the text's colour."
+            }
+          }
         }
       }
     },
@@ -14447,6 +14754,9 @@
         },
         {
           "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/pageBreakBlock"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBlock"
         }
       ]
     },
@@ -14455,6 +14765,29 @@
       "maxItems": 1000,
       "items": {
         "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/block"
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/checkbox": {
+      "type": "object",
+      "description": "A drawn square, crossed when the condition holds (kn-dev spec p6/18 R7). Its paths start where a `field` in the same place starts.",
+      "required": [
+        "type",
+        "when"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "checkbox"
+        },
+        "when": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/condition"
+        },
+        "size": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 40,
+          "description": "The square's side in points; default 8."
+        }
       }
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/color": {
@@ -14676,6 +15009,9 @@
         },
         "color": {
           "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+        },
+        "size": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
         }
       }
     },
@@ -14893,6 +15229,255 @@
         }
       }
     },
+    "schemas/documents/document-template.v1.schema.json#/$defs/gridBlock": {
+      "type": "object",
+      "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+      "required": [
+        "type",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "grid"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "description": "The columns' widths.",
+          "items": {
+            "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridWidth"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+          "items": {
+            "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridRow"
+          }
+        }
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder": {
+      "type": "object",
+      "required": [
+        "width"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 6,
+          "description": "Points."
+        },
+        "color": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color",
+          "description": "Default the text's colour."
+        }
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/gridCell": {
+      "type": "object",
+      "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+      "required": [
+        "blocks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/blocks"
+        },
+        "colSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24,
+          "description": "Columns covered; default 1."
+        },
+        "rowSpan": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Rows covered; default 1."
+        },
+        "borders": {
+          "type": "object",
+          "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "right": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "bottom": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            },
+            "left": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridBorder"
+            }
+          }
+        },
+        "padding": {
+          "type": "object",
+          "description": "Millimetres; default 1 on each side.",
+          "additionalProperties": false,
+          "properties": {
+            "top": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "right": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "bottom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "left": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            }
+          }
+        },
+        "fill": {
+          "type": "object",
+          "description": "Its background.",
+          "required": [
+            "color"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/color"
+            }
+          }
+        },
+        "align": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/align"
+        },
+        "verticalAlign": {
+          "type": "string",
+          "enum": [
+            "top",
+            "middle",
+            "bottom"
+          ],
+          "description": "Default `top`."
+        },
+        "size": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "A multiple of the font size."
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines."
+        }
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/gridRow": {
+      "type": "object",
+      "required": [
+        "cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/gridCell"
+          }
+        },
+        "height": {
+          "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "min"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1000,
+                  "description": "At least this, in millimetres."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "exact"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "exact": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 1000,
+                  "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/gridWidth": {
+      "description": "A column's width: millimetres, or a fraction of what the others leave.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "mm"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "mm": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1000,
+              "description": "Millimetres."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "fr"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fr": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "description": "A fraction (fr)."
+            }
+          }
+        }
+      ]
+    },
     "schemas/documents/document-template.v1.schema.json#/$defs/headingBlock": {
       "type": "object",
       "description": "A heading.",
@@ -15024,6 +15609,12 @@
         },
         {
           "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/lineBreak"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/checkbox"
+        },
+        {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/leader"
         }
       ]
     },
@@ -15032,6 +15623,19 @@
       "maxItems": 1000,
       "items": {
         "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/inline"
+      }
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/leader": {
+      "type": "object",
+      "description": "Dots that fill the rest of the line; two on one line share the space (kn-dev spec p6/18 R8).",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "leader"
+        }
       }
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/lineBreak": {
@@ -15326,7 +15930,8 @@
           "enum": [
             "noto-sans",
             "noto-serif",
-            "noto-sans-mono"
+            "noto-sans-mono",
+            "arimo"
           ]
         },
         "size": {
@@ -15514,6 +16119,9 @@
           "maxLength": 2048,
           "pattern": "^(https://|mailto:)",
           "description": "An `https:` or `mailto:` URL only."
+        },
+        "size": {
+          "$ref": "schemas/documents/document-template.v1.schema.json#/$defs/textSize"
         }
       }
     },
@@ -15526,6 +16134,12 @@
         "justify"
       ],
       "description": "A paragraph's or heading's alignment."
+    },
+    "schemas/documents/document-template.v1.schema.json#/$defs/textSize": {
+      "type": "number",
+      "minimum": 4,
+      "maximum": 72,
+      "description": "Points; default the size of the text around it (kn-dev spec p6/18 R6)."
     },
     "schemas/documents/document-template.v1.schema.json#/$defs/timeZone": {
       "type": "object",

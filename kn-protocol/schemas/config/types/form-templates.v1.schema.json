@@ -48,6 +48,9 @@
             },
             {
               "$ref": "#/$defs/pageBreakBlock"
+            },
+            {
+              "$ref": "#/$defs/gridBlock"
             }
           ]
         },
@@ -57,6 +60,29 @@
           },
           "maxItems": 1000,
           "type": "array"
+        },
+        "checkbox": {
+          "additionalProperties": false,
+          "description": "A drawn square, crossed when the condition holds (kn-dev spec p6/18 R7). Its paths start where a `field` in the same place starts.",
+          "properties": {
+            "size": {
+              "description": "The square's side in points; default 8.",
+              "maximum": 40,
+              "minimum": 4,
+              "type": "number"
+            },
+            "type": {
+              "const": "checkbox"
+            },
+            "when": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "type",
+            "when"
+          ],
+          "type": "object"
         },
         "color": {
           "anyOf": [
@@ -269,6 +295,9 @@
             },
             "path": {
               "$ref": "#/$defs/path"
+            },
+            "size": {
+              "$ref": "#/$defs/textSize"
             },
             "type": {
               "const": "field"
@@ -494,6 +523,255 @@
           ],
           "type": "object"
         },
+        "gridBlock": {
+          "additionalProperties": false,
+          "description": "A static grid of the template's own cells (kn-dev spec p6/18 R1); `table` shows related records. Grids in a row touch (R5).",
+          "properties": {
+            "columns": {
+              "description": "The columns' widths.",
+              "items": {
+                "$ref": "#/$defs/gridWidth"
+              },
+              "maxItems": 24,
+              "minItems": 1,
+              "type": "array"
+            },
+            "rows": {
+              "description": "Each row's cells take the columns no cell above spans into, from the first, and cover them exactly (`documentGridInvalid`, R2).",
+              "items": {
+                "$ref": "#/$defs/gridRow"
+              },
+              "maxItems": 500,
+              "minItems": 1,
+              "type": "array"
+            },
+            "type": {
+              "const": "grid"
+            }
+          },
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ],
+          "type": "object"
+        },
+        "gridBorder": {
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color",
+              "description": "Default the text's colour."
+            },
+            "width": {
+              "description": "Points.",
+              "maximum": 6,
+              "minimum": 0.25,
+              "type": "number"
+            }
+          },
+          "required": [
+            "width"
+          ],
+          "type": "object"
+        },
+        "gridCell": {
+          "additionalProperties": false,
+          "description": "A cell; an empty one is `{\"blocks\": []}`. It takes `size` and `lineHeight` from the cell around its grid, else from the template (R6).",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/align"
+            },
+            "blocks": {
+              "$ref": "#/$defs/blocks"
+            },
+            "borders": {
+              "additionalProperties": false,
+              "description": "The lines of its edges; default none. Of two cells that name one edge, the later in reading order wins (R4).",
+              "properties": {
+                "bottom": {
+                  "$ref": "#/$defs/gridBorder"
+                },
+                "left": {
+                  "$ref": "#/$defs/gridBorder"
+                },
+                "right": {
+                  "$ref": "#/$defs/gridBorder"
+                },
+                "top": {
+                  "$ref": "#/$defs/gridBorder"
+                }
+              },
+              "type": "object"
+            },
+            "colSpan": {
+              "description": "Columns covered; default 1.",
+              "maximum": 24,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fill": {
+              "additionalProperties": false,
+              "description": "Its background.",
+              "properties": {
+                "color": {
+                  "$ref": "#/$defs/color"
+                }
+              },
+              "required": [
+                "color"
+              ],
+              "type": "object"
+            },
+            "lineHeight": {
+              "description": "A multiple of the font size.",
+              "maximum": 2,
+              "minimum": 1,
+              "type": "number"
+            },
+            "padding": {
+              "additionalProperties": false,
+              "description": "Millimetres; default 1 on each side.",
+              "properties": {
+                "bottom": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "left": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "right": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "top": {
+                  "maximum": 50,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "rowSpan": {
+              "description": "Rows covered; default 1.",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "size": {
+              "$ref": "#/$defs/textSize"
+            },
+            "spacing": {
+              "description": "Millimetres between its blocks; default 0. Two blocks of text also keep the space between two lines.",
+              "maximum": 50,
+              "minimum": 0,
+              "type": "number"
+            },
+            "verticalAlign": {
+              "description": "Default `top`.",
+              "enum": [
+                "top",
+                "middle",
+                "bottom"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object"
+        },
+        "gridRow": {
+          "additionalProperties": false,
+          "properties": {
+            "cells": {
+              "items": {
+                "$ref": "#/$defs/gridCell"
+              },
+              "maxItems": 24,
+              "type": "array"
+            },
+            "height": {
+              "description": "Default as tall as its content, and only such a row breaks across pages (R3).",
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "description": "At least this, in millimetres.",
+                      "maximum": 1000,
+                      "minimum": 0.1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "min"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "exact": {
+                      "description": "This, in millimetres. Content that does not fit is the warning `cellOverflow`.",
+                      "maximum": 1000,
+                      "minimum": 0.1,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "exact"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cells"
+          ],
+          "type": "object"
+        },
+        "gridWidth": {
+          "description": "A column's width: millimetres, or a fraction of what the others leave.",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "mm": {
+                  "description": "Millimetres.",
+                  "maximum": 1000,
+                  "minimum": 0.1,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mm"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "fr": {
+                  "description": "A fraction (fr).",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "fr"
+              ],
+              "type": "object"
+            }
+          ]
+        },
         "headingBlock": {
           "additionalProperties": false,
           "description": "A heading.",
@@ -625,6 +903,12 @@
             },
             {
               "$ref": "#/$defs/lineBreak"
+            },
+            {
+              "$ref": "#/$defs/checkbox"
+            },
+            {
+              "$ref": "#/$defs/leader"
             }
           ]
         },
@@ -634,6 +918,19 @@
           },
           "maxItems": 1000,
           "type": "array"
+        },
+        "leader": {
+          "additionalProperties": false,
+          "description": "Dots that fill the rest of the line; two on one line share the space (kn-dev spec p6/18 R8).",
+          "properties": {
+            "type": {
+              "const": "leader"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         },
         "lineBreak": {
           "additionalProperties": false,
@@ -927,7 +1224,8 @@
               "enum": [
                 "noto-sans",
                 "noto-serif",
-                "noto-sans-mono"
+                "noto-sans-mono",
+                "arimo"
               ],
               "type": "string"
             },
@@ -1102,6 +1400,9 @@
             "marks": {
               "$ref": "#/$defs/marks"
             },
+            "size": {
+              "$ref": "#/$defs/textSize"
+            },
             "text": {
               "description": "Static text, placed as text and never as markup (C19).",
               "maxLength": 10000,
@@ -1127,6 +1428,12 @@
             "justify"
           ],
           "type": "string"
+        },
+        "textSize": {
+          "description": "Points; default the size of the text around it (kn-dev spec p6/18 R6).",
+          "maximum": 72,
+          "minimum": 4,
+          "type": "number"
         },
         "timeZone": {
           "additionalProperties": false,

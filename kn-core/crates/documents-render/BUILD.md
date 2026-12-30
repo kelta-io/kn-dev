@@ -56,7 +56,7 @@ same lock file as the renderer.
 
 ## What the component imports
 
-Nothing. The world `kn:render/renderer@1.1.0` exports `render`, `render-form` and `inspect`, and imports no
+Nothing. The world `kn:render/renderer@1.2.0` exports `render`, `render-form` and `inspect`, and imports no
 interface: no WASI, no host function (C18). kn-core instantiates it through an empty linker, so an
 import would fail the instantiation, and asserts at startup that the component's type lists none.
 

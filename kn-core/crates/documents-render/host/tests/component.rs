@@ -540,3 +540,52 @@ fn serial_compile() {
         component.serialize().map_or(0, |c| c.len())
     );
 }
+
+/// Kn-dev spec p6/18 R3, spike S1: the sandboxed component counts what leaves its cell, by the
+/// drawn glyphs, and nothing in a page that fits.
+#[test]
+fn a_grid_reports_what_leaves_its_cell() {
+    let engine = engine();
+    let component = Component::new(&engine, component_bytes()).unwrap();
+    let paragraph = |text: &str| serde_json::json!({"type": "paragraph", "content": [{"type": "text", "text": text}]});
+    let long = "Acknowledgementofreceiptandreturnofthegoods";
+    let cases = [
+        (serde_json::json!({"exact": 9}), paragraph("fits"), 0),
+        (serde_json::json!({"exact": 9}), paragraph(long), 1),
+        // The word, and the 8 pt checkbox beside it.
+        (serde_json::json!({"exact": 2}), paragraph("gypsy"), 2),
+        // Taller than the page: both cells of the row leave it.
+        (serde_json::json!({"exact": 400}), paragraph("x"), 2),
+    ];
+    for (height, block, count) in cases {
+        let template = serde_json::json!({
+            "key": "ruled", "label": "Ruled", "collection": "invoices",
+            "body": [{"type": "grid", "columns": [{"mm": 30}, {"fr": 1}], "rows": [
+                {"height": height, "cells": [
+                    {"borders": {"bottom": {"width": 1}}, "blocks": [block]},
+                    {"blocks": [{"type": "paragraph", "content": [
+                        {"type": "checkbox", "when": {"path": "x", "op": "isNull"}}, {"type": "leader"}
+                    ]}]}
+                ]}
+            ]}]
+        });
+        let output = OutputKind::Pdf(PdfOptions {
+            viewer_pages: 0,
+            dpi: 96,
+        });
+        let output = run(&engine, &component, request(template, serde_json::json!({}), output))
+            .unwrap()
+            .result
+            .unwrap();
+        let warned: Vec<(WarningCode, u32)> = output.warnings.iter().map(|w| (w.code, w.count)).collect();
+        let counts: Vec<u32> = warned
+            .iter()
+            .map(|(code, n)| {
+                assert!(matches!(code, WarningCode::CellOverflow));
+                *n
+            })
+            .collect();
+        let wanted: Vec<u32> = (count > 0).then_some(count).into_iter().collect();
+        assert_eq!(counts, wanted, "{height}");
+    }
+}
