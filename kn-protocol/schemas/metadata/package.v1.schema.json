@@ -82634,7 +82634,8 @@
             "properties": {
               "sandboxId": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-internal-id": true
               }
             },
             "required": [

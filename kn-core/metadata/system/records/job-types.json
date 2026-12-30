@@ -1229,7 +1229,8 @@
         "properties": {
           "sandboxId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         }
       },
