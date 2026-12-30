@@ -105,6 +105,10 @@ fn only_the_converter_can_use_import_mode() {
 fn platform_writers_are_used_only_by_their_owners() {
     for (writer, owners) in [
         (
+            concat!("PlatformWriter::", "PUBLIC_MEDIA_COMPENSATION"),
+            &["core-metadata/src/pipeline.rs"][..],
+        ),
+        (
             concat!("PlatformWriter::", "DEFINITIONS"),
             &[
                 "core-metadata/src/collections.rs",

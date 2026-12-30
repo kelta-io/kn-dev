@@ -181,6 +181,25 @@ fn binding(bundle: &Bundle, policy: &Policy) -> Result<Binding, BindingError> {
 }
 
 impl TenantAuthorization {
+    /// Resolve a signed public collection name through the exact current metadata bundle.
+    pub fn public_media_collection_id(&self, tenant: TenantId, head: i64, name: &str) -> Result<Uuid, BindingError> {
+        if !self.guest_converged(tenant, head) {
+            return Err(BindingError::Unavailable);
+        }
+        self.snapshots
+            .with_usable(tenant, |bundle, _| {
+                if u64::try_from(head).ok() != Some(bundle.metadata.version.generation) {
+                    return Err(BindingError::Unavailable);
+                }
+                bundle
+                    .served
+                    .get(name)
+                    .and_then(|(id, collection)| collection.identity.as_ref().map(|_| *id))
+                    .ok_or(invalid("collectionId", "media collection is absent"))
+            })
+            .unwrap_or(Err(BindingError::Unavailable))
+    }
+
     /// Check the exact durable head against a usable snapshot with no request-side rebuild.
     pub fn public_media_binding(&self, tenant: TenantId, head: i64, policy: &Policy) -> Result<Binding, BindingError> {
         if !self.guest_converged(tenant, head) {
@@ -482,9 +501,25 @@ pub async fn current_policy(
         JOIN authz_revision a ON a.tenant_id = h.tenant_id JOIN tenant t ON t.id = h.tenant_id \
         WHERE h.tenant_id = $1 AND h.collection_id = $2 AND h.present" };
     }
+    // Match the setting writer's lock order, then serialize mutation/reservation by policy head.
+    if lock {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM setting_value WHERE tenant_id = $1 AND scope = 'tenant' AND key = $2 FOR SHARE",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(public_media::KEY)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|_| BindingError::Unavailable)?;
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM authz_revision WHERE tenant_id = $1 FOR SHARE")
+            .bind(tx.tenant().as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|_| BindingError::Unavailable)?;
+    }
     // Identical literal SQL in both cases; locking is selected by native code, not request data.
     let statement = if lock {
-        concat!(read_policy_sql!(), " FOR SHARE OF h, s, a, t")
+        concat!(read_policy_sql!(), " FOR UPDATE OF h FOR SHARE OF t")
     } else {
         read_policy_sql!()
     };

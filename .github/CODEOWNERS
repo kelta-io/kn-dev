@@ -139,6 +139,8 @@
 /kn-core/crates/kn-core/src/schema.rs @cklinker
 # spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
 /kn-core/crates/kn-core/src/testing.rs @cklinker
+# spec p6/15 B4: The narrow native Files receipt capability and its exact signed Guest and moderator authority.
+/kn-core/crates/kn-core/src/internal/public_media/ @cklinker
 # spec p9/03: a module's record access answers within the user's reach (R39)
 /kn-core/crates/kn-core/src/internal/record_access.rs @cklinker
 # spec p9/03: ROOT_BINDINGS and the node-binding and signed_in_at_node scans (R35, R38, R39)

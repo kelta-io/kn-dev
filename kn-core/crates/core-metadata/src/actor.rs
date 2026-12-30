@@ -127,6 +127,7 @@ enum Purpose {
     OrgNodeProvision,
     OrgNodePurge,
     Erasure,
+    PublicMediaCompensation,
     LlmCalls,
     #[cfg(any(test, feature = "testing"))]
     Testing,
@@ -384,6 +385,8 @@ impl PlatformWriter {
     /// jobs): the anonymizing update, the delete and their tombstone of one user-collection record,
     /// through `Pipeline::erase`, which is the only code that takes it.
     pub const ERASURE: Self = Self(Purpose::Erasure);
+    // Used only by Pipeline::delete_public_media_pristine, never a generic caller.
+    pub(crate) const PUBLIC_MEDIA_COMPENSATION: Self = Self(Purpose::PublicMediaCompensation);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -415,6 +418,7 @@ impl PlatformWriter {
             Purpose::OrgNodeProvision => "org-node-provision",
             Purpose::OrgNodePurge => "org-node-purge",
             Purpose::Erasure => "erasure",
+            Purpose::PublicMediaCompensation => "public-media-compensation",
             Purpose::LlmCalls => "llm-calls",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
@@ -448,6 +452,7 @@ impl PlatformWriter {
             Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
             Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
             Purpose::Erasure => &Actor::Platform(Self::ERASURE),
+            Purpose::PublicMediaCompensation => &Actor::Platform(Self::PUBLIC_MEDIA_COMPENSATION),
             Purpose::LlmCalls => &Actor::Platform(Self::LLM_CALLS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
@@ -481,6 +486,7 @@ impl PlatformWriter {
             Self::ORG_INVITATIONS,
             Self::ORG_NODE_PROVISION,
             Self::ORG_NODE_PURGE,
+            Self::PUBLIC_MEDIA_COMPENSATION,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -515,6 +521,7 @@ impl PlatformWriter {
             | Purpose::OrgNodeProvision
             | Purpose::OrgNodePurge
             | Purpose::Erasure
+            | Purpose::PublicMediaCompensation
             | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
@@ -549,6 +556,7 @@ impl PlatformWriter {
             | Purpose::OrgNodeProvision
             | Purpose::OrgNodePurge
             | Purpose::Erasure
+            | Purpose::PublicMediaCompensation
             | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
@@ -583,7 +591,7 @@ impl PlatformWriter {
             // A node value has no system-maintained field.
             Purpose::OrgNodeProvision => &[],
             // It writes only fields an admin writes too.
-            Purpose::OrgNodePurge | Purpose::Erasure => &[],
+            Purpose::OrgNodePurge | Purpose::Erasure | Purpose::PublicMediaCompensation => &[],
             Purpose::LlmCalls => LLM_CALL_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
