@@ -810,6 +810,61 @@ class Phase6Test(unittest.TestCase):
         self.assertIsNone(parity.find_distribution(f.root, "9" * 64))
         self.assertEqual(parity.find_distribution(f.root, p5)["platform"]["commit"], DEV)
 
+    def test_explicit_earlier_phase_rows_use_the_matching_pair_and_its_exact_mapping(self) -> None:
+        f = self.fixture()
+        sha = f.commit_distribution(distribution_text(DEV, phase=6))
+        f.freeze_mapping()
+        f.exit_group("alpha", sha=sha)
+        (f.root / "inventory/features.yaml").write_text(yaml.safe_dump(P6_ROWS + [
+            {"id": "mod.unbuilt", "name": "Earlier row", "decision": "change", "target": {"phase": 6}}]))
+        definition = f.root / "specs/p6/phase5-coverage.json"
+        definition.write_text(json.dumps({"rows": ["mod.unbuilt"]}))
+        self.assertEqual(f.run()[0], 0)
+        self.assertIn("pending (`phase-5`)", row_line(f.report(), "mod.unbuilt"))
+
+        readme = f.root / "acceptance/api/README.md"
+        readme.parent.mkdir(parents=True)
+        readme.write_text("## Inventory rows\n\n| Test | Inventory rows |\n|---|---|\n"
+                          "| `tests/earlier.spec.ts` | `mod.unbuilt` |\n")
+        checked_list = f.root / "acceptance/gate/p5.yaml"
+        checked_list.write_text("phase: 5\ntopologies: [all-in-one, split]\n")
+        git = ["git", "-C", str(f.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "add", "acceptance/api/README.md", "acceptance/gate/p5.yaml"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "earlier coverage"], check=True)
+        commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        runs = []
+        for t in ("all-in-one", "split"):
+            for n in (1, 2):
+                result = run(t, n, [case("acceptance/api/tests/earlier.spec.ts", "earlier")])
+                result.update(phase=5, commits={"knDev": commit},
+                              distribution={"name": "phase-6", "sha256": sha},
+                              list={"path": "acceptance/gate/p5.yaml", "sha256": hashlib.sha256(checked_list.read_bytes()).hexdigest()})
+                seal_for_test(result)
+                runs.append(result)
+        gate = gate_result(runs)
+        gate["phase"] = 5
+        (f.root / "reports/p5-gate.json").write_text(json.dumps(gate))
+        # A later working-tree mapping cannot change the evidence's source mapping.
+        readme.write_text(readme.read_text().replace("mod.unbuilt", "mod.alpha"))
+        self.assertEqual(f.run("--exit-groups"), (0, ""))
+        self.assertIn("`phase-5` | green (1) | green (1)", row_line(f.report(), "mod.unbuilt"))
+        self.assertIn(commit, f.report())
+        definition.write_text(json.dumps({"rows": ["mod.unbuilt"], "requiredFiles": {
+            "mod.unbuilt": ["acceptance/api/tests/missing.spec.ts"]}}))
+        rc, err = f.run("--exit-groups")
+        self.assertEqual(rc, 1)
+        self.assertIn("mod.unbuilt is red", err)
+        self.assertIn("required mapped case coverage missing", f.report())
+        definition.write_text(json.dumps({"rows": ["mod.unbuilt"]}))
+        self.assertEqual(f.run("--exit-groups"), (0, ""))
+        # Real Phase 6 groups still govern their own row states.
+        self.assertIn("pending (`beta`)", row_line(f.report(), "mod.beta"))
+        other = f.commit_distribution(distribution_text(DEV, digest="2", phase=6))
+        f.exit_group("alpha", sha=other)
+        self.assertEqual(f.run()[0], 0)
+        self.assertIn("pending (`phase-5`)", row_line(f.report(), "mod.unbuilt"))
+        self.assertIn("is not the one Phase 5 passed on", f.run("--exit-groups")[1])
+
     def test_the_real_platform_hash_loads(self) -> None:
         root = Path(__file__).resolve().parents[2]
         platform_hash, problem = parity.load_platform_hash(root)

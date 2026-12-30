@@ -205,18 +205,18 @@ local run used its own (spec §9).
 | Test | Inventory rows | Tags |
 |---|---|---|
 | `tests/contracts.spec.ts` | `core.ui-meta.page-render` | @p2-29 |
-| `tests/runtime.spec.ts` | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | @p2-29 |
+| `tests/runtime.spec.ts` | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app`, `shell.ui-core` | @p2-29 |
 | `tests/menus.spec.ts` | `core.ui-meta.menus`, `core.ui-meta.saved-views-favorites` | @p2-22 |
 | `tests/themes.spec.ts` | `core.ui-meta.saved-views-favorites` | @p2-23 |
 | `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28, @p8-18 |
 | `tests/routes.spec.ts` | `shell.routing` | @p2-33 |
-| `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments`, `core.ui-meta.layout-rules` | @p2-34, @p8-24, @p8-38 |
+| `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments`, `core.ui-meta.layout-rules`, `shell.ui-core` | @p2-34, @p8-24, @p8-38 |
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35, @p8-38 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
-| `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
+| `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input`, `shell.ui-core` | @p2-43 |
 | `tests/money-form.spec.ts` | `core.metadata.money-type` | @p10-03 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
-| `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
+| `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress`, `shell.ui-core` | @p2-44 |
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/field-binder.spec.ts` | `core.ui-meta.page-builder`, `shell.record-pages`, `core.formula.formula-fields` | @p8-40 |
@@ -226,4 +226,4 @@ local run used its own (spec §9).
 | `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
 | `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |
-| `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard` | @p2-45 |
+| `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard`, `shell.ui-core` | @p2-45 |
