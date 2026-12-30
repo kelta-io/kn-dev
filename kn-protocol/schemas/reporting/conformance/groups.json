@@ -1,0 +1,2635 @@
+{
+  "cases": [
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              },
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "11"
+                  },
+                  {
+                    "value": {
+                      "amount": "1180.75",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [],
+            "rows": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              },
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a total with no keys"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "compare": "previous-year",
+            "filter": {
+              "all": [
+                {
+                  "field": "closedOn",
+                  "op": "within",
+                  "value": {
+                    "from": "2026-01-01",
+                    "to": "2026-07-01"
+                  }
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "bucket": "month",
+                "field": "closedOn",
+                "key": "m"
+              }
+            ],
+            "values": [
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              },
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "previous": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "350.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": "1",
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "80.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": "0",
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "previous": {
+                      "amount": "30.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": "1",
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  null,
+                  {
+                    "previous": "0",
+                    "value": "0"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "560.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": "0",
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "20.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": "0",
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "bucket": "month",
+                "key": "m",
+                "label": "closedOn",
+                "type": "date"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "2026-01-01",
+                    "value": "2026-01-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-02-01",
+                    "value": "2026-02-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-03-01",
+                    "value": "2026-03-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-04-01",
+                    "value": "2026-04-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-05-01",
+                    "value": "2026-05-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-06-01",
+                    "value": "2026-06-01"
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "months, beside last year, with empty months"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "filter": {
+              "all": [
+                {
+                  "field": "seenAt",
+                  "op": "within",
+                  "value": {
+                    "from": "2026-01-01",
+                    "to": "2026-07-01"
+                  }
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "bucket": "month",
+                "field": "seenAt",
+                "key": "m"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "bucket": "month",
+                "key": "m",
+                "label": "seenAt",
+                "type": "datetime"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "2026-01-01T00:00:00+01:00",
+                    "value": "2026-01-01T00:00:00+01:00"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-02-01T00:00:00+01:00",
+                    "value": "2026-02-01T00:00:00+01:00"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-03-01T00:00:00+01:00",
+                    "value": "2026-03-01T00:00:00+01:00"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-04-01T00:00:00+02:00",
+                    "value": "2026-04-01T00:00:00+02:00"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-05-01T00:00:00+02:00",
+                    "value": "2026-05-01T00:00:00+02:00"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-06-01T00:00:00+02:00",
+                    "value": "2026-06-01T00:00:00+02:00"
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "Europe/Berlin"
+      },
+      "name": "months of moments in the reader's zone",
+      "world": {
+        "clock": {
+          "timeZone": "Europe/Berlin"
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "columns": [
+              {
+                "field": "stage",
+                "key": "stage"
+              }
+            ],
+            "key": "d",
+            "rows": [
+              {
+                "field": "account.region",
+                "key": "region"
+              },
+              {
+                "field": "account",
+                "key": "account"
+              }
+            ],
+            "totals": [
+              "rows",
+              "columns",
+              "subtotals"
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "0"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "7"
+                  }
+                ],
+                [
+                  {
+                    "value": "2"
+                  }
+                ],
+                [
+                  {
+                    "value": "1"
+                  }
+                ],
+                [
+                  {
+                    "value": "11"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [
+              {
+                "key": "stage",
+                "label": "stage",
+                "type": "picklist"
+              }
+            ],
+            "columns": [
+              {
+                "keys": [
+                  {
+                    "label": "[open]",
+                    "value": "open"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[won]",
+                    "value": "won"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[lost]",
+                    "value": "lost"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "account: region",
+                "type": "picklist"
+              },
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmr]",
+                    "value": "acc_000000001VgEh72lXvTXmr"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "subtotal"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXms]",
+                    "value": "acc_000000001VgEh72lXvTXms"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "subtotal"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmt]",
+                    "value": "acc_000000001VgEh72lXvTXmt"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "subtotal"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmu]",
+                    "value": "acc_000000001VgEh72lXvTXmu"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  },
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "subtotal"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a field of the account, with subtotals and both totals"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "limit": {
+              "other": true,
+              "rows": 2
+            },
+            "rows": [
+              {
+                "field": "account",
+                "key": "account"
+              }
+            ],
+            "sort": [
+              {
+                "by": "sum",
+                "dir": "desc"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              },
+              {
+                "calc": {
+                  "fn": "shareOf",
+                  "of": "total",
+                  "value": "sum"
+                },
+                "key": "share"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "780.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "0.661021"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "270.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "0.228668"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "130.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "0.110311"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "1180.75",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXms]",
+                    "value": "acc_000000001VgEh72lXvTXms"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmr]",
+                    "value": "acc_000000001VgEh72lXvTXmr"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "other"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "format": {
+                  "kind": "percent"
+                },
+                "key": "share",
+                "label": "share",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "the largest two and the rest"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              },
+              {
+                "field": "account",
+                "fn": "countDistinct",
+                "key": "accounts"
+              },
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              },
+              {
+                "field": "amount.amount",
+                "fn": "avg",
+                "key": "avg"
+              },
+              {
+                "field": "closedOn",
+                "fn": "min",
+                "key": "first"
+              },
+              {
+                "field": "seenAt",
+                "fn": "max",
+                "key": "last"
+              },
+              {
+                "field": "score",
+                "fn": "median",
+                "key": "mid"
+              },
+              {
+                "field": "score",
+                "fn": "percentile",
+                "key": "p90",
+                "p": 90
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "11"
+                  },
+                  {
+                    "value": "4"
+                  },
+                  {
+                    "value": {
+                      "amount": "1180.75",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "118.08",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2025-01-20"
+                  },
+                  {
+                    "value": "2026-06-02T10:00:00Z"
+                  },
+                  {
+                    "value": "17.5"
+                  },
+                  {
+                    "value": "40"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [],
+            "rows": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              },
+              {
+                "key": "accounts",
+                "label": "account",
+                "type": "number"
+              },
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "avg",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "first",
+                "label": "closedOn",
+                "type": "date"
+              },
+              {
+                "key": "last",
+                "label": "seenAt",
+                "type": "datetime"
+              },
+              {
+                "key": "mid",
+                "label": "score",
+                "type": "number"
+              },
+              {
+                "key": "p90",
+                "label": "score",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "each function"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "bucket": {
+                  "edges": [
+                    0,
+                    10,
+                    25
+                  ]
+                },
+                "field": "score",
+                "key": "score"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "4"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "4"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "bucket": {
+                  "edges": [
+                    "0",
+                    "10",
+                    "25"
+                  ]
+                },
+                "key": "score",
+                "label": "score",
+                "type": "number"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "< 0",
+                    "to": "0",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "0 – 10",
+                    "to": "10",
+                    "value": "0"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "10 – 25",
+                    "to": "25",
+                    "value": "10"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "≥ 25",
+                    "to": null,
+                    "value": "25"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "number ranges"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "ownedBy",
+                "key": "owner"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              },
+              {
+                "filter": {
+                  "all": [
+                    {
+                      "field": "stage",
+                      "op": "eq",
+                      "value": "won"
+                    }
+                  ]
+                },
+                "fn": "count",
+                "key": "won"
+              },
+              {
+                "calc": {
+                  "expression": "won / n"
+                },
+                "format": {
+                  "digits": 0,
+                  "kind": "percent"
+                },
+                "key": "rate"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "6"
+                  },
+                  {
+                    "value": "4"
+                  },
+                  {
+                    "value": "0.666667"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "5"
+                  },
+                  {
+                    "value": "3"
+                  },
+                  {
+                    "value": "0.6"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "11"
+                  },
+                  {
+                    "value": "7"
+                  },
+                  {
+                    "value": "0.636364"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "collection": "users",
+                "key": "owner",
+                "label": "ownedBy",
+                "type": "reference"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[usr_000000001VgEh72lXvTXn7]",
+                    "value": "usr_000000001VgEh72lXvTXn7"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[usr_000000001VgEh72lXvTXn8]",
+                    "value": "usr_000000001VgEh72lXvTXn8"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              },
+              {
+                "key": "won",
+                "label": "won",
+                "type": "number"
+              },
+              {
+                "format": {
+                  "digits": 0,
+                  "kind": "percent"
+                },
+                "key": "rate",
+                "label": "rate",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a value with its own filter, and a rate of two"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "filter": {
+              "any": [
+                {
+                  "field": "score",
+                  "op": "gte",
+                  "value": 30
+                },
+                {
+                  "all": [
+                    {
+                      "field": "stage",
+                      "op": "eq",
+                      "value": "won"
+                    },
+                    {
+                      "field": "account.region",
+                      "op": "eq",
+                      "value": "north"
+                    }
+                  ]
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "field": "stage",
+                "key": "stage"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "5"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "stage",
+                "label": "stage",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[won]",
+                    "value": "won"
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "either of two conditions"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "fee.currency",
+                "key": "currency"
+              }
+            ],
+            "values": [
+              {
+                "field": "fee.amount",
+                "fn": "sum",
+                "key": "fees"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "17.00",
+                      "currency": "EUR"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "11.50",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  null
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "currency",
+                "label": "fee",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "EUR",
+                    "value": "EUR"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "USD",
+                    "value": "USD"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "fees",
+                "label": "fee",
+                "type": "money"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "amounts of several currencies, by currency"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "compare": "previous-year",
+            "filter": {
+              "all": [
+                {
+                  "field": "closedOn",
+                  "op": "within",
+                  "value": {
+                    "from": "2026-01-01",
+                    "to": "2026-07-01"
+                  }
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "bucket": "month",
+                "field": "closedOn",
+                "key": "m"
+              }
+            ],
+            "values": [
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              },
+              {
+                "calc": {
+                  "fn": "runningTotal",
+                  "value": "sum"
+                },
+                "key": "run"
+              },
+              {
+                "calc": {
+                  "fn": "change",
+                  "value": "sum"
+                },
+                "key": "diff"
+              },
+              {
+                "calc": {
+                  "fn": "movingAverage",
+                  "value": "sum",
+                  "window": 2
+                },
+                "key": "avg"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "previous": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "350.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "350.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "260.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "350.50",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "80.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "430.50",
+                      "currency": "USD"
+                    }
+                  },
+                  null,
+                  {
+                    "value": {
+                      "amount": "215.25",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "previous": {
+                      "amount": "30.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": {
+                      "amount": "120.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "470.75",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "10.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "previous": {
+                      "amount": "30.00",
+                      "currency": "USD"
+                    },
+                    "value": {
+                      "amount": "60.12",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  null,
+                  null,
+                  null,
+                  null
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "560.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "1030.75",
+                      "currency": "USD"
+                    }
+                  },
+                  null,
+                  {
+                    "value": {
+                      "amount": "560.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "20.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "1050.75",
+                      "currency": "USD"
+                    }
+                  },
+                  null,
+                  {
+                    "value": {
+                      "amount": "290.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "bucket": "month",
+                "key": "m",
+                "label": "closedOn",
+                "type": "date"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "2026-01-01",
+                    "value": "2026-01-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-02-01",
+                    "value": "2026-02-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-03-01",
+                    "value": "2026-03-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-04-01",
+                    "value": "2026-04-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-05-01",
+                    "value": "2026-05-01"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "2026-06-01",
+                    "value": "2026-06-01"
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "run",
+                "label": "run",
+                "type": "money"
+              },
+              {
+                "key": "diff",
+                "label": "diff",
+                "type": "money"
+              },
+              {
+                "key": "avg",
+                "label": "avg",
+                "type": "money"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "running total, change and moving average"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "account.region",
+                "key": "region"
+              }
+            ],
+            "values": [
+              {
+                "key": "bookings",
+                "metric": "bookings"
+              },
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "190.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "280.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "60.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "account: region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "format": {
+                  "kind": "number"
+                },
+                "key": "bookings",
+                "label": "Bookings",
+                "type": "money"
+              },
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a metric keeps its own filter",
+      "world": {
+        "metrics": [
+          {
+            "active": true,
+            "collection": "deals",
+            "dimensions": [
+              {
+                "field": "stage"
+              }
+            ],
+            "displayName": "Bookings",
+            "filter": {
+              "stage": {
+                "eq": "won"
+              }
+            },
+            "measure": {
+              "field": "amount.amount",
+              "kind": "sum"
+            },
+            "name": "bookings",
+            "timeField": "closedOn"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "name",
+                "key": "name"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "hint": "Choose a shorter range or larger buckets, or add a limit.",
+            "key": "d",
+            "kind": "groups",
+            "meta": {
+              "limit": 5
+            },
+            "status": "tooLarge"
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "too many groups is no table",
+      "world": {
+        "limits": {
+          "maxGroups": 5
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "filter": {
+              "all": [
+                {
+                  "field": "closedOn",
+                  "op": "within",
+                  "value": {
+                    "param": "period"
+                  }
+                },
+                {
+                  "field": "stage",
+                  "op": "in",
+                  "value": {
+                    "param": "stages"
+                  }
+                },
+                {
+                  "field": "score",
+                  "op": "gte",
+                  "value": {
+                    "param": "least"
+                  }
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "field": "stage",
+                "key": "stage"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "default": {
+              "preset": "this-year"
+            },
+            "key": "period",
+            "label": "Period",
+            "type": "dateRange"
+          },
+          {
+            "field": {
+              "collection": "deals",
+              "field": "stage"
+            },
+            "key": "stages",
+            "label": "Stages",
+            "multiple": true,
+            "type": "choice"
+          },
+          {
+            "key": "least",
+            "label": "Least",
+            "type": "number"
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "stage",
+                "label": "stage",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[won]",
+                    "value": "won"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[lost]",
+                    "value": "lost"
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {
+          "least": 20,
+          "period": {
+            "from": "2026-01-01",
+            "preset": "this-year",
+            "to": "2026-06-16"
+          },
+          "stages": null
+        },
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "parameters: a default, one left empty and one given",
+      "parameters": {
+        "least": 20
+      }
+    }
+  ],
+  "world": "sales"
+}

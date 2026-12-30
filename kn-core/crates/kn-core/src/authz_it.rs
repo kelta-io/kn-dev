@@ -3520,6 +3520,7 @@ mod record_access;
 mod record_entries;
 mod record_tools;
 mod recovery;
+mod report_access;
 mod request_cpu;
 mod routes;
 mod run_as;

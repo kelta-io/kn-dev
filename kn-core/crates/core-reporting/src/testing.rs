@@ -939,3 +939,102 @@ pub fn shown(world: &World, dataset: &Value) -> Vec<String> {
     assert_eq!(result["datasets"][0]["status"], "ok", "{result:#}");
     table(&result["datasets"][0])
 }
+
+/// The conformance set (R51), by file.
+pub const CASES: [(&str, &str); 4] = [
+    (
+        "groups",
+        include_str!("../../../schemas/reporting/conformance/groups.json"),
+    ),
+    (
+        "records",
+        include_str!("../../../schemas/reporting/conformance/records.json"),
+    ),
+    (
+        "blends",
+        include_str!("../../../schemas/reporting/conformance/blends.json"),
+    ),
+    (
+        "access",
+        include_str!("../../../schemas/reporting/conformance/access.json"),
+    ),
+];
+
+/// One case of the conformance set.
+#[derive(Clone, Debug)]
+pub struct Case {
+    /// `<file>: <name>`.
+    pub name: String,
+    /// The world, in JSON.
+    pub world: Value,
+    pub definition: Value,
+    pub parameters: Value,
+    pub expected: Value,
+}
+
+/// Every case of the conformance set.
+pub fn conformance() -> Vec<Case> {
+    let mut out = Vec::new();
+    for (file, text) in CASES {
+        let set: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(set["world"], "sales");
+        for case in set["cases"].as_array().unwrap() {
+            let mut world: Value = serde_json::from_str(SALES).unwrap();
+            merge(&mut world, case.get("world").unwrap_or(&json!({})));
+            out.push(Case {
+                name: format!("{file}: {}", case["name"].as_str().unwrap()),
+                world,
+                definition: case["definition"].clone(),
+                parameters: case.get("parameters").cloned().unwrap_or(json!({})),
+                expected: case["expected"].clone(),
+            });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// R51: every case, on the evaluator. `KN_UPDATE_DOCS=1` writes the answers; read them before
+    /// they are committed.
+    #[test]
+    fn conformance() {
+        let update = std::env::var_os("KN_UPDATE_DOCS").is_some();
+        let mut answers = super::conformance().into_iter().map(|case| {
+            let found = World::read(&case.world).run(&case.definition, &case.parameters);
+            let found = found.unwrap_or_else(|problems| panic!("{}: {problems:#}", case.name));
+            if !update {
+                assert_eq!(found, case.expected, "{}", case.name);
+            }
+            (case.name, found)
+        });
+        for (file, text) in CASES {
+            let mut set: Value = serde_json::from_str(text).unwrap();
+            for case in set["cases"].as_array_mut().unwrap() {
+                let (name, found) = answers.next().unwrap();
+                if update {
+                    println!("## {name}");
+                    for dataset in found["datasets"].as_array().unwrap() {
+                        println!(
+                            "{} {} notes {} hidden {}",
+                            dataset["key"], dataset["status"], dataset["notes"], dataset["hidden"]
+                        );
+                        if dataset["status"] == "ok" {
+                            println!("  {}", table(dataset).join("\n  "));
+                        }
+                    }
+                }
+                case["expected"] = found;
+            }
+            if update {
+                let path = format!(
+                    "{}/../../schemas/reporting/conformance/{file}.json",
+                    env!("CARGO_MANIFEST_DIR")
+                );
+                std::fs::write(path, format!("{}\n", serde_json::to_string_pretty(&set).unwrap())).unwrap();
+            }
+        }
+    }
+}

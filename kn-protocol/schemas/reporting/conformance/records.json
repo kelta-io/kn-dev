@@ -1,0 +1,333 @@
+{
+  "cases": [
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "fields": [
+              {
+                "field": "name",
+                "key": "name"
+              },
+              {
+                "field": "amount",
+                "key": "amount"
+              },
+              {
+                "field": "account.region",
+                "key": "region"
+              }
+            ],
+            "key": "d",
+            "kind": "records",
+            "limit": {
+              "rows": 3
+            }
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "fields": [
+              {
+                "key": "name",
+                "label": "name",
+                "type": "text"
+              },
+              {
+                "key": "amount",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "region",
+                "label": "account: region",
+                "type": "picklist"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "records",
+            "more": true,
+            "notes": [],
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "value": "Deal 11"
+                  },
+                  {
+                    "value": {
+                      "amount": "10.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXof"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 10"
+                  },
+                  {
+                    "value": {
+                      "amount": "30.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoe"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 9"
+                  },
+                  {
+                    "value": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoX"
+              }
+            ],
+            "status": "ok"
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a list, newest first, and more than its limit"
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "fields": [
+              {
+                "field": "account",
+                "key": "account"
+              },
+              {
+                "field": "amount",
+                "key": "amount"
+              },
+              {
+                "field": "closedOn",
+                "key": "closed"
+              }
+            ],
+            "filter": {
+              "all": [
+                {
+                  "field": "stage",
+                  "op": "eq",
+                  "value": "won"
+                }
+              ]
+            },
+            "key": "d",
+            "kind": "records",
+            "limit": {
+              "rows": 50
+            },
+            "sort": [
+              {
+                "by": "amount",
+                "dir": "desc"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "fields": [
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              },
+              {
+                "key": "amount",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "closed",
+                "label": "closedOn",
+                "type": "date"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "records",
+            "more": false,
+            "notes": [],
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXms]",
+                    "value": "acc_000000001VgEh72lXvTXms"
+                  },
+                  {
+                    "value": {
+                      "amount": "250.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2026-01-31"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoQ"
+              },
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmr]",
+                    "value": "acc_000000001VgEh72lXvTXmr"
+                  },
+                  {
+                    "value": {
+                      "amount": "100.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2026-01-15"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoP"
+              },
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmr]",
+                    "value": "acc_000000001VgEh72lXvTXmr"
+                  },
+                  {
+                    "value": {
+                      "amount": "90.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2025-01-20"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoX"
+              },
+              {
+                "cells": [
+                  {
+                    "value": null
+                  },
+                  {
+                    "value": {
+                      "amount": "60.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2026-05-31"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoU"
+              },
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmt]",
+                    "value": "acc_000000001VgEh72lXvTXmt"
+                  },
+                  {
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2026-03-05"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoS"
+              },
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXms]",
+                    "value": "acc_000000001VgEh72lXvTXms"
+                  },
+                  {
+                    "value": {
+                      "amount": "30.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": "2025-03-02"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoe"
+              },
+              {
+                "cells": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmu]",
+                    "value": "acc_000000001VgEh72lXvTXmu"
+                  },
+                  {
+                    "value": null
+                  },
+                  {
+                    "value": null
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoV"
+              }
+            ],
+            "status": "ok"
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a list in an order"
+    }
+  ],
+  "world": "sales"
+}

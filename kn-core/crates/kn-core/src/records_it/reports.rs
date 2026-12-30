@@ -276,3 +276,269 @@ async fn postgres_equals_evaluator(pool: PgPoolOptions, connect: PgConnectOption
     );
     h.stop().await;
 }
+
+/// The sales world of the conformance set, in the database.
+async fn stored_sales(h: &Harness, changes: &Value) -> World {
+    let mut json: Value = serde_json::from_str(testing::SALES).unwrap();
+    testing::merge(&mut json, changes);
+    let world = World::over(&json, define_world(h, &json).await);
+    load_world(h, &world).await;
+    world
+}
+
+/// R51: the conformance set, run by Postgres.
+#[sqlx::test(migrations = false)]
+async fn conformance(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let stored = stored_sales(&h, &json!({})).await;
+    let collections: Vec<Collection> = stored.all.values().map(|c| Collection::clone(c)).collect();
+    let mut wrong = Vec::new();
+    for case in testing::conformance() {
+        let world = World::over(&case.world, collections.clone());
+        assert_eq!(
+            world.rows, stored.rows,
+            "{}: a case keeps the world's records",
+            case.name
+        );
+        let found = run_stored(&h, &world, &case.definition, &case.parameters).await;
+        let found = found.unwrap_or_else(|error| json!({ "error": error }));
+        if let Some(difference) = difference("", &found, &case.expected) {
+            wrong.push(format!("{}: {difference}", case.name));
+        }
+    }
+    assert!(wrong.is_empty(), "Postgres against the set:\n{}", wrong.join("\n"));
+    h.stop().await;
+}
+
+/// The table of a report of one dataset, as Postgres answers it.
+async fn shown(h: &Harness, world: &World, dataset: &Value) -> Vec<String> {
+    let result = run_stored(h, world, &testing::one(dataset), &json!({})).await.unwrap();
+    testing::table(&result["datasets"][0])
+}
+
+/// R7: the median is the mean of the two middle values in exact decimals, a percentile is the
+/// value of the nearest rank, and both pass over empty values.
+#[sqlx::test(migrations = false)]
+async fn median_and_percentile_are_exact(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let deal = |n: u32, discount: Value, amount: &str| {
+        json!({
+            "id": format!("00000000-0000-4000-8000-0000000d{n:04}"), "name": format!("Deal {n}"),
+            "discount": discount, "amount": {"amount": amount, "currency": "USD"},
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        })
+    };
+    let deals = [
+        deal(1, json!("0.1"), "0.10"),
+        deal(2, json!("0.2"), "0.25"),
+        deal(3, json!("0.0001"), "0.00"),
+        deal(4, json!("9.9999"), "90000000000000.01"),
+        deal(5, Value::Null, "90000000000000.03"),
+    ];
+    let world = stored_sales(&h, &json!({"records": {"deals": deals}})).await;
+    let percentile = |key: &str, p: u8| json!({"key": key, "fn": "percentile", "p": p, "field": "discount"});
+    assert_eq!(
+        shown(
+            &h,
+            &world,
+            &json!({"values": [
+                {"key": "median", "fn": "median", "field": "discount"},
+                percentile("p1", 1), percentile("p25", 25), percentile("p26", 26), percentile("p50", 50),
+                percentile("p75", 75), percentile("p76", 76), percentile("p99", 99),
+            ]})
+        )
+        .await,
+        ["total", "total: 0.15 0.0001 0.0001 0.1 0.1 0.2 9.9999 9.9999"]
+    );
+    // An odd count has one middle value; two large amounts keep their cents.
+    let large = json!([{"field": "amount.amount", "op": "gt", "value": "1"}]);
+    assert_eq!(
+        shown(
+            &h,
+            &world,
+            &json!({"values": [
+                {"key": "all", "fn": "median", "field": "amount.amount"},
+                {"key": "large", "fn": "median", "field": "amount.amount", "filter": {"all": large}},
+            ]})
+        )
+        .await,
+        ["total", "total: 0.25 USD 90000000000000.02 USD"]
+    );
+    h.stop().await;
+}
+
+/// R17: a total is computed from the records, never from the numbers of the rows.
+#[sqlx::test(migrations = false)]
+async fn totals_come_from_records(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let world = stored_sales(&h, &json!({})).await;
+    assert_eq!(
+        shown(
+            &h,
+            &world,
+            &json!({
+                "rows": [{"key": "region", "field": "account.region"}],
+                "values": [
+                    {"key": "avg", "fn": "avg", "field": "score"},
+                    {"key": "median", "fn": "median", "field": "score"},
+                    {"key": "different", "fn": "countDistinct", "field": "score"},
+                ],
+                "totals": ["rows"],
+            })
+        )
+        .await,
+        [
+            "total",
+            "north: 18.333333 20 3",
+            "south: 22.5 22.5 2",
+            "east: 1.666667 0 3",
+            "-: 45 45 2",
+            // Not 21.875, 21.375 and 10: the mean, the median and the sum of the rows.
+            "total: 19.5 17.5 9",
+        ]
+    );
+    h.stop().await;
+}
+
+/// [`Stored`], and a write another connection commits before the second dataset's statement.
+struct Interrupted<'a, 't> {
+    stored: Stored<'a, 't>,
+    h: &'a Harness,
+    write: String,
+    groups: usize,
+}
+
+impl Reads for Interrupted<'_, '_> {
+    type Error = EngineError;
+
+    fn extent<'a>(&'a mut self, extent: &'a Extent) -> Answer<'a, Vec<Option<(String, String)>>, EngineError> {
+        self.stored.extent(extent)
+    }
+
+    fn top<'a>(&'a mut self, top: &'a Top) -> Answer<'a, Vec<Pick>, EngineError> {
+        self.stored.top(top)
+    }
+
+    fn groups<'a>(&'a mut self, groups: &'a Groups) -> Answer<'a, Vec<Group>, EngineError> {
+        Box::pin(async move {
+            self.groups += 1;
+            if self.groups == 2 {
+                self.h.tdb.run_as_platform(&self.write).await;
+            }
+            self.stored.groups(groups).await
+        })
+    }
+
+    fn records<'a>(&'a mut self, records: &'a Records) -> Answer<'a, Vec<Row>, EngineError> {
+        self.stored.records(records)
+    }
+
+    fn labels<'a>(&'a mut self, labels: &'a [Labels]) -> Answer<'a, Vec<Vec<String>>, EngineError> {
+        self.stored.labels(labels)
+    }
+}
+
+/// `POST report-previews` of `datasets`; the answer's attributes.
+async fn preview(h: &Harness, datasets: &Value) -> Value {
+    let definition = json!({"schemaVersion": 1, "datasets": datasets});
+    let body = json!({"data": {"type": "report-previews", "attributes": {"definition": definition}}});
+    let (status, body) = h.call(Method::POST, "report-previews", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["attributes"].clone()
+}
+
+/// R25: every dataset of a run reads one snapshot, though a write commits between two of them;
+/// and a preview's checks read the snapshot its datasets do.
+#[sqlx::test(migrations = false)]
+async fn one_snapshot(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let world = stored_sales(&h, &json!({})).await;
+    let deals = stored_table(&h, &world.all["deals"]);
+    // Two deals of the world, by their amounts.
+    let remove = |minor: u32| format!("DELETE FROM {deals} WHERE amount = {minor}");
+    let count = |key: &str, collection: &str| json!({"key": key, "collection": collection, "values": [{"key": "n", "fn": "count"}]});
+    let both = json!([count("one", "deals"), count("two", "deals")]);
+    let counts = |result: &Value| {
+        let datasets = result["datasets"].as_array().unwrap();
+        datasets
+            .iter()
+            .map(|d| d["cells"][0][0][0]["value"].clone())
+            .collect::<Vec<_>>()
+    };
+    let definition = json!({"schemaVersion": 1, "datasets": both});
+    let mut tx =
+        h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let mut reads = Interrupted {
+        stored: Stored { tx: &mut tx },
+        h: &h,
+        write: remove(1000),
+        groups: 0,
+    };
+    let result = world.run_with(&definition, &json!({}), &mut reads).await.unwrap();
+    assert_eq!(reads.groups, 2);
+    assert_eq!(counts(&result), [json!("11"), json!("11")]);
+    drop(tx);
+    let result = run_stored(&h, &world, &definition, &json!({})).await.unwrap();
+    assert_eq!(counts(&result), [json!("10"), json!("10")], "the write did commit");
+
+    // The route: the write commits while the second collection's access is decided.
+    h.rules
+        .lock()
+        .unwrap()
+        .delay_on
+        .insert("budgets".to_owned(), Duration::from_millis(1500));
+    let datasets = json!([count("one", "deals"), count("plan", "budgets"), count("two", "deals")]);
+    let (result, ()) = tokio::join!(preview(&h, &datasets), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        h.tdb.run_as_platform(&remove(2000)).await;
+    });
+    let found = counts(&result);
+    assert_eq!((&found[0], &found[2]), (&json!("10"), &json!("10")), "{result}");
+    h.rules.lock().unwrap().delay_on.clear();
+    assert_eq!(counts(&preview(&h, &datasets).await)[0], json!("9"));
+    h.stop().await;
+}
+
+/// R40: a run past `reports.max-live-seconds` ends the statement that runs, keeps the datasets
+/// that finished, labels included, and says which did not.
+#[sqlx::test(migrations = false)]
+async fn finished_datasets_survive_a_timeout(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("reports.max-live-seconds", "2")]).await;
+    let world = stored_sales(&h, &json!({})).await;
+    let view = h.settings.tenant(h.scope.id()).await.unwrap();
+    assert_eq!(view.u64_or("reports.max-live-seconds", 7), 2);
+    let datasets = json!([
+        {"key": "won", "collection": "deals", "rows": [{"key": "account", "field": "account"}],
+         "values": [{"key": "n", "fn": "count"}], "totals": ["rows"]},
+        {"key": "plan", "collection": "budgets", "values": [{"key": "n", "fn": "count"}]},
+        {"key": "late", "collection": "deals", "values": [{"key": "n", "fn": "count"}]},
+    ]);
+    // Another transaction holds the second dataset's table: its statement waits until the run ends.
+    let mut holder = h.tdb.admin().await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
+        stored_table(&h, &world.all["budgets"])
+    )))
+    .execute(&mut holder)
+    .await
+    .unwrap();
+    let started = std::time::Instant::now();
+    let result = preview(&h, &datasets).await;
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(1500) && took < Duration::from_secs(6),
+        "{took:?}"
+    );
+    let datasets = result["datasets"].as_array().unwrap();
+    let statuses: Vec<&str> = datasets.iter().map(|d| d["status"].as_str().unwrap()).collect();
+    assert_eq!(statuses, ["ok", "timedOut", "timedOut"], "{result}");
+    assert_eq!(testing::table(&datasets[0]).last().unwrap(), "total: 11");
+    assert_eq!(datasets[0]["rows"][0]["keys"][0]["label"], "Acme", "{result}");
+    assert!(
+        datasets[1]["hint"].is_string() && datasets[1].get("cells").is_none(),
+        "{result}"
+    );
+    h.stop().await;
+}
