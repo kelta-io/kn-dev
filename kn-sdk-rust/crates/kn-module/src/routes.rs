@@ -1063,7 +1063,6 @@ mod tests {
             oauth_resource: false,
             principal: false,
             delegated_callers: false,
-            guest_media: false,
             request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,

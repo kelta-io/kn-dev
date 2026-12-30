@@ -375,7 +375,10 @@ mod tests {
     }
 
     async fn media_fixture(enabled: bool) -> Fixture {
-        let mut fixture = Fixture::new(enabled).await;
+        with_media_routes(Fixture::new(enabled).await).await
+    }
+
+    async fn with_media_routes(mut fixture: Fixture) -> Fixture {
         let mut feed = guest_routes();
         let routes = feed["routes"].as_array_mut().unwrap();
         for (key, method, path, cap) in [
@@ -422,12 +425,66 @@ mod tests {
             assert!(claims.get("sub").is_none());
             assert_eq!(claims["htu"], target);
             assert!(plan.remove.contains(&http::header::AUTHORIZATION));
+            if operation == "content" {
+                let mut headers = http::HeaderMap::new();
+                for (name, value) in [
+                    ("set-cookie", "private=value"),
+                    ("access-control-allow-origin", "*"),
+                    ("access-control-allow-credentials", "true"),
+                    ("cache-control", "public"),
+                ] {
+                    headers.insert(
+                        http::HeaderName::from_static(name),
+                        http::HeaderValue::from_static(value),
+                    );
+                }
+                plan.response.apply(&mut headers);
+                assert_eq!(headers["cross-origin-resource-policy"], "cross-origin");
+                assert_eq!(headers["cache-control"], "no-store");
+                assert_eq!(headers["x-content-type-options"], "nosniff");
+                assert!(!headers.contains_key("set-cookie"));
+                assert!(!headers.contains_key("access-control-allow-origin"));
+                assert!(!headers.contains_key("access-control-allow-credentials"));
+            }
         }
         let debits = fixture.builder.ledger.debits();
         assert_eq!(debits.len(), 4);
         assert_eq!(
             debits.iter().map(|debit| debit.create).collect::<Vec<_>>(),
             vec![true, false, false, false]
+        );
+    }
+
+    #[tokio::test]
+    async fn native_media_completion_does_not_spend_or_hit_the_record_budget_memo() {
+        let fixture = with_media_routes(Fixture::through_admission().await).await;
+        fixture.edge.admission().tick().await;
+        fixture.builder.core.rate_reply(RateReply::Deny {
+            key: kn_rate::wire::LimitingKey::GuestRecords,
+            burst: 0,
+            retry_after_ms: None,
+        });
+        let intake = testing::head("POST", "/acme/modules/kn-files/public-media-uploads", &[]);
+        let completion = testing::head(
+            "POST",
+            "/acme/modules/kn-files/public-media-uploads/id/completions",
+            &[],
+        );
+        let refused = reply(fixture.edge.decide(&intake, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(matches!(
+            fixture.edge.decide(&completion, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        assert_eq!(guest_admits(&fixture), 2);
+        assert_eq!(
+            reply(fixture.edge.decide(&intake, Phase::Ready).await).status,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            guest_admits(&fixture),
+            2,
+            "the exhausted record budget still closes intake"
         );
     }
 

@@ -1317,9 +1317,7 @@ fn shape_problems(module_id: &str, route: &Route) -> Vec<String> {
     if route.response_headers != PROFILE
         && crate::guest_media_operation(route) != Some(kn_jose::guest_media::GuestMediaAdmission::Content)
     {
-        reasons.push(format!(
-            "a module route's responseHeaders is {PROFILE}, except for the exact native public content route"
-        ));
+        reasons.push(format!("a module route's responseHeaders is {PROFILE}"));
     }
     if route.forward_credentials {
         reasons.push("a module route forwards no credentials".into());

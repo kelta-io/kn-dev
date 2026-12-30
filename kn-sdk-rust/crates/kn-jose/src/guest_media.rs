@@ -3,19 +3,27 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The sole native distribution that can receive media admission.
 pub const MODULE: &str = "kn-files";
+/// The root-tenant relative prefix of the native Files routes.
 pub const PREFIX: &str = "/modules/kn-files";
 
+/// The four exact operations whose edge Guest debit can be signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GuestMediaAdmission {
+    /// Reserve a new anonymous upload; spends a record attempt.
     Intake,
+    /// Complete the matching pending upload; spends a call only.
     Completion,
+    /// List published images for a single catalog parent.
     List,
+    /// Stream one published passive image.
     Content,
 }
 
 impl GuestMediaAdmission {
+    /// Classify the native distribution route key.
     pub fn for_key(key: &str) -> Option<Self> {
         Some(match key {
             "public-media-uploads" => Self::Intake,
@@ -26,12 +34,14 @@ impl GuestMediaAdmission {
         })
     }
 
+    /// Classify an exact module-relative request path and method.
     pub fn for_request(method: &str, path: &str) -> Option<Self> {
         [Self::Intake, Self::Completion, Self::List, Self::Content]
             .into_iter()
             .find(|operation| operation.matches(method, path))
     }
 
+    /// The only admitted HTTP method for this operation.
     pub const fn method(self) -> &'static str {
         match self {
             Self::Intake | Self::Completion => "POST",
@@ -39,6 +49,7 @@ impl GuestMediaAdmission {
         }
     }
 
+    /// The exact derived route pattern below the module prefix.
     pub const fn pattern(self) -> &'static str {
         match self {
             Self::Intake => "/public-media-uploads",

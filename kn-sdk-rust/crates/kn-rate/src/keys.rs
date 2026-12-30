@@ -313,6 +313,7 @@ pub fn guest_create_attempt(method: &str, surface: Surface, path: &str) -> bool 
                 .is_some_and(|rest| GuestMediaAdmission::Completion.matches(method, rest)))
 }
 
+/// The authoritative Guest ledger key set for the full request path and method.
 pub fn guest_request_keys(policy: &GuestPolicy, method: &str, surface: Surface, path: &str) -> Vec<Key> {
     guest_keys_for_create(policy, guest_create_attempt(method, surface, path))
 }
