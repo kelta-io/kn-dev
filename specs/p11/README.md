@@ -271,6 +271,7 @@ while the setting says so.
 
 **How we know it is good.** R4 ships a test set of about 60 questions over the acceptance fixtures, each with the expected
 collection, groups, values and filters. It is scored on result equality, not on text, and run when a prompt or model changes.
+The first score is with Claude Sonnet 5.6 (Craig, 2026-12-30).
 
 ## 8. Schedules and delivery
 
