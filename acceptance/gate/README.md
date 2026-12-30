@@ -593,6 +593,14 @@ stack adds `compose/overlays/p9.test.yaml` and `p9.gate.yaml` (split: `split.p9.
 list runs as a gate once `distribution.yaml` pins phase 9; until then `acceptance.yml` validates
 and counts it.
 
+### The Phase 11 list
+
+[`p11.yaml`](p11.yaml) (spec p11/01) is ungrouped and `wholePhase: true`, as `p9.yaml` is: a `@p11-`
+case added to any suite needs an entry. Its three entries are the report engine's cases in
+`acceptance/api` (23), `acceptance/org-tree` (2) and `acceptance/platform-modules` (1), with those
+suites' own fixtures. It runs as a gate only once `distribution.yaml` reaches Phase 11; until then
+`acceptance.yml` validates and counts it.
+
 ### Phase-aware stack resolution
 
 Distribution files record `phase`; a historical file without one is phase 1. From phase 5 a

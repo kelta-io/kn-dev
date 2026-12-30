@@ -107,6 +107,8 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate.spec.ts` | `core.query.aggregate` |
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/metrics.spec.ts` | `core.query.metrics` |
+| `tests/reports/engine.spec.ts` | `core.query.reports`, `analytics.reports` |
+| `tests/reports/engine-access.spec.ts` | `core.query.reports` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/export.spec.ts` | `dataops.data-export` |
 | `tests/record-entries/entries.spec.ts` | `files.notes`, `shell.activity-timeline` |
@@ -735,6 +737,8 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
+| `tests/reports/engine.spec.ts` | Playwright `request` spec: `› P11.01 report engine` (`forSlice('p11/01')`, 17 cases; its own three-collection fixture; `ALLOW_MUTATION`, `PLATFORM_TOKEN` and `MEMBER_TOKEN` for two of them) | [p11/01](../../specs/p11/01-report-engine.md) R2–R19, R24, R35–R39 |
+| `tests/reports/engine-access.spec.ts` | Playwright `request` spec: `› P11.01 report access` (`forSlice('p11/01')`, 6 cases; the reader is `MEMBER_TOKEN`) | p11/01 R21, R28–R33 (a caller at an org node and one without `CREATE_REPORTS` are `org-tree`'s `reports.spec.ts`) |
 | `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
 | `tests/export.spec.ts` | Playwright `request` spec: `› P8.26 export` (`forSlice('p8/26')`, 4 cases; written, not yet run on a stack) | R20–R23, R25 (CSV and JSON, Accept, parameters, formula cells, the cap, the audit event) |
 | `tests/record-entries/entries.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 6 cases) | R1–R5, R8, R11 (create, fields, size, read shapes, immutables) |

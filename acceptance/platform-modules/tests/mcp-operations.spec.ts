@@ -743,6 +743,75 @@ test.describe("P8.09 kn-mcp metrics toolset", forSlice("p8/09"), () => {
   });
 });
 
+// Spec p11/01 R47: the `reports` toolset, generated from tags alone and gated by CREATE_REPORTS. A
+// report runs as its reader, so the member's tool counts what the member's list shows.
+const REPORT_TOOLS = ["check_report", "preview_report"];
+
+test.describe("P11.01 kn-mcp reports toolset", forSlice("p11/01"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let scratch: Scratch | null = null;
+  let hidden: Scratch | null = null;
+  const grants: string[] = [];
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_reports"), ["title", "stage"], false, { canRead: true, canCreate: true });
+    hidden = await scratchCollection(request, admin, uniqueName("acc_mcp_reports_private"), ["stage"], false, { canRead: true, canCreate: true });
+    for (const [target, stage] of [[scratch, "a"], [scratch, "a"], [scratch, "b"], [hidden, "a"]] as const) {
+      const made = await call(request, admin, "POST", `/api/${target.name}`, { data: { type: target.name, attributes: { stage } } });
+      expect(made.status, show(made)).toBe(201);
+    }
+    if (member !== null) {
+      grants.push(await grant(request, admin, "profile-object-permissions", {
+        profileId: await profileId(request, admin, "Standard User"), collectionId: scratch.id, canCreate: false, canRead: true, canEdit: false, canDelete: false,
+      }));
+    }
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const id of grants) await call(request, admin, "DELETE", `/api/profile-object-permissions/${id}`);
+    await dropScratch(request, admin, hidden);
+    await dropScratch(request, admin, scratch);
+  });
+
+  function byStage(target: Scratch | null): Record<string, unknown> {
+    return { schemaVersion: 1, datasets: [{
+      key: "d", collection: (target as Scratch).name, rows: [{ key: "stage", field: "stage" }], values: [{ key: "n", fn: "count" }], totals: ["rows"],
+    }] };
+  }
+
+  function attributesOf(document: Record<string, unknown>): Record<string, unknown> {
+    const data = isRecord(document.data) ? document.data : {};
+    return isRecord(data.attributes) ? data.attributes : {};
+  }
+
+  test("P11.01 reports toolset", async ({ request }) => {
+    const reader = need(member, "MEMBER_TOKEN is required");
+    for (const client of [admin, reader]) {
+      const tools = new Map((await toolsOf(request, client)).map((tool) => [tool.name, tool]));
+      for (const name of REPORT_TOOLS) expect(tools.get(name)?.annotations?.readOnlyHint, `${client.label} ${name}`).toBe(true);
+      const checked = attributesOf(documentOf(await callTool(request, client, "check_report", { attributes: { definition: byStage(scratch) } })));
+      expect(checked).toMatchObject({ valid: true, problems: [] });
+      const [table] = attributesOf(documentOf(await callTool(request, client, "preview_report", { attributes: { definition: byStage(scratch) } }))).datasets as Array<Record<string, unknown>>;
+      expect(table.status, JSON.stringify(table)).toBe("ok");
+      const counts = (table.cells as Array<Array<Array<{ value: unknown }>>>).map((row) => row[0][0].value);
+      expect(counts).toEqual(["2", "1", "3"]);
+    }
+    // The delegated run is the meet: the member may not read the other collection.
+    const closed = JSON.stringify(documentOf(await callTool(request, reader, "preview_report", { attributes: { definition: byStage(hidden) } })));
+    expect(closed).toContain('"noAccess"');
+    // A broken definition is told with its pointer.
+    const broken = { schemaVersion: 1, datasets: [{ key: "d", collection: (scratch as Scratch).name, values: [{ key: "v", fn: "sum", field: "title" }] }] };
+    const problems = attributesOf(documentOf(await callTool(request, admin, "check_report", { attributes: { definition: broken } }))).problems;
+    expect(JSON.stringify(problems)).toContain("/datasets/0/values/0/field");
+    expectToolError(await callTool(request, admin, "preview_report", { attributes: { definition: broken } }), 422, "REPORT_INVALID");
+    // The guide.
+    const guide = JSON.stringify(resultOf(await rpc(request, admin, "resources/read", { uri: "kn://docs/reports" })));
+    for (const word of REPORT_TOOLS) expect(guide, word).toContain(word);
+  });
+});
+
 // Spec p8/05 C9 (with p8/06 R7): kn-files' reads through kn-mcp, on its `delegatedCallers` routes,
 // which kn-mcp's consent names in `moduleRoutes`. A delegated token reaches only their `GET`, the
 // parent check is two-sided, and no token is forwarded to kn-files.
