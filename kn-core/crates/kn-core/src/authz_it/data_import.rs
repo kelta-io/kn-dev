@@ -12,7 +12,7 @@ use core_tenancy::migration::configured::{ImportPlan, ImportRow, Phase, Target};
 use core_tenancy::migration::{MappedId, MigrationError, SyntheticImporter};
 use futures::StreamExt as _;
 use sha2::{Digest as _, Sha256};
-use sqlx::{ConnectOptions as _, Connection as _, QueryBuilder};
+use sqlx::{Connection as _, QueryBuilder};
 
 use super::*;
 
@@ -188,21 +188,6 @@ async fn phase7_data_import_target(pool: PgPoolOptions, connect: PgConnectOption
         answer(&run(&h, &mut tenants, &command).await);
     }
     h.running.stop().await;
-    drop(h.tdb);
-    // `#[sqlx::test]` drops only the database it made.
-    let mut admin = std::env::var("DATABASE_URL")
-        .unwrap()
-        .parse::<PgConnectOptions>()
-        .unwrap()
-        .connect()
-        .await
-        .unwrap();
-    QueryBuilder::<sqlx::Postgres>::new(format!("DROP DATABASE \"{name}\" WITH (FORCE)"))
-        .build()
-        .execute(&mut admin)
-        .await
-        .unwrap();
-    admin.close().await.unwrap();
 }
 
 // --- kn-core's own half of spec p7/03's test map ---
