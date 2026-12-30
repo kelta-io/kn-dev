@@ -1828,7 +1828,8 @@ mod tests {
             })),
             None,
         );
-        let ok = |d: &Definition, value: u64| crate::service::value_ok(d, &json!(value), Scope::Platform, &view).is_ok();
+        let ok =
+            |d: &Definition, value: u64| crate::service::value_ok(d, &json!(value), Scope::Platform, &view).is_ok();
         assert!(ok(live, 24), "below the request's 25 s");
         assert!(!ok(live, 25), "not the request's own time");
         assert!(!ok(request, 20), "nor by lowering the request's");

@@ -294,7 +294,11 @@ pub const REPORT_LIVE_SECONDS: &str = "reports.max-live-seconds";
 
 /// Kn-dev spec p11/01 R40: a report run ends before its request does, so what it finished is
 /// served. Checked on a write of either value, at every scope.
-pub(crate) fn report_time_check(view: &kn_settings::View, key: &str, value: &Value) -> Option<crate::schema::Violation> {
+pub(crate) fn report_time_check(
+    view: &kn_settings::View,
+    key: &str,
+    value: &Value,
+) -> Option<crate::schema::Violation> {
     if ![REPORT_LIVE_SECONDS, REQUEST_TIMEOUT_SECONDS].contains(&key) {
         return None;
     }
