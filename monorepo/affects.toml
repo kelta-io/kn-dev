@@ -26,10 +26,18 @@ paths = [
 # their locked packages included; a Cargo.lock that cannot be read runs it. An unmapped root
 # path still runs every job.
 #
-# The macOS job builds kn-ui-core-ffi with the pinned toolchain (kn-apple/scripts/build-core.sh)
-# and reads no pnpm input, nextest or cargo-deny config, or the affected-set map itself.
+# `reads-part`: files that hold much the job never reads. A change to one runs the job only if its
+# own part moved between the merge base and head (scripts/affected.py, job_part): of ci.yml, the
+# job's block and the workflow's `env`; of the root Cargo.toml, everything but the member list, the
+# dev and test profiles, and the workspace dependencies that no `cargo` crate names. A part that
+# cannot be read runs the job.
+#
+# The macOS job builds kn-ui-core-ffi in release with the pinned toolchain
+# (kn-apple/scripts/build-core.sh) and reads no pnpm input, nextest or cargo-deny config, or the
+# affected-set map itself.
 [scoped.apple]
-reads = ["Cargo.toml", "rust-toolchain.toml", ".cargo/**", ".github/workflows/ci.yml", ".github/actions/**"]
+reads = ["rust-toolchain.toml", ".cargo/**", ".github/actions/pass-marker/**"]
+reads-part = ["Cargo.toml", ".github/workflows/ci.yml"]
 cargo = ["kn-ui-core-ffi"]
 
 # The migration rehearsals take ~30 minutes, so only the migration's own files select them (the
