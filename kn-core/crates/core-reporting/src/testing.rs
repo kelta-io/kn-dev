@@ -1008,24 +1008,12 @@ mod tests {
             if !update {
                 assert_eq!(found, case.expected, "{}", case.name);
             }
-            (case.name, found)
+            found
         });
         for (file, text) in CASES {
             let mut set: Value = serde_json::from_str(text).unwrap();
             for case in set["cases"].as_array_mut().unwrap() {
-                let (name, found) = answers.next().unwrap();
-                if update {
-                    println!("## {name}");
-                    for dataset in found["datasets"].as_array().unwrap() {
-                        println!(
-                            "{} {} notes {} hidden {}",
-                            dataset["key"], dataset["status"], dataset["notes"], dataset["hidden"]
-                        );
-                        if dataset["status"] == "ok" {
-                            println!("  {}", table(dataset).join("\n  "));
-                        }
-                    }
-                }
+                let found = answers.next().unwrap();
                 case["expected"] = found;
             }
             if update {
