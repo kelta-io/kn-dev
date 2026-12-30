@@ -62,7 +62,9 @@ fi
 
 work="$(mktemp -d)" || { printf 'mcp-smoke: cannot make a work directory\n' >&2; exit 2; }
 chmod 700 "$work"
-trap 'rm -rf "$work"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$work"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 rc=0
 timeout -k 10 "$RUN_SECONDS" node "$HERE/mcp-smoke.mjs" >"$work/out" 2>"$work/err" || rc=$?
@@ -76,4 +78,5 @@ if ((rc != 0)) && ! grep -q '^FAIL' "$work/out"; then
   printf 'FAIL   mcp-smoke › the client: exit %s: %s\n' "$rc" "${last:0:200}"
 fi
 ((rc == 0)) || exit 1
+FINISHED=1
 exit 0

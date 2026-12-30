@@ -41,7 +41,7 @@
 #   KN_PHASE, KN_SLICES     the slice gate, as in the other scripts here (README.md).
 #   KN_PLATFORM_LIB         path of lib.sh (default: the one next to this script).
 #
-# Needs bash 4.4+, psql 15+, docker compose v2, curl, jq, GNU coreutils.
+# Needs bash 3.2+, psql 15+, docker compose v2, curl, jq.
 set -euo pipefail
 
 CASES=(
@@ -52,17 +52,17 @@ CASES=(
 # It runs before lib.sh, which needs the database variables.
 NEEDED_SLICES=(09b 09a)
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "${CASES[@]}"; do
         printf 'SKIP   %s: %s\n' "$case_name" "runs when 09b / 09a land (KN_SLICES=$KN_SLICES)"
       done

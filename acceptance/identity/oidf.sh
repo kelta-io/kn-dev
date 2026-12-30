@@ -72,7 +72,7 @@
 #                          run in its scripts directory); tests stub it
 #   OIDF_PLAN_TIMEOUT      seconds per plan (1500, the nightly's); OIDF_READY_TIMEOUT seconds for the
 #                          suite and the issuer to answer (180)
-# Needs bash 4.4+, curl, jq, python3 and docker compose v2.
+# Needs bash 3.2+, curl, jq, python3 and docker compose v2.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -84,14 +84,21 @@ PLAN_TIMEOUT="${OIDF_PLAN_TIMEOUT:-1500}"
 READY_TIMEOUT="${OIDF_READY_TIMEOUT:-180}"
 SERVICES=(oidf-mongo oidf-server oidf-nginx oidf-front)
 # The pins.env variable each service runs.
-declare -A PIN=([oidf-mongo]=MONGO_IMAGE [oidf-server]=SUITE_SERVER_IMAGE [oidf-nginx]=SUITE_NGINX_IMAGE
-  [oidf-front]=SUITE_NGINX_IMAGE)
+pin_of() {
+  case "$1" in
+    oidf-mongo) echo MONGO_IMAGE ;;
+    oidf-server) echo SUITE_SERVER_IMAGE ;;
+    oidf-nginx | oidf-front) echo SUITE_NGINX_IMAGE ;;
+  esac
+}
 KINDS=(basic logout config)
-declare -A PLAN=(
-  [basic]='oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]'
-  [logout]='oidcc-rp-initiated-logout-certification-test-plan[response_type=code][client_registration=static_client]'
-  [config]='oidcc-config-certification-test-plan'
-)
+plan_of() {
+  case "$1" in
+    basic) echo 'oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]' ;;
+    logout) echo 'oidcc-rp-initiated-logout-certification-test-plan[response_type=code][client_registration=static_client]' ;;
+    config) echo 'oidcc-config-certification-test-plan' ;;
+  esac
+}
 
 usage() { printf 'oidf: %s\n' "$1" >&2; exit 2; }
 : "${COMPOSE:?set COMPOSE: the compose command of the stack}"
@@ -130,17 +137,21 @@ fi
 work="$(mktemp -d)"
 chmod 700 "$work"
 started=0
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
 cleanup() {
+  local rc=$?
   if ((started)); then
     "${compose[@]}" --profile oidf rm -f -s -v "${SERVICES[@]}" >/dev/null 2>&1 || true
   fi
   local twin
-  for twin in "${twins[@]}"; do
+  for twin in ${twins[@]+"${twins[@]}"}; do
     docker logs --tail 2000 "$twin" >"$work/$twin.log" 2>&1 || true
     keep "$work/$twin.log"
     docker rm -f -v "$twin" >/dev/null 2>&1 || true
   done
   rm -rf "$work"
+  [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1
 }
 trap cleanup EXIT
 
@@ -197,7 +208,7 @@ if ((${#op_services[@]} == 2)); then
   fi
   edge_env+=(-e "KN_IDENTITY_URL=http://$OP_IDENTITY:8080" -e "KN_IDENTITY_INTERNAL_URL=http://$OP_IDENTITY:8081")
 fi
-if ! twin "$OP" "${op_services[-1]}" "${edge_env[@]}"; then
+if ! twin "$OP" "${op_services[${#op_services[@]}-1]}" "${edge_env[@]}"; then
   fail "suite › oidf-op: $(tail -n 1 "$work/twin.log" | cut -c1-200)"
   keep "$work/twin.log"
   exit 1
@@ -215,10 +226,10 @@ fi
 # Each container runs pins.env's image, by digest (spec R5): the stack's own digest check runs
 # before the runner exists, so it never sees these.
 for svc in "${SERVICES[@]}"; do
-  want="$(pins "${PIN[$svc]}")"
+  want="$(pins "$(pin_of "$svc")")"
   cid="$("${compose[@]}" --profile oidf ps -a -q "$svc" 2>/dev/null | head -n 1)"
   if [[ -z "$want" || "$want" != *@sha256:* ]]; then
-    fail "suite › $svc: pins.env has no ${PIN[$svc]} by digest"
+    fail "suite › $svc: pins.env has no $(pin_of "$svc") by digest"
     continue
   fi
   if [[ -z "$cid" ]]; then
@@ -250,11 +261,11 @@ if [[ -n "${OIDF_OP_CA:-}" ]]; then
   printf '%s\n' "$OIDF_OP_CA" >"$work/op-ca.pem"
   trust=(--cacert "$work/op-ca.pem")
 fi
-if ! wait_for "$READY_TIMEOUT" "$ISSUER/.well-known/openid-configuration" "${trust[@]}"; then
+if ! wait_for "$READY_TIMEOUT" "$ISSUER/.well-known/openid-configuration" ${trust[@]+"${trust[@]}"}; then
   fail "suite › the issuer: $ISSUER/.well-known/openid-configuration did not answer in ${READY_TIMEOUT}s"
   exit 1
 fi
-named="$(curl -sf --max-time 5 "${trust[@]}" "$ISSUER/.well-known/openid-configuration" | jq -r '.issuer // empty' 2>/dev/null)"
+named="$(curl -sf --max-time 5 ${trust[@]+"${trust[@]}"} "$ISSUER/.well-known/openid-configuration" | jq -r '.issuer // empty' 2>/dev/null)"
 if [[ "$named" != "$ISSUER" ]]; then
   fail "suite › the issuer: discovery names ${named:-no issuer}, not $ISSUER"
   exit 1
@@ -310,10 +321,10 @@ judge() {
 for kind in "${KINDS[@]}"; do
   rc=0
   (
-    cd "$(dirname "${runner[-1]}")" 2>/dev/null || true
+    cd "$(dirname "${runner[${#runner[@]}-1]}")" 2>/dev/null || true
     CONFORMANCE_SERVER="$SUITE/" CONFORMANCE_SERVER_MTLS="$SUITE_MTLS/" CONFORMANCE_DEV_MODE=1 \
       timeout -k 30 "$PLAN_TIMEOUT" "${runner[@]}" --export-dir "$work/export/$kind" --verbose \
-      --expected-skips-file "$CONF/expected-skips.json" "${PLAN[$kind]}" "$work/plan.json"
+      --expected-skips-file "$CONF/expected-skips.json" "$(plan_of "$kind")" "$work/plan.json"
   ) >"$work/$kind-run.log" 2>&1 || rc=$?
   echo "runner exit status: $rc" >>"$work/$kind-run.log"
   plan_id="$(sed -n 's/.*Created test plan, new id: \([A-Za-z0-9]*\).*/\1/p' "$work/$kind-run.log" | head -n 1)"
@@ -343,4 +354,5 @@ for kind in "${KINDS[@]}"; do
   fi
 done
 
+FINISHED=1
 exit "$failed"

@@ -70,11 +70,13 @@ fail() { printf 'FAIL   cli-smoke › %s: %s\n' "$1" "$2"; failed=1; }
 work="$(mktemp -d "${WORK_ROOT:-${TMPDIR:-/tmp}}/kn-cli-smoke.XXXXXX")" \
   || { printf 'cli-smoke: cannot make a directory under %s\n' "${WORK_ROOT:-${TMPDIR:-/tmp}}" >&2; exit 2; }
 chmod 700 "$work"
-trap 'rm -rf "$work"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$work"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 mkdir -m 700 "$work/home"
 bindir="$(mktemp -d "${BIN_ROOT:-${TMPDIR:-/tmp}}/kn-cli-smoke-bin.XXXXXX")" \
   || { printf 'cli-smoke: cannot make a directory under %s\n' "${BIN_ROOT:-${TMPDIR:-/tmp}}" >&2; exit 2; }
-trap 'rm -rf "$work" "$bindir"' EXIT
+trap 'rc=$?; rm -rf "$work" "$bindir"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 BIN="$bindir/kelta"
 
 # --- download ---------------------------------------------------------------------------------
@@ -96,7 +98,7 @@ download() {
   if ! err="$(curl -fsS --max-time "$TIMEOUT" -o "$BIN" "$ORIGIN$path" 2>&1)"; then
     fail "$step" "GET $path: ${err:0:200}"; return 1
   fi
-  got_size="$(stat -c %s "$BIN")"
+  got_size="$(($(wc -c <"$BIN")))"
   [[ "$got_size" == "$want_size" ]] \
     || { fail "$step" "size $got_size, pinned $want_size"; return 1; }
   got_sha="$(sha256sum "$BIN" | cut -d' ' -f1)"
@@ -156,4 +158,5 @@ step "audit events" '.data | type == "array"' - audit events
 step "docs" '.topics | type == "array" and any(.[]; .topic == "agent")' - docs
 step "auth logout" '.hadSession == true and (.profile | type == "string")' - auth logout
 
+FINISHED=1
 exit "$failed"

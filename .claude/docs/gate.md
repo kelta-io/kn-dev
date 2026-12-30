@@ -153,7 +153,7 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   pass), and `KN_GATE_KEEP=1` leaves the stack and the runner container up after the run, so a
   case can be rerun or probed by hand (`docker exec <project>-runner …`); the next run of the same
   project removes them. On Docker Desktop, run `gate.sh` from a Linux container with the Docker
-  socket mounted and the checkout at its own path (bash 5, GNU coreutils).
+  socket mounted and the checkout at its own path.
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
   `concurrency: kn-gate`. `plan` (above), then one matrix job per topology in sequence
   (`max-parallel: 1`, `runs × run + 45` minutes:

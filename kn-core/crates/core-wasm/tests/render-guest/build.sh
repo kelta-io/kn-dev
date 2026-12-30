@@ -10,4 +10,4 @@ RUSTFLAGS="--remap-path-prefix=$PWD=render-probe --remap-path-prefix=$HOME=home"
   cargo "+$toolchain" build --release --locked --target wasm32-unknown-unknown --target-dir target
 cp target/wasm32-unknown-unknown/release/core_wasm_render_probe.wasm ../render-probe.wasm
 sha256sum ../render-probe.wasm | cut -d' ' -f1 > ../render-probe.wasm.sha256
-echo "render-probe.wasm $(cat ../render-probe.wasm.sha256) $(stat -c %s ../render-probe.wasm) bytes"
+echo "render-probe.wasm $(cat ../render-probe.wasm.sha256) $(($(wc -c < ../render-probe.wasm))) bytes"

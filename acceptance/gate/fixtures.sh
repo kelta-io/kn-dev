@@ -130,10 +130,12 @@
 #                          how long they may take to answer 200 together (default 120).
 #   HTTP_TIMEOUT           seconds per request (default 30).
 #
-# Needs bash 4.4+, curl, jq, GNU coreutils; the acceptance/platform scripts it runs need openssl, docker
+# Needs bash 3.2+, curl, jq; the acceptance/platform scripts it runs need openssl, docker
 # compose v2 and psql as well (the runner image has them).
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
@@ -249,7 +251,9 @@ fi
 
 umask 077
 WORK="$(mktemp -d -p "$secrets_dir" .fixtures.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # The database as ../platform/lib.sh reads it (identity-sessions.sh connects as the superuser).
 export PGHOST="${KN_GATE_PG_HOST:-postgres}" PGPORT="${KN_GATE_PG_PORT:-5432}"
@@ -554,8 +558,8 @@ if ((KN_PHASE >= 4)); then
   read -r -a module_ready <<<"${KN_GATE_MODULE_READY-$module_default}"
   ready_seconds="${KN_GATE_MODULE_READY_SECONDS:-120}"
   [[ "$ready_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_MODULE_READY_SECONDS must be a number of seconds"
-  step "the module services' readiness: ${module_ready[*]}"
-  wait_ready "$ready_seconds" "${module_ready[@]}"
+  step "the module services' readiness: ${module_ready[*]-}"
+  wait_ready "$ready_seconds" ${module_ready[@]+"${module_ready[@]}"}
 fi
 
 if ((KN_PHASE >= 5)); then
@@ -568,8 +572,8 @@ if ((KN_PHASE >= 5)); then
   read -r -a stand_in_ready <<<"${KN_GATE_STAND_IN_READY-$stand_ins}"
   stand_in_seconds="${KN_GATE_STAND_IN_READY_SECONDS:-300}"
   [[ "$stand_in_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_STAND_IN_READY_SECONDS must be a number of seconds"
-  step "the Phase 5 stand-ins' readiness: ${stand_in_ready[*]}"
-  wait_ready "$stand_in_seconds" "${stand_in_ready[@]}"
+  step "the Phase 5 stand-ins' readiness: ${stand_in_ready[*]-}"
+  wait_ready "$stand_in_seconds" ${stand_in_ready[@]+"${stand_in_ready[@]}"}
 fi
 
 if ((KN_PHASE >= 6)); then
@@ -578,8 +582,8 @@ if ((KN_PHASE >= 6)); then
   files_ready="${FILES_STORE_ENDPOINT%/}/minio/health/live"
   [[ "$KN_GATE_TOPOLOGY" != split ]] || files_ready+=" http://kn-files:8081/actuator/health/liveness"
   read -r -a phase6_ready <<<"${KN_GATE_FILES_READY-$files_ready}"
-  step "the Phase 6 store's readiness: ${phase6_ready[*]}"
-  wait_ready "${KN_GATE_STAND_IN_READY_SECONDS:-300}" "${phase6_ready[@]}"
+  step "the Phase 6 store's readiness: ${phase6_ready[*]-}"
+  wait_ready "${KN_GATE_STAND_IN_READY_SECONDS:-300}" ${phase6_ready[@]+"${phase6_ready[@]}"}
 fi
 
 if ((KN_PHASE >= 9)); then
@@ -588,9 +592,9 @@ if ((KN_PHASE >= 9)); then
   # 404, and this is readiness only, so Pebble's test certificate is not checked here (core checks it
   # against Pebble's root, compose/overlays/p9.gate.yaml).
   read -r -a phase9_ready <<<"${KN_GATE_DOMAINS_READY-https://pebble:14000/dir http://dns-stand-in:8055/}"
-  step "the Phase 9 stand-ins' readiness: ${phase9_ready[*]}"
+  step "the Phase 9 stand-ins' readiness: ${phase9_ready[*]-}"
   deadline=$((SECONDS + ${KN_GATE_STAND_IN_READY_SECONDS:-300}))
-  for url in "${phase9_ready[@]}"; do
+  for url in ${phase9_ready[@]+"${phase9_ready[@]}"}; do
     until status="$(curl -sS -k -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null)" && [[ "$status" =~ ^[1-5][0-9][0-9]$ ]]; do
       ((SECONDS < deadline)) || die "$url gives no HTTP answer: is the custom domains stand-in up?"
       sleep 2
@@ -1046,7 +1050,7 @@ later=()
     MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
     FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
     FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \
-    EXPIRED_A_TOKEN EXPIRED_USABLE_AT "${later[@]}"; do
+    EXPIRED_A_TOKEN EXPIRED_USABLE_AT ${later[@]+"${later[@]}"}; do
     case "$name" in
       TOPOLOGY) value="$KN_GATE_TOPOLOGY" ;;
       COMPOSE) value="$KN_GATE_COMPOSE" ;;
@@ -1063,3 +1067,4 @@ later=()
 chmod 600 "$WORK/secrets"
 mv "$WORK/secrets" "$KN_GATE_SECRETS"
 step "done"
+FINISHED=1

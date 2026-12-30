@@ -104,7 +104,7 @@ cat >"$options" <<PLIST
 PLIST
 for platform in iOS macOS; do
   xcodebuild -exportArchive -archivePath "$out/Kelta-$platform.xcarchive" \
-    -exportOptionsPlist "$options" -exportPath "$out/export-$platform" "${auth[@]}" -quiet
+    -exportOptionsPlist "$options" -exportPath "$out/export-$platform" ${auth[@]+"${auth[@]}"} -quiet
 done
 mv "$out"/export-iOS/*.ipa "$out/Kelta-iOS.ipa"
 mv "$out"/export-macOS/*.pkg "$out/Kelta-macOS.pkg"

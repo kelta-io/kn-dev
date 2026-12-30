@@ -16,7 +16,12 @@
 #                     failed before writing it, only its inventory KN_GATE_SECRETS.minted exists:
 #                     the scan then searches for what that holds (scan-output.py reads it).
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
+
+# file_mode <file>: its permission bits in octal (GNU stat, else BSD's).
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 die() { printf 'secret-scan: %s\n' "$1" >&2; exit 2; }
 
@@ -25,13 +30,15 @@ file="${KN_GATE_SECRETS:-}"
 [[ -n "$file" ]] || die "KN_GATE_SECRETS does not name the fixtures file"
 [[ -f "$file" || -f "$file.minted" ]] || die "KN_GATE_SECRETS does not name the fixtures file"
 if [[ -f "$file" ]]; then
-  [[ "$(stat -c '%a %u' "$file")" == "600 $(id -u)" ]] || die "$file must be mode 0600 and owned by $(id -un)"
+  [[ "$(file_mode "$file")" == 600 && -O "$file" ]] || die "$file must be mode 0600 and owned by $(id -un)"
 fi
 for path in "$@"; do [[ -e "$path" ]] || die "$path does not exist"; done
 
 umask 077
 patterns="$(mktemp -p "$(dirname "$file")" .scan.XXXXXX)"
-trap 'rm -f "$patterns"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -f "$patterns"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 # The values of the fixtures file's GATE_*PASSWORD and GATE_*_TOKEN lines, read as env.sh reads them,
 # except GATE_PG_PASSWORD: the stack's database superuser password is its dev value, public in
 # kn-dev's compose files and no secret of the run. It is also `postgres`, the name of the
@@ -50,3 +57,4 @@ trap 'rm -f "$patterns"' EXIT
 [[ -s "$patterns" || ! -f "$file" ]] || die "$file holds no password or token"
 
 python3 "$(dirname "${BASH_SOURCE[0]}")/scan-output.py" "$patterns" "$@"
+FINISHED=1

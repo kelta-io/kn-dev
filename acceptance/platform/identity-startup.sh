@@ -45,9 +45,11 @@
 #   SETTLE_SECONDS          how long a setting change may take to apply (default 5).
 #   KN_PHASE, KN_SLICES     the slice gate, as in the other scripts here (README.md).
 #
-# Needs bash 4.4+, docker compose v2, curl, jq, node 20+ (to make test keys), GNU coreutils.
+# Needs bash 3.2+, docker compose v2, curl, jq, node 20+ (to make test keys).
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
 
 CASES=(
   "a missing key set refuses to start"
@@ -66,17 +68,17 @@ CASES=(
 # The slice gate (../api/support/tenancy.ts `slicesBuilt`): "9a" and "09a" name the same slice.
 NEEDED_SLICES=(09a)
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "${CASES[@]}"; do
         printf 'SKIP   %s: %s\n' "$case_name" "runs when 09a lands (KN_SLICES=$KN_SLICES)"
       done
@@ -95,11 +97,15 @@ FAILURES=0
 NAMES=()
 CLEANUPS=()
 # shellcheck disable=SC2317  # runs from the EXIT trap below
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
 cleanup() {
+  local rc=$?
   local name i
   for ((i = ${#CLEANUPS[@]} - 1; i >= 0; i--)); do "${CLEANUPS[i]}" >/dev/null 2>&1 || true; done
-  for name in "${NAMES[@]}"; do docker rm -f "$name" >/dev/null 2>&1 || true; done
+  for name in ${NAMES[@]+"${NAMES[@]}"}; do docker rm -f "$name" >/dev/null 2>&1 || true; done
   rm -rf "$WORK"
+  [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1
 }
 trap cleanup EXIT
 
@@ -118,7 +124,7 @@ run_case() {
   NAMES+=("$name")
   OUT="$WORK/$label.log"
   RC=0
-  timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --rm --no-deps -T --name "$name" "${envs[@]}" "$SERVICE" serve \
+  timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --rm --no-deps -T --name "$name" ${envs[@]+"${envs[@]}"} "$SERVICE" serve \
     >"$OUT" 2>&1 </dev/null || RC=$?
 }
 
@@ -307,4 +313,5 @@ elif [[ -n "${setting_status:-}" ]]; then
   if [[ -n "$verdict" ]]; then fail "$case_name" "$verdict"; else pass "$case_name" ; fi
 fi
 
+FINISHED=1
 exit $((FAILURES == 0 ? 0 : 1))

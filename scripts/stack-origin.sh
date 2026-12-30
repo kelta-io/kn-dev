@@ -79,7 +79,7 @@
 #   KN_LLM_STAND_IN 1 on the LLM provider test overlay (p10/12 R38): add its host to both
 #                    net.egress.allowed-hosts and apis.call.private-hosts.
 #
-# Needs bash 4.4+, curl, jq, openssl, GNU sed.
+# Needs bash 3.2+, curl, jq, openssl, sed.
 set -euo pipefail
 
 ADMIN_EMAIL="${ADMIN_EMAIL:-${KN_DEV_ADMIN_EMAIL:-admin@example.test}}"
@@ -108,7 +108,9 @@ spa_redirect_uri="$STACK_ORIGIN/auth/callback"
 spa_callback="$STACK_ORIGIN/$TENANT_SLUG/auth/callback"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # absolute <location>: a Location header on the issuer's origin.
 absolute() {
@@ -158,7 +160,7 @@ end_grant() {
     || answer=failed
   [[ "$answer" == 200 ]] || say "the sign-in's grant was not revoked: the revocation endpoint answered $answer"
 }
-trap 'end_grant || true; rm -rf "$WORK"' EXIT
+trap 'rc=$?; end_grant || true; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 title_of() { sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$1" | head -n 1; }
 action_of() { sed -n 's/.*<form method="post" action="\([^"]*\)".*/\1/p' "$1" | head -n 1 | decode_entities; }
 # Every hidden field of a form page, as JSON, as the browser posts them.
@@ -442,3 +444,4 @@ until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
   sleep 1
 done
 say "the shell at $STACK_ORIGIN signs in to $TENANT_SLUG"
+FINISHED=1

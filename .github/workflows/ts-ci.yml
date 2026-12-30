@@ -330,7 +330,7 @@ jobs:
             done
             ssh_args+=(--ssh default)
           fi
-          DOCKER_BUILDKIT=1 docker build "${ssh_args[@]}" --pull -t "$local_tag" .
+          DOCKER_BUILDKIT=1 docker build ${ssh_args[@]+"${ssh_args[@]}"} --pull -t "$local_tag" .
           [ -z "${keys:-}" ] || rm -rf "$keys"
       - name: Push on a v* tag
         if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
@@ -344,7 +344,7 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          name="ghcr.io/${REPOSITORY,,}"
+          name="ghcr.io/$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
           for tag in "${VERSION#v}" "$SHA"; do

@@ -457,10 +457,21 @@ jobs:
           gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
           # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
           # cleanup step, and --rm then removes the container. JetStream stores on a tmpfs.
-          docker run -d --rm --name "$id-nats" --network "$id" -p "$gateway::4222" \
-            --tmpfs /data --entrypoint timeout "$NATS_IMAGE" \
-            -s INT -k 60 7200 nats-server --jetstream --store_dir /data --http_port 8222 \
-            > /dev/null
+          start_nats() {
+            docker run -d --rm --name "$id-nats" --network "$id" -p "$host::4222" \
+              --tmpfs /data --entrypoint timeout "$NATS_IMAGE" \
+              -s INT -k 60 7200 nats-server --jetstream --store_dir /data --http_port 8222 \
+              > /dev/null
+          }
+          host=$gateway
+          start_nats
+          # On loopback when the daemon cannot bind the gateway (Docker Desktop), as for PostgreSQL.
+          if [ -z "$(docker port "$id-nats" 4222/tcp 2>/dev/null)" ]; then
+            docker rm -f "$id-nats" > /dev/null
+            while docker inspect "$id-nats" > /dev/null 2>&1; do sleep 0.1; done
+            host=127.0.0.1
+            start_nats
+          fi
           # Ready once the server and JetStream have started.
           ready=0
           for _ in $(seq 1 60); do
@@ -477,13 +488,13 @@ jobs:
           # JetStream on: healthz passes without JetStream, the INFO line does not.
           info=""
           for _ in $(seq 1 20); do
-            info=$(timeout 3 bash -c "exec 3<> /dev/tcp/$gateway/$port && head -n 1 <&3" 2>/dev/null) && break
+            info=$(timeout 3 bash -c "exec 3<> /dev/tcp/$host/$port && head -n 1 <&3" 2>/dev/null) && break
             sleep 0.5
           done
-          [ -n "$info" ] || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+          [ -n "$info" ] || { echo "::error::$host:$port is not reachable from the runner"; exit 1; }
           [[ "$info" == *'"jetstream":true'* ]] || { echo "::error::NATS runs without JetStream"; exit 1; }
-          echo "NATS_URL=nats://$gateway:$port" >> "$GITHUB_ENV"
-          echo "NATS with JetStream on $gateway:$port"
+          echo "NATS_URL=nats://$host:$port" >> "$GITHUB_ENV"
+          echo "NATS with JetStream on $host:$port"
       - name: Tests
         timeout-minutes: ${{ inputs.test-timeout-minutes }}
         env:
@@ -558,7 +569,7 @@ jobs:
             echo "::error::image-name '$name' is not a lower-case package name"
             exit 1
           fi
-          image="ghcr.io/${OWNER,,}/$name"
+          image="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/$name"
           tags=""
           case "$IMAGE_PUSH" in
             tags)
@@ -623,7 +634,7 @@ jobs:
             done
             ssh_args+=(--ssh default)
           fi
-          DOCKER_BUILDKIT=1 docker build "${ssh_args[@]}" --pull \
+          DOCKER_BUILDKIT=1 docker build ${ssh_args[@]+"${ssh_args[@]}"} --pull \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$SHA" \
             -f Dockerfile -t "$local_tag" "${CONTEXT:-.}"

@@ -133,14 +133,15 @@ EOF
   load_limits
 }
 
-declare -A LIMITS=()
+# `<step> <seconds>` lines.
+LIMITS=
 
 # Reads the gate list's `timeouts:` (seconds) into LIMITS.
 load_limits() {
   local key value
   while read -r key value; do
     [[ "$value" =~ ^[0-9]+$ ]] || die "the gate list's timeout for $key is not a number of seconds: $value" 2
-    LIMITS[$key]="$value"
+    LIMITS+="$key $value"$'\n'
   done < <("$PY" - "$LIST" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
@@ -151,17 +152,22 @@ EOF
 )
 }
 
+# limit_of <step>: its seconds, or nothing.
+limit_of() { awk -v step="$1" '$1 == step { print $2 }' <<<"$LIMITS"; }
+
 # limit <step>: the gate list's timeout for the step, in seconds.
 limit() {
-  [[ -n "${LIMITS[$1]:-}" ]] || die "the gate list has no timeout for $1" 2
-  printf '%s' "${LIMITS[$1]}"
+  local seconds
+  seconds="$(limit_of "$1")"
+  [[ -n "$seconds" ]] || die "the gate list has no timeout for $1" 2
+  printf '%s' "$seconds"
 }
 
 # The secret scan's limit: the list's optional `scan`, else `verdict`. It reads every file the run
 # wrote against every secret of the run, which outgrew `verdict`'s 120 s at phase 5 (gate run
 # 44630620541: all-in-one's scan was killed at 120 s, split's took 115 s).
 scan_limit() {
-  if [[ -n "${LIMITS[scan]:-}" ]]; then printf '%s' "${LIMITS[scan]}"; else limit verdict; fi
+  if [[ -n "$(limit_of scan)" ]]; then limit scan; else limit verdict; fi
 }
 
 # --- images --------------------------------------------------------------------------------------
@@ -291,7 +297,7 @@ in_runner() {
   shift
   while [[ "$1" != -- ]]; do options+=("$1"); shift; done
   shift
-  timeout -k 30 "$((seconds + GRACE))" docker exec "${options[@]}" "$RUNNER" \
+  timeout -k 30 "$((seconds + GRACE))" docker exec ${options[@]+"${options[@]}"} "$RUNNER" \
     timeout -k 30 "$seconds" "$@"
 }
 
@@ -361,7 +367,7 @@ check_digests() {
       '{container: $c, service: $s, image: $i, digest: $d}')")
   done <<<"$containers"
   ((${#entries[@]} > 0)) || { say "no container in the project"; return 1; }
-  printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.container)' > "$out"
+  printf '%s\n' ${entries[@]+"${entries[@]}"} | jq -s 'sort_by(.container)' > "$out"
   return "$problems"
 }
 
@@ -468,10 +474,11 @@ cmd_run() {
   export KN_GATE_RUNNER_CONTAINER="$RUNNER"
   local files=() file selected_stack
   selected_stack="$(stack_files "$topology")" || die "cannot resolve the phase gate stack" 2
-  mapfile -t files <<<"$selected_stack"
+  files=()
+  while IFS= read -r line; do files+=("$line"); done <<<"$selected_stack"
   COMPOSE=(-p "$PROJECT" --project-directory "$ROOT")
   local in_runner_compose="docker compose -p $PROJECT --project-directory $IN_RUNNER"
-  for file in "${files[@]}"; do
+  for file in ${files[@]+"${files[@]}"}; do
     COMPOSE+=(-f "$ROOT/$file")
     in_runner_compose+=" -f $IN_RUNNER/$file"
   done
@@ -555,18 +562,18 @@ cmd_run() {
   fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
-  timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" "${runner_net[@]}" \
+  timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" ${runner_net[@]+"${runner_net[@]}"} \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
-    "${IMAGE_ENV[@]}" "${phase_env[@]}" "${content_env[@]}" \
-    "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" "${runner_extra[@]}" >/dev/null
+    ${IMAGE_ENV[@]+"${IMAGE_ENV[@]}"} "${phase_env[@]}" "${content_env[@]}" \
+    "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" ${runner_extra[@]+"${runner_extra[@]}"} >/dev/null
   # The stack files, copied: on a homelab runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
-  local -A copied=()
+  local copied=' '
   # `compose` holds every overlay (compose/overlays/), the authz-fault one included.
-  for file in compose.yaml compose.split.yaml compose scripts/stack-origin.sh "${files[@]}"; do
-    [[ -z "${copied[$file]:-}" ]] || continue
-    copied[$file]=1
+  for file in compose.yaml compose.split.yaml compose scripts/stack-origin.sh ${files[@]+"${files[@]}"}; do
+    [[ "$copied" != *" $file "* ]] || continue
+    copied+="$file "
     timeout -k 30 "$(limit up)" docker cp "$ROOT/$file" "$RUNNER:$IN_RUNNER/$file"
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
@@ -745,12 +752,14 @@ run_suites() {
     fixture="$(jq -r '.fixture // .id' <<<"$step")"
     dir="$(jq -r '.dir' <<<"$step")"
     seconds="$(jq -r '.timeout' <<<"$step")"
-    mapfile -t env < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
-    mapfile -t args < <(jq -r '.args[]' <<<"$step")
+    env=()
+    while IFS= read -r line; do env+=("$line"); done < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
+    args=()
+    while IFS= read -r line; do args+=("$line"); done < <(jq -r '.args[]' <<<"$step")
     say "list $id"
-    in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
+    in_runner "$seconds" -w "/work/$dir" ${env[@]+"${env[@]}"} -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
       'mkdir -p "/out/$0" && exec "$@" > "/out/$0/list.json" 2> "/out/$0/list.err"' "$id" \
-      /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --list --reporter=json "${args[@]}" \
+      /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --list --reporter=json ${args[@]+"${args[@]}"} \
       || say "listing $id failed (list.err)"
   done
   in_runner "$(limit verdict)" -- node "$RUN_CLI" resolve --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 \
@@ -763,27 +772,30 @@ run_suites() {
     fixture="$(jq -r '.fixture // .id' <<<"$step")"
     kind="$(jq -r '.kind' <<<"$step")"
     dir="$(jq -r '.dir' <<<"$step")"
-    mapfile -t env < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
+    env=()
+    while IFS= read -r line; do env+=("$line"); done < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
     restore_images
     if [[ "$kind" == playwright ]]; then
       seconds="$(jq -r '.timeout' <<<"$step")"
-      mapfile -t args < <(jq -r '.args[]' <<<"$step")
+      args=()
+      while IFS= read -r line; do args+=("$line"); done < <(jq -r '.args[]' <<<"$step")
       say "run $id (${seconds}s)"
-      in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" \
+      in_runner "$seconds" -w "/work/$dir" ${env[@]+"${env[@]}"} -e "KN_GATE_SECRETS=$SECRETS" \
         -e "PLAYWRIGHT_JSON_OUTPUT_NAME=$RUN_OUT/$id/results.json" -- bash -c \
         'mkdir -p "/out/$0" && exec "$@" > "/out/$0/run.log" 2>&1' "$id" \
-        /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --reporter=/work/acceptance/gate/redact-reporter.mjs,json,line "${args[@]}" \
+        /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --reporter=/work/acceptance/gate/redact-reporter.mjs,json,line ${args[@]+"${args[@]}"} \
         || say "$id: not every case passed (run.log)"
     else
-      mapfile -t scripts < <(jq -r '.scripts[] | "\(.script) \(.timeout)"' <<<"$step")
-      for script in "${scripts[@]}"; do
+      scripts=()
+      while IFS= read -r line; do scripts+=("$line"); done < <(jq -r '.scripts[] | "\(.script) \(.timeout)"' <<<"$step")
+      for script in ${scripts[@]+"${scripts[@]}"}; do
         seconds="${script##* }"
         script="${script% *}"
         say "run $id $script (${seconds}s)"
         if [[ "$PHASE" -ge 2 && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
           env+=(-e KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node -e KN_NODE_SDK_DISTRIBUTION=/run/kn-gate/selected-distribution.yaml)
         fi
-        in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
+        in_runner "$seconds" -w "/work/$dir" ${env[@]+"${env[@]}"} -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
           'mkdir -p "/out/$0"; s="$1"; shift; "$@" > "/out/$0/$s.out" 2> "/out/$0/$s.err"; rc=$?; echo "$rc" > "/out/$0/$s.rc"; exit "$rc"' \
           "$id" "$script" /work/acceptance/gate/env.sh "$id" "$script" -- "./$script" \
           || say "$id $script: exit code not 0 ($script.err)"

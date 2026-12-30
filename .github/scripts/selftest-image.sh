@@ -27,8 +27,8 @@ agents=()
 images=()
 cleanup() {
   local pid image
-  for pid in "${agents[@]}"; do kill "$pid" 2> /dev/null || true; done
-  for image in "${images[@]}"; do docker rmi -f "$image" > /dev/null 2>&1 || true; done
+  for pid in ${agents[@]+"${agents[@]}"}; do kill "$pid" 2> /dev/null || true; done
+  for image in ${images[@]+"${images[@]}"}; do docker rmi -f "$image" > /dev/null 2>&1 || true; done
   rm -rf "$work"
 }
 trap cleanup EXIT

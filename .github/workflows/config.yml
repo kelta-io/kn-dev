@@ -325,4 +325,4 @@ jobs:
           [ "$(jq -r '.digest' "$plan")" = "$DIGEST" ] || { echo "::error::the plan file is not the reviewed plan"; exit 1; }
           flags=()
           [ "$ALLOW_DESTRUCTIVE" = true ] && flags+=(--allow-destructive)
-          kn config apply --base-url "$BASE_URL" --dir "$TREE_PATH" --plan "$plan" "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          kn config apply --base-url "$BASE_URL" --dir "$TREE_PATH" --plan "$plan" ${flags[@]+"${flags[@]}"} | tee -a "$GITHUB_STEP_SUMMARY"

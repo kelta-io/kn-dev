@@ -150,9 +150,13 @@ fi
 
 work="$(mktemp -d)"
 notify_volume=""
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
 cleanup() {
+  local rc=$?
   [[ -z "$notify_volume" ]] || docker volume rm -f "$notify_volume" >/dev/null 2>&1 || true
   rm -rf "$work"
+  [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1
 }
 trap cleanup EXIT
 
@@ -250,13 +254,13 @@ twin_prepare() {
 }
 
 for target in "${targets[@]}"; do
-  mapfile -t argv < <(args "$target")
+  argv=()
+  while IFS= read -r arg; do argv+=("$arg"); done < <(args "$target")
   file="$(inputs "$target")"
   rc=0
   run=("${kit[@]}")
   # The target file's extra kit arguments (kitArgs), after the target's own.
-  mapfile -t extra < <(jq -r '(.kitArgs // [])[]' "$DIR/$target.json")
-  argv+=("${extra[@]}")
+  while IFS= read -r arg; do argv+=("$arg"); done < <(jq -r '(.kitArgs // [])[]' "$DIR/$target.json")
   if [[ "$target" == kn-notify || "$target" == kn-mcp || "$target" == kn-observability || "$target" == kn-files ]]; then
     # In this shell, not a subshell: the volume's name must reach cleanup.
     if [[ "$target" == kn-notify ]]; then prepare=(notify_prepare); else prepare=(twin_prepare "$target"); fi
@@ -267,9 +271,9 @@ for target in "${targets[@]}"; do
     # The kit reads the fixtures from the volume, not stdin.
     file=
     # The volume, read-only, before the service name (`compose run` takes options first).
-    run=("${kit[@]:0:${#kit[@]}-1}" -v "$notify_volume:$NOTIFY_DIR:ro" "${kit[-1]}")
+    run=("${kit[@]:0:${#kit[@]}-1}" -v "$notify_volume:$NOTIFY_DIR:ro" "${kit[${#kit[@]}-1]}")
   fi
-  timeout -k 30 "$RUN_TIMEOUT" "${run[@]}" "${argv[@]}" <"${file:-/dev/null}" >"$work/$target.out" 2>"$work/$target.err" || rc=$?
+  timeout -k 30 "$RUN_TIMEOUT" "${run[@]}" ${argv[@]+"${argv[@]}"} <"${file:-/dev/null}" >"$work/$target.out" 2>"$work/$target.err" || rc=$?
   # `<WORD> <check id>[  <detail>]`, one line per check (spec p4/10 C31).
   grep -E '^[A-Z]+ +[a-z]+\.[a-z0-9-]+( |$)' "$work/$target.out" | awk '{print $1 "\t" $2}' >"$work/$target.tsv" || true
   report="$(jq -R -s -c 'split("\n") | map(select(. != "") | split("\t")) | map({key: .[1], value: .[0]}) | group_by(.key) | map({key: .[0].key, value: (map(.value))}) | from_entries' "$work/$target.tsv")"
@@ -304,4 +308,5 @@ for target in "${targets[@]}"; do
   fi
 done
 
+FINISHED=1
 exit "$failed"

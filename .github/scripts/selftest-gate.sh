@@ -41,9 +41,11 @@ for template in rust-ci.yml ts-ci.yml; do
   workflow="$here/../workflows/$template"
   script=$("${yq[@]}" '.jobs.gate.steps[] | select(.id == "gate") | .run' < "$workflow")
   [ -n "$script" ] || { echo "FAIL $template: could not extract the gate step"; failures=$((failures + 1)); continue; }
-  mapfile -t jobs < <("${yq[@]}" '.jobs.gate.needs[]' < "$workflow")
+  jobs=()
+  while IFS= read -r line; do jobs+=("$line"); done < <("${yq[@]}" '.jobs.gate.needs[]' < "$workflow")
   # The gate must wait for every other job of the template.
-  mapfile -t all < <("${yq[@]}" '.jobs | keys | .[] | select(. != "gate")' < "$workflow")
+  all=()
+  while IFS= read -r line; do all+=("$line"); done < <("${yq[@]}" '.jobs | keys | .[] | select(. != "gate")' < "$workflow")
   if [ "$(printf '%s\n' "${jobs[@]}" | sort)" != "$(printf '%s\n' "${all[@]}" | sort)" ]; then
     echo "FAIL $template: the gate needs ${jobs[*]}, the template has ${all[*]}"
     failures=$((failures + 1))

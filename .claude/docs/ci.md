@@ -256,6 +256,27 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   loopback URLs. No variable selects it, and a daemon that binds the gateway (CI, Linux) is
   unchanged.
 
+## Mac and Linux
+
+Every script and its tests run on macOS as on Linux, with what macOS ships: bash 3.2 and the BSD
+tools. A test that fails only on a Mac is a bug in the script, not in the Mac.
+
+- `scripts/test_portable_shell.py` (`Guards`, on every PR) refuses what macOS lacks in any tracked
+  `*.sh`, and names what to write instead: `mapfile`, associative arrays, `${x,,}`, `stat -c`, sed's
+  `\|`, `date -d`. It cannot see an empty array under `set -u`, an error before bash 4.4: write
+  `${a[@]+"${a[@]}"}` for an array that may be empty.
+- `shopt -s inherit_errexit 2>/dev/null || set -o posix` keeps a failure inside `$(…)` fatal on
+  bash 3.2. In that mode `<(…)` is a syntax error, and `VAR=x some_function` keeps `VAR` set after the
+  call: use a subshell.
+- On bash 3.2 a script with an `EXIT` trap ends with 0 when an unset variable stops it. A script whose
+  exit code is a verdict sets `FINISHED=1` at its end, and its trap fails without it (the same test
+  checks `acceptance/`).
+- `scripts/python.sh` runs Python as CI does (3.11 or newer with the pinned packages), since macOS's
+  own `python3` is 3.9: `scripts/python.sh -m unittest discover -s scripts -p 'test_*.py'`, and
+  `scripts/python.sh --run scripts/gate_test.sh` for a script that starts Python itself.
+- The steps inside `.github/workflows/` run on CI's Linux only, except those a
+  `.github/scripts/selftest-*.sh` runs.
+
 ## Org templates for out-of-tree repos
 
 kn-billing and future module repos call the org template

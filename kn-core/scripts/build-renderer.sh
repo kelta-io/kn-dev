@@ -63,7 +63,7 @@ build() {
     -p documents-render-host --target-dir "$host_target" -- \
     "$work/guest/wasm32-unknown-unknown/release/documents_render.wasm" "$out/kn-render.wasm"
   sha256sum "$out/kn-render.wasm" | cut -d' ' -f1 > "$out/kn-render.wasm.sha256"
-  echo "kn-render.wasm $(cat "$out/kn-render.wasm.sha256") $(stat -c %s "$out/kn-render.wasm") bytes"
+  echo "kn-render.wasm $(cat "$out/kn-render.wasm.sha256") $(($(wc -c < "$out/kn-render.wasm"))) bytes"
 }
 
 vendor() {

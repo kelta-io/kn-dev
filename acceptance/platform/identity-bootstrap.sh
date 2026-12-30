@@ -51,8 +51,8 @@
 #   KN_PHASE, KN_SLICES     the slice gate, as in the other scripts here (README.md).
 #   KN_PLATFORM_LIB         path of lib.sh (default: the one next to this script).
 #
-# Needs bash 4.4+, psql 15+, docker compose v2, curl, jq, script (util-linux), htpasswd
-# (apache2-utils), base64, sha256sum, GNU coreutils.
+# Needs bash 3.2+, psql 15+, docker compose v2, curl, jq, script, htpasswd
+# (apache2-utils), base64, sha256sum.
 set -euo pipefail
 
 CASES=(
@@ -74,18 +74,20 @@ CASES=(
 # The slice gate (../api/support/tenancy.ts `slicesBuilt`): "9a" and "09a" name the same slice.
 # It runs before lib.sh, which needs the database variables.
 NEEDED_SLICES=(09a)
+# file_mode <file>: its permission bits in octal (GNU stat, else BSD's).
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "${CASES[@]}"; do
         printf 'SKIP   %s: %s\n' "$case_name" "runs when 09a lands (KN_SLICES=$KN_SLICES)"
       done
@@ -140,10 +142,15 @@ run_kn() {
   RC=0
   if [[ "$mode" == tty ]]; then
     local cmd
-    printf -v cmd '%q ' "${COMPOSE_CMD[@]}" run --name "$name" --no-deps "${envs[@]}" "$SERVICE" "${args[@]}"
-    timeout "$RUN_TIMEOUT" script -qec "$cmd" /dev/null >"$OUT" 2>&1 || RC=$?
+    printf -v cmd '%q ' "${COMPOSE_CMD[@]}" run --name "$name" --no-deps ${envs[@]+"${envs[@]}"} "$SERVICE" ${args[@]+"${args[@]}"}
+    # util-linux's script takes the command as one string, macOS's as arguments.
+    if script --version >/dev/null 2>&1; then
+      timeout "$RUN_TIMEOUT" script -qec "$cmd" /dev/null >"$OUT" 2>&1 || RC=$?
+    else
+      timeout "$RUN_TIMEOUT" script -q /dev/null bash -c "$cmd" >"$OUT" 2>&1 </dev/null || RC=$?
+    fi
   else
-    timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --name "$name" --no-deps -T "${envs[@]}" "$SERVICE" "${args[@]}" \
+    timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --name "$name" --no-deps -T ${envs[@]+"${envs[@]}"} "$SERVICE" ${args[@]+"${args[@]}"} \
       >"$OUT" 2>&1 </dev/null || RC=$?
   fi
   "${DOCKER_CMD[@]}" logs "$name" >"$LOGS" 2>&1 || true
@@ -166,7 +173,7 @@ bootstrap() {
   local -a flags=()
   while (($#)) && [[ "$1" != "--" ]]; do flags+=("$1"); shift; done
   if (($#)); then shift; fi
-  run_kn "$label" "$mode" bootstrap "${flags[@]}" -- \
+  run_kn "$label" "$mode" bootstrap ${flags[@]+"${flags[@]}"} -- \
     "KN_BOOTSTRAP_TENANT_SLUG=$slug" "KN_BOOTSTRAP_TENANT_NAME=Acceptance $slug" \
     "KN_BOOTSTRAP_ADMIN_EMAIL=$slug@example.com" "$@"
 }
@@ -260,8 +267,9 @@ if ((RC != 0)); then
 elif [[ -z "$FILE" ]]; then
   fail "$case_name" "no file at $LINK_PATH in the container"
 else
-  mapfile -t links < <(links_in "$FILE" "$slug_a")
-  mode="$(stat -c '%a' "$FILE")"
+  links=()
+  while IFS= read -r line; do links+=("$line"); done < <(links_in "$FILE" "$slug_a")
+  mode="$(file_mode "$FILE")"
   if ((${#links[@]} != 1)); then
     fail "$case_name" "want one link under .../$slug_a/claim# in the file, got ${#links[@]}"
   elif [[ "$mode" != 600 ]]; then
@@ -486,8 +494,8 @@ else
     fail "$case_name" "exit $RC: $(out_line)"
   elif [[ -z "$secret" ]]; then
     fail "$case_name" "no secret in the --out file"
-  elif [[ "$(stat -c '%a' "$FILE")" != 600 ]]; then
-    fail "$case_name" "file mode $(stat -c '%a' "$FILE"), want 600"
+  elif [[ "$(file_mode "$FILE")" != 600 ]]; then
+    fail "$case_name" "file mode $(file_mode "$FILE"), want 600"
   elif grep -qF -- "$secret" "$OUT" || grep -qF -- "$secret" "$LOGS" || logs_contain "$secret"; then
     fail "$case_name" "the secret reached the terminal or a log"
   elif ((${#stored} != 64)); then
