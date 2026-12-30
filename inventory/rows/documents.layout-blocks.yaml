@@ -1,0 +1,16 @@
+id: documents.layout-blocks
+name: "Layout blocks for document templates"
+area: documents
+decision: change
+decisionSource: reviewed
+why: "new job (Craig, 2026-12-30): a document as closely ruled as an official form; a static grid with merged cells, borders and fill, text sizes, a checkbox, a dot leader and the font Arimo, for every document template (spec p6/18 R1-R11, R23)"
+target: { repo: kn-core, phase: 6 }
+status: planned
+owns: []
+docs:
+  - "kn-dev:specs/p6/18-form-layouts.md"
+tests:
+  - "kn-dev:acceptance/automation/tests/documents.spec.ts"
+notes: |
+  planned: slice p6/18, its first PR
+  Not in today's Kelta.
