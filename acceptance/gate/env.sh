@@ -55,10 +55,15 @@
 #                          https://kn:8443 all-in-one, https://kn-edge:8443 split).
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
-# is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
+# is missing or unsafe, or an account cannot sign in. Needs bash 3.2+, curl, jq, openssl and, for
 # the fault and replica variables, docker compose v2.
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
+
+# file_mode <file>: its permission bits in octal (GNU stat, else BSD's).
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
@@ -115,7 +120,7 @@ esac
 
 file="${KN_GATE_SECRETS:-}"
 [[ -n "$file" && -f "$file" ]] || die "KN_GATE_SECRETS does not name the fixtures file (run fixtures.sh first)"
-[[ "$(stat -c '%a %u' "$file")" == "600 $(id -u)" ]] || die "$file must be mode 0600 and owned by $(id -un)"
+[[ "$(file_mode "$file")" == 600 && -O "$file" ]] || die "$file must be mode 0600 and owned by $(id -un)"
 # shellcheck source=/dev/null
 source "$file"
 
@@ -146,7 +151,7 @@ mint() {
   [[ -n "${!1}" ]] || die "$3 got no access token at $2"
   if [[ -n "${5:-}" ]]; then printf -v "$5" '%s' "$(sed -n 's/^ID_TOKEN=//p' <<<"$out")"; fi
   # ./scan-secrets.sh searches the run's output for these too (R24).
-  (umask 077 && sed -n 's/^\(ACCESS\|ID\)_TOKEN=//p' <<<"$out" >>"$file.minted")
+  (umask 077 && sed -nE 's/^(ACCESS|ID)_TOKEN=//p' <<<"$out" >>"$file.minted")
   export "${1?}"
 }
 # pat <var> <tenant base> <name> [path] [bearer var]: a one-day personal access token, minted with
@@ -155,12 +160,14 @@ mint() {
 pat() {
   local out path="${4:-/api/me/tokens}" bearer="${5:-API_TOKEN}"
   out="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
-  jq -cn --arg n "$3-$(date +%s)" --arg e "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" \
+  (umask 077 && printf 'Authorization: Bearer %s\n' "${!bearer}" >"$out.h")
+  jq -cn --arg n "$3-$(date +%s)" --arg e "$(jq -nr 'now + 86400 | todate')" \
       '{data: {type: "personal-access-tokens", attributes: {name: $n, expiresAt: $e}}}' \
     | curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X POST "$2$path" \
-        -H @<(printf 'Authorization: Bearer %s\n' "${!bearer}") \
+        -H @"$out.h" \
         -H 'Content-Type: application/vnd.api+json' -H 'Accept: application/vnd.api+json' --data-binary @- \
-    | grep -qx 201 || { rm -f "$out"; die "minting a PAT at $2 failed"; }
+    | grep -qx 201 || { rm -f "$out" "$out.h"; die "minting a PAT at $2 failed"; }
+  rm -f "$out.h"
   printf -v "$1" '%s' "$(jq -r '.data.attributes.token // empty' "$out")"
   rm -f "$out"
   [[ -n "${!1}" ]] || die "the PAT answer at $2 holds no token"
@@ -304,7 +311,15 @@ first_container() {
 # it in /etc/hosts. Exactly one IPv4 address, or the run stops.
 runner_address() {
   local found
-  found="$(getent ahostsv4 "$HOSTNAME" | awk '$2 == "STREAM" { print $1 }' | sort -u)"
+  if command -v getent >/dev/null; then
+    found="$(getent ahostsv4 "$HOSTNAME" | awk '$2 == "STREAM" { print $1 }' | sort -u)"
+  else
+    # macOS has no getent.
+    found="$(node -e 'require("node:dns").lookup(process.argv[1], { family: 4, all: true }, (error, found) => {
+      if (error) { console.error(error.message); process.exit(1); }
+      console.log([...new Set(found.map((entry) => entry.address))].join("\n"));
+    })' "$HOSTNAME")"
+  fi
   [[ "$found" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the runner's stack address is not one IPv4 address: ${found//$'\n'/ }"
   printf '%s' "$found"
 }
@@ -689,7 +704,8 @@ case "$suite" in
   settings-propagation)
     # Each all-in-one kn replica's own listener (spec X1, D3), tenant A's slug.
     pods=()
-    while IFS= read -r name; do pods+=("http://$name:8080/$GATE_TENANT_A"); done < <(containers kn)
+    names="$(containers kn)"
+    while IFS= read -r name; do [[ -z "$name" ]] || pods+=("http://$name:8080/$GATE_TENANT_A"); done <<<"$names"
     ((${#pods[@]} >= 2)) || die "settings-propagation needs two kn replicas, found ${#pods[@]}"
     POD_URLS="$(IFS=,; printf '%s' "${pods[*]}")"
     export POD_URLS

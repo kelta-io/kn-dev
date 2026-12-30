@@ -42,9 +42,11 @@
 #                    the slice gate, as in the other scripts here (README.md).
 #
 # Output: one line per case, PASS, FAIL or SKIP, then the case name, then any detail. Exits
-# non-zero only when a case failed (P1.02's convention). Needs bash 4.4+, curl, docker compose v2.
+# non-zero only when a case failed (P1.02's convention). Needs bash 3.2+, curl, docker compose v2.
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
 
 LIFECYCLE_CASES=(
   "readiness stays 503 while core is down at start"
@@ -59,17 +61,17 @@ PROXY_CASES=(
 # The slice gate (../api/support/tenancy.ts `slicesBuilt`): "9a" and "09a" name the same slice.
 NEEDED_SLICES=(10)
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "${LIFECYCLE_CASES[@]}" "${PROXY_CASES[@]}"; do
         printf 'SKIP   %s: %s\n' "$case_name" "runs when 10 lands (KN_SLICES=$KN_SLICES)"
       done
@@ -116,8 +118,11 @@ container_state() {
 # suite after this one.
 # shellcheck disable=SC2317  # runs from the EXIT trap set in lifecycle
 restore() {
+  local rc=$?
   timeout 90 "${COMPOSE_CMD[@]}" start "$NATS_SERVICE" "$CORE_SERVICE" >/dev/null 2>&1 || true
   timeout 90 "${COMPOSE_CMD[@]}" up -d --no-deps "$EDGE_SERVICE" >/dev/null 2>&1 || true
+  # bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap.
+  [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1
 }
 
 # --- lifecycle ------------------------------------------------------------------------------
@@ -216,4 +221,5 @@ if runs proxy; then proxy; else
   for case_name in "${PROXY_CASES[@]}"; do skip "$case_name" "CASES does not include proxy"; done
 fi
 
+FINISHED=1
 exit $((FAILURES == 0 ? 0 : 1))

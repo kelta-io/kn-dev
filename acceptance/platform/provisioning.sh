@@ -36,7 +36,7 @@
 #   KN_SLICES           optional. Comma-separated Phase 1 slices the stack has built (as in
 #   KN_PHASE            ../api/support/tenancy.ts). Unset, or KN_PHASE 2 or later, means every slice.
 #
-# Needs bash 4.4+, psql 15+, curl, jq, Python 3, GNU coreutils.
+# Needs bash 3.2+, psql 15+, curl, jq, Python 3.
 set -euo pipefail
 
 CASES=(
@@ -53,17 +53,17 @@ CASES=(
 # runs before lib.sh, which needs the database variables.
 NEEDED_SLICES=(06 09a 10)
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "${CASES[@]}"; do
         printf 'SKIP   %s: %s\n' "$case_name" "runs when 06 / 09a / 10 land (KN_SLICES=$KN_SLICES)"
       done
@@ -99,7 +99,7 @@ create_body() {
 created_ids=()
 decommission() {
   local id
-  for id in "${created_ids[@]}"; do
+  for id in ${created_ids[@]+"${created_ids[@]}"}; do
     api PATCH "/api/admin/tenants/$id" \
       "$(jq -cn --arg id "$id" '{data: {type: "tenants", id: $id, attributes: {status: "DECOMMISSIONED"}}}')" >/dev/null || true
   done

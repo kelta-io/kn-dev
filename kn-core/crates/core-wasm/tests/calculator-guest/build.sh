@@ -23,5 +23,5 @@ build --target wasm32-wasip2 --features clock
 cp target/wasm32-wasip2/release/core_wasm_calculator_probe.wasm ../calculator-std.wasm
 for name in calculator-probe calculator-std; do
   sha256sum "../$name.wasm" | cut -d' ' -f1 > "../$name.wasm.sha256"
-  echo "$name.wasm $(cat "../$name.wasm.sha256") $(stat -c %s "../$name.wasm") bytes"
+  echo "$name.wasm $(cat "../$name.wasm.sha256") $(($(wc -c < "../$name.wasm"))) bytes"
 done

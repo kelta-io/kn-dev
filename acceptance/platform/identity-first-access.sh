@@ -38,7 +38,7 @@
 #   RUN_TIMEOUT     seconds per command (default 120).
 #   SETTLE_SECONDS  new-tenant claim-page propagation deadline, 0..120 (default 30).
 #
-# Needs bash 4.4+, docker compose v2, tar, curl, jq.
+# Needs bash 3.2+, docker compose v2, tar, curl, jq.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"
 
@@ -60,7 +60,9 @@ if [[ -n "${TENANT_SLUG:-}" && ! "$TENANT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0
 fi
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # link_of <container>: the claim link in LINK_PATH of a container, running or exited.
 link_of() {
@@ -80,7 +82,12 @@ else
   # whose own /tmp holds the new link until the container is removed.
   email="$TENANT_SLUG@example.com"
   name="acc-first-access-$TENANT_SLUG-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-  remove_container() { docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+  remove_container() {
+    local rc=$?
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+    [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1
+  }
   trap remove_container EXIT
   timeout "$RUN_TIMEOUT" "${COMPOSE_CMD[@]}" run --name "$name" --no-deps -T \
     -e "KN_BOOTSTRAP_TENANT_SLUG=$TENANT_SLUG" -e "KN_BOOTSTRAP_TENANT_NAME=Acceptance $TENANT_SLUG" \
@@ -163,3 +170,4 @@ fi
 echo "identity-first-access: $email has a password; sign in at $issuer" >&2
 echo "OIDC_ISSUER=$issuer"
 echo "OIDC_USERNAME=$email"
+FINISHED=1

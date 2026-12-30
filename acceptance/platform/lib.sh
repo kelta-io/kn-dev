@@ -25,7 +25,7 @@
 # The script exits non-zero only when a case failed; a script that stops before its verdict
 # (bad connection, missing role) prints one FAIL line saying so.
 #
-# Needs bash 4.4+, psql 15+, GNU coreutils (timeout, od).
+# Needs bash 3.2+, psql 15+, timeout and od.
 
 FAILURES=0
 _CLEANUPS=()
@@ -33,16 +33,19 @@ _CLEANUPS=()
 pass() { if [[ -n "${2:-}" ]]; then printf 'PASS   %s (%s)\n' "$1" "$2"; else printf 'PASS   %s\n' "$1"; fi; }
 fail() { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
 skip() { printf 'SKIP   %s: %s\n' "$1" "$2"; }
-finish() { exit $((FAILURES == 0 ? 0 : 1)); }
+finish() { FINISHED=1; exit $((FAILURES == 0 ? 0 : 1)); }
 
 # on_exit <function>: runs the function when the script exits, last registered first.
 on_exit() { _CLEANUPS+=("$1"); }
 _on_exit() {
   local rc=$? i
+  # bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap.
+  if ((rc == 0)) && [[ -z "${FINISHED:-}" ]]; then rc=1; fi
   for ((i = ${#_CLEANUPS[@]} - 1; i >= 0; i--)); do "${_CLEANUPS[i]}" >/dev/null 2>&1 || true; done
   if ((rc != 0 && FAILURES == 0)); then
     printf 'FAIL   %s: stopped with exit %s before a verdict (see the error above)\n' "${0##*/}" "$rc"
   fi
+  exit "$rc"
 }
 trap _on_exit EXIT
 
@@ -68,7 +71,7 @@ rand_digits() { od -An -N"$1" -tu1 /dev/urandom | tr -d ' \n'; }
 # new_uuid_v7: a UUIDv7-shaped id (48-bit Unix milliseconds, version 7, RFC 4122 variant).
 new_uuid_v7() {
   local ms h r
-  if [[ -n "${EPOCHREALTIME:-}" ]]; then ms=$((${EPOCHREALTIME/[.,]/} / 1000)); else ms="$(date +%s%3N)"; fi
+  if [[ -n "${EPOCHREALTIME:-}" ]]; then ms=$((${EPOCHREALTIME/[.,]/} / 1000)); else ms="$(jq -n 'now * 1000 | floor')"; fi
   printf -v h '%012x' "$ms"
   r="$(rand_hex 10)"
   printf '%s-%s-7%s-%x%s-%s\n' "${h:0:8}" "${h:8:4}" "${r:0:3}" $(((16#${r:3:1} & 3) | 8)) "${r:4:3}" "${r:7:12}"
@@ -86,7 +89,7 @@ sql_list() {
 
 _schema_names=()
 IFS=',' read -r -a _schema_names <<<"$SCHEMAS"
-for _s in "${_schema_names[@]}"; do
+for _s in ${_schema_names[@]+"${_schema_names[@]}"}; do
   [[ "$_s" =~ ^[a-z_][a-z0-9_]*$ ]] || { echo "SCHEMAS: '$_s' is not a plain schema name" >&2; exit 2; }
 done
 # SQL array of the schema names, for `nspname::text = ANY (...)`.
@@ -186,10 +189,11 @@ _psql() { timeout "$PSQL_TIMEOUT" psql -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSI
 
 # admin_sql <sql> [psql args]: one statement as the superuser; prints rows (`|` between columns).
 # No psql variables: quote values with sql_lit.
-admin_sql() { local sql="$1"; shift; PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" _psql "$@" -c "$sql"; }
+# In a subshell: bash 3.2's posix mode would keep PGUSER, and later statements would run as the superuser.
+admin_sql() { local sql="$1"; shift; (export PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD"; _psql "$@" -c "$sql"); }
 
 # admin_script [psql args]: runs stdin as the superuser in one session; psql variables work.
-admin_script() { PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD" _psql "$@"; }
+admin_script() { (export PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD"; _psql "$@"); }
 
 # probe_script [psql args]: runs stdin as the probe role in one session.
 probe_script() {
@@ -306,18 +310,20 @@ KN_TABLES="
 # a required column: extend the caller).
 insert_known() {
   local table="$1"; shift
-  local -A given=()
-  local kv name required catalog
+  local kv name required catalog given value
   local cols=() vals=() missing=()
-  for kv in "$@"; do given["${kv%%=*}"]="${kv#*=}"; done
   catalog="$(admin_sql "SELECT attname, (attnotnull AND NOT atthasdef AND attidentity = '')::text
                         FROM pg_attribute WHERE attrelid = $(sql_lit "$table")::regclass
                           AND attnum > 0 AND NOT attisdropped AND attgenerated = ''
                         ORDER BY attnum")"
   while IFS='|' read -r name required; do
     [[ -n "$name" ]] || continue
-    if [[ -v "given[$name]" ]]; then
-      cols+=("$name"); vals+=("${given[$name]}")
+    given=0
+    for kv in "$@"; do
+      if [[ "${kv%%=*}" == "$name" ]]; then given=1; value="${kv#*=}"; fi
+    done
+    if ((given)); then
+      cols+=("$name"); vals+=("$value")
     elif [[ "$required" == "true" ]]; then
       missing+=("$name")
     fi
@@ -358,7 +364,7 @@ remove_fixture_tenants() {
   local ids schemas id
   ids="{$(IFS=','; echo "${FIXTURE_TENANTS[*]}")}"
   schemas="{"
-  for id in "${FIXTURE_TENANTS[@]}"; do schemas+="t_${id//-/},"; done
+  for id in ${FIXTURE_TENANTS[@]+"${FIXTURE_TENANTS[@]}"}; do schemas+="t_${id//-/},"; done
   schemas="${schemas%,}}"
   admin_script -v ids="$ids" -v data_schemas="$schemas" <<'SQL'
 BEGIN;

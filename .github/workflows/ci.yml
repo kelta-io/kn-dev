@@ -315,7 +315,7 @@ jobs:
           fi
       - name: Tooling unit tests
         timeout-minutes: 3
-        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py scripts/test_ui_core_deps.py scripts/test_migration_target_artifact.py
+        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py scripts/test_ui_core_deps.py scripts/test_migration_target_artifact.py scripts/test_portable_shell.py
       # kn-apple's hygiene and source guard (spec p8/02 R3, R4, R7, R55, R63): no bundle id, team or
       # signing material in the repo, minimum OS 26, and no Swift file that decides data.
       - name: Apple hygiene

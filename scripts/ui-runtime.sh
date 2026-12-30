@@ -30,7 +30,7 @@
 #   KN_UI_KEEP=1              leave the stack and the runner container up; the next run removes them
 #
 # Exit codes: 0 every case passed; 1 a case failed, was skipped or did not run, or the stack or the
-# fixtures failed; 2 a usage error. Needs bash 4.4+, docker compose v2, jq, GNU timeout. On Docker
+# fixtures failed; 2 a usage error. Needs bash 3.2+, docker compose v2, jq, timeout. On Docker
 # Desktop run it from a Linux container, as gate.sh (.claude/docs/gate.md → Locally).
 set -euo pipefail
 
@@ -78,7 +78,7 @@ in_runner() {
   shift
   while [[ "$1" != -- ]]; do options+=("$1"); shift; done
   shift
-  timeout -k 30 "$((seconds + 60))" docker exec "${options[@]}" "$RUNNER" timeout -k 30 "$seconds" "$@"
+  timeout -k 30 "$((seconds + 60))" docker exec ${options[@]+"${options[@]}"} "$RUNNER" timeout -k 30 "$seconds" "$@"
 }
 
 rm -rf "$OUT" && mkdir -p "$OUT"
@@ -167,7 +167,7 @@ timeout -k 30 300 docker cp -q "$RUNNER:/out/." "$OUT/"
 summary="$OUT/summary.md"
 printf '| %s | Passed | Failed | Skipped | Minutes |\n|---|---|---|---|---|\n' "$PART" >"$summary"
 problems=""
-for name in "${passes[@]}"; do
+for name in ${passes[@]+"${passes[@]}"}; do
   results="$OUT/$name/results.json"
   if ! jq -e '.stats' "$results" >/dev/null 2>&1; then
     printf '| %s | no results | | | |\n' "$name" >>"$summary"
@@ -187,7 +187,7 @@ problems="$(sed '/^$/d' <<<"$problems")"
 cat "$summary" >&2
 [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || cat "$summary" >>"$GITHUB_STEP_SUMMARY"
 if ((failed)); then
-  for log in "$OUT/fixtures.log" "${passes[@]/#/$OUT/}"; do
+  for log in "$OUT/fixtures.log" ${passes[@]+"${passes[@]/#/$OUT/}"}; do
     [[ -d "$log" ]] && log="$log/run.log"
     [[ ! -f "$log" ]] || { printf '\n--- %s\n' "${log#"$OUT"/}"; tail -n 200 "$log"; } >&2
   done

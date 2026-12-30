@@ -88,7 +88,7 @@ PY
 }
 
 save_scrub_list() {
-  python3 -I - "$work/scrub.json" "${secrets[@]}" <<'PY'
+  python3 -I - "$work/scrub.json" ${secrets[@]+"${secrets[@]}"} <<'PY'
 import json, sys
 out, values = sys.argv[1], [v for v in sys.argv[2:] if v]
 json.dump(values, open(out, "w"))

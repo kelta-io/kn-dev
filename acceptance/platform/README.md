@@ -148,8 +148,7 @@ Environment: `PGHOST`, `PGPORT` (default 5432), `PGDATABASE`, `ADMIN_USER`, `ADM
 cases check the tenants the stack has), `MIGRATE_TIMEOUT`, `TENANT_STATUS` (default `ACTIVE`),
 `TENANT_EDITION` (default `acc`, used while there is no `tier` table), `PACKAGE_COLLECTIONS`,
 `CORE_PROFILES` (see the script header). `MIGRATE_CMD` must keep migrate's stdout and stderr
-apart (`-T`, no TTY): stdout is the report, logs are on stderr. Needs bash 4.4+, psql 15+, jq,
-GNU coreutils.
+apart (`-T`, no TTY): stdout is the report, logs are on stderr. Needs bash 3.2+, psql 15+, jq.
 
 On kn-dev's dev stack, from the host (the migrate one-shot service is `kn-migrate`):
 

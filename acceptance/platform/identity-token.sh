@@ -36,7 +36,7 @@
 #                   issuer's own (a container name), as in ../identity/.
 #   HTTP_TIMEOUT    seconds per request (default 30).
 #
-# Needs bash 4.4+, curl, jq, openssl, GNU sed.
+# Needs bash 3.2+, curl, jq, openssl, sed.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"
 
@@ -61,7 +61,9 @@ slug="${BASH_REMATCH[3]}"
 redirect="${REDIRECT_URI:-http://127.0.0.1:53682/$slug/auth/callback}"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # reach <url>: the URL on AUTH_BASE_URL when it is set (../identity/support/identity.ts `reach`).
 reach() {
@@ -188,3 +190,4 @@ fi
 echo "identity-token: signed $USERNAME in at $ISSUER with $CLIENT_ID" >&2
 jq -r '"ACCESS_TOKEN=\(.access_token)", "ID_TOKEN=\(.id_token)",
   (.refresh_token | strings | "REFRESH_TOKEN=\(.)")' "$WORK/tokens"
+FINISHED=1

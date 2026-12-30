@@ -37,7 +37,7 @@ while (($#)); do
   esac
 done
 ((${#selected[@]})) || selected=("${REPOS[@]}")
-for r in "${selected[@]}"; do
+for r in ${selected[@]+"${selected[@]}"}; do
   [[ " ${REPOS[*]} " == *" $r "* ]] || die "not a platform repo: $r"
 done
 
@@ -56,7 +56,7 @@ manifest="$target/monorepo/import.json"
 mkdir -p "$target/monorepo"
 [[ -f $manifest ]] || echo '{"repos":{}}' >"$manifest"
 
-for repo in "${selected[@]}"; do
+for repo in ${selected[@]+"${selected[@]}"}; do
   [[ ! -e $target/$repo ]] || die "$target/$repo already exists"
   src="$work/$repo.git"
   rm -rf "$src"

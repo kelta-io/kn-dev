@@ -10,8 +10,9 @@
 // spec p6/10 C20: the echo API's host in apis.call.private-hosts, not in net.egress.allowed-hosts.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -20,7 +21,25 @@ import { GATE_DIR } from "../lib/list.mjs";
 
 const run = promisify(execFile);
 const STUBS = path.join(FIXTURES, "stub-platform");
-const SHM = "/dev/shm";
+const SHM = process.platform === "linux" ? "/dev/shm" : standInTmpfs();
+
+/**
+ * macOS has no tmpfs, and fixtures.sh writes its secrets nowhere else. These tests' secrets are
+ * stand-ins, so there a `stat` on PATH calls one temporary directory a tmpfs and any other a disk:
+ * the script keeps its check, and its refusal is still tested.
+ */
+function standInTmpfs() {
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "kn-gate-tmpfs-"));
+  process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "bin"));
+  writeFileSync(path.join(root, "bin", "stat"), `#!/usr/bin/env bash
+[[ "$1 $2 $3" == "-f -c %T" ]] || exec /usr/bin/stat "$@"
+case "$4" in ${root} | ${root}/*) echo tmpfs ;; *) echo disk ;; esac
+`, { mode: 0o755 });
+  process.env.PATH = `${path.join(root, "bin")}:${process.env.PATH}`;
+  return root;
+}
+
 /** The id the psql stub answers for the retired module version (spec p4/16 C6). */
 const RETIRED_ID = "01900000-0000-4000-8000-000000000201";
 

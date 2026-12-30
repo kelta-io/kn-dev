@@ -50,15 +50,17 @@
 # Output: one PASS, FAIL or SKIP line per case, then the detail. Exits non-zero only when a case
 # failed; a run that stops before its verdict prints one FAIL line saying so.
 #
-# Needs bash 4.4+, curl, jq, GNU date.
+# Needs bash 3.2+, curl, jq.
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
 
 FAILURES=0
 pass() { if [[ -n "${2:-}" ]]; then printf 'PASS   %s (%s)\n' "$1" "$2"; else printf 'PASS   %s\n' "$1"; fi; }
 fail() { printf 'FAIL   %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
 skip() { printf 'SKIP   %s: %s\n' "$1" "$2"; }
-finish() { exit $((FAILURES == 0 ? 0 : 1)); }
+finish() { FINISHED=1; exit $((FAILURES == 0 ? 0 : 1)); }
 
 KEY="query.page-size.default"
 VALUE_PATH="/api/admin/settings/$KEY"
@@ -72,17 +74,17 @@ CASE_DELETE="every replica sees the delete within the budget"
 # The slice gate (support/events.ts `slicesBuilt`): "5" and "05" name the same slice.
 NEEDED_SLICES=(04 06 08 09a 10)
 slice_id() {
-  local id="${1,,}"
+  local id; id="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   id="${id//[[:space:]]/}"
   if [[ "$id" =~ ^[0-9][a-z]?$ ]]; then id="0$id"; fi
   printf '%s' "$id"
 }
 if [[ -n "${KN_SLICES:-}" ]] && (( ${KN_PHASE:-1} < 2 )); then
-  declare -A BUILT_SLICES=()
+  BUILT_SLICES=' '
   IFS=',' read -r -a LISTED_SLICES <<<"$KN_SLICES"
-  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES["$(slice_id "$listed")"]=1; done
+  for listed in "${LISTED_SLICES[@]}"; do BUILT_SLICES+="$(slice_id "$listed") "; done
   for needed in "${NEEDED_SLICES[@]}"; do
-    if [[ -z "${BUILT_SLICES[$needed]:-}" ]]; then
+    if [[ "$BUILT_SLICES" != *" $needed "* ]]; then
       for case_name in "$CASE_LOCAL" "$CASE_WRITE" "$CASE_DELETE"; do
         skip "$case_name" "runs when 04 / 06 / 08 / 09a / 10 land (KN_SLICES=$KN_SLICES)"
       done
@@ -104,7 +106,7 @@ WRITER="${PODS[0]}"
 
 HEADER_ARGS=(-H "Authorization: Bearer $API_TOKEN")
 
-now_ms() { date +%s%3N; }
+now_ms() { jq -n 'now * 1000 | floor'; }
 
 # api <base> <method> <path> [body]: prints "<status>" on the first line, then the body.
 # A request that fails prints status 000.
@@ -153,7 +155,7 @@ wait_others() {
     for pod in "${pending[@]}"; do
       if ! value_is "$pod" "$expected"; then still+=("$pod"); fi
     done
-    pending=("${still[@]}")
+    pending=(${still[@]+"${still[@]}"})
     if ((${#pending[@]} == 0)); then break; fi
     if (($(now_ms) - start > deadline_ms)); then
       printf '%s ms, still old on %s' "$(($(now_ms) - start))" "${pending[*]}"
@@ -193,10 +195,13 @@ cleanup() { delete_value >/dev/null 2>&1 || true; }
 # shellcheck disable=SC2317  # runs from the EXIT trap below
 on_exit() {
   local rc=$?
+  # bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap.
+  if ((rc == 0)) && [[ -z "${FINISHED:-}" ]]; then rc=1; fi
   cleanup
   if ((rc != 0 && FAILURES == 0)); then
     printf 'FAIL   %s: stopped with exit %s before a verdict (see the error above)\n' "${0##*/}" "$rc"
   fi
+  exit "$rc"
 }
 trap on_exit EXIT
 

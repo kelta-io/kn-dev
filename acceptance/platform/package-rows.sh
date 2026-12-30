@@ -55,7 +55,9 @@
 # one FAIL naming those that do not.
 # shellcheck disable=SC2317  # cleanup helpers run indirectly, through on_exit
 set -euo pipefail
-shopt -s inherit_errexit
+# A failure inside `$(…)` stops the script. macOS's bash 3.2 has no inherit_errexit; its posix mode
+# does the same, but allows no `<(…)` and keeps `VAR=x function`'s VAR after the call.
+shopt -s inherit_errexit 2>/dev/null || set -o posix
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "${KN_PLATFORM_LIB:-$(dirname "$0")/lib.sh}"
 MIGRATE_CMD="${MIGRATE_CMD:-}"
@@ -400,7 +402,9 @@ else
     done
   else
     name="a second migrate keeps every id"
-    gone="$(comm -23 <(sort <<<"$ids_before") <(sort <<<"$ids_after"))"
+    sort <<<"$ids_before" >"$WORK/ids.before"
+    sort <<<"$ids_after" >"$WORK/ids.after"
+    gone="$(comm -23 "$WORK/ids.before" "$WORK/ids.after")"
     if [[ -z "$gone" ]]; then
       pass "$name" "$(wc -l <<<"$ids_before") rows"
     else
@@ -411,7 +415,9 @@ else
     if [[ "$writes_after" == "$writes_before" ]]; then
       pass "$name"
     else
-      fail "$name" "moved: $(one_line "$(diff <(echo "$writes_before") <(echo "$writes_after") | grep '^[<>]' || true)")"
+      echo "$writes_before" >"$WORK/writes.before"
+      echo "$writes_after" >"$WORK/writes.after"
+      fail "$name" "moved: $(one_line "$(diff "$WORK/writes.before" "$WORK/writes.after" | grep '^[<>]' || true)")"
     fi
 
     # An empty item list, and a summary of zeros: every action count, and the installed and

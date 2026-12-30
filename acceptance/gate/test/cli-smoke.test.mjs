@@ -94,6 +94,8 @@ async function probe({ pin = PIN, env = {} } = {}) {
     WORK_ROOT: dir,
     BIN_ROOT: path.join(dir, "bin-root"),
     CLI_TIMEOUT: "20",
+    // The pinned target, whatever machine runs the test.
+    CLI_TARGET: "linux-x64",
     // The caller's KN_* values must not reach the binary.
     KN_API_TOKEN: "caller-token",
     KN_CONFIG_DIR: "/nowhere",

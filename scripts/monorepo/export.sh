@@ -81,7 +81,8 @@ case "$area" in
     mkdir -p "$tree/.config"
     git show "$commit:$mirror/nextest.toml" > "$tree/.config/nextest.toml"
     # trybuild's expected output names the workspace's paths: the SDK's crates sit at the mirror's root.
-    find "$tree" -name '*.stderr' -path '*/tests/*' -exec sed -i 's#\$WORKSPACE/kn-sdk-rust/#$WORKSPACE/#g' {} +
+    find "$tree" -name '*.stderr' -path '*/tests/*' -exec sed -i.bak 's#\$WORKSPACE/kn-sdk-rust/#$WORKSPACE/#g' {} +
+    find "$tree" -name '*.stderr.bak' -path '*/tests/*' -delete
     # A build outside the tree: the target dir is never part of a mirror commit.
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
     # Trims the root lock to the SDK's packages without moving a version.

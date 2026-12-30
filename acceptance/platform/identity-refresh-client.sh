@@ -70,7 +70,7 @@
 #   SETTLE_SECONDS      how long the write may take to reach kn-identity (default 30).
 #   HTTP_TIMEOUT        seconds per request (default 30).
 #
-# Needs bash 4.4+, curl, jq, openssl, GNU sed.
+# Needs bash 3.2+, curl, jq, openssl, sed.
 set -euo pipefail
 
 PLATFORM_PASSWORD="${PLATFORM_PASSWORD:-${OIDC_PASSWORD:-}}"
@@ -107,7 +107,9 @@ api_base="${api_base%/}"
 sign_in_redirect="${SIGN_IN_REDIRECT_URI:-http://127.0.0.1:53682/$platform_slug/auth/callback}"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# bash 3.2 (macOS) ends with 0 when an unset variable stops a script that has an EXIT trap: only a run
+# that reached its end, FINISHED, may pass.
+trap 'rc=$?; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # reach <url>: the URL on AUTH_BASE_URL when it is set (../identity/support/identity.ts `reach`).
 reach() {
@@ -166,7 +168,7 @@ end_grant() {
     || answer=failed
   [[ "$answer" == 200 ]] || note "the sign-in's grant was not revoked: the revocation endpoint answered $answer"
 }
-trap 'end_grant || true; rm -rf "$WORK"' EXIT
+trap 'rc=$?; end_grant || true; rm -rf "$WORK"; [[ $rc != 0 || -n "${FINISHED:-}" ]] || exit 1' EXIT
 
 # 1. The code flow. PKCE (RFC 7636 S256): 32 random bytes, base64url.
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
@@ -304,3 +306,4 @@ fi
 echo "OIDC_REFRESH_CLIENT_ID=$REFRESH_CLIENT_ID"
 echo "OIDC_REFRESH_REDIRECT_URI=$refresh_redirect"
 [[ -z "$NO_REFRESH_CLIENT_ID" ]] || echo "OIDC_CLIENT_ID=$NO_REFRESH_CLIENT_ID"
+FINISHED=1
