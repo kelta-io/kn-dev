@@ -1,10 +1,10 @@
 # P8.41 — A small MCP tool list: a user and an admin address, short schemas, a byte budget and results a model can read (security)
 
-> **Status:** ⚪ Draft (extractor, 2026-12-30). Craig chose the two addresses (R14) on 2026-12-30; §5
-> Q2 waits for him. **Security slice**: it touches kn-mcp's crates, `kn-protocol/modules/kn-mcp/`,
+> **Status:** ⚪ Draft (extractor, 2026-12-30). Craig chose the two addresses (R14) and the
+> 48 KB result limit (R18) on 2026-12-30; no question is open. **Security slice**: it touches kn-mcp's crates, `kn-protocol/modules/kn-mcp/`,
 > `kn-protocol/schemas/agent/`, `kn-protocol/generated/agent-tools.json`, kn-core's resource read, and
 > the CLI and shell files that carry a person's token to kn-mcp, so Craig reviews this spec and the code
-> PR waits for his review (CLAUDE.md rule 10).
+> PR waits for that review (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-mcp/`, `kn-protocol/`, `kn-sdk-rust/`, `kn-core/`,
 > `kn-cli/`, `kn-shell/`, `acceptance/` ·
 > **Extractor session:** the session that adds this file · **Implementer session:** a different
@@ -159,7 +159,7 @@ themselves (R9 says how the two fit).
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| R18 | **`max-model-result-bytes`** (new install setting, 16384–4194304, default 49152; Q2) bounds a result the model reads, measured as the JSON of `structuredContent`, which the text item repeats. The smaller of it and `max-result-bytes` holds. `max-result-bytes` alone still bounds: app-only tools (`view_request`, `view_open`), files, `show_view` and `show_record`, and the results a person must see whole (`plan_config`, `apply_config`, the drafts, `get_operation_plan`). `resources/read` does not change. | yes | 49,152 bytes is about 12,000 to 16,000 tokens. Claude Code moves a text result over 50,000 characters into a file and warns at 10,000 tokens |
+| R18 | **`max-model-result-bytes`** (new install setting, 16384–4194304, default 49152; Craig, 2026-12-30) bounds a result the model reads, measured as the JSON of `structuredContent`, which the text item repeats. The smaller of it and `max-result-bytes` holds. `max-result-bytes` alone still bounds: app-only tools (`view_request`, `view_open`), files, `show_view` and `show_record`, and the results a person must see whole (`plan_config`, `apply_config`, the drafts, `get_operation_plan`). `resources/read` does not change. | yes | 49,152 bytes is about 12,000 to 16,000 tokens. Claude Code moves a text result over 50,000 characters into a file and warns at 10,000 tokens |
 | R19 | **Too large is an answer to act on.** A read over the bound is `RESULT_TOO_LARGE` with `meta: {bytes, maxBytes}`, and its detail names only arguments that tool has (`fields`, `page.size`, `filter`, `keys`, `roots`). A tool with none of them is bounded by `max-result-bytes` instead; a unit test holds the closed list of those tools. | yes | Today's hint names `fields` and `page.size` for 33 generated reads that take neither |
 | R20 | **A write that succeeded is never an error.** When its result is over the bound, the answer is `{done: {operation, id?}, omitted: {bytes, maxBytes}}`, not an error. | yes | An agent that reads an error sends the write again |
 | R21 | `list_collections` takes `search` (1–100 characters, matched without case in the name or display name). Over the bound it answers `name`, `displayName` and `system` only, with `shortened: true`; if that is still too large, R19 applies and names `search`. | yes | It has no page, and a tenant of 500 collections would pass the bound |
@@ -231,14 +231,14 @@ themselves (R9 says how the two fit).
 
 ## 5. Open questions
 
-For Craig, each with the extractor's recommendation.
+None is open.
 
 - **Q1. Should `admin` be off until an install turns it on?** *Closed 2026-12-30:* Craig chose a
   separate admin address instead (R14–R17, R25–R32).
-- **Q2. Is 48 KB right for one result the model reads?** (R18) *Recommendation: yes.* It fits the
-  clients checked. A longer page of records or a whole export then needs a second, narrower call, or a
-  higher setting. The alternative, 96 KB, asks less often but fills twice the context, and Claude Code
-  would put the larger results in a file.
+- **Q2. Is 48 KB right for one result the model reads?** (R18) *Closed 2026-12-30:* yes. It fits the
+  clients checked. A longer page of records or a whole export needs a second, narrower call, or a higher
+  setting. The alternative, 96 KB, asks less often but fills twice the context, and Claude Code would put
+  the larger results in a file.
 
 Design calls, not questions: D1–D6, R15's table, R17, R22, R23, R27.
 
