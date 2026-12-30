@@ -1,6 +1,6 @@
 # P7.04 — Push alerts and public media when a tenant moves (security)
 
-> **Status:** ⚪ Draft for Craig's review (2026-12-28). Nothing here is built.
+> **Status:** 🟡 Draft of the migration-specific work (2026-12-28). Craig approved Q2 and Q3 on 2026-12-30: imported photos begin private and new photos default to moderated publication, with explicit automatic mode available. Q1 and Q4 await their migration/provider decisions. The native public-media implementation is part of Phase 6; converter integration and tenant testing remain migration work.
 > **Repos:** kn-dev (`kn-notify`, `kn-core`, `kn-files`, `kn-edge`, `kn-protocol`, `kn-sdk-web`, the converter), `kelta-io/kn-alerting`. · **Implementer session:** a different one per pull request in §4.
 > **Reference:** `kelta-io/kelta` at `migration-source/v227-8c7ea76`, as in [P7.03](03-data-only-import.md).
 
@@ -28,8 +28,8 @@ the change costs. The rules in the linked specs are written for the recommended 
 | # | Question | Recommended | Alternative | If you change it |
 |---|---|---|---|---|
 | **Q1** | What happens to an old watch that asks only for push, or only for SMS? | **A. It comes across active, with email added.** A push-only watch keeps push and gains email. An SMS-only watch becomes email only. | **B.** It comes across paused, and the member turns it on again. | One mapping rule differs (P7.03 R24). |
-| **Q2** | Are photos that are public today still public at the switch? | **A. No. They come across hidden, and each shows once a person approves it.** | **B.** They are published at the import. A named person signs that off in the tenant's private mapping file. | P7.03 R30 takes `publish` instead of `review`. Every photo still passes the image checks. |
-| **Q3** | Does a new photo show at once? | **A. No. It waits for approval.** | **B.** It shows as soon as the image checks pass. | A setting per collection (`publicationMode`). It can change at any time. |
+| **Q2** | Are photos that are public today still public at the switch? | **A. Approved by Craig, 2026-12-30.** They come across hidden, and each shows once a person approves it. | **B.** They are published at the import. A named person signs that off in the tenant's private mapping file. | P7.03 R30 takes `publish` instead of `review`. Every photo still passes the image checks. |
+| **Q3** | Does a new photo show at once? | **A. Approved by Craig, 2026-12-30.** Moderated by default; a collection may explicitly enable automatic publication after validation. | **B.** It shows as soon as the image checks pass. | A setting per collection (`publicationMode`). It can change at any time. |
 | **Q4** | Which push services may the platform send to? | **A. Three exact addresses:** `https://fcm.googleapis.com` (Chrome and most Chromium browsers), `https://updates.push.services.mozilla.com` (Firefox), `https://web.push.apple.com` (Safari). | **B.** A shorter list. | One constant (P6.14 R12). |
 
 What the recommendations mean in practice:

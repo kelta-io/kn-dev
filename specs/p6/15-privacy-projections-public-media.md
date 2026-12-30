@@ -1,9 +1,11 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25; two independently testable work items, implementation and gate evidence pending. [B9](#b9-reviewing-media-and-media-from-another-system-draft-2026-12-28) (R13–R18) is a draft for review.
+> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. Implementation and gate evidence are pending. Section [6](#6-implementation-order) records the approved delivery order.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope
+
+Inventory rows: `files.public-media` (new); the ordinary `files.attachments` contract remains in p6/04.
 
 A tenant collects reports containing private per-person notes and numbers, and publishes an
 approved summary by public catalog item (count, average of an approved numeric field by approved
@@ -505,11 +507,11 @@ serve the exact verified original bytes. Apply the public route, policy,
 authorization, intent, expiry, isolation and revocation contract above to the derivative.
 Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. Implementation and gate evidence are pending.
 
-### B9. Reviewing media, and media from another system (draft, 2026-12-28)
+### B9. Reviewing media, and media from another system (approved 2026-12-30)
 
 B1–B8 give a moderator routes but no page, and a review time of at most one day. They also say
 nothing about media that was public in another system. Q2 and Q3 of
-[P7.04](../p7/04-push-and-media-at-the-move.md) are the choices behind these rules. Where they differ
+[P7.04](../p7/04-push-and-media-at-the-move.md) are the choices behind these rules. Craig approved both recommended defaults and the review limits on 2026-12-30. Where these rules differ
 from B1–B8, these win.
 
 | # | Rule | Design |
@@ -563,3 +565,21 @@ Craig approved the recommended designs on 2026-12-25: fixed opt-in public projec
 | R12 | Phase 7 rehearsal fixture: same source photo/record counts, byte checksums, correct parent/tenant/owner/public state, orphan/invalid object refusal, safe report. Browser test renders actual migrated public media and denies private, no public exposure in staging during rehearsal. |
 
 Gate: rerun Phase 2 authz/aggregate, Phase 6 files group and chosen module/public-projection and media suites on exact current platform and both topologies. Keep fixture source records synthetic, no actual user reports/photos or credentials in artifacts. Update security paths, docs/inventory and checked gate list only as implemented.
+
+
+## 6. Implementation order
+
+Craig approved the generic public-image capability on 2026-12-30 after confirming that the platform's existing signed attachments do not provide anonymous photo intake and revocable browser-readable public images. The SpotOpened client permits both visitor upload and display today; the fixed public summaries use existing metadata, aggregate and module primitives (work item A).
+
+The public media row `files.public-media` joins Phase 6. The already built signed attachment row `files.attachments` keeps its existing group and contract. Only implemented and reviewed surfaces enter the checked `public-media` group; that group will need `files` and run the platform-module acceptance cases under `@p6-15`.
+
+| Work | Deliverable and verification |
+|---|---|
+| 1. Contracts and policy | Closed native capability, signed admission claim, API and internal-call schemas, policy settings, generation and authorization contract. Check exact route, manifest and mixed-release refusal vectors. Until the complete native implementation and distribution registration exist, public media is disabled. |
+| 2. Edge and core | Exact distribution route admission and durable Guest debit; closed signed native internal capability, Guest row/field authorization, private receipt ids, replay and compensation. Verify wrong tenant, origin, caller, method, signature and policy-generation refusals, as well as the unchanged ordinary Guest and module routes. |
+| 3. Files state and content | Tenant-bound policy and persistence, idempotent private intent, quota and expiry, image validation and metadata-stripped derivative, signed member publication, Guest listing and bounded conditional content stream, approval/rejection, revocation and cleanup. Check failed bytes, replays, concurrent reservation, lost responses and private file access. |
+| 4. Moderation | Declarative setup page and review block, access grants, per-item signed decisions, list/thumbnail/published/revocation, approved bounded queue and retention. Test single and multiple decisions, denied member, and concurrent decision outcomes. |
+| 5. Acceptance and release | Move the draft to the checked suite only when its contract is implemented. Add native synthetic cases, exact group count, security ownership, inventory mapping and release provenance. Run the `public-media` group and its `files` dependency serially on the dedicated host, on a release with a matching Phase 5 pass. Keep the public settings disabled by default. |
+| 6. Migration | Implement the converter-only import operation and acceptance after the native feature exposes private imported intents, preserving approved author/provenance and byte checks. Imported images are private until an administrator approves them under B9. The actual tenant rehearsal and cutover belong to Phase 7. |
+
+Ordered changes use the existing security review workflow. Contracts and unit tests precede runtime exposure; direct API fixtures and the real paired gate prove the resulting implementation. No production photos or users are required for the feature/gate tests.
