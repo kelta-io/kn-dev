@@ -312,6 +312,8 @@ pub struct Revision {
     pub policy: i64,
     /// The generation that fences structural and read-revoked publication receipts.
     pub publication: i64,
+    /// The compatible intake epoch, unchanged by a pure opening of Guest read.
+    pub intake: i64,
     /// The durable tenant authorization revision.
     pub authorization: u64,
 }
@@ -343,14 +345,26 @@ fn digest(value: &Value) -> [u8; 32] {
     Sha256::digest(canonical.to_string().as_bytes()).into()
 }
 
+// Enabling previously closed Guest read enables moderation. It does not change the already
+// approved fixed intake binding. Every other change (and every read withdrawal through the
+// publication epoch) fences previously reserved intents, including off/on and A→B→A.
+fn intake_digest(value: &Value) -> [u8; 32] {
+    let mut intake = value.clone();
+    if let Some(object) = intake.as_object_mut() {
+        object.remove("guestReadEnabled");
+    }
+    digest(&intake)
+}
+
 // No generated receipt can survive deletion/recreation of a policy. `present` is a tombstone,
 // and the publication epoch separately fences a revoked read or a changed structural binding.
 const ADVANCE: &str = "INSERT INTO public_media_policy_head \
     (id, tenant_id, collection_id, catalog_collection_id, catalog_reference_field_id, \
-     configuration_digest, present, guest_read_enabled, generation, publication_generation) \
-    VALUES ($1,$2,$3,$4,$5,$6,true,$7,1,1) \
+     configuration_digest, intake_digest, present, guest_read_enabled, generation, publication_generation, intake_generation) \
+    VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8,1,1,1) \
     ON CONFLICT (tenant_id, collection_id) DO UPDATE SET \
       generation = public_media_policy_head.generation + 1, \
+      intake_generation = public_media_policy_head.intake_generation + CASE WHEN NOT public_media_policy_head.present OR public_media_policy_head.intake_digest <> EXCLUDED.intake_digest THEN 1 ELSE 0 END, \
       publication_generation = public_media_policy_head.publication_generation + CASE \
         WHEN NOT public_media_policy_head.present \
           OR public_media_policy_head.catalog_collection_id <> EXCLUDED.catalog_collection_id \
@@ -358,12 +372,12 @@ const ADVANCE: &str = "INSERT INTO public_media_policy_head \
           OR (public_media_policy_head.guest_read_enabled AND NOT EXCLUDED.guest_read_enabled) THEN 1 ELSE 0 END, \
       catalog_collection_id = EXCLUDED.catalog_collection_id, \
       catalog_reference_field_id = EXCLUDED.catalog_reference_field_id, \
-      configuration_digest = EXCLUDED.configuration_digest, present = true, \
+      configuration_digest = EXCLUDED.configuration_digest, intake_digest = EXCLUDED.intake_digest, present = true, \
       guest_read_enabled = EXCLUDED.guest_read_enabled, updated_at = now() \
     WHERE NOT public_media_policy_head.present OR public_media_policy_head.configuration_digest <> EXCLUDED.configuration_digest";
 
 const WITHDRAW: &str = "UPDATE public_media_policy_head SET present = false, guest_read_enabled = false, \
-    generation = generation + 1, publication_generation = publication_generation + 1, updated_at = now() \
+    generation = generation + 1, publication_generation = publication_generation + 1, intake_generation = intake_generation + 1, updated_at = now() \
     WHERE tenant_id = $1 AND present AND NOT (collection_id = ANY($2))";
 
 async fn synchronize_heads(tx: &mut Tx<'_, '_>, value: &Value) -> Result<(), WriteError> {
@@ -385,6 +399,7 @@ async fn synchronize_heads(tx: &mut Tx<'_, '_>, value: &Value) -> Result<(), Wri
             .bind(policy.catalog_collection_id)
             .bind(policy.catalog_reference_field_id)
             .bind(digest(entry).to_vec())
+            .bind(intake_digest(entry).to_vec())
             .bind(policy.guest_read_enabled);
         match tx {
             Tx::Tenant(tx) => {
@@ -462,7 +477,7 @@ pub async fn current_policy(
         return Err(invalid("collectionId", "public media requires root tenant scope"));
     }
     macro_rules! read_policy_sql {
-        () => { "SELECT s.value, h.configuration_digest, h.generation, h.publication_generation, a.revision, t.status, h.catalog_collection_id, h.catalog_reference_field_id, h.guest_read_enabled \
+        () => { "SELECT s.value, h.configuration_digest, h.generation, h.publication_generation, h.intake_generation, a.revision, t.status, h.catalog_collection_id, h.catalog_reference_field_id, h.guest_read_enabled, h.intake_digest \
         FROM public_media_policy_head h JOIN setting_value s ON s.tenant_id = h.tenant_id AND s.scope = 'tenant' AND s.key = $3 \
         JOIN authz_revision a ON a.tenant_id = h.tenant_id JOIN tenant t ON t.id = h.tenant_id \
         WHERE h.tenant_id = $1 AND h.collection_id = $2 AND h.present" };
@@ -473,7 +488,7 @@ pub async fn current_policy(
     } else {
         read_policy_sql!()
     };
-    type Row = (Value, Vec<u8>, i64, i64, i64, String, Uuid, Uuid, bool);
+    type Row = (Value, Vec<u8>, i64, i64, i64, i64, String, Uuid, Uuid, bool, Vec<u8>);
     let row: Option<Row> = sqlx::query_as(statement)
         .bind(tx.tenant().as_uuid())
         .bind(collection_id)
@@ -486,11 +501,13 @@ pub async fn current_policy(
         configuration_digest,
         generation,
         publication_generation,
+        intake_generation,
         authz_head,
         status,
         catalog,
         field,
         read_enabled,
+        stored_intake_digest,
     )) = row
     else {
         return Err(invalid("collectionId", "media policy is absent"));
@@ -506,6 +523,7 @@ pub async fn current_policy(
         .ok_or(BindingError::Unavailable)?;
     let entry = value.get(index).ok_or(BindingError::Unavailable)?;
     if digest(entry).as_slice() != configuration_digest.as_slice()
+        || intake_digest(entry).as_slice() != stored_intake_digest.as_slice()
         || policy.catalog_collection_id != catalog
         || policy.catalog_reference_field_id != field
         || policy.guest_read_enabled != read_enabled
@@ -516,6 +534,7 @@ pub async fn current_policy(
     let revision = Revision {
         policy: generation,
         publication: publication_generation,
+        intake: intake_generation,
         authorization: u64::try_from(authz_head).map_err(|_| BindingError::Unavailable)?,
     };
     Ok(CurrentPolicy {
@@ -542,9 +561,9 @@ mod tests {
         core_model::Prefixes::of([("fixture", kind)]).wire("fixture", &id.to_string())
     }
 
-    async fn read_head(tx: &mut TenantTx<'_>, collection: Uuid) -> (i64, i64, bool) {
+    async fn read_head(tx: &mut TenantTx<'_>, collection: Uuid) -> (i64, i64, i64, bool) {
         sqlx::query_as(
-            "SELECT generation, publication_generation, present FROM public_media_policy_head WHERE collection_id = $1",
+            "SELECT generation, publication_generation, intake_generation, present FROM public_media_policy_head WHERE collection_id = $1",
         )
         .bind(collection)
         .fetch_one(tx.conn())
@@ -586,27 +605,33 @@ mod tests {
             .await
             .unwrap();
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (1, 1, true));
+        assert_eq!(read_head(&mut tx, collection).await, (1, 1, 1, true));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (1, 1, true));
+        assert_eq!(read_head(&mut tx, collection).await, (1, 1, 1, true));
         let mut intake_closed = enabled.clone();
         intake_closed[0]["guestIntakeEnabled"] = json!(false);
         synchronize_heads(&mut Tx::Tenant(&mut tx), &intake_closed)
             .await
             .unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (2, 1, true));
+        assert_eq!(read_head(&mut tx, collection).await, (2, 1, 2, true));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (3, 1, true));
+        assert_eq!(read_head(&mut tx, collection).await, (3, 1, 3, true));
         let mut changed = enabled.clone();
         changed[0]["catalogReferenceFieldId"] = json!(wire("fld", Uuid::now_v7()));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &changed).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (4, 2, true));
+        assert_eq!(read_head(&mut tx, collection).await, (4, 2, 4, true));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (5, 3, true));
+        assert_eq!(read_head(&mut tx, collection).await, (5, 3, 5, true));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &json!([])).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (6, 4, false));
+        assert_eq!(read_head(&mut tx, collection).await, (6, 4, 6, false));
         synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
-        assert_eq!(read_head(&mut tx, collection).await, (7, 5, true));
+        assert_eq!(read_head(&mut tx, collection).await, (7, 5, 7, true));
+        let mut read_closed = enabled.clone();
+        read_closed[0]["guestReadEnabled"] = json!(false);
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &read_closed).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (8, 6, 7, true));
+        synchronize_heads(&mut Tx::Tenant(&mut tx), &enabled).await.unwrap();
+        assert_eq!(read_head(&mut tx, collection).await, (9, 6, 7, true));
         tx.commit().await.unwrap();
         let other_scope = TenantScope::new(
             other,
