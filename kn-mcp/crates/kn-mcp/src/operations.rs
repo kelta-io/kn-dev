@@ -84,6 +84,10 @@ pub const BASES: &[(&str, &str, &str)] = &[
     ("applyConfigTree", "config", "planDigest"),
     ("applyTenantModulePlan", "tenant-module", "planDigest"),
 ];
+/// The operations whose digest only the person can plan (spec p8/06 R11): the operation and the
+/// body member. The draft takes no digest: `kelta approve` plans the change as the person and
+/// sends that plan's.
+const PLANNED_AT_APPROVAL: &[(&str, &str)] = &[("refreshSandbox", "planDigest")];
 /// The JSON:API media type.
 pub const JSON_API: &str = "application/vnd.api+json";
 
@@ -672,9 +676,21 @@ impl Operation {
                 let schema = bundle
                     .copy(body.get("schema").unwrap_or(&json!({})), "components")
                     .ok_or_else(unresolved)?;
+                let mut schema = unwrapped(&schema, bundle.defs(), &["data"]);
+                if let Some((_, member)) = PLANNED_AT_APPROVAL
+                    .iter()
+                    .find(|(id, _)| *id == operation_id)
+                {
+                    let member = [(*member).to_owned()];
+                    under(&mut schema, "data", &mut |data| {
+                        under(data, "attributes", &mut |attributes| {
+                            strip(attributes, &member);
+                        });
+                    });
+                }
                 Some(body_arguments(
                     &operation_id,
-                    unwrapped(&schema, bundle.defs(), &["data"]),
+                    schema,
                     bundle.defs(),
                     &mut properties,
                     &mut required,

@@ -4,7 +4,8 @@
 // session with `Kn-Operation-Plan: <id>`. The CLI's own steps (the bundled contract, its digest,
 // PLAN_CHANGED, PLAN_UNKNOWN_OPERATION, the confirmation) are kn-cli's `approve.test.ts`. An agent
 // drafts through kn-mcp's draft tools; a module apply, whose gate MANAGE_MODULES is not delegation
-// readable, is drafted by the person's own session (`POST /api/operation-plans` needs only the gate).
+// readable, and a config apply of a security type, which no agent may plan (p5/15 C2), are drafted by
+// the person's own session (`POST /api/operation-plans` needs only the gate).
 // Kelta Next only; every case skips until the stack has built p8/06. The cases run in order.
 import { randomUUID } from "node:crypto";
 
@@ -27,9 +28,9 @@ import {
 import { closeFixture, installActing, uninstall, type FixtureInstall } from "../support/delegated";
 import {
   callTool,
-  documentOf,
   dropScratch,
   ensureLatest,
+  expectToolError,
   grant,
   mintPat,
   onAdmin,
@@ -46,7 +47,6 @@ import {
   planOfDraft,
   readPlan,
   send,
-  storedUserIdOf,
   withdraw,
 } from "../support/plans";
 import { forSlice } from "../support/slices";
@@ -76,6 +76,13 @@ async function createUser(request: APIRequestContext): Promise<string> {
 
 async function deactivate(request: APIRequestContext, id: string): Promise<void> {
   await call(request, admin, "PATCH", `/api/users/${id}`, { data: { type: "users", id, attributes: { status: "INACTIVE" } } });
+}
+
+async function assignProfile(request: APIRequestContext, userId: string, profile: string): Promise<void> {
+  const moved = await call(request, admin, "PATCH", `/api/users/${userId}`, {
+    data: { type: "users", id: userId, relationships: { profileId: { data: { type: "profiles", id: profile } } } },
+  });
+  expect(moved.status, show(moved)).toBe(200);
 }
 
 /** Tenant audit events, newest first, until one satisfies `accept` (30 s); the caller asserts. */
@@ -174,10 +181,13 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
     });
     expect(again.status, show(again)).toBe(200);
     expect(resourceOf(again).id, "the recomputed digest").not.toBe(digest);
-    // Sent anyway, the apply recomputes under its locks and refuses the stale digest (K5); the plan stays pending.
+    // Sent anyway, the apply recomputes under its locks and refuses the stale digest (K5). A plan runs
+    // at most once, so the refusal leaves it failed (D10): the agent drafts the change again.
     const stale = await carryOut(request, admin, "applyTenantModulePlan", plan.id, body);
     expect(errorMeta(stale, 409, "PLAN_STALE").currentPlanDigest).toBe(resourceOf(again).id);
-    expect((await readPlan(request, admin, plan.id)).attributes.state).toBe("pending");
+    const failed = await planIn(request, admin, plan.id, ["failed"]);
+    expect(failed.attributes.state, JSON.stringify(failed.attributes)).toBe("failed");
+    expect(failed.attributes.outcome).toEqual({ status: 409, errorCodes: ["PLAN_STALE"] });
     const install = await call(request, admin, "GET", `/api/tenant-modules/${installId}`);
     expect(install.status, show(install)).toBe(200);
   });
@@ -185,19 +195,23 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
   test("a config plan of profiles applies as the person", async ({ request }) => {
     const name = uniqueName("Acc p806 profile");
     const items = [{ configType: "profiles", content: { name, description: "kn-dev acceptance p8/06" } }];
-    // The agent plans it (a read): the type is a security type its meet cannot write (p5/15 C8).
-    const planned = documentOf(await callTool(request, onAdmin(admin), "plan_config", { items }));
-    const attributes = isRecord(planned.data) && isRecord(planned.data.attributes) ? planned.data.attributes : {};
-    const unwritable = Array.isArray(attributes.unwritable) ? attributes.unwritable.filter(isRecord) : [];
-    expect(unwritable, JSON.stringify(attributes)).toEqual([{ type: "profiles", key: name, reason: "permission" }]);
-    const digest = String(attributes.digest);
-    const touchesAdministrators = attributes.touchesAdministrators === true;
-    const plan = planOfDraft(
-      await callTool(request, onAdmin(admin), "draft_apply_config_tree", {
-        attributes: { items, planDigest: digest, touchesAdministrators, allowDestructive: false },
-        note: "Add the profile.",
-      }),
-    );
+    // An agent cannot plan a security type: `plan_config` names only the types its meet may write
+    // (p5/15 C2), so kn-mcp sends nothing. The person's own session plans and drafts it.
+    const unlisted = expectToolError(await callTool(request, onAdmin(admin), "plan_config", { items }), 400, "INVALID_ARGUMENT");
+    expect(JSON.stringify(unlisted.source)).toContain("/items/0/configType");
+    const planned = await call(request, admin, "POST", "/api/admin/config/plans", { data: { type: "config-plans", attributes: { items } } });
+    expect(planned.status, show(planned)).toBe(200);
+    const { digest, touchesAdministrators } = resourceOf(planned).attributes;
+    const body = {
+      data: { type: "config-applies", attributes: { items, planDigest: digest, touchesAdministrators: touchesAdministrators === true, allowDestructive: false } },
+    };
+    const plan = await drafted(request, admin, {
+      operation: "applyConfigTree",
+      parameters: {},
+      body,
+      basis: { kind: "config", digest },
+      note: "Add the profile.",
+    });
     plans.push(plan.id);
     expect(plan.attributes.basis).toEqual({ kind: "config", digest });
     try {
@@ -205,9 +219,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
       const mine = await call(request, admin, "POST", "/api/admin/config/plans", { data: { type: "config-plans", attributes: { items } } });
       expect(mine.status, show(mine)).toBe(200);
       expect(resourceOf(mine).attributes.digest).toBe(digest);
-      const applied = await carryOut(request, admin, "applyConfigTree", plan.id, {
-        data: { type: "config-applies", attributes: { items, planDigest: digest, touchesAdministrators, allowDestructive: false } },
-      });
+      const applied = await carryOut(request, admin, "applyConfigTree", plan.id, body);
       expect([200, 201], show(applied)).toContain(applied.status);
       expect((await planIn(request, admin, plan.id, ["applied"])).attributes.state).toBe("applied");
       const found = await call(request, admin, "GET", `/api/profiles?filter%5Bname%5D=${encodeURIComponent(name)}`);
@@ -305,17 +317,14 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
   test("the carried-out invitation is audited with the person as actor and the plan id", async ({ request }) => {
     expect(invitation, "the plan of the previous case").not.toBeNull();
     const id = invitation as string;
-    const person = await storedUserIdOf(request, admin);
-    const events = await auditUntil(request, (rows) =>
-      rows.some((event) => event.attributes.eventType !== "operation-plan.applied" && mentions(event, id)),
-    );
-    const operation = events.find((event) => !String(event.attributes.eventType).startsWith("operation-plan.") && mentions(event, id));
-    expect(operation, "the invitation's own audit event names the plan").toBeDefined();
-    const actor = operation?.attributes.actor;
-    expect(isRecord(actor) && actor.userId, JSON.stringify(operation?.attributes)).toBe(person);
-    expect(JSON.stringify(operation?.attributes)).toContain("operationPlanId");
-    const applied = events.find((event) => event.attributes.eventType === "operation-plan.applied" && mentions(event, id));
+    const person = resourceOf(await call(request, admin, "GET", "/api/me")).id;
+    const carriedOut = (event: Resource): boolean => event.attributes.eventType === "operation-plan.applied" && mentions(event, id);
+    // The plan's own event names the plan, the operation and the person (D10: the invitation's
+    // event does not name the plan).
+    const applied = (await auditUntil(request, (rows) => rows.some(carriedOut))).find(carriedOut);
     expect(applied, "operation-plan.applied").toBeDefined();
+    expect(applied?.attributes.details).toMatchObject({ planId: id, operation: "requestUserInvitation", status: 202 });
+    expect(applied?.relationships?.actor?.data, JSON.stringify(applied)).toEqual({ type: "users", id: person });
     // The plan's events never carry its body.
     expect(JSON.stringify(applied?.attributes)).not.toContain("user-invitations");
   });
@@ -333,21 +342,28 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
     const person = need(member, "MEMBER_TOKEN is required");
     const userId = await createUser(request);
     users.push(userId);
+    // A built-in profile's permissions cannot change, so the member moves to a profile of its own. It
+    // holds MANAGE_USERS while its agent drafts, and no longer when the plan is carried out.
     const standard = await profileId(request, admin, "Standard User");
-    // The member's profile holds MANAGE_USERS while its agent drafts, and no longer when it is carried out.
-    let grantRow: string | null = await grant(request, admin, "profile-system-permissions", {
-      profileId: standard,
-      permissionName: "MANAGE_USERS",
+    const me = resourceOf(await call(request, person, "GET", "/api/me")).id;
+    const own = await call(request, admin, "POST", "/api/profiles", {
+      data: { type: "profiles", attributes: { name: uniqueName("Acc p806 inviter"), description: "kn-dev acceptance p8/06" } },
     });
+    expect(own.status, show(own)).toBe(201);
+    const inviter = resourceOf(own).id;
+    let grantRow: string | null = null;
     try {
+      for (const permissionName of ["API_ACCESS", "KN_MCP__USE", "KN_MCP__ADMIN", "MANAGE_USERS"])
+        grantRow = await grant(request, admin, "profile-system-permissions", { profileId: inviter, permissionName });
+      await assignProfile(request, me, inviter);
       const plan = await until(
         () => callTool(request, onAdmin(person), "draft_request_user_invitation", { attributes: { userId }, note: "Invite them." }),
         (result) => !result.isError,
         30_000,
       ).then(planOfDraft);
       plans.push(plan.id);
-      await call(request, admin, "DELETE", `/api/profile-system-permissions/${grantRow}`);
-      grantRow = null;
+      const revoked = await call(request, admin, "DELETE", `/api/profile-system-permissions/${grantRow}`);
+      expect(revoked.status, show(revoked)).toBe(204);
       const lost = await until(
         () => send(request, person, "GET", `${person.base}/api/me/permissions`),
         (read) => {
@@ -366,7 +382,8 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
       expect(["pending", "failed"], JSON.stringify(after.attributes)).toContain(String(after.attributes.state));
       if (after.attributes.state === "failed") expect(isRecord(after.attributes.outcome) && after.attributes.outcome.status).toBe(403);
     } finally {
-      if (grantRow !== null) await call(request, admin, "DELETE", `/api/profile-system-permissions/${grantRow}`);
+      await assignProfile(request, me, standard);
+      await call(request, admin, "DELETE", `/api/profiles/${inviter}`);
     }
   });
 });

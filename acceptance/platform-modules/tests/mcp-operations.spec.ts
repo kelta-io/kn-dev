@@ -332,9 +332,18 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
     const read = await call(request, admin, "GET", `/api/${sc().name}/${id}`);
     expect(read.status, show(read)).toBe(200);
     expect(resourceOf(read).attributes.title).toBe("original");
-    const versions = documentOf(await callTool(request, admin, "list_record_versions", { collection: sc().name, id }));
-    // The newest version records the caller, through kn-mcp.
-    expect(JSON.stringify(versions)).toContain(MODULE_ID);
+    // The newest version records the caller, through kn-mcp's principal; the person's own writes,
+    // through nobody.
+    const me = resourceOf(await call(request, admin, "GET", "/api/me")).id;
+    const versions = rowsOf(documentOf(await callTool(request, admin, "list_record_versions", { collection: sc().name, id })));
+    const newest = versions.find((version) => version.attributes.versionNumber === versions.length);
+    expect(newest?.relationships?.changedBy?.data, JSON.stringify(versions)).toMatchObject({ type: "users", id: me });
+    const via = newest?.relationships?.changedVia?.data;
+    expect(isRecord(via) && via.type, JSON.stringify(newest)).toBe("users");
+    expect(isRecord(via) && via.id).not.toBe(me);
+    const first = versions.find((version) => version.attributes.versionNumber === 1);
+    expect(first, JSON.stringify(versions)).toBeDefined();
+    expect(first?.relationships?.changedVia?.data ?? null).toBeNull();
   });
 
   test("aggregate_records counts per group", async ({ request }) => {
@@ -478,6 +487,7 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       documentOf(
         await callTool(request, onAdmin(admin), "create_formula_check", {
           attributes: { expression: "1 +", returnType: "NUMBER" },
+          relationships: { collectionId: sc().id },
         }),
       ),
     );

@@ -513,6 +513,7 @@ although the route is outside `/api`):
 | 401 | — | No or a wrong `KN_INTERNAL_TOKEN`; the forwarded assertion fails a check, names a module without a non-withdrawn distribution version declaring `recordAccess`, or a tenant that is not routable |
 | 400 | `INVALID_PAYLOAD` | The body is not exactly `{assertion, collection, records (1–100), action}` (a `tenant` or `user` member included) |
 | 403 | `RECORD_ACCESS_REFUSED` | The call kind may not ask this: a `SYSTEM` caller, another path, `exists` on a route or port call, `read` or `update` on a job call |
+| 503 | (the record routes' busy answer) | `exists` while the tenant's authorization is reloading: kn-files' sweep stops and asks again on its next run, since `collectionExists: false` deletes for good |
 
 kn-files' own codes (`ATTACHMENT_*`, `FILES_*`) are kn-protocol `errors.yaml`'s; kn-files answers
 them, core never does.
