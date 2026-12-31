@@ -3,14 +3,22 @@ import http from "node:http";
 import { test } from "node:test";
 import { startStripeCapture } from "../stripe-capture.mjs";
 
-async function fixture(t) {
+const PORTAL_MOCK = {
+  object: "billing_portal.session",
+  id: "bps_fixture",
+  url: "https://sample--customer_portal.dev.stripe.me/session/{SESSION_SECRET}",
+  return_url: "https://customer.example/billing",
+};
+
+async function fixture(t, portalReply = PORTAL_MOCK) {
   const upstreamRequests = [];
   const mock = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     upstreamRequests.push({ path: request.url, authorization: request.headers.authorization, body: Buffer.concat(chunks).toString() });
     response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ id: "cs_fixture", url: "https://checkout.stripe.com/test" }));
+    response.end(JSON.stringify(request.url === "/v1/billing_portal/sessions"
+      ? portalReply : { id: "cs_fixture", url: "https://checkout.stripe.com/test" }));
   });
   await new Promise((resolve) => mock.listen(0, "127.0.0.1", resolve));
   const proxy = await startStripeCapture({ upstream: `http://127.0.0.1:${mock.address().port}`, host: "127.0.0.1", port: 0 });
@@ -39,7 +47,14 @@ async function fixture(t) {
       }),
     });
   }
-  return { upstreamRequests, api, arm, disarm, records, checkout };
+  function portal() {
+    return api("/v1/billing_portal/sessions", {
+      method: "POST",
+      headers: { Authorization: "Bearer synthetic-test-credential", "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ return_url: "https://customer.example/billing", customer: "cus_fixture" }),
+    });
+  }
+  return { upstreamRequests, api, arm, disarm, records, checkout, portal };
 }
 
 test("transparent passthrough unless explicitly armed", async (t) => {
@@ -90,4 +105,40 @@ test("captures exact return fields without raw credentials or metadata and dedup
   assert.deepEqual(await f.records(), []);
   assert.equal((await f.checkout("same-key")).status, 200);
   assert.equal(f.upstreamRequests.length, 3);
+});
+
+test("only the armed portal mock's canned URL is adapted to the production host", async (t) => {
+  const f = await fixture(t);
+  assert.deepEqual(await (await f.portal()).json(), PORTAL_MOCK);
+  assert.deepEqual(await f.records(), []);
+  assert.equal((await f.arm()).status, 200);
+  const adapted = await (await f.portal()).json();
+  assert.deepEqual(adapted, { ...PORTAL_MOCK, url: "https://billing.stripe.com/p/session/kn-gate-fixture" });
+  assert.equal(f.upstreamRequests.length, 2);
+  assert.equal(new URLSearchParams(f.upstreamRequests[1].body).get("return_url"), PORTAL_MOCK.return_url);
+  const records = await f.records();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].forwarded, true);
+  assert.equal(records[0].returnUrl, PORTAL_MOCK.return_url);
+  assert.equal((await f.disarm()).status, 200);
+  assert.deepEqual(await (await f.portal()).json(), PORTAL_MOCK);
+});
+
+test("the armed portal adapter preserves unexpected provider answers for Core to judge", async (t) => {
+  for (const url of [
+    "https://billing.stripe.com/p/session/already-valid",
+    "https://evil.example/session/{SESSION_SECRET}",
+    "https://dev.stripe.me/session/{SESSION_SECRET}",
+    "https://sample.dev.stripe.me/different-path",
+    "https://sample.dev.stripe.me/session/{SESSION_SECRET}?unexpected=1",
+    "https://user@sample.dev.stripe.me/session/{SESSION_SECRET}",
+  ]) {
+    await t.test(url, async (subtest) => {
+      const reply = { ...PORTAL_MOCK, url };
+      const f = await fixture(subtest, reply);
+      assert.equal((await f.arm()).status, 200);
+      assert.deepEqual(await (await f.portal()).json(), reply);
+      assert.equal(f.upstreamRequests.length, 1);
+    });
+  }
 });

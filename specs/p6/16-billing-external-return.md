@@ -69,8 +69,12 @@ runs the 53 expected billing conformance checks against the isolated conformance
 capture proxy forwards billing's Stripe operations to the existing stripe-mock. It is transparent
 unless the suite arms it, then records only session return URL fields and a digest of the checkout
 idempotency key; for the test it models Stripe's same-key replay and different-parameters refusal
-in front of the stateless mock. It has no production route, upstream selection, or raw credential
-evidence. The Phase 4/5 lists count the new cases as later-phase cases and exclude them by rule.
+in front of the stateless mock. The pinned mock's successful portal session uses a canned
+`*.dev.stripe.me` URL with a literal session-secret placeholder. The armed proxy adapts only
+that exact fixture answer to a synthetic `billing.stripe.com` URL, allowing the unchanged Core
+provider-host check to exercise its positive case. Unarmed proxy calls retain the original mock
+answer, including the Phase 4/5 portal-host refusal. It has no production route, upstream selection,
+or raw credential evidence. The Phase 4/5 lists count the new cases as later-phase cases and exclude them by rule.
 The Phase 5 matching-release prerequisite remains unchanged. A passing module or synthetic proxy
 test does not count as a production-rehearsal or external customer-browser gate.
 

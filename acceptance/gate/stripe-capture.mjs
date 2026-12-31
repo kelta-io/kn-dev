@@ -64,6 +64,26 @@ async function forward(request, target, body) {
   };
 }
 
+// stripe-mock's successful portal response uses a canned dev.stripe.me URL with a literal
+// session-secret placeholder. The armed P6.16 fixture needs the normal provider answer shape
+// so that Core can exercise its unchanged billing.stripe.com allowlist and the suite can
+// assert the captured return URL. Only this exact canned response gets a synthetic URL.
+function portalFixtureAnswer(answer) {
+  if (answer.status < 200 || answer.status >= 300 || !answer.type.startsWith("application/json")) return answer;
+  try {
+    const session = JSON.parse(answer.body.toString("utf8"));
+    if (session?.object !== "billing_portal.session" || typeof session.id !== "string"
+      || !/^bps_[A-Za-z0-9_]+$/.test(session.id) || typeof session.url !== "string") return answer;
+    const url = new URL(session.url);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".dev.stripe.me")
+      || url.username || url.password || url.port || url.search || url.hash
+      || !["/session/{SESSION_SECRET}", "/session/%7BSESSION_SECRET%7D"].includes(url.pathname)) return answer;
+    return jsonReply(answer.status, { ...session, url: "https://billing.stripe.com/p/session/kn-gate-fixture" });
+  } catch {
+    return answer;
+  }
+}
+
 /** Start the test proxy. The CLI caller uses the fixed stripe-mock origin; unit tests may
  * supply an isolated HTTP stand-in to verify forwarding, capture and idempotency. */
 export async function startStripeCapture({ upstream = "http://stripe-mock:12111", host = "0.0.0.0", port = 12112 } = {}) {
@@ -154,7 +174,8 @@ export async function startStripeCapture({ upstream = "http://stripe-mock:12111"
         status: result.answer.status,
       });
       if (records.length > RECORD_LIMIT) records.shift();
-      send(response, result.answer);
+      send(response, target.pathname === "/v1/billing_portal/sessions"
+        ? portalFixtureAnswer(result.answer) : result.answer);
     } catch {
       // Never log request URLs, headers, body values or an upstream response on error.
       if (!response.headersSent) send(response, jsonReply(502, { error: { type: "fixture_upstream" } }));

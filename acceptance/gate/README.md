@@ -696,7 +696,11 @@ forwards the four kn-billing Stripe operations to the stack's existing stripe-mo
 `STRIPE_CAPTURE_URL=http://127.0.0.1:12112`. The record contains session return URL fields,
 the checkout idempotency key's digest and whether the mock was called; credential headers
 and other form values are never retained. The proxy models Stripe's replay/conflict behavior
-for the stateless mock while armed and is transparent for other groups. No test requires
+for the stateless mock while armed. The pinned mock returns a canned portal session on
+`*.dev.stripe.me` with a literal session-secret placeholder. While armed, the proxy adapts only
+that successful portal response to a synthetic `billing.stripe.com` URL so the unchanged Core
+provider allowlist sees a realistic positive case. Other groups retain transparent passthrough,
+including the Phase 4/5 portal-host rejection. No test requires
 a payment, payment-provider account or public port. The group includes the 53 expected kn-billing conformance checks on its unchanged isolated twin.
 It is released alongside the reviewed kn-billing 0.6+ pin and requires the usual matching Phase 5
 report. The live customer
