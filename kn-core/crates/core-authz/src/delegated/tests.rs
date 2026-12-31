@@ -598,6 +598,9 @@ fn no_raw_profile_read_for_delegated() {
         // Kn-dev spec p10/14 R50: `GET /me` on an impersonation token names the staff actor by
         // display name; the read is the actor's own row, never a permission decision.
         "core-authz/src/api.rs",
+        // P6/15: policy validation reads the compiled Guest profile and uses Subject::Guest
+        // for every access decision. It never reads or authorizes the request caller.
+        "core-authz/src/runtime/public_media.rs",
         // Kn-dev spec p6/14 A3: a browser enrollment's member, read under the member lock. The
         // signed enrollment proof is accepted only with `amr` `app`, so a delegated or
         // impersonated request is refused before this read (DB test `authz_it::web_push`).

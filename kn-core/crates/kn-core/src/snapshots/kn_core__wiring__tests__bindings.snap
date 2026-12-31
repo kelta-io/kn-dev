@@ -409,9 +409,12 @@ seal-rules delete-guard reference-guard
 seal-rules delete-guard seal-rule-audit
 seal-rules delete-effect seal-rules
 setting-values validator setting-value-checks
+setting-values validator public-media-bindings
 setting-values validator view-limit-request
 setting-values validator reference-guard
+setting-values effect public-media-policy-head
 setting-values delete-guard reference-guard
+setting-values delete-effect public-media-policy-withdrawal
 snapshot-specs validator snapshot-spec
 snapshot-specs validator reference-guard
 snapshot-specs effect snapshot-spec
