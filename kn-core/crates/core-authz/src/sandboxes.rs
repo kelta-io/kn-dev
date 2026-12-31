@@ -47,6 +47,8 @@ pub const MANAGE_SANDBOXES: &str = "MANAGE_SANDBOXES";
 pub const PROVISION_KIND: &str = "core.sandboxes.provision";
 /// The queue kind of the archive run.
 pub const ARCHIVE_KIND: &str = "core.sandboxes.archive";
+/// Finalize a first-admin invitation after an initial copy has failed durably.
+pub const FIRST_ADMIN_KIND: &str = "core.sandboxes.first-admin";
 /// The copy's excluded types (C10).
 pub const EXCLUDED_TYPES: &str = "sandboxes.excluded-types";
 /// The copy's excluded setting keys (C10).
@@ -1216,7 +1218,7 @@ async fn provision_steps(
         None
     };
     // Step 2, one PlatformTx.
-    let admin = provision_tenant(state, &request).await?;
+    let admin = provision_tenant(state, &request, row.copy_config.then_some(run)).await?;
     // Step 3, the parent: adminUserId.
     let mut tx = state
         .db
@@ -1310,7 +1312,11 @@ async fn provision_steps(
 /// Provision step 2: the sandbox tenant, its package, its first admin, the first-admin invitation
 /// trigger and the inherited values, in one `PlatformTx`. Answers the first admin; a resumed run
 /// finds the tenant made and answers its first admin.
-async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Result<Uuid, Failure> {
+async fn provision_tenant(
+    state: &AuthzState,
+    request: &SandboxRequest,
+    copy_run: Option<Uuid>,
+) -> Result<Uuid, Failure> {
     let mut tx = state.db.begin_platform(SANDBOX_PROVISION_TX).await?;
     let done = match state.provisioner.provision_sandbox(&mut tx, request).await {
         Ok(done) => done,
@@ -1360,19 +1366,28 @@ async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Resul
         user_id: None,
         org_node: None,
     };
-    done.pending.push(
-        core_events::invitations::emit_platform(
-            state.pipeline.emitter(),
-            &mut tx,
-            target,
-            &context,
-            done.admin_user_id,
-            &work,
-            &initiator,
-        )
-        .await
-        .map_err(|e| ApiError::internal(&e))?,
-    );
+    if let Some(run) = copy_run {
+        // The operation and trusted initiating credential are fixed at user creation.
+        // Only the first copy's guarded transaction may advance the captured generation.
+        sqlx::query("INSERT INTO sandbox_initial_invitation (tenant_id, operation_id, parent_tenant_id, sandbox_row_id, provision_run_id, user_id, subject_generation, initiator) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
+            .bind(target.as_uuid()).bind(work.id).bind(request.parent().as_uuid()).bind(request.row()).bind(run)
+            .bind(done.admin_user_id).bind(&work.subject_generation).bind(serde_json::to_value(&initiator).map_err(|e| ApiError::internal(&e))?)
+            .execute(tx.conn()).await?;
+    } else {
+        done.pending.push(
+            core_events::invitations::emit_platform(
+                state.pipeline.emitter(),
+                &mut tx,
+                target,
+                &context,
+                done.admin_user_id,
+                &work,
+                &initiator,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
+        );
+    }
     let receipts = state
         .pipeline
         .emitter()
@@ -1382,6 +1397,196 @@ async fn provision_tenant(state: &AuthzState, request: &SandboxRequest) -> Resul
         .map_err(|e| ApiError::internal(&e))?;
     state.echo(&receipts).await;
     Ok(done.admin_user_id)
+}
+
+// The immutable authority was inserted with the actual first user. The copy transaction
+// can finalize it only after observing that initial generation under its exclusive guard.
+#[derive(sqlx::FromRow)]
+struct InitialInvitation {
+    operation_id: Uuid,
+    user_id: Uuid,
+    subject_generation: String,
+    initiator: Value,
+}
+
+pub(crate) struct InitialCopyInvitation {
+    authority: InitialInvitation,
+    before: core_identity_data::security::TargetProjection,
+    user_epochs: (i64, i64),
+}
+
+fn eligible_initial(subject: &core_identity_data::security::TargetProjection) -> bool {
+    subject.tenant_active && subject.status == "ACTIVE" && subject.user_type == "INTERNAL" && subject.email.is_some()
+}
+
+async fn user_epochs(tx: &mut TenantTx<'_>, user: Uuid) -> Result<(i64, i64), ApiError> {
+    Ok(sqlx::query_as(
+        "SELECT user_epoch, grant_epoch FROM identity_user_security WHERE tenant_id = $1 AND user_id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(user)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
+/// Capture the invitation authority only in the original create-copy admission before any
+/// copy writes, while the same exclusive metadata guard protects the entire apply.
+pub(crate) async fn initial_copy_invitation(
+    tx: &mut TenantTx<'_>,
+    run: Uuid,
+    user: Uuid,
+    platform_admins: &[Uuid],
+) -> Result<Option<InitialCopyInvitation>, ApiError> {
+    if platform_admins.contains(&user) {
+        return Ok(None);
+    }
+    let authority: Option<InitialInvitation> = sqlx::query_as("SELECT i.operation_id, i.user_id, i.subject_generation, i.initiator FROM sandbox_initial_invitation i JOIN tenant t ON t.id = i.tenant_id AND t.parent_tenant_id = i.parent_tenant_id WHERE i.tenant_id = $1 AND i.provision_run_id = $2 AND i.user_id = $3 AND NOT EXISTS (SELECT 1 FROM identity_creation_receipt r WHERE r.tenant_id = i.tenant_id AND r.user_id = i.user_id)")
+        .bind(tx.tenant().as_uuid()).bind(run).bind(user).fetch_optional(tx.conn()).await?;
+    let Some(authority) = authority else { return Ok(None) };
+    let Some(before) = core_identity_data::security::target(tx, user).await? else {
+        return Ok(None);
+    };
+    if !eligible_initial(&before) || before.subject_generation != authority.subject_generation {
+        return Ok(None);
+    }
+    let user_epochs = user_epochs(tx, user).await?;
+    Ok(Some(InitialCopyInvitation {
+        authority,
+        before,
+        user_epochs,
+    }))
+}
+
+/// Finalize in the same guarded transaction as the initial copy (including an empty plan).
+/// Only the copied metadata epochs can differ. A user/grant/profile assignment change refuses
+/// the invitation even if its display values look the same again.
+pub(crate) async fn finish_initial_copy_invitation(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    permit: InitialCopyInvitation,
+) -> Result<Option<kn_outbox::PendingReceipt>, ApiError> {
+    let InitialCopyInvitation {
+        authority,
+        before,
+        user_epochs: expected_epochs,
+    } = permit;
+    let Some(after) = core_identity_data::security::target(tx, authority.user_id).await? else {
+        return Ok(None);
+    };
+    if !eligible_initial(&after)
+        || after.email != before.email
+        || after.profile_id != before.profile_id
+        || after.coordination.incarnation != before.coordination.incarnation
+        || user_epochs(tx, authority.user_id).await? != expected_epochs
+    {
+        return Ok(None);
+    }
+    let initiator: Initiator = serde_json::from_value(authority.initiator).map_err(|e| ApiError::internal(&e))?;
+    let work = core_events::invitations::WorkReference {
+        id: authority.operation_id,
+        subject_generation: after.subject_generation,
+    };
+    let context = kn_nats::EventContext {
+        correlation_id: None,
+        user_id: None,
+        org_node: None,
+    };
+    Ok(Some(
+        core_events::invitations::emit(
+            state.pipeline.emitter(),
+            tx,
+            &context,
+            authority.user_id,
+            &work,
+            core_events::invitations::Origin::RuntimeFirstAdmin,
+            &initiator,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?,
+    ))
+}
+
+/// Terminal copy failure enqueues this work in the same parent transaction that records FAILED.
+/// Read that exact parent row first, then close the parent transaction before opening the
+/// labelled target transaction. A failed copy grants no authority to advance the generation.
+async fn finalize_failed_invitation(
+    state: &AuthzState,
+    parent: &kn_db::TenantScope,
+    payload: &Value,
+) -> Result<(), ApiError> {
+    let Some(id) = payload
+        .get("sandboxId")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
+        return Ok(());
+    };
+    let mut tx = state
+        .db
+        .begin_tenant(parent, kn_db::NodeBinding::root("core-authz:sandboxes"))
+        .await?;
+    let Some(row) = rows::read(&mut tx, id, false).await? else {
+        return Ok(());
+    };
+    let requester = principal::read(&mut tx, row.requested_by, false).await?;
+    tx.commit().await?;
+    if row.status != SandboxStatus::Failed
+        || !row.copy_config
+        || !requester.is_some_and(|p| p.status == "ACTIVE" && p.user_type == "INTERNAL" && p.has(MANAGE_SANDBOXES))
+    {
+        return Ok(());
+    }
+    let target = row.sandbox_tenant_id;
+    let mut tx = state.db.begin_platform(SANDBOX_PROVISION_TX).await?;
+    tx.security_metadata_exclusive(target).await?;
+    let authority: Option<InitialInvitation> = sqlx::query_as("SELECT i.operation_id, i.user_id, i.subject_generation, i.initiator FROM sandbox_initial_invitation i JOIN tenant t ON t.id = i.tenant_id AND t.parent_tenant_id = i.parent_tenant_id WHERE i.tenant_id = $1 AND i.parent_tenant_id = $2 AND i.sandbox_row_id = $3 AND NOT EXISTS (SELECT 1 FROM identity_creation_receipt r WHERE r.tenant_id = i.tenant_id AND r.user_id = i.user_id)")
+        .bind(target.as_uuid()).bind(parent.id().as_uuid()).bind(id).fetch_optional(tx.conn()).await?;
+    let Some(authority) = authority else { return Ok(()) };
+    if row.admin_user_id.is_some_and(|id| id != authority.user_id) {
+        return Ok(());
+    }
+    let Some(subject) = core_identity_data::security::target_in_platform(&mut tx, target, authority.user_id).await?
+    else {
+        return Ok(());
+    };
+    if !eligible_initial(&subject) || subject.subject_generation != authority.subject_generation {
+        return Ok(());
+    }
+    let initiator: Initiator = serde_json::from_value(authority.initiator).map_err(|e| ApiError::internal(&e))?;
+    if !matches!(&initiator, Initiator::Oidc { tenant_id, user_id } if *tenant_id == parent.id().as_uuid() && *user_id == row.requested_by)
+    {
+        return Ok(());
+    }
+    crate::api::require_unprotected_creation_source(&mut tx, target, authority.user_id).await?;
+    let work = core_events::invitations::WorkReference {
+        id: authority.operation_id,
+        subject_generation: subject.subject_generation,
+    };
+    let context = kn_nats::EventContext {
+        correlation_id: None,
+        user_id: None,
+        org_node: None,
+    };
+    let pending = core_events::invitations::emit_platform(
+        state.pipeline.emitter(),
+        &mut tx,
+        target,
+        &context,
+        authority.user_id,
+        &work,
+        &initiator,
+    )
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    let receipts = state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit_platform(tx, vec![pending])
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state.echo(&receipts).await;
+    Ok(())
 }
 
 /// `core.sandboxes.archive` (→ Archive, the run), one attempt.
@@ -1514,6 +1719,17 @@ async fn failed_in(
     body.insert("failure".into(), json!({"code": code, "detail": failed.detail}));
     let mut pending = update_row(state, tx, row.id, body, None).await?;
     if status == SandboxStatus::Provisioning {
+        if row.copy_config {
+            let system = kn_jobs::NodeContext::system(tx.tenant(), FIRST_ADMIN_KIND);
+            JobQueue::core()
+                .enqueue(
+                    tx,
+                    &system,
+                    NewJob::new(FIRST_ADMIN_KIND, json!({"sandboxId": row.id})).with_policy(run_policy()),
+                )
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+        }
         let actor = Actor::User {
             tenant_id: tx.tenant(),
             user_id: row.requested_by,
@@ -1576,10 +1792,13 @@ impl SandboxRuns {
 impl kn_jobs::Handler for SandboxRuns {
     fn run<'a>(&'a self, job: &'a kn_jobs::Job) -> futures::future::BoxFuture<'a, kn_jobs::Outcome> {
         Box::pin(async move {
-            let end = if job.kind == PROVISION_KIND {
-                provision_run(&self.state, &job.tenant, job.id, &job.payload).await
-            } else {
-                archive_run(&self.state, &job.tenant, &job.payload).await
+            let end = match job.kind.as_str() {
+                PROVISION_KIND => provision_run(&self.state, &job.tenant, job.id, &job.payload).await,
+                FIRST_ADMIN_KIND => match finalize_failed_invitation(&self.state, &job.tenant, &job.payload).await {
+                    Ok(()) => RunEnd::Done,
+                    Err(error) => RunEnd::Retry(error.code().to_owned()),
+                },
+                _ => archive_run(&self.state, &job.tenant, &job.payload).await,
             };
             match end {
                 RunEnd::Done => kn_jobs::Outcome::Done,
@@ -1595,6 +1814,9 @@ impl kn_jobs::Handler for SandboxRuns {
         why: kn_jobs::GiveUp,
     ) -> futures::future::BoxFuture<'a, kn_jobs::Result<()>> {
         Box::pin(async move {
+            if job.kind == FIRST_ADMIN_KIND {
+                return Ok(());
+            }
             let why = match why {
                 kn_jobs::GiveUp::Exhausted(error) => error,
                 kn_jobs::GiveUp::TimedOut => "SANDBOX_RUN_TIMEOUT: the run passed its timeout".to_owned(),

@@ -259,6 +259,59 @@ async fn a_body_cannot_name_the_parent(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(rows, 0);
 }
 
+/// Copying the admin's object grant changes the semantic security generation. The initial
+/// authority's single receipt must be finalized at the end of the guarded copy, so the actual
+/// Identity claim link can be used with the new generation.
+#[sqlx::test(migrations = false)]
+async fn initial_invitation_uses_the_copied_profile_generation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "collections",
+            json!({"name":"media","displayName":"Media"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let collection = h.collection_id(&h.a, "media").await;
+    let profile = h.profile(&h.a, "System Administrator").await;
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "profile-object-permissions",
+            json!({"profileId":profile,"collectionId":collection,"canRead":true,"canCreate":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, dev) = active(&h, &h.a, "copy", true).await;
+    let mut admin = h.tdb.admin().await;
+    let (operation, initial, final_id, final_generation, created_user, origin): (Uuid,String,Uuid,String,Uuid,String) = sqlx::query_as("SELECT i.operation_id,i.subject_generation,r.id,r.subject_generation,r.user_id,r.origin FROM sandbox_initial_invitation i JOIN identity_creation_receipt r ON r.tenant_id=i.tenant_id AND r.user_id=i.user_id WHERE i.tenant_id=$1")
+        .bind(dev.uuid()).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(operation, final_id);
+    assert_eq!(created_user, dev.admin);
+    assert_eq!(origin, "RUNTIME_FIRST_ADMIN");
+    assert_ne!(initial, final_generation, "the copied profile changed its generation");
+    let db = h.tdb.db();
+    let mut tx = db.begin_platform_read("test:sandbox initial invitation").await.unwrap();
+    tx.security_metadata_shared(dev.id).await.unwrap();
+    let current = core_identity_data::security::target_in_platform(&mut tx, dev.id, dev.admin)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.subject_generation, final_generation);
+    tx.commit().await.unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2")
+            .bind(dev.uuid())
+            .bind(dev.admin)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(count, 1);
+}
+
 /// R2, R3, C1, C6, C9: the sandbox is a tenant whose parent is the caller's; its copy is one apply
 /// written as the owner's sandbox user with origin `sandbox-owner`; afterwards a plan is empty;
 /// a sandbox made without the copy refreshes into one.
@@ -471,7 +524,11 @@ async fn audit_events_name_the_sandbox(pool: PgPoolOptions, connect: PgConnectOp
 #[sqlx::test(migrations = false)]
 async fn neither_job_type_can_be_scheduled(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    for kind in ["core.sandboxes.provision", "core.sandboxes.archive"] {
+    for kind in [
+        "core.sandboxes.provision",
+        "core.sandboxes.archive",
+        "core.sandboxes.first-admin",
+    ] {
         let (status, body) = h
             .post(
                 &h.a,
@@ -755,6 +812,14 @@ async fn a_resumed_run_makes_no_second_tenant(pool: PgPoolOptions, connect: PgCo
     let resumed = settled(&h, &h.a, &id).await;
     assert_eq!(resumed["status"], json!("ACTIVE"), "{resumed}");
     assert_eq!(made(&h, &h.a, &dev).await, once);
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2")
+            .bind(dev.uuid())
+            .bind(dev.admin)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(count, 1, "a resumed copy does not mint a second invitation");
 }
 
 /// Page: every tenant is seeded the setup route `core.sandboxes`, behind `MANAGE_SANDBOXES`, in

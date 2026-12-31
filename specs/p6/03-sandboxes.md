@@ -177,8 +177,10 @@ tenant or a second admin:
    `sandboxTenantId`, the slug the row's, the name `<parent name> (<sandbox name>)`, the edition
    the parent's tier, `parent_tenant_id` the parent, the first admin the requester's email, first
    and last name, `userType: INTERNAL`, `status: ACTIVE`, no credential. The provisioning
-   transaction commits the first-admin invitation trigger (spec p2/17 → Automatic first-access
-   trigger: origin `RUNTIME_FIRST_ADMIN`, the row's `initiator`) and writes the inherited values
+   transaction commits the first-admin invitation trigger when `copyConfig` is false. With an
+   initial copy, it instead commits the immutable first-admin invitation authority (the same
+   single operation id, original generation and trusted `initiator`, bound to the sandbox, the
+   parent row and the run). It writes the inherited values
    as the sandbox's tenant-scope values (C4). Its actor is
    `Actor::Platform(PlatformWriter::SANDBOX_PROVISION)`. Events: `ConfigChanged` `created` on
    `kn.config.tenants.changed.<sandbox id>`, the package install's, the admin's record events, the
@@ -191,14 +193,24 @@ tenant or a second admin:
    request id is this run's id has its copy already and skips the step (N3). A refused or
    unconverged apply fails the run with the apply's error code (`PLAN_BLOCKED`,
    `ITEM_NOT_WRITABLE`, `APPLY_NOT_CONVERGED`, `DESTRUCTIVE_NOT_ALLOWED`, …), and the sandbox keeps
-   the core package only.
+   the core package only. Under the same exclusive metadata guard, capture the original
+   invitation authority before any copy writes. Finalize its normal P2/17 receipt and outbox
+   trigger in the transaction that commits the initial copy (including an empty plan), using the
+   post-copy subject generation. The original user and grant epochs, profile assignment, tenant
+   incarnation, recipient and eligibility must still match. A previously completed receipt is
+   never repeated.
 5. **Parent, `TenantTx`.** The row becomes `ACTIVE` with `lastAppliedAt` and `lastApplyId`;
    `failure` is cleared. The audit event `sandbox.created`.
 
 A run that fails after its retries (the job type's `retry`: 2 attempts, 60 s backoff; timeout 900
 s) writes, in a last parent `TenantTx`, `status: FAILED` and `failure` from the failing step, and
 the audit event `sandbox.failed`. A failure in step 4 leaves the tenant and its invited admin in
-place, so the owner can sign in and a refresh can retry the copy (R15).
+place, so the owner can sign in and a refresh can retry the copy (R15). On a terminal initial-copy
+failure, the parent transaction enqueues the unschedulable `core.sandboxes.first-admin` job. It
+reads the failed parent row and still-eligible requester, then in a separate labelled provisioning
+transaction finalizes the initial authority only if the target generation is still exactly the
+original one. A stale authority cannot be finalized. The usual lost or stale link recovery remains
+available.
 
 ### Owner
 
@@ -305,7 +317,12 @@ tenants (spec p1/06 → Not in this slice).
 
 ### Invitation and first sign-in
 
-Provisioning invites the first admin. The mail goes to the owner's own address, because the first
+Provisioning invites the first admin. Craig approved the initial-copy finalization amendment on
+2026-12-30. An initial copy can change profile permissions and thereby the subject generation.
+The only creation authority is recorded with the provisioned user; its single invitation is
+finalized after the initial copy commits, or after terminal failure against the original
+generation. The existing Identity delivery and redemption fences apply to the resulting receipt.
+The mail goes to the owner's own address, because the first
 admin's email is the owner's. The link is the sandbox issuer's claim page, where the owner sets the
 sandbox's first password (spec p2/17 R4); nothing is shown in the create answer.
 

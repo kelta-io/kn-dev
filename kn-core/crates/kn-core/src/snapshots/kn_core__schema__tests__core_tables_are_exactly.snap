@@ -228,6 +228,7 @@ record_transition
 record_version
 retention_policy
 sandbox
+sandbox_initial_invitation
 scheduled_job
 seal_rule
 search_coverage

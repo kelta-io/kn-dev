@@ -919,6 +919,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "credential_state",
                 "federated_user_receipt",
                 "identity_creation_receipt",
+                "sandbox_initial_invitation",
                 "idempotency_key",
                 "identity_profile_security",
                 "identity_tenant_security",
