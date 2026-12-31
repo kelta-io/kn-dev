@@ -24,6 +24,8 @@ Root guides and phase READMEs retain stable navigation, architecture, dependenci
 
 CI compares a checked synthetic PR merge commit to its actual first parent when the second parent matches the event PR head. This keeps unrelated main changes out of a documentation PR's affected set, even when the event base lags main. An unverified checkout retains the conservative event comparison.
 
+Markdown embedded by the MCP binary (`kn-mcp/instructions.md`, `kn-mcp/instructions-admin.md`, and the agent resource files under `kn-mcp/docs/agents/`) is a runtime build input. CI selects the MCP and all-in-one Rust images when these files change. The affected-set guard checks that every embedded Markdown resource is admitted by each Rust service Docker context. Include new embedded files with the same change that adds their compile-time reference.
+
 Existing phase README status summaries are historical planning records. Preserve recorded design choices and dependencies. Current status comes from the individual specs and evidence in the generated catalog.
 
 ## Website handoff
