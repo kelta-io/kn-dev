@@ -139,7 +139,8 @@ impl TestDatabase {
     /// (`kn_db::migrate::run(&tdb.database(), …)`, or `run_as_platform`). It runs under a
     /// server-wide advisory lock, so test binaries that start together build one template and
     /// the others wait; a build that panics or dies leaves no template behind. Close the pools
-    /// it opens: a copy needs a template nobody is connected to (stray sessions are ended).
+    /// it opens: a copy needs a template nobody is connected to. Publishing the template closes
+    /// it to new connections and ends stray sessions before renaming it.
     ///
     /// Every database copied from one template shares its app role (`app_role()` is the same
     /// for all of them), because migrations grant privileges to `session_user` by name (kn-core
@@ -217,7 +218,20 @@ impl TestDatabase {
                 _drop: None,
             };
             build(&tdb).await;
-            tdb.disconnect_others().await;
+            // A template is never used as a live database. Fence new connections, including
+            // background connections, before terminating existing sessions from the master.
+            let freeze = format!("ALTER DATABASE {} ALLOW_CONNECTIONS false", quote_identifier(&building));
+            setup(
+                admin.execute(AssertSqlSafe(freeze)).await,
+                "close the template to new connections",
+            );
+            setup(
+                sqlx::query("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1")
+                    .bind(&building)
+                    .execute(&mut admin)
+                    .await,
+                "end template sessions",
+            );
             let publish = format!(
                 "ALTER DATABASE {} RENAME TO {}",
                 quote_identifier(&building),
@@ -554,7 +568,7 @@ async fn create_extensions(connect: &PgConnectOptions) {
 }
 
 /// What a template holds changes with this crate's provisioning: bump it with `create_app_role`.
-const TEMPLATE_REVISION: u32 = 4;
+const TEMPLATE_REVISION: u32 = 5;
 
 fn template_digest(fingerprint: &str) -> [u8; 32] {
     Sha256::digest(format!("kn-db template {TEMPLATE_REVISION}\n{fingerprint}")).into()

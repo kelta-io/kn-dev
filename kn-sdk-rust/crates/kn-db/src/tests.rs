@@ -4292,6 +4292,12 @@ async fn template_copies_are_migrated_isolated_and_keep_the_role_contract(
     conn.close().await.unwrap();
     let mut conn = connect_as_master(&connect).await;
     let template = crate::testing::template_name(&fingerprint);
+    let accepts_connections: bool = sqlx::query_scalar("SELECT datallowconn FROM pg_database WHERE datname = $1")
+        .bind(&template)
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert!(!accepts_connections, "a published template cannot gain new sessions");
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = $1")
         .bind(&template)
         .fetch_one(&mut conn)
