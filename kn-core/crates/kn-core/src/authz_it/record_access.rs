@@ -234,6 +234,29 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
     assert_eq!(answers, [false]);
 }
 
+/// C6, C12: kn-files' sweep deletes the attachments of a collection that is gone, so `exists` never
+/// says so while it cannot tell: a tenant whose authorization snapshot is reloading (as after a
+/// module install or a grant) is an error, and the same question answers once it is back.
+#[sqlx::test(migrations = false)]
+async fn exists_is_an_error_while_the_snapshot_reloads(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (_, owner, ..) = world(&h).await;
+    let own = note(&h, owner, "own").await;
+    let (records, gate) = state(&h).await;
+    let scope = h.scope(&h.b).await;
+    let ids = [records.engine().wire_id(h.b.id, COLLECTION, &own)];
+    let exists = || record_tools::records_exist(&records, &scope, COLLECTION, &ids);
+    assert_eq!(exists().await.unwrap(), (true, vec![true]));
+
+    let authorization = gate.media_authorization().unwrap();
+    authorization.invalidate(h.b.id, core_authz::snapshot::Generation::default());
+    let error = exists().await.unwrap_err();
+    assert_eq!(error.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    authorization.load_all().await.unwrap();
+    assert_eq!(exists().await.unwrap(), (true, vec![true]));
+}
+
 /// Kn-dev spec p8/05 C9: a native module's record-access decision for a delegated call (the
 /// signed `caller.via`) is two-sided: a record the caller reads is `false` when the acting
 /// install's delegated grants do not read the collection, and `true` when they do.

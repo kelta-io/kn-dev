@@ -465,6 +465,29 @@ export async function installApply(request: APIRequestContext, client: Client, o
   return rows[0].attributes;
 }
 
+/**
+ * What an admin reads before consenting to kn-mcp's newest version: the `consent` of its plan (spec
+ * p4/03 C2), disclosures included. The stored record (`installApply`) keeps the grants, not the
+ * disclosures. The plan of an upgrade to the installed version carries the same consent and changes
+ * nothing.
+ */
+export async function planConsent(request: APIRequestContext, client: Client, installId: string): Promise<Record<string, unknown>> {
+  const planned = await call(request, client, 'POST', '/api/tenant-module-plans', {
+    data: {
+      type: 'tenant-module-plans',
+      attributes: { operation: 'upgrade' },
+      relationships: {
+        tenantModule: { data: { type: 'tenant-modules', id: installId } },
+        moduleVersion: { data: { type: 'module-versions', id: await latestVersionId(request, client) } },
+      },
+    },
+  });
+  expect(planned.status, show(planned)).toBe(200);
+  const consent = resourceOf(planned).attributes.consent;
+  expect(isRecord(consent), show(planned)).toBe(true);
+  return consent as Record<string, unknown>;
+}
+
 /** `PATCH /api/tenant-modules/{id}` `{settings}` (it replaces the whole object, spec p4/04 C20); asserts `200`. */
 export async function setSettings(request: APIRequestContext, client: Client, installId: string, settings: Record<string, unknown>): Promise<void> {
   const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {

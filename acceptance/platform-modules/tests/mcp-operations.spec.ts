@@ -29,6 +29,7 @@ import {
   installApply,
   MODULE_ID,
   onAdmin,
+  planConsent,
   profileId,
   resultOf,
   rpc,
@@ -270,14 +271,9 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
   });
 
   test("the install's consent shows GENERATE_DOCUMENTS and the decide disclosure", async ({ request }) => {
-    const listed = await call(
-      request,
-      admin,
-      "GET",
-      `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}&sort=-createdAt&page%5Bsize%5D=1`,
-    );
-    expect(listed.status, show(listed)).toBe(200);
-    const consent = JSON.stringify(resourcesOf(listed)[0]?.attributes ?? {});
+    // The record of what was consented to names the grant; the plan the admin reads adds the text.
+    expect(JSON.stringify(await installApply(request, admin, null))).toContain("GENERATE_DOCUMENTS");
+    const consent = JSON.stringify(await planConsent(request, admin, installId));
     expect(consent).toContain("GENERATE_DOCUMENTS");
     expect(consent).toContain("CREATE_REPORTS");
     expect(consent).toContain("recall and decide approvals assigned to each caller");
@@ -310,6 +306,18 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
   });
 
   test("revert_record writes the version as the caller via kn-mcp", async ({ request }) => {
+    // A record is reverted only where its collection has a DEFINED_VALUES field (specs p2/30 §4,
+    // p10/11 R32). Anywhere else the platform answers 404.
+    const plain = await record(request, { title: "plain" });
+    expectToolError(await callTool(request, admin, "revert_record", { collection: sc().name, id: plain, attributes: { version: 1 } }), 404);
+    const added = await call(request, admin, "POST", "/api/fields", {
+      data: {
+        type: "fields",
+        attributes: { name: "details", displayName: "details", fieldType: "DEFINED_VALUES", fieldTypeConfig: { select: { stage: "stage" } } },
+        relationships: { collectionId: { data: { type: "collections", id: sc().id } } },
+      },
+    });
+    expect(added.status, show(added)).toBe(201);
     const id = await record(request, { title: "original" });
     await patch(request, id, { title: "changed" });
     await until(
@@ -324,9 +332,18 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
     const read = await call(request, admin, "GET", `/api/${sc().name}/${id}`);
     expect(read.status, show(read)).toBe(200);
     expect(resourceOf(read).attributes.title).toBe("original");
-    const versions = documentOf(await callTool(request, admin, "list_record_versions", { collection: sc().name, id }));
-    // The newest version records the caller, through kn-mcp.
-    expect(JSON.stringify(versions)).toContain(MODULE_ID);
+    // The newest version records the caller, through kn-mcp's principal; the person's own writes,
+    // through nobody.
+    const me = resourceOf(await call(request, admin, "GET", "/api/me")).id;
+    const versions = rowsOf(documentOf(await callTool(request, admin, "list_record_versions", { collection: sc().name, id })));
+    const newest = versions.find((version) => version.attributes.versionNumber === versions.length);
+    expect(newest?.relationships?.changedBy?.data, JSON.stringify(versions)).toMatchObject({ type: "users", id: me });
+    const via = newest?.relationships?.changedVia?.data;
+    expect(isRecord(via) && via.type, JSON.stringify(newest)).toBe("users");
+    expect(isRecord(via) && via.id).not.toBe(me);
+    const first = versions.find((version) => version.attributes.versionNumber === 1);
+    expect(first, JSON.stringify(versions)).toBeDefined();
+    expect(first?.relationships?.changedVia?.data ?? null).toBeNull();
   });
 
   test("aggregate_records counts per group", async ({ request }) => {
@@ -461,12 +478,16 @@ test.describe("P8.05 kn-mcp operation tools", forSlice("p8/05"), () => {
       ),
     );
     expect(generated.type).toBe("documents");
-    const page = documentOf(await callTool(request, admin, "get_document_page", { id: generated.id, n: "1" }));
-    expect(JSON.stringify(page)).toContain("documented");
+    // A page is an image (kn-protocol `documentPage`), never the document's text.
+    const page = dataOf(documentOf(await callTool(request, admin, "get_document_page", { id: generated.id, n: "1" })));
+    expect(page.type).toBe("document-pages");
+    expect(page.attributes.number).toBe(1);
+    expect(String(page.attributes.image).slice(0, 40)).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
     const check = dataOf(
       documentOf(
         await callTool(request, onAdmin(admin), "create_formula_check", {
           attributes: { expression: "1 +", returnType: "NUMBER" },
+          relationships: { collectionId: sc().id },
         }),
       ),
     );

@@ -106,6 +106,45 @@ fn not_plannable_operation_is_422() {
     }
 }
 
+/// R11: only the person can plan a sandbox refresh, so its draft leaves `planDigest` out; the rest
+/// of the body is still held to the schema, and an apply's draft still needs its digest.
+#[test]
+fn a_refresh_is_drafted_without_a_digest() {
+    let refresh = |attributes: Value| {
+        draft(
+            "refreshSandbox",
+            json!({"id": ID}),
+            json!({"data": {"type": "sandbox-refreshes", "attributes": attributes}}),
+        )
+    };
+    for attributes in [
+        json!({}),
+        json!({"allowDestructive": true}),
+        json!({"planDigest": "a".repeat(64)}),
+    ] {
+        assert!(
+            check_draft(&refresh(attributes.clone()), tenant(), CAP).is_ok(),
+            "{attributes}"
+        );
+    }
+    for attributes in [
+        json!({"allowDestructive": "yes"}),
+        json!({"planDigest": "short"}),
+        json!({"other": 1}),
+    ] {
+        assert!(
+            check_draft(&refresh(attributes.clone()), tenant(), CAP).is_err(),
+            "{attributes}"
+        );
+    }
+    let apply = draft(
+        "applyTenantModulePlan",
+        json!({}),
+        json!({"data": {"type": "tenant-module-applies", "attributes": {}}}),
+    );
+    assert!(check_draft(&apply, tenant(), CAP).is_err());
+}
+
 /// R9: the parameters and the body against the contract's schemas, under the body cap.
 #[test]
 fn a_body_against_the_schema() {

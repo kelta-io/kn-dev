@@ -88,7 +88,7 @@ The jobs today's Kelta's tool classes do for an agent, and p8/04's audit found k
 | # | Rule | Reference |
 |---|---|---|
 | R1 | An agent reads a record's history: the versions of a record and of a collection, one version, and the diff between two versions, each projected to what the caller may read. | `tool/user/GetRecordHistoryTool.java`; kn-protocol `records.yaml` `_history`, `_diff` |
-| R2 | An agent reverts a record to a version as an ordinary update by the caller. | `records.yaml` `revertRecord` |
+| R2 | An agent reverts a record to a version as an ordinary update by the caller, in a collection with a `DEFINED_VALUES` field. In any other data collection the operation is `404` (specs p2/30 § 4, p10/11 R32), and the tool's text says so. | `records.yaml` `revertRecord` |
 | R3 | An agent counts and measures records per group (`_aggregate`) instead of paging every row. | `records.yaml` `aggregateRecords` |
 | R4 | An agent reads one approval request or assignment, and as the approver approves or rejects an assignment; as the submitter it recalls a request. | `tool/user/ApproveRecordTool.java`; `approvals.yaml` |
 | R5 | An agent cancels a flow run that has not ended, sends a signal to a waiting run, and reads a run's signals and steps. | `tool/admin/CancelFlowRunTool.java`; `flow-runs.yaml` |

@@ -16,6 +16,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { isRecord, optional, resourceOf, show, until, type ApiResult, type Client, type Resource } from './api';
 import { registerSecret } from './run-secrets';
 import { documentOf, type ToolResult } from './mcp';
+import { storedId } from '../../support/wire';
 
 export const PLAN_HEADER = 'Kn-Operation-Plan';
 export const PLANS = '/api/operation-plans';
@@ -155,11 +156,11 @@ export async function withdraw(request: APIRequestContext, client: Client, id: s
   await send(request, client, 'PATCH', `${client.base}${PLANS}/${id}`, { data: { type: 'operation-plans', id, attributes: { state: 'withdrawn' } } });
 }
 
-/** The caller's own user id (`GET /api/me`). */
-export async function userIdOf(request: APIRequestContext, client: Client): Promise<string> {
+/** The caller's stored user id: plans, audit events and tokens name users by it, `/api/me` by its wire id. */
+export async function storedUserIdOf(request: APIRequestContext, client: Client): Promise<string> {
   const me = await send(request, client, 'GET', `${client.base}/api/me`);
   expect(me.status, show(me)).toBe(200);
-  return resourceOf(me).id;
+  return storedId('usr', resourceOf(me).id);
 }
 
 /** The `meta` of the error of `code` in `result`, after asserting `status`. */

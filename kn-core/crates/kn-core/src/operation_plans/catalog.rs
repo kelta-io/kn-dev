@@ -3,10 +3,12 @@
 //! operation's declared parameters and request schema, so a new plan-tier operation in the contract
 //! needs no code here.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use core_catalogs::document_schema::{self, Resources};
+use kn_service::operation_plan::DIGEST_MEMBER;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -267,11 +269,37 @@ pub(crate) fn check_body(catalog: &Catalog, operation: &Operation, body: &Value)
         (None, _) => Err(None),
         (Some(declared), Value::Null) if declared.required => Err(None),
         (Some(_), Value::Null) => Ok(()),
-        (Some(declared), body) => match catalog.failures(&declared.schema, body).into_iter().next() {
+        (Some(declared), body) => match catalog
+            .failures(&declared.schema, &with_digest(&operation.operation_id, body))
+            .into_iter()
+            .next()
+        {
             None => Ok(()),
             Some(pointer) => Err(Some(pointer)),
         },
     }
+}
+
+/// The operations whose digest only the person can plan (R11): the stored body leaves the digest
+/// member out, and `kelta approve` plans the change as the person and sends that plan's digest.
+const PLANNED_AT_APPROVAL: [&str; 1] = ["refreshSandbox"];
+
+/// `body` as it is checked: a [`PLANNED_AT_APPROVAL`] operation's missing digest member is filled,
+/// so the rest of the body is held to the operation's own schema.
+fn with_digest<'a>(operation: &str, body: &'a Value) -> Cow<'a, Value> {
+    let missing = PLANNED_AT_APPROVAL.contains(&operation)
+        && body
+            .pointer("/data/attributes")
+            .and_then(Value::as_object)
+            .is_some_and(|attributes| !attributes.contains_key(DIGEST_MEMBER));
+    if !missing {
+        return Cow::Borrowed(body);
+    }
+    let mut body = body.clone();
+    if let Some(attributes) = body.pointer_mut("/data/attributes").and_then(Value::as_object_mut) {
+        attributes.insert(DIGEST_MEMBER.to_owned(), Value::String("0".repeat(64)));
+    }
+    Cow::Owned(body)
 }
 
 /// The operations with a plan of their own (R11): their basis kind.

@@ -25,6 +25,7 @@ import {
   reach,
   resourceOf,
   show,
+  until,
   userinfoStatus,
   type Resource,
 } from '../support/issuer';
@@ -64,6 +65,7 @@ import {
   withoutMcpUser,
 } from '../support/mcp-oauth';
 import { forSlice } from '../support/slices';
+import { storedId } from '../../support/wire';
 
 const ENABLED = 'identity.client-metadata-documents.enabled';
 const ALLOWED_HOSTS = 'identity.client-metadata-documents.allowed-hosts';
@@ -131,7 +133,8 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
     expect(claims.email).toBeUndefined();
     const me = await api(request, env.adminToken, 'GET', '/api/me');
     expect(me.status, show(me)).toBe(200);
-    expect(claims.sub).toBe(resourceOf(me).id);
+    // A token's `sub` is the stored user id; the API answers its wire form (spec p10/09).
+    expect(claims.sub).toBe(storedId('usr', resourceOf(me).id));
 
     expect((await mcpPing(request, tokens.access)).status, 'the token reaches its resource').toBe(200);
   });
@@ -413,7 +416,11 @@ test.describe('P8.07 MCP OAuth', forSlice('p8/07'), () => {
     const tokens = await signInUrlClient(request, playwright);
     await setMcpEnabled(request, installId, false);
     try {
-      expect(await mcpStatusSoon(request, tokens.access, 404), 'a disabled install is 404').toBe(404);
+      // A person's own token sees that the address is gone. A resource token is good for its resource
+      // only (C5), and that no longer exists, so it is refused before the edge says what is there.
+      const gone = await until(() => mcpPing(request, env.adminToken), (answer) => answer.status === 404, 15_000);
+      expect(gone.status, 'a disabled install is 404').toBe(404);
+      expect((await mcpPing(request, tokens.access)).status, "the client's token is refused").toBe(401);
       const refreshed = await refresh(request, tokens.clientId, tokens.refresh);
       expect(refreshed.status).toBe(400);
       expect(refreshed.json.error).toBe('invalid_grant');

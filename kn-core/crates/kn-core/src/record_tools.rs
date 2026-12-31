@@ -348,8 +348,13 @@ pub(crate) async fn identity_record_access(
 /// names one of its records (kn-dev spec p6/04 C6 `exists`, a job's question): no principal, no
 /// access decision, nothing written. An id that is not a UUID does not exist.
 ///
+/// Only a definition the database does not hold is "gone": the asker deletes what is gone for good
+/// (kn-files' sweep), so the registry, which may lag, never answers, and a lookup that fails is an
+/// error, never `false`.
+///
 /// # Errors
-/// A database error.
+/// A database error, or [`EngineError`](core_query::EngineError)'s while the tenant's
+/// authorization snapshot is reloading.
 pub(crate) async fn records_exist(
     records: &RecordsState<RecordGate>,
     scope: &TenantScope,
@@ -364,9 +369,17 @@ pub(crate) async fn records_exist(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     let mut answers = vec![false; ids.len()];
-    let Ok(resolved) = records.engine().resolve(&mut tx, collection, Fresh::Registry).await else {
-        tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
-        return Ok((false, answers));
+    let resolved = match records
+        .engine()
+        .resolve(&mut tx, collection, Fresh::Database { lock: false })
+        .await
+    {
+        Ok(resolved) => resolved,
+        Err(core_query::EngineError::CollectionNotFound(_)) => {
+            tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+            return Ok((false, answers));
+        }
+        Err(error) => return Err(error.into()),
     };
     for (id, answer) in ids.iter().zip(answers.iter_mut()) {
         // Kn-dev spec p10/09 R37: a record tool names a record by its wire id.

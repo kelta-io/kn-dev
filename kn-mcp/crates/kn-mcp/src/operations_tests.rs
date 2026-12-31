@@ -1624,6 +1624,27 @@ async fn a_draft_stores_a_plan() {
     assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
 }
 
+/// Spec p8/06 R11: only the person can plan a sandbox refresh, so its draft neither asks for nor
+/// takes a `planDigest`, and sends no basis.
+#[test]
+fn a_refresh_is_drafted_without_a_digest() {
+    let refresh = op("refreshSandbox");
+    let attributes = &refresh.input()["properties"]["attributes"];
+    assert!(attributes["properties"].get("allowDestructive").is_some());
+    assert!(attributes["properties"].get("planDigest").is_none());
+    let call = plan_request(refresh, &json!({"id": UUID, "attributes": {}})).unwrap();
+    let body = call.body.unwrap();
+    let sent = &body["data"]["attributes"];
+    assert_eq!(
+        sent["body"],
+        json!({"data": {"type": "sandbox-refreshes", "attributes": {}}})
+    );
+    assert!(sent.get("basis").is_none());
+    let digest = json!({"id": UUID, "attributes": {"planDigest": "a".repeat(64)}});
+    let refused = plan_request(refresh, &digest).unwrap_err();
+    assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
+}
+
 /// Spec p8/06 R8, R17, kn-dev spec p8/41 R31: a call refused `403 OPERATION_NEEDS_APPROVAL` names
 /// the draft tool of `meta.operation` when the caller's list has it; on the user address, which
 /// has none, the operation and the admin address, and no tool.
