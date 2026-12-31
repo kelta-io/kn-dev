@@ -367,7 +367,8 @@
                 "moderated",
                 "automatic"
               ],
-              "type": "string"
+              "type": "string",
+              "description": "Recommended moderated: each verified image waits privately for an administrator. Automatic publication is an explicit collection-level opt-in."
             },
             "allowCaption": {
               "type": "boolean",
@@ -396,7 +397,8 @@
             "maxPending": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 1000
+              "maximum": 1000,
+              "description": "Recommended 200 pending images. The hard maximum is 1000; existing attempt and byte limits still apply."
             },
             "maxDailyAttempts": {
               "type": "integer",
@@ -409,7 +411,8 @@
             "moderationTtlSeconds": {
               "type": "integer",
               "minimum": 300,
-              "maximum": 2592000
+              "maximum": 2592000,
+              "description": "Recommended 1209600 seconds (14 days). Maximum 2592000 seconds (30 days)."
             }
           }
         },

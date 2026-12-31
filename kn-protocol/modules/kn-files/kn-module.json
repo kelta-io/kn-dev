@@ -7,7 +7,7 @@
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "69af4bd5f677a10ad1095af706e73f04fd4926fd8a3148cae6d3cf0e9a1bd98e"
+    "sha256": "66b2f34a0de51c4958bd4e180381023cdd4827551397e649ad63414ad96fa5bb"
   },
   "jobs": [
     {

@@ -604,6 +604,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await expect(card.getByTestId('kn-media-review-origin')).toHaveText('Visitor');
       await expect(card.getByText('parent', { exact: true })).toBeVisible();
       await expect(card.getByText('Expires', { exact: true })).toBeVisible();
+      await card.scrollIntoViewIfNeeded();
       await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
       expect(await card.innerText()).not.toContain('fixture.png');
       expect(await card.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/);

@@ -17,6 +17,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 | File | Spec |
 |---|---|
 | `tests/files.spec.ts` | [p6/04](../../specs/p6/04-files-attachments.md) §6: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (28 cases) |
+| `tests/public-media.spec.ts` | [p6/15](../../specs/p6/15-privacy-projections-public-media.md) B1–B9: native Guest admission, immutable upload proof, bounded sanitized derivatives, policy/generation fences, quotas, moderation and revocation; three browser cases verify the authorized review page, member denial and per-image batch decisions (14 cases). |
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
 | `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
@@ -202,6 +203,13 @@ settings and restore them). The upload and download links go straight to the sto
 endpoint, `http://store.localhost:9000` on this machine, so the runner must reach it. The file
 changes platform settings: run it alone (`--workers=1`). The cleanup cases wait up to 200 s each
 for the record-delete consumer or the sweep.
+
+The p6/15 group uses the same disposable store with a separate opt-in public-media policy and
+isolated synthetic PNG uploads. It restores protected tenant settings and deletes its synthetic
+collections. The three review cases use the standard administrator and member browser fixtures;
+`UI_MEMBER_USERNAME` and `UI_MEMBER_PASSWORD` are supplied by the gate. The checked group runs
+only once the candidate includes the approved native Files manifest. Every paired run also includes
+the Files prerequisite group.
 
 ## Smoke probes (kn-dev spec p5/23 C10, C11)
 

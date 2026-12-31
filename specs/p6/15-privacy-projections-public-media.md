@@ -1,6 +1,6 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. Implementation and gate evidence are pending. Section [6](#6-implementation-order) records the approved delivery order.
+> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. The native Files capability, moderator view and checked acceptance suite are implemented; the paired Phase 6 gate and converter import evidence remain pending. Section [6](#6-implementation-order) records the approved delivery order.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope
@@ -487,10 +487,10 @@ and not again at completion/approval, including an intake rejected after edge ad
 | Read/moderation/revocation | Draft browser image, moderated review/revoke, grant revoke, signed existing publication/delete and private signed download cases. Metadata list excludes pending/private/revoked items on every page, wrong/foreign publicId gives same 404, no store redirect/link, no CORS credentials, no private fields/log values. Policy read disabled or type/size/cross-collection binding changed refuses immediately. A later identical config cannot reauthorize a canceled, revoked or structurally invalidated binding. No cached page/next link or previous content URL bypasses current check. Streaming truncation/length limits never report a short success. Signed private download continues same-origin/attachment. |
 | Migration and rollout | R12 fixture byte/hash/type/dimension and provenance reconciliation, missing/unsafe object and source consent dispositions, isolated no-public rehearsal. Re-run p2/25 guest/field/owner tests, p6/04 attachments, existing p4/06/p4/16 module proxy/header vectors and the exact new native capability under all-in-one and split. Accepted gate reports no applicable skip. |
 
-The separate draft `acceptance/platform-modules/drafts/public-media.spec.ts` is outside the
-current Playwright testDir and gate selection. It becomes the actual
-`tests/public-media.spec.ts` tagged p6/15 only when the implementation is present, fixture
-setup and expected case counts are checked, and no applicable case is silently skipped.
+The former implementation draft now lives at `acceptance/platform-modules/tests/public-media.spec.ts`
+with `@p6-15` tags. The checked list selects 14 cases with the isolated platform-modules fixture,
+including the three moderator browser cases in B9. The `public-media` group requires `files` and
+its exit binds the final paired results to the matching Phase 5 platform proof.
 
 ### B8. Public representation (approved 2026-12-26)
 
@@ -508,7 +508,7 @@ derivative bytes atomically within current tenant and publication limits. Condit
 binds both source and derivative versions. A signed, authorized private download continues to
 serve the exact verified original bytes. Apply the public route, policy,
 authorization, intent, expiry, isolation and revocation contract above to the derivative.
-Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. Implementation and gate evidence are pending.
+Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. These are implemented in the native capability; release review and paired gate evidence are required before certification.
 
 ### B9. Reviewing media, and media from another system (approved 2026-12-30)
 
