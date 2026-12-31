@@ -25,6 +25,12 @@ export type OpenTarget =
       readonly query?: Readonly<Record<string, string>>;
     }
   | {
+      /** A saved report's page (kn-dev spec p11/02 R34): the core reads the report and runs it. */
+      readonly reportPage: { readonly id: string };
+      readonly params?: Readonly<Record<string, string>>;
+      readonly query?: Readonly<Record<string, string>>;
+    }
+  | {
       /** An unsaved draft (the builder's preview, kn-dev spec p2/35 R15): a `view.v1` definition. */
       readonly definition: Readonly<Record<string, unknown>>;
       readonly name?: string;

@@ -51,6 +51,10 @@ pub const COMPUTE_ONLY: &[&str] = &[
     // Kn-dev spec p11/01 R46: a report is checked and run, and nothing is kept.
     "/api/report-checks",
     "/api/report-previews",
+    // Kn-dev spec p11/02 R44: a live run's log row is the caller's own and changes no data; a
+    // background run is refused to a delegated caller.
+    "/api/report-runs",
+    "/api/report-drills",
 ];
 
 /// Whether a request is a read (kn-dev spec p8/06 R4): `GET` or `HEAD`, or a `POST` to a

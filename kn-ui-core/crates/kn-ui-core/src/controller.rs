@@ -35,6 +35,8 @@ pub(crate) struct Env<'a> {
     /// The session is read-only (kn-dev spec p8/10 R14): every permission it asks reports no
     /// write (`read_only.rs`).
     pub(crate) read_only: bool,
+    /// The session's size class is `compact` (R39).
+    pub(crate) compact: bool,
     pub(crate) catalog: &'a BTreeMap<String, Value>,
     pub(crate) manifest: &'a Value,
     /// The session's own messages over the manifest's (a definition target's, R37).
@@ -61,6 +63,8 @@ pub(crate) struct Held {
     pub(crate) messages: Option<std::sync::Arc<Map<String, Value>>>,
     pub(crate) currencies: std::sync::Arc<Vec<Value>>,
     pub(crate) read_only: bool,
+    /// The session's size class is `compact` (R39).
+    pub(crate) compact: bool,
 }
 
 /// The shared catalog of `currencies` rows (spec p10/03 R35).
@@ -272,6 +276,10 @@ struct CatalogRead {
 
 pub(crate) struct Controller {
     pub(crate) id: u64,
+    /// The session's size class is `compact`.
+    pub(crate) compact: bool,
+    /// The saved report a `reportPage` target opened (kn-dev spec p11/02 R34).
+    pub(crate) report: Option<crate::report::ReportState>,
     session: u64,
     pub(crate) definition: Value,
     pub(crate) limits: Limits,
@@ -527,6 +535,8 @@ impl Controller {
             next_run: 0,
             preview,
             read_only: false,
+            compact: false,
+            report: None,
             messages: None,
             currencies: std::sync::Arc::default(),
             formulas: std::cell::RefCell::new(BTreeMap::new()),
@@ -851,6 +861,15 @@ impl Controller {
     /// otherwise its status, as `source_status` answers it.
     pub(crate) fn source_ref(&self, name: &str) -> Result<&Value, Resolved> {
         static NULL: Value = Value::Null;
+        // A report's sources are its one run's datasets (kn-dev spec p11/02 R41).
+        if let (Some(report), Some(dataset)) = (&self.report, crate::report::dataset_of(self, name))
+        {
+            return match report.form(dataset) {
+                Ok(Some(form)) => Ok(form),
+                Ok(None) => Err(Resolved::Pending),
+                Err(()) => Err(Resolved::Error),
+            };
+        }
         let Some(entry) = self.entries.get(name) else {
             return Err(Resolved::Missing);
         };
@@ -931,6 +950,10 @@ impl Controller {
 
     /// Repeats a failed read, and nothing else (spec p2/29 R8).
     pub(crate) fn retry_source(&mut self, io: &mut Io, name: &str) {
+        // A report's source is its page's run, which the page's own notice repeats.
+        if crate::report::dataset_of(self, name).is_some() {
+            return;
+        }
         let Some(key) = self.entries.get(name).and_then(|entry| entry.key.clone()) else {
             return;
         };
@@ -1107,6 +1130,10 @@ impl Controller {
 
     fn input_of(&self, source: &Value, env: &Env<'_>) -> Input {
         let kind = str_of(source, "kind").unwrap_or_default();
+        // The page's one run answers it, not a read of its own.
+        if kind == "report" {
+            return Input::Blocked(Blocked::Idle);
+        }
         let mut resolved: BTreeMap<String, Value> = BTreeMap::new();
         for (value, pointer) in source_inputs(Some(source)) {
             let value = match self.resolve(&value, env) {
@@ -1711,6 +1738,17 @@ impl Controller {
         true
     }
 
+    /// Entries set before the view starts; one its schema refuses is left as it was.
+    pub(crate) fn seed_state(&mut self, entries: Vec<(String, Value)>) {
+        for (name, value) in entries {
+            self.replace_state(&name, value);
+        }
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.live
+    }
+
     /// Several entries in one commit (kn-dev spec p2/43 R32): every value is checked first, and
     /// one that fails writes nothing.
     pub(crate) fn write_all(&mut self, io: &mut Io, entries: &[(String, Value)]) -> bool {
@@ -1816,6 +1854,10 @@ impl Controller {
             crate::models::blocks::start(self, io, env, node, key, props);
             self.restore_block(io, env, node, key);
             moved = true;
+        }
+        // A parameter's change runs the report again (kn-dev spec p11/02 R34).
+        if self.report.is_some() {
+            moved |= crate::models::report_page::sync(self, io, env);
         }
         moved
     }
@@ -2331,6 +2373,7 @@ impl Controller {
             messages: self.messages.clone(),
             currencies: self.currencies.clone(),
             read_only: self.read_only,
+            compact: self.compact,
         }
     }
 
@@ -2560,6 +2603,14 @@ impl Controller {
         self.query.extend(query.clone());
         if !self.preview {
             io.route_query(self.session, query);
+        }
+    }
+
+    /// The report page's chosen values go into the address (kn-dev spec p11/02 R29): the host
+    /// drops every other `p.` member and pushes one entry. A page inside another has no address.
+    pub(crate) fn write_parameters(&self, io: &mut Io, query: Map<String, Value>) {
+        if self.addressed && !self.preview {
+            io.route_query_history(self.session, query, "parameters");
         }
     }
 

@@ -117,6 +117,9 @@ pub struct Request<'a> {
     bulk: Option<Uuid>,
     /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
     calculation: Option<Calculation>,
+    /// The one write that changes the owner of a `sharing` row (kn-dev spec p11/02 R14): set only
+    /// by [`Request::transferring`].
+    transfer: bool,
     /// The record and field re-resolved by this revalidation write (kn-dev spec p10/11 R39).
     revalidation: Option<&'a crate::defined_write::Revalidation<'a>>,
     /// Pins read from the version used by `_revert`. Ordinary writes cannot supply these.
@@ -243,6 +246,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -282,6 +286,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -340,6 +345,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: Some(job),
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -361,6 +367,14 @@ impl<'a> Request<'a> {
         let mut request = Self::caller(actor, admissions, correlation_id, None);
         request.calculation = Some(Calculation { run, emit_record_event });
         request
+    }
+
+    /// The write that changes the owner of a `sharing` row (kn-dev spec p11/02 R14): its caller
+    /// has judged who gives what to whom, so the write judge lets it pass and the body may name
+    /// the owner. Scan-pinned to kn-core's transfer route.
+    pub fn transferring(mut self) -> Self {
+        self.transfer = true;
+        self
     }
 
     /// Re-resolve the requested defined-values field and capture its candidate for the job.
@@ -427,6 +441,7 @@ impl<'a> Request<'a> {
             }),
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -543,6 +558,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -585,6 +601,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -700,6 +717,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            transfer: false,
             revalidation: None,
             history_pins: None,
             imported: None,
@@ -1548,6 +1566,7 @@ impl Pipeline {
             admissions: request.admissions,
             in_cascade: request.in_cascade,
             calculation: request.calculation.is_some(),
+            transfer: request.transfer,
             lookups: request.lookups,
         }
     }
@@ -2146,7 +2165,7 @@ impl Pipeline {
         self.admit(request, collection, Some(Write::Create))?;
         self.access(tx, request, collection, Access::Create, None, Some(&body))
             .await?;
-        personal::refuse_named_owner(collection, &body)?;
+        personal::refuse_named_owner(collection, &body, request.transfer)?;
         let mut body = self.screen(tx, request, collection, body, &protected, None)?;
         // 4b (kn-dev spec p10/01 R12): a create without the state takes the lifecycle's initial one.
         if request.meets_lifecycles() {
@@ -2159,6 +2178,13 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 6a (kn-dev spec p9/03 R24, R25, R29): the record's org node.
         crate::placement::place(tx, &self.registry, collection, None, &mut body).await?;
+        // Kn-dev spec p11/02 R2: what a person makes is theirs; an apply and the platform make
+        // the tenant's own.
+        if let (Some(sharing), Actor::User { user_id, .. }, None) =
+            (&collection.spec.sharing, request.actor, &self.apply)
+        {
+            body.insert(sharing.owner.clone(), Value::String(user_id.to_string()));
+        }
         for (_, hook) in &self.hooks.of(collection.name()).defaults {
             let context = self.context(collection, request);
             hook.fill(context, tx, &mut body).await?;
@@ -2405,9 +2431,7 @@ impl Pipeline {
         // Kn-dev spec ops/tenant-provisioning A5: before the lock, which finds only the tenant's rows.
         crate::shared_rows::take_copy(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
-        let before = store::find(tx, collection, id, true)
-            .await?
-            .ok_or(WriteError::NotFound)?;
+        let before = locked(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner, request.actor)?;
         let checked = precondition(&before);
@@ -2477,7 +2501,7 @@ impl Pipeline {
         let (before, overrides) = self
             .update_admission(tx, request, collection, id, precondition, Some(&body))
             .await?;
-        personal::refuse_named_owner(collection, &body)?;
+        personal::refuse_named_owner(collection, &body, request.transfer)?;
         let mut body = self.screen(tx, request, collection, body, &protected, Some(&before))?;
         // 5b.
         Self::owner_stage(request, collection, Some(&before), &mut body)?;
@@ -2723,9 +2747,7 @@ impl Pipeline {
         // Kn-dev spec ops/tenant-provisioning A5: before the lock, which finds only the tenant's rows.
         crate::shared_rows::take_copy(tx, collection, id).await?;
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
-        let before = store::find(tx, collection, id, true)
-            .await?
-            .ok_or(WriteError::NotFound)?;
+        let before = locked(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         // Kn-dev spec p10/04 R27: a record that holds a gapless number is never deleted.
         for field in &collection.fields {
@@ -3052,10 +3074,26 @@ impl Pipeline {
             Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
             Change::Deleted { before } => (ChangeType::Deleted, before, ConfigChange::Deleted),
         };
-        // Spec p2/22 P4: nothing caches a personal row, and it is no one else's business.
-        if personal::is_personal(collection, record) {
-            return Ok((None, Vec::new()));
-        }
+        // Spec p2/22 P4: nothing caches a personal row, and it is no one else's business. Kn-dev
+        // spec p11/02 R3: a row that gains or loses its owner leaves or joins the configuration, so
+        // both images are asked.
+        let owned = personal::is_personal(collection, record);
+        let (change, change_type, record, config_change) = match change {
+            Change::Updated { before, after, .. } if personal::is_personal(collection, before) != owned => {
+                if owned {
+                    let gone = Change::Deleted { before };
+                    (gone, ChangeType::Deleted, before, ConfigChange::Deleted)
+                } else {
+                    let made = Change::Created {
+                        record: after,
+                        written_protected: &[],
+                    };
+                    (made, ChangeType::Created, after, ConfigChange::Created)
+                }
+            }
+            _ if owned => return Ok((None, Vec::new())),
+            change => (change, change_type, record, config_change),
+        };
         // 11.
         let version = if history::tracked(collection) {
             Some(
@@ -3298,6 +3336,19 @@ enum Change<'a> {
     Deleted {
         before: &'a Record,
     },
+}
+
+/// The row a write is about, locked. Below the root the write policies hide a `sharing` row without
+/// an owner from the lock, though a read finds it: that one is read, so the access stage, which
+/// always refuses it there, says why instead of `404` (kn-dev spec p11/02 R10, R45).
+pub async fn locked(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<Option<Record>, WriteError> {
+    let found = store::find(tx, collection, id, true).await?;
+    let hidden =
+        found.is_none() && collection.sharing.is_some() && matches!(tx, Tx::Tenant(tenant) if !tenant.is_root());
+    if hidden {
+        return store::find(tx, collection, id, false).await;
+    }
+    Ok(found)
 }
 
 /// The pre-lock checks hold on the locked row: what a hook locked first is still what the row

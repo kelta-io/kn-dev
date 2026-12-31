@@ -467,6 +467,10 @@
     "emptyText": {
       "type": "string"
     },
+    "emptyHint": {
+      "type": "string",
+      "description": "What to do about an empty list, drawn under emptyText (kn-dev spec p11/02 R33)."
+    },
     "errorText": {
       "type": "string"
     },

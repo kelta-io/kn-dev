@@ -222,7 +222,7 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
         let Some(collection) = types.collection(&config_type.name) else {
             continue;
         };
-        if collection.spec.personal_field.is_some() {
+        if collection.spec.user_field().is_some() {
             continue;
         }
         let scope = match (&state.authorization, stamp) {
@@ -230,7 +230,11 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
                 let mut stamped = collection.clone();
                 stamped.authorization_version = Some(stamp);
                 // The setup audit is `root-only` (kn-dev spec p9/04): the caller is at the root.
-                crate::read_scope::cedar_access(authorization, &record_caller, &stamped, Operation::Read, true)
+                let root = crate::read_scope::Bound {
+                    node: caller.principal.tenant_id.as_uuid(),
+                    root: true,
+                };
+                crate::read_scope::cedar_access(authorization, &record_caller, &stamped, Operation::Read, root)
             }
             _ => crate::read_scope::access(&record_caller, collection, Operation::Read),
         };

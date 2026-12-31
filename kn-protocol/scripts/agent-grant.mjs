@@ -16,7 +16,8 @@
 //   permissions.delegated.moduleRoutes    the delegatedCallers routes the module-route reads use
 //
 // Meeting an any-of list (a collection's readPermission, or an operation's one-name gate):
-//   1. empty, or a member already in system (or readOnlySystem): nothing is added;
+//   1. empty, or a member already in system (or readOnlySystem), or API_ACCESS, which always holds
+//      and which no manifest may list (spec p4/02 C15a): nothing is added;
 //   2. else the first delegationGrantable member, in catalog order, joins system;
 //   3. else the first delegationReadable member, in catalog order, joins readOnlySystem;
 //   4. else nothing: the collection or operation is reported "not reachable by delegation".
@@ -49,7 +50,7 @@ const CORE_PACKAGE = join(root, 'schemas/metadata/package.v1.schema.json')
 /**
  * The system grants kn-mcp's hand-written tools need, which no tag names: the config tools
  * (spec p5/15 C1), the flow tools (p5/16) and document generation (p8/05 C10), and the report tools'
- * gate (p11/01 R45). A new one is named in its spec first.
+ * gates (p11/01 R45, p11/02 R44). A new one is named in its spec first.
  */
 export const HAND_GRANTS = [
   'VIEW_SETUP',
@@ -57,6 +58,7 @@ export const HAND_GRANTS = [
   'MANAGE_WORKFLOWS',
   'GENERATE_DOCUMENTS',
   'CREATE_REPORTS',
+  'SHARE_REPORTS',
 ]
 
 /** The toolset whose operations the grant covers (spec p8/06 §1). */
@@ -131,7 +133,7 @@ export function grant({ operations, collections, permissions, current = [], rout
   /** Meets an any-of list: true when the grant reaches it, adding what it needs. */
   const meet = (names) => {
     if (!names || names.length === 0) return true
-    if (names.some((n) => system.includes(n) || readOnlySystem.includes(n))) return true
+    if (names.some((n) => n === 'API_ACCESS' || system.includes(n) || readOnlySystem.includes(n))) return true
     const sorted = [...names].filter((n) => byName.has(n)).sort((a, b) => order.get(a) - order.get(b))
     const grantable = sorted.find((n) => byName.get(n).grantable)
     if (grantable) {

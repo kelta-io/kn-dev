@@ -1452,6 +1452,21 @@ paths:
   - path: /specs/p10/08-erasure-retention-legal-hold.md
     spec: p10/08
     reason: "the erasure, retention and legal hold spec"
+  - path: /kn-core/crates/core-model/src/sharing.rs
+    spec: p11/02
+    reason: "what a collection whose rows an owner shares declares: the owner, the shares and the permissions that write them (R8, R10)"
+  - path: /kn-core/crates/core-reporting/src/page.rs
+    spec: p11/02
+    reason: "what a reader sees of a report whose definition names things they may not (R25)"
+  - path: /kn-core/crates/core-reporting/src/layout.rs
+    spec: p11/02
+    reason: "the blocks a shared page may hold: none that sends, writes or runs anything (R24)"
+  - path: /kn-core/crates/core-reporting/src/drill.rs
+    spec: p11/02
+    reason: "the records behind a figure: never more than the figure counted, and no hidden field decides (R30)"
+  - path: /kn-core/crates/kn-core/migrations/0449_reports.sql
+    spec: p11/02
+    reason: "the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)"
   - path: /kn-core/crates/core-reporting/src/access.rs
     spec: p11/01
     reason: "the one place a name in a report becomes a field of a collection for its reader; a hidden and a missing name must read alike (R21, R28, R32)"
@@ -1460,7 +1475,7 @@ paths:
     reason: "the report statements: every collection joined carries its reader's own scope, so no total counts a record they cannot open (R26-R29)"
   - path: /kn-core/crates/kn-core/src/reports.rs
     spec: p11/01
-    reason: "the report routes: the permission, the one snapshot and the access decision of every collection a run reads (R25, R45)"
+    reason: "the report routes: the permission, the one snapshot and the access decision of every collection a run reads (R25, R45; a saved report, p11/02)"
   - path: /kn-core/crates/kn-core/src/reports/
     spec: p11/01
-    reason: "what a check and a run read as the caller, and the runs at once (R20, R21, R41)"
+    reason: "what a check and a run read as the caller, and the runs at once (R20, R21, R41); p11/02: shares, hand-overs, the people search, the administrators' list, background runs and their sealed results"

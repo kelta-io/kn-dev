@@ -829,3 +829,28 @@ the result field (platform writers and packages are trusted).
 - A dataset that is `refused`, `noAccess`, `tooLarge` or `timedOut` is not an error: the answer is
   `201` and the other datasets stand.
 - Both: `403 FORBIDDEN` without `CREATE_REPORTS`, `401` for a guest.
+
+### Saved reports (kn-dev spec p11/02, `crates/kn-core/src/reports/`)
+
+- Saving: `422 REPORT_INVALID` as a preview answers it; `400 immutable` for a body that names the owner;
+  `409 REPORT_USES_HIDDEN_FIELDS` for an editor who sends `definition` and may not see all of the stored
+  one, with no detail; a name taken is the collection's `409 UNIQUE_VIOLATION`. Warnings are `meta.warnings`.
+- `POST /api/report-shares`: `400 reportShareGrantee` (not exactly one of `user`, `profile`, `orgNode`,
+  `includeBelow` without a node, or one the caller cannot name), `400 reportShareEveryone` (the root
+  node), `409 REPORT_IS_WORKSPACE`, `409 UNIQUE_VIOLATION` (already shared with them), `409
+  QUOTA_EXCEEDED` past `reports.max-shares`.
+- `POST /api/report-transfers`: `404` for someone who can neither open the report nor manage reports,
+  `403` for one who can open it and not give it away, `403 ORG_NODE_READ_ONLY` below the root,
+  `400 reportShareGrantee` (a new owner who is not active, internal and a holder of `CREATE_REPORTS`, or
+  who is the owner), `409 REPORT_IS_WORKSPACE`, `409 REPORT_IS_PACKAGED`, `409 REPORT_NAME_TAKEN` with a
+  free one in `meta.suggestion`.
+- `POST /api/report-runs`: `404` for a report the caller cannot open; the parameters' errors of a
+  preview; `422 REPORT_INVALID` with no detail when the saved definition no longer passes the check;
+  `429 REPORT_BUSY`, live as a preview and `mode: background` past `reports.background.max-per-user`;
+  `403` for a delegated caller's `mode: background`.
+- `PATCH /api/report-runs/{id}`: `409 REPORT_RUN_ENDED`. `GET …/{id}/result`: `409 REPORT_RUN_NOT_ENDED`,
+  `409 REPORT_RESULT_OUTDATED` (the caller's access, their node, the tree below it or the report
+  changed), `404` when there is none, it is no longer kept, or the report can no longer be opened.
+- `POST /api/report-drills`: `400 reportCell` for a row, column or value the data set does not have.
+- `GET /api/report-grantees`: `400` below two characters, `429 RATE_LIMIT_EXCEEDED` past
+  `reports.grantees.max-per-minute`.

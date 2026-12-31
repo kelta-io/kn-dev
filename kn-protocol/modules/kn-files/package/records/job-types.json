@@ -57,6 +57,115 @@
         "backoffSeconds": 60
       },
       "since": "p6/04"
+    },
+    {
+      "key": "kn-files.public-media-proof",
+      "displayName": "Verify native public media terminal receipt",
+      "description": "Private signed Core reconciliation of an exact terminal intent. No configured or scheduled job may invoke it.",
+      "owner": "module:kn-files",
+      "scopes": [],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uploadId",
+          "receiptId"
+        ],
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid",
+            "x-kn-internal-id": true
+          },
+          "receiptId": {
+            "type": "string",
+            "format": "uuid",
+            "x-kn-internal-id": true
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proof"
+        ],
+        "properties": {
+          "proof": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "uploadId",
+              "receiptId",
+              "attachmentId",
+              "publicId",
+              "collectionId",
+              "catalogRecordId",
+              "mediaRecordId",
+              "state",
+              "everPublished"
+            ],
+            "properties": {
+              "uploadId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "receiptId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "attachmentId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "publicId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "collectionId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "catalogRecordId": {
+                "type": "string",
+                "format": "uuid",
+                "x-kn-internal-id": true
+              },
+              "mediaRecordId": {
+                "type": "string",
+                "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "CANCELLED",
+                  "REJECTED",
+                  "REVOKED",
+                  "COMPENSATED"
+                ]
+              },
+              "everPublished": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "timeoutSeconds": 5,
+      "retry": {
+        "maxAttempts": 1,
+        "backoffSeconds": 60
+      },
+      "since": "p6/15"
     }
   ]
 }

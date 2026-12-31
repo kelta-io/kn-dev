@@ -182,7 +182,7 @@ async fn named(records: &Records, tx: &mut TenantTx<'_>, name: &str, lock: bool)
 fn guest(records: &Records, current: &CurrentPolicy) -> Result<Identity, ApiError> {
     records
         .gate()
-        .media_guest_identity(current)
+        .media_guest_identity(current, None)
         .ok_or_else(|| busy("Guest authorization"))
 }
 fn wire(collection: &Collection, id: Uuid) -> String {
@@ -463,7 +463,10 @@ async fn prepare_guest(
     if !receipt.same_intent_epoch(&policy) || !policy.policy.guest_read_enabled || !policy.policy.guest_intake_enabled {
         return Err(absent());
     }
-    let identity = guest(records, &policy)?;
+    let identity = records
+        .gate()
+        .media_guest_identity(&policy, Some(receipt.media_record_id))
+        .ok_or_else(|| busy("Guest authorization"))?;
     tx.rollback().await.map_err(busy)?;
     let ready = entry::tool_ready(records, &identity).await.map_err(record_error)?;
     Ok((identity, ready, receipt.collection_id))

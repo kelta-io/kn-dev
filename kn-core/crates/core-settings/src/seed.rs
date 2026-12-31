@@ -223,6 +223,13 @@ mod tests {
         ("reports.concurrency.per-user", r#"2"#, "P T N", "admin", false),
         ("reports.concurrency.per-tenant", r#"4"#, "P T N", "admin", false),
         ("reports.concurrency.wait-ms", r#"2000"#, "P T N", "admin", false),
+        ("reports.max-background-seconds", r#"300"#, "P T N", "admin", false),
+        ("reports.background.max-per-user", r#"2"#, "P T N", "admin", false),
+        ("reports.results.retention-hours", r#"24"#, "P T N", "admin", false),
+        ("reports.runs.retention-days", r#"90"#, "P T N", "admin", false),
+        ("reports.max-per-user", r#"200"#, "P T N", "admin", false),
+        ("reports.max-shares", r#"50"#, "P T N", "admin", false),
+        ("reports.grantees.max-per-minute", r#"60"#, "P T N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
         (
@@ -694,6 +701,7 @@ mod tests {
         ("data-export.max-rows", r#"50000"#, "P T N", "admin", false),
         ("data-export.deadline-seconds", r#"60"#, "P T N", "admin", false),
         ("quota.record-entries", r#"100000"#, "P T N", "admin", true),
+        ("quota.reports", r#"500"#, "P T N", "admin", true),
         // Spec p2/41 → Copy.
         ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
         // Spec p4/01 C16.
@@ -1790,7 +1798,7 @@ mod tests {
         }
     }
 
-    /// Kn-dev spec p11/01 R40, R42: the report limits are seeded with their ranges; a tenant value
+    /// Kn-dev specs p11/01 R40, R42 and p11/02 R32: the report limits are seeded with their ranges; a tenant value
     /// only lowers the inherited one, and a run's time stays below the request's.
     #[test]
     fn report_settings() {
@@ -1804,6 +1812,14 @@ mod tests {
             ("reports.concurrency.per-user", 1, 20, 2),
             ("reports.concurrency.per-tenant", 1, 100, 4),
             ("reports.concurrency.wait-ms", 0, 10_000, 2000),
+            // Kn-dev spec p11/02 R32.
+            ("reports.max-background-seconds", 1, 1800, 300),
+            ("reports.background.max-per-user", 1, 20, 2),
+            ("reports.results.retention-hours", 1, 168, 24),
+            ("reports.runs.retention-days", 1, 730, 90),
+            ("reports.max-per-user", 1, 5000, 200),
+            ("reports.max-shares", 1, 500, 50),
+            ("reports.grantees.max-per-minute", 5, 600, 60),
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
             assert_eq!(
@@ -1817,6 +1833,7 @@ mod tests {
             assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
             assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
         }
+        assert_eq!(find(&defs, "quota.reports").unwrap().default, json!(500));
         let live = find(&defs, "reports.max-live-seconds").unwrap();
         let request = find(&defs, "api.request-timeout-seconds").unwrap();
         let view = kn_settings::View::new(

@@ -243,7 +243,13 @@ mod tests {
                 "llm-prompts",
                 "notification-destinations",
                 "notification-preferences",
-                "notifications"
+                "notifications",
+                // Spec p11/02 R7: the workspace's reports are written at the root, a person's own
+                // at any node.
+                "reports",
+                "report-folders",
+                "report-shares",
+                "report-runs"
             ],
             "only the packaged rows that declare it are root-write"
         );

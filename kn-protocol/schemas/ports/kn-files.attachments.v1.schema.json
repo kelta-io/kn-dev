@@ -34,10 +34,11 @@
           "type": "object",
           "required": ["type", "id"],
           "additionalProperties": false,
-          "properties": {
-            "type": { "enum": ["user", "module"], "description": "`module`: a calling install's service principal." },
-            "id": { "type": "string", "format": "uuid" }
-          }
+          "properties": { "type": {}, "id": {} },
+          "oneOf": [
+            { "properties": { "type": { "enum": ["user", "module"], "description": "`module`: a calling install's service principal." }, "id": { "type": "string", "anyOf": [{ "format": "uuid" }, { "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$", "x-kn-id-prefix": "from-type" }] } } },
+            { "properties": { "type": { "const": "guest" }, "id": { "type": "null" } } }
+          ]
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "storedAt": { "type": ["string", "null"], "format": "date-time" }

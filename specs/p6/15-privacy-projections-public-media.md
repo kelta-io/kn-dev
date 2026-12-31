@@ -1,6 +1,6 @@
 # P6.15 — Published data projections and public media attachments (security)
 
-> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. Implementation and gate evidence are pending. Section [6](#6-implementation-order) records the approved delivery order.
+> **Status:** Recommended design approved by Craig on 2026-12-25 and public representation approved on 2026-12-26. Craig approved implementing generic public image intake and publication, the moderation page and limits, and private-by-default imported media on 2026-12-30. The native Files capability, moderator view and checked acceptance suite are implemented; the paired Phase 6 gate and converter import evidence remain pending. Section [6](#6-implementation-order) records the approved delivery order.
 > **Repos:** kn-dev, kn-files, kn-protocol, kn-core (only if a narrow parent authorization capability is needed); tenant modules own the exact domain projection. **Reference:** p2/03 C16, p2/25 C9/C15/C25, p3/07, p4/06, p6/04, p4/16 C9. Legacy Kelta aggregate bypass and guest upload routes are evidence of user jobs, not acceptable security primitives.
 
 ## 1. Scope
@@ -154,7 +154,7 @@ the owner, other fields, a collection query, a custom rule or an arbitrary looku
 generated media record input is the authorized LOOKUP plus ordinary declared safe defaults.
 If a required field cannot be satisfied by that fixed input and the existing validated defaults,
 the policy/intake fails closed. Guest read of the media record and the catalog record is required
-on publication and every content/list read. The policy validator checks effective Guest field permissions. The first bounded media collection can expose only its catalog LOOKUP and explicitly approved core id/audit metadata; all other custom fields are hidden to Guest. Core already hides creator/updater user references. Keep raw captions, filenames, attachment/publication ids and private source observations out of Guest-readable data fields. Pending guest records
+on publication and every content/list read. The policy validator checks effective Guest field permissions. The first bounded media collection can expose only its catalog LOOKUP and core record id and dates, including the reserved platform-maintained `erasedAt` date (p10/08 R36). All other custom fields are hidden to Guest. Core already hides creator/updater user references. Keep raw captions, filenames, attachment/publication ids and private source observations out of Guest-readable data fields. Pending guest records
 are never inserted into the Guest-visible media collection.
 
 Derive the policy's immutable structural binding and durable monotonic generation from the
@@ -248,7 +248,9 @@ The operations are:
   use the reserved id once, with current policy and the original fixed input. Recheck
   tenant/Guest create, catalog read, field scope and current compatible revision in the
   real transaction. Run the **normal Guest create pipeline**, all ordinary validators, row
-  rules and quotas, with the authorized fixed id. Actor is Guest, `createdBy=null`. A
+  rules and quotas, with the authorized fixed id. The internal Guest identity must bind that
+  exact collection, reserved record id and current authorization version before the record
+  entry admits its identified create. Actor is Guest, `createdBy=null`. A
   validator or write refusal ends unpublished. No platform/service actor bypass or direct
   SQL insertion. A committed receipt returns the same media row on identical retries. A different target id/input or revoked policy refuses. For approval, independently
   check the signed moderator's setup permission and current catalog/create admission before
@@ -487,10 +489,10 @@ and not again at completion/approval, including an intake rejected after edge ad
 | Read/moderation/revocation | Draft browser image, moderated review/revoke, grant revoke, signed existing publication/delete and private signed download cases. Metadata list excludes pending/private/revoked items on every page, wrong/foreign publicId gives same 404, no store redirect/link, no CORS credentials, no private fields/log values. Policy read disabled or type/size/cross-collection binding changed refuses immediately. A later identical config cannot reauthorize a canceled, revoked or structurally invalidated binding. No cached page/next link or previous content URL bypasses current check. Streaming truncation/length limits never report a short success. Signed private download continues same-origin/attachment. |
 | Migration and rollout | R12 fixture byte/hash/type/dimension and provenance reconciliation, missing/unsafe object and source consent dispositions, isolated no-public rehearsal. Re-run p2/25 guest/field/owner tests, p6/04 attachments, existing p4/06/p4/16 module proxy/header vectors and the exact new native capability under all-in-one and split. Accepted gate reports no applicable skip. |
 
-The separate draft `acceptance/platform-modules/drafts/public-media.spec.ts` is outside the
-current Playwright testDir and gate selection. It becomes the actual
-`tests/public-media.spec.ts` tagged p6/15 only when the implementation is present, fixture
-setup and expected case counts are checked, and no applicable case is silently skipped.
+The former implementation draft now lives at `acceptance/platform-modules/tests/public-media.spec.ts`
+with `@p6-15` tags. The checked list selects 14 cases with the isolated platform-modules fixture,
+including the three moderator browser cases in B9. The `public-media` group requires `files` and
+its exit binds the final paired results to the matching Phase 5 platform proof.
 
 ### B8. Public representation (approved 2026-12-26)
 
@@ -508,7 +510,7 @@ derivative bytes atomically within current tenant and publication limits. Condit
 binds both source and derivative versions. A signed, authorized private download continues to
 serve the exact verified original bytes. Apply the public route, policy,
 authorization, intent, expiry, isolation and revocation contract above to the derivative.
-Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. Implementation and gate evidence are pending.
+Independent security-spec review required the exact signed-decision, receipt-scoped compensation and bounded derivative rules above. These are implemented in the native capability; release review and paired gate evidence are required before certification.
 
 ### B9. Reviewing media, and media from another system (approved 2026-12-30)
 
@@ -519,7 +521,7 @@ from B1–B8, these win.
 
 | # | Rule | Design |
 |---|---|---|
-| R13 | **A review page.** kn-files ships the view `kn-files.media-review`, in the setup area, for a caller with `CUSTOMIZE_APPLICATION` and `KN_FILES__USE`. It lists the media that waits in one collection, oldest first, 50 to a page. Each entry shows the image, the label of the catalog record, the caption, the time it was sent, and its origin (`guest`, `member` or `import`). It never shows an IP address, a file name or a storage key. A second tab lists published media, each with **Take down**. | A new catalog block `kn.media-review` over the routes of B3 (`@kn/blocks`; p4/16 lets a module ship views, not code). The block reads each image with the caller's token and shows it as a `data:` image, which the shell's `img-src` already allows. The review list route answers `origin`, `caption`, `catalogRecord` and `createdAt` as well. |
+| R13 | **A review page.** kn-files ships the view `kn-files.media-review`, in the setup area, for a caller with `CUSTOMIZE_APPLICATION` and `KN_FILES__USE`. It lists the media that waits in one collection, oldest first, 50 to a page. Each entry shows the image, the label of the catalog record, the caption, the time it was sent, and its origin (`guest`, `member` or `import`). It never shows an IP address, a file name or a storage key. A second tab lists published media, each with **Take down**. | A new catalog block `kn.media-review` over the routes of B3 (`@kn/blocks`; p4/16 lets a module ship views, not code). The setup route lists `CUSTOMIZE_APPLICATION` under p2/41; the block requires `API_ACCESS`, `CUSTOMIZE_APPLICATION` and `KN_FILES__USE` together before loading review data, and the Core review operations independently require the same three grants. The block reads each image with the caller's token and shows it as a `data:` image, which the shell's `img-src` already allows. The review list route answers `origin`, `caption`, `catalogRecord` and `createdAt` as well. |
 | R14 | **Deciding.** Approve and Reject work on one entry or on the ticked ones. Several are one request each to the approvals route, four at a time, and the page shows which failed and why. A decision somebody else already made shows as such and changes nothing. | No bulk route: every decision keeps its own signed body, checks and audit line (B4). |
 | R15 | **More time and room to review.** `moderationTtlSeconds` is 300–2,592,000 (30 days) instead of 300–86,400, and `maxPending` is 1–1,000 instead of 1–100. The policy editor suggests 14 days and 200. The page shows when an entry expires. | One day deletes a weekend's uploads before anybody looks. The byte and attempt limits per day still bound what a guest can make the tenant store. |
 | R16 | **Imported media.** The converter hands kn-files a file for an existing media record. kn-files stores it as a private `STORED` attachment with the source's time, its author (the mapped user, or `guest` with no id) and origin `import`, and adds a publication intent that waits for approval. The intent has no expiry, no completion secret and no upload link. It counts against the tenant's bytes, never against `maxPending` or a guest budget. While any imported intent waits, a change to the policy's collection, catalog or link field is refused, because B2 would close those intents. | `kn_files::import`, a library entry with the converter as its only caller (scan test), open only while the tenant is `SUSPENDED` and under the converter's claim (P7.03 R2). It is no route. The intent binds the policy, collection and catalog record as a member's own does (`registerPublication`). |

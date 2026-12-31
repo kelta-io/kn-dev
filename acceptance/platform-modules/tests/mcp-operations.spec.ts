@@ -846,6 +846,64 @@ test.describe("P11.01 kn-mcp reports toolset", forSlice("p11/01"), () => {
   });
 });
 
+// Spec p11/02 R43, R44: an assistant saves, changes, runs and looks into its person's own reports, and
+// drafts a share. It deletes none, writes no workspace one, and has no tool that gives one away.
+test.describe("P11.02 kn-mcp saved reports", forSlice("p11/02"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let scratch: Scratch | null = null;
+  const made: string[] = [];
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_saved"), ["title", "stage"], false, { canRead: true, canCreate: true });
+    for (const stage of ["a", "a", "b"]) {
+      const row = await call(request, admin, "POST", `/api/${scratch.name}`, { data: { type: scratch.name, attributes: { stage } } });
+      expect(row.status, show(row)).toBe(201);
+    }
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const id of made) await call(request, admin, "DELETE", `/api/reports/${id}`);
+    await dropScratch(request, admin, scratch);
+  });
+
+  test("P11.02 reports", async ({ request }) => {
+    const tools = new Map((await toolsOf(request, admin)).map((tool) => [tool.name, tool]));
+    for (const name of ["run_report", "drill_report", "list_report_grantees"]) expect(tools.get(name)?.annotations?.readOnlyHint, name).toBe(true);
+    expect(tools.has("draft_share_report")).toBe(true);
+    for (const name of tools.keys()) expect(name, "nothing gives a report away").not.toMatch(/transfer|report_registration|publish_report/);
+
+    const title = uniqueName("acc_mcp_saved_report");
+    const definition = { schemaVersion: 1, datasets: [{
+      key: "d", collection: (scratch as Scratch).name, rows: [{ key: "stage", field: "stage" }], values: [{ key: "n", fn: "count" }], totals: ["rows"],
+    }] };
+    const saved = documentOf(await callTool(request, admin, "create_record", { collection: "reports", attributes: { displayName: title, definition } }));
+    const { id } = saved.data as { id: string };
+    made.push(id);
+    const changed = await callTool(request, admin, "update_record", { collection: "reports", id, attributes: { description: "Rows by stage" } });
+    expect(changed.isError, JSON.stringify(changed.structuredContent)).toBe(false);
+    expect(JSON.stringify(documentOf(await callTool(request, admin, "get_record", { collection: "reports", id })))).toContain("Rows by stage");
+
+    const about = { report: id };
+    const ran = JSON.stringify(documentOf(await callTool(request, admin, "run_report", { attributes: {}, relationships: about })));
+    expect(ran).toContain('"report-results"');
+    const drilled = documentOf(await callTool(request, admin, "drill_report", {
+      attributes: { dataset: "d", value: "n", row: { kind: "group", keys: [{ value: "a" }] } }, relationships: about,
+    }));
+    expect((((drilled.data as { attributes: { records: { rows: unknown[] } } }).attributes).records.rows)).toHaveLength(2);
+
+    // It is the person's to delete, and a workspace report is everyone's.
+    const gone = await callTool(request, admin, "delete_record", { collection: "reports", id });
+    expect(gone.isError, "delete_record takes no report").toBe(true);
+    const publish = await call(request, admin, "POST", "/api/report-transfers", { data: {
+      type: "report-transfers", attributes: { to: "workspace" }, relationships: { report: { data: { type: "reports", id } } },
+    } });
+    expect(publish.status, show(publish)).toBe(201);
+    expectToolError(await callTool(request, admin, "update_record", { collection: "reports", id, attributes: { displayName: "Ours" } }), 403, "FORBIDDEN");
+  });
+});
+
 // Spec p8/05 C9 (with p8/06 R7): kn-files' reads through kn-mcp, on its `delegatedCallers` routes,
 // which kn-mcp's consent names in `moduleRoutes`. A delegated token reaches only their `GET`, the
 // parent check is two-sided, and no token is forwarded to kn-files.

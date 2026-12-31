@@ -35,9 +35,11 @@ import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
 import { mapDescriptor } from './map.ts';
+import { mediaReviewDescriptor } from './media-review.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { orgNodeUsageDescriptor } from './org-node-usage.ts';
+import { pivotDescriptor } from './pivot.ts';
 import { progressDescriptor } from './progress.ts';
 import { propertyListDescriptor } from './property-list.ts';
 import { recordComposerDescriptor } from './record-composer.ts';
@@ -55,6 +57,7 @@ import { recordPagerDescriptor } from './record-pager.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { relatedRecordDescriptor } from './related-record.ts';
+import { reportPageDescriptor } from './report-page.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
@@ -108,9 +111,11 @@ export {
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
   mapDescriptor,
+  mediaReviewDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
   orgNodeUsageDescriptor,
+  pivotDescriptor,
   progressDescriptor,
   propertyListDescriptor,
   recentItemsDescriptor,
@@ -128,6 +133,7 @@ export {
   recordSectionDescriptor,
   relatedListDescriptor,
   relatedRecordDescriptor,
+  reportPageDescriptor,
   routeLinkDescriptor,
   scanInputDescriptor,
   searchBoxDescriptor,
@@ -225,7 +231,10 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   favoritesDescriptor,
   progressDescriptor,
   // Kn-dev spec p9/13 R10.
+  mediaReviewDescriptor,
   orgNodeUsageDescriptor,
+  pivotDescriptor,
+  reportPageDescriptor,
   // Kn-dev spec p8/28.
   drawerDescriptor,
   // Kn-dev spec p8/29.

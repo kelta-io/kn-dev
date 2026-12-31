@@ -240,6 +240,42 @@
           }
         ]
       }
+    },
+    {
+      "name": "kn-files.media-review",
+      "displayName": "Public media review",
+      "description": "Review images and manage public media publications.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": "Public media review"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "review",
+            "type": "kn.media-review",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

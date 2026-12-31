@@ -36,6 +36,10 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
         return None;
     }
     let mut rows = personal_rows(collection, Some(principal.user_id));
+    // Without a binding no share is read (kn-dev spec p11/02 R8).
+    if collection.sharing.is_some() {
+        rows.get_or_insert_with(Vec::new).push(Condition::Nothing);
+    }
     if collection.spec.read_through.is_some() {
         rows.get_or_insert_with(Vec::new).push(Condition::Nothing);
     }
@@ -122,6 +126,9 @@ pub fn tree_admission(at_root: bool, collection: &Collection, operation: Operati
     }
     match system_tree_scope(collection) {
         core_model::TreeScope::Root => Err(ApiError::org_node_not_enforced()),
+        // Kn-dev spec p11/02 R10: a row a person owns, and its shares, are written at any node; the
+        // write judge refuses the rows that have no owner.
+        core_model::TreeScope::RootWrite if collection.owned_below_root() => Ok(()),
         core_model::TreeScope::RootWrite if operation != Operation::Read => Err(ApiError::org_node_read_only()),
         core_model::TreeScope::Node | core_model::TreeScope::Tenant | core_model::TreeScope::RootWrite => Ok(()),
     }
@@ -142,16 +149,59 @@ pub fn system_tree_scope(collection: &Collection) -> core_model::TreeScope {
     }
 }
 
+/// Where a read is bound: the node, and whether it is the root.
+#[derive(Clone, Copy, Debug)]
+pub struct Bound {
+    /// The bound node.
+    pub node: uuid::Uuid,
+    /// Whether it is the root.
+    pub root: bool,
+}
+
+impl Bound {
+    /// `tx`'s binding.
+    pub fn of(tx: &kn_db::TenantTx<'_>) -> Self {
+        Self {
+            node: tx.node(),
+            root: tx.is_root(),
+        }
+    }
+}
+
+/// Whether a delegated `principal`'s agent has its own grant of `operation` on `collection`; every
+/// other caller has no such side.
+fn side_grants(
+    authorization: &crate::runtime::TenantAuthorization,
+    tenant: kn_db::TenantId,
+    principal: &core_identity_data::me::Principal,
+    stamp: core_model::AuthorizationVersion,
+    collection: &Collection,
+    operation: Operation,
+) -> bool {
+    let Some(side) = crate::delegated::side(principal) else {
+        return true;
+    };
+    let action = match operation {
+        Operation::Read => crate::access::Action::Read,
+        Operation::Create => crate::access::Action::Create,
+        Operation::Update => crate::access::Action::Edit,
+        Operation::Delete => crate::access::Action::Delete,
+    };
+    authorization
+        .row_decision(tenant, crate::compiler::Subject::User(&side), stamp, collection, action)
+        .is_some_and(|decision| !matches!(decision, crate::compiler::Decision::Deny))
+}
+
 /// Cedar access stage for the explicitly wired production authorization bundle. The same
 /// partial constant read decision covers list/get/includes/aggregates/history/realtime.
-/// `at_root` is the binding's (kn-dev spec p9/05 R25): below the root a `readThrough` row of a
-/// `root` collection is not read.
+/// `at` is the binding: below the root a `readThrough` row of a `root` collection is not read
+/// (kn-dev spec p9/05 R25), and its node is what an org node share names (kn-dev spec p11/02 R8).
 pub fn cedar_access(
     authorization: &crate::runtime::TenantAuthorization,
     caller: &RecordCaller,
     collection: &Collection,
     operation: Operation,
-    at_root: bool,
+    at: Bound,
 ) -> Result<ReadScope, ApiError> {
     let (tenant, subject) = subject(caller)?;
     let denied = || match subject {
@@ -167,20 +217,27 @@ pub fn cedar_access(
             (Operation::Read, _) | (_, crate::compiler::Subject::Guest) => Err(denied()),
             (_, crate::compiler::Subject::User(principal)) if principal.has("API_ACCESS") => {
                 // A delegated write also needs the agent's own grant of the action (R16).
-                if let Some(side) = crate::delegated::side(principal) {
-                    let action = match operation {
-                        Operation::Create => crate::access::Action::Create,
-                        Operation::Delete => crate::access::Action::Delete,
-                        _ => crate::access::Action::Edit,
-                    };
-                    let granted = authorization
-                        .row_decision(tenant, crate::compiler::Subject::User(&side), stamp, collection, action)
-                        .is_some_and(|decision| !matches!(decision, crate::compiler::Decision::Deny));
-                    if !granted {
-                        return Err(denied());
-                    }
+                if !side_grants(authorization, tenant, principal, stamp, collection, operation) {
+                    return Err(denied());
                 }
                 Ok(entries_all(collection, Some(stamp)))
+            }
+            _ => Err(denied()),
+        };
+    }
+    // Kn-dev spec p11/02 R10: whose row it is decides, in the write (`sharing::judge`).
+    if operation.is_write() && collection.owned_below_root() {
+        return match subject {
+            crate::compiler::Subject::User(principal)
+                if principal.has("API_ACCESS")
+                    && side_grants(authorization, tenant, principal, stamp, collection, operation) =>
+            {
+                // A write checks the locked row against its scope, so this one holds every row.
+                Ok(ReadScope::from_access_stage(
+                    None,
+                    Some(crate::field_access::FieldAccess::default().readable(collection)),
+                    Some(stamp),
+                ))
             }
             _ => Err(denied()),
         };
@@ -256,6 +313,14 @@ pub fn cedar_access(
         }
         (personal, removed) => personal.or(removed),
     };
+    // Kn-dev spec p11/02 R8, R9: an owned row is its owner's and that of whoever a share names.
+    if matches!(operation, Operation::Read) && collection.sharing.is_some() {
+        let crate::compiler::Subject::User(principal) = subject else {
+            return Err(denied());
+        };
+        rows.get_or_insert_with(Vec::new)
+            .push(crate::sharing::rows(collection, principal, tenant.as_uuid(), at.node).unwrap_or(Condition::Nothing));
+    }
     if let Some(condition) = decided.decision.condition() {
         let owner = owner_condition(collection, condition).ok_or_else(denied)?;
         // Kn-dev spec p3/11 C14: a read admits a record its caller is a pending approver of.
@@ -278,15 +343,20 @@ pub fn cedar_access(
         let readable = readable_through(
             decided.readable_collections.as_deref().unwrap_or_default(),
             &decided.root_collections,
-            at_root,
+            at.root,
         );
         rows.get_or_insert_with(Vec::new)
             .push(read_through(collection, &readable).ok_or_else(denied)?);
     }
-    Ok(
-        ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
-            .with_identities(decided.readable_identities, decided.governance),
-    )
+    let scope = ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
+        .with_identities(decided.readable_identities, decided.governance);
+    // Kn-dev spec p11/02 R25: what a list leaves out of a shared row says more than its reader may
+    // know, so no filter, sort, group or fieldset names it, and the collection's extension decides
+    // who gets it.
+    let withheld = collection.sharing.as_ref().map_or(&[][..], |_| collection.list_omit());
+    Ok(withheld
+        .iter()
+        .fold(scope, |scope, field| scope.with_reduced(field, &[])))
 }
 
 /// **The record scope of flow runs** (kn-dev spec p3/12 C6): what a signed-in reader of one

@@ -20,27 +20,40 @@ fn public_media_profile_and_admission_are_derived_only_for_the_native_distributi
         std::fs::read(format!("{root}kn-package.json")).unwrap().into(),
     )
     .unwrap();
-    module.package.routes = Some(
-        kn_routes::module::check_value(&json!({
-            "formatVersion": 1, "routes": [{
-                "key": "public-media-content", "path": "/public-media/*/content", "methods": ["GET"],
-                "auth": "public", "kind": "http", "responseMode": "stream", "timeoutMs": 15000, "maxBodyBytes": 1024
-            }]
-        }))
-        .unwrap(),
-    );
-    let ordinary = platform_routes(&module);
-    assert_eq!(ordinary.len(), 1);
-    assert!(!ordinary[0].guest_media);
-    module.manifest.document["publicMedia"] = json!(true);
+    // The released Files manifest now enables the capability. Verify the four actual
+    // routes derived from its checked package, including the stream response profile.
+    assert_eq!(module.manifest.document["publicMedia"], json!(true));
     let derived = platform_routes(&module);
-    assert_eq!(
-        kn_routes::guest_media_operation(&derived[0]),
-        Some(kn_jose::guest_media::GuestMediaAdmission::Content)
-    );
-    assert_eq!(derived[0].response_headers, kn_routes::module::PUBLIC_MEDIA_PROFILE);
+    let media: Vec<_> = derived.iter().filter(|route| route.guest_media).collect();
+    assert_eq!(media.len(), 4);
+    for operation in [
+        kn_jose::guest_media::GuestMediaAdmission::Intake,
+        kn_jose::guest_media::GuestMediaAdmission::Completion,
+        kn_jose::guest_media::GuestMediaAdmission::List,
+        kn_jose::guest_media::GuestMediaAdmission::Content,
+    ] {
+        let route = media
+            .iter()
+            .find(|route| kn_routes::guest_media_operation(route) == Some(operation))
+            .unwrap();
+        assert_eq!(
+            route.response_headers == kn_routes::module::PUBLIC_MEDIA_PROFILE,
+            operation == kn_jose::guest_media::GuestMediaAdmission::Content
+        );
+    }
+    // A copy with the capability disabled receives no Guest marker, even with these
+    // same routes. A different module id cannot derive the native capability either.
+    module.manifest.document["publicMedia"] = json!(false);
+    let ordinary = platform_routes(&module);
+    assert_eq!(ordinary.len(), derived.len());
+    assert!(ordinary.iter().all(|route| !route.guest_media));
+    module.manifest.document["publicMedia"] = json!(true);
     module.id = "other-module".to_owned();
-    assert!(!platform_routes(&module)[0].guest_media);
+    module.manifest.id = module.id.clone();
+    module.manifest.document["id"] = json!(module.id);
+    let other = platform_routes(&module);
+    assert_eq!(other.len(), derived.len());
+    assert!(other.iter().all(|route| !route.guest_media));
 }
 
 /// A seeded module of `id` at `version` whose package is one `package.json` (`package_json`),

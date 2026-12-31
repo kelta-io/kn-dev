@@ -44,7 +44,7 @@ import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
 import { AlertNode } from '../layout/Alert.tsx';
 import { CardNode } from '../layout/Card.tsx';
 import { TabNode, TabsNode } from '../layout/Tabs.tsx';
-import { MenuTreeNode } from '../MenuTree.tsx';
+import { MediaReview } from '../MediaReviewBlock.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
 import { OrgNodeUsageNode } from '../org-usage/OrgNodeUsage.tsx';
 import { ProgressNode } from '../progress/Progress.tsx';
@@ -77,6 +77,8 @@ import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
 
+// The setup menu editor also loads only when its view is opened.
+const LazyMenuTree = lazy(async () => ({ default: (await import('../MenuTree.tsx')).MenuTreeNode }));
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
 const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
 // `kn.signature-input` is a lazy chunk too (kn-dev spec p2/45 R45).
@@ -85,6 +87,9 @@ const LazySignatureInput = lazy(async () => ({
 }));
 // `kn.map` too (kn-dev spec p2/45 R45).
 const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
+// A report's page and its pivot too (kn-dev spec p11/02 R39): most pages show neither.
+const LazyPivot = lazy(async () => ({ default: (await import('../report/Pivot.tsx')).PivotNode }));
+const LazyReportPage = lazy(async () => ({ default: (await import('../report/ReportPage.tsx')).ReportPageNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -238,7 +243,13 @@ const IMPLEMENTATIONS: Readonly<
     ),
   },
   'kn.favorite-toggle': { Component: FavoriteToggleNode as never },
-  'kn.menu-tree': { Component: MenuTreeNode as never },
+  'kn.menu-tree': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-menu-loading`} />}>
+        <LazyMenuTree {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
   'kn.record-list': { Component: RecordListNode as never },
   'kn.record-detail': { Component: RecordDetailNode as never },
   'kn.record-form': { Component: RecordFormNode as never },
@@ -293,7 +304,22 @@ const IMPLEMENTATIONS: Readonly<
   'kn.related-record': { Component: RelatedRecordNode as never },
   'kn.recent-items': { Component: RecentItemsNode as never },
   'kn.favorites': { Component: FavoritesNode as never },
+  'kn.media-review': { Component: MediaReview },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
+  'kn.pivot': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-pivot-loading`} />}>
+        <LazyPivot {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.report-page': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-report-loading`} />}>
+        <LazyReportPage {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {
     Component: (node) => (

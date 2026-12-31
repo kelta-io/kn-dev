@@ -12,6 +12,8 @@ use crate::portability::{self, Refusal};
 use crate::value::check;
 use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, record, state};
 
+/// The nodes of a report's page alone (kn-dev spec p11/02 R37, R41): they read its one run.
+const REPORT_NODES: [&str; 2] = ["kn.pivot", "kn.report-page"];
 const INVALID: &str = "VIEW_INVALID";
 
 /// `ui-views.area`. Any stored value but exactly `app` or `portal` reads as [`Area::Setup`].
@@ -42,6 +44,9 @@ pub struct Input<'a> {
     /// The view is stored already (kn-dev spec p8/40 R36): a list column's path that no longer
     /// holds is a warning.
     pub existing: bool,
+    /// The definition is a report's layout (kn-dev spec p11/02 R41): the only place a source of
+    /// kind `report` stands, since the page's one run fills it.
+    pub report_layout: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -284,6 +289,10 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
         check_metric(name, members, &at, walk);
         return;
     }
+    if kind == Some("report") && walk.input.report_layout {
+        check_report(members, &at, walk);
+        return;
+    }
     if !matches!(kind, Some("query" | "record")) {
         walk.report.error(
             CODE,
@@ -381,6 +390,27 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
     {
         walk.report
             .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
+    }
+}
+
+/// Kn-dev spec p11/02 R41: a `report` source names one dataset of the report whose layout this is.
+/// Nothing is read for it. Whether the dataset exists is the report checker's to say.
+fn check_report(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    for member in members.keys() {
+        if !matches!(member.as_str(), "kind" | "dataset") {
+            walk.report
+                .error(CODE, child(at, member), "This member is not part of a report source");
+        }
+    }
+    let named = members.get("dataset").and_then(Value::as_str).is_some_and(|text| {
+        text.len() <= 40
+            && text.starts_with(|c: char| c.is_ascii_lowercase())
+            && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    });
+    if !named {
+        walk.report
+            .error(CODE, child(at, "dataset"), "A report source names a dataset by its key");
     }
 }
 
@@ -1092,7 +1122,8 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
         );
         return;
     };
-    if !descriptor.placements.iter().any(|placement| placement == "view") {
+    let elsewhere = REPORT_NODES.contains(&key) && !walk.input.report_layout;
+    if elsewhere || !descriptor.placements.iter().any(|placement| placement == "view") {
         walk.report.error(
             "VIEW_COMPONENT_PLACEMENT",
             child(at, "type"),
@@ -2131,6 +2162,7 @@ mod tests {
             limits: Limits::default(),
             required_renderers: &["web".to_owned()],
             existing: false,
+            report_layout: false,
         });
         report
             .diagnostics

@@ -315,8 +315,69 @@ impl Leaf {
         ]))
     }
 
+    /// The condition as parameters of the list grammar: the same texts [`Self::bind`] reads.
+    /// `Ok(None)` when its parameter has no value; `Err` when a list cannot say it.
+    fn texts(&self, bind: Bind<'_>) -> Result<Option<Vec<(String, String)>>, ()> {
+        if self.part != 0 {
+            return Err(());
+        }
+        let name = |op: &str| format!("filter[{}][{op}]", self.field.name);
+        let within = |range: &DateRange| {
+            let window = window(range, self.kind == Kind::Date, bind.clock, None).ok_or(())?;
+            Ok(Some(vec![(name("gte"), window.from), (name("lt"), window.to)]))
+        };
+        let (values, relative) = match &self.value {
+            Operand::Param(key) => match bind.values.get(key).cloned().flatten() {
+                None => return Ok(None),
+                Some(Value::Array(items)) => (items, None),
+                Some(value) => match DateRange::read(&value) {
+                    Some(range) => return within(&range),
+                    None => (vec![value], None),
+                },
+            },
+            Operand::One(value) => (vec![value.clone()], None),
+            Operand::Many(values) => (values.clone(), None),
+            Operand::Range(range) => return within(range),
+            Operand::Relative(value) => {
+                let text = relative_text(value, self.kind == Kind::Date, bind.clock).flatten();
+                (Vec::new(), Some(text.ok_or(())?))
+            }
+        };
+        let texts = match relative {
+            Some(text) => vec![text],
+            None => self.literal_texts(&values, bind).map_err(|_| ())?,
+        };
+        let text = if self.field.config.many && self.op != "isnull" && self.op != "contains" {
+            Value::from(texts).to_string()
+        } else if self.op == "in" {
+            if texts.iter().any(|text| text.contains(',')) {
+                return Err(());
+            }
+            texts.join(",")
+        } else {
+            let [text] = texts.as_slice() else { return Err(()) };
+            text.clone()
+        };
+        let mut out = Vec::new();
+        if let (Some(MoneyPart::Amount), Some(code)) = (self.field.money, &self.pinned) {
+            let base = base_name(&self.collection, &self.field.name);
+            out.push((format!("filter[{base}.currency][eq]"), code.clone()));
+        }
+        out.push((name(&self.op), text));
+        Ok(Some(out))
+    }
+
     /// The condition on literal values.
     fn literals(&self, values: &[Value], bind: Bind<'_>) -> Result<Filter, Unfit> {
+        let texts = self.literal_texts(values, bind)?;
+        if self.op == "within" {
+            return Err(Unfit::Value);
+        }
+        self.condition(&texts, bind)
+    }
+
+    /// Literal values as the grammar's texts.
+    fn literal_texts(&self, values: &[Value], bind: Bind<'_>) -> Result<Vec<String>, Unfit> {
         let mut texts = Vec::with_capacity(values.len());
         for value in values {
             let fits = match (self.op.as_str(), self.kind) {
@@ -335,10 +396,7 @@ impl Leaf {
                 _ => text,
             });
         }
-        if self.op == "within" {
-            return Err(Unfit::Value);
-        }
-        self.condition(&texts, bind)
+        Ok(texts)
     }
 
     fn condition(&self, texts: &[String], bind: Bind<'_>) -> Result<Filter, Unfit> {
@@ -406,6 +464,19 @@ impl Tree {
             out.extend(part.bind(bind)?);
         }
         Ok((!out.is_empty()).then(|| whole(out)))
+    }
+
+    /// The filter as parameters of the list grammar; `None` when a list cannot say it: an "or", or
+    /// a field of a related record.
+    pub(crate) fn texts(&self, bind: Bind<'_>) -> Option<Vec<(String, String)>> {
+        match self {
+            Tree::Leaf(leaf) => leaf.texts(bind).ok().map(Option::unwrap_or_default),
+            Tree::Any(parts) if parts.len() > 1 => None,
+            Tree::All(parts) | Tree::Any(parts) => {
+                let parts: Option<Vec<_>> = parts.iter().map(|part| part.texts(bind)).collect();
+                Some(parts?.into_iter().flatten().collect())
+            }
+        }
     }
 
     /// Every condition, in order.

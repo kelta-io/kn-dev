@@ -1,0 +1,99 @@
+{
+  "name": "report-shares",
+  "displayName": "Report shares",
+  "description": "One person, profile or org node a report's owner lets open or edit it (kn-dev spec p11/02 R6). Only the owner reads and writes them. A share gives the report, never a record or a field.",
+  "table": "report_share",
+  "idPrefix": "rps",
+  "kind": "data",
+  "fieldGrants": false,
+  "naturalKey": [
+    "report",
+    "user",
+    "profile",
+    "orgNode"
+  ],
+  "immutableFields": [
+    "report",
+    "user",
+    "profile",
+    "orgNode"
+  ],
+  "personalField": "ownerId",
+  "personalRead": "self",
+  "treeScope": "root-write",
+  "writePermission": [
+    "SHARE_REPORTS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan"
+  },
+  "fields": [
+    {
+      "name": "report",
+      "type": "MASTER_DETAIL",
+      "column": "report_id",
+      "required": true,
+      "reference": {
+        "collection": "reports"
+      },
+      "description": "The report. Deleting it deletes its shares."
+    },
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The person who gets it."
+    },
+    {
+      "name": "profile",
+      "type": "LOOKUP",
+      "column": "profile_id",
+      "reference": {
+        "collection": "profiles"
+      },
+      "description": "Everyone working in an assignment with this profile gets it."
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "node_id",
+      "reference": {
+        "collection": "org-nodes"
+      },
+      "description": "Everyone but portal users working at this node gets it."
+    },
+    {
+      "name": "includeBelow",
+      "type": "BOOLEAN",
+      "column": "include_below",
+      "required": true,
+      "default": false,
+      "description": "With orgNode: also everyone working below it."
+    },
+    {
+      "name": "access",
+      "type": "STRING",
+      "required": true,
+      "default": "open",
+      "enum": [
+        "open",
+        "edit"
+      ],
+      "description": "open, or edit: the title, the description and the definition."
+    },
+    {
+      "name": "ownerId",
+      "type": "LOOKUP",
+      "column": "owner_id",
+      "required": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The report's owner. The server sets it, and a transfer changes it."
+    }
+  ]
+}

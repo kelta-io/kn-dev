@@ -90,6 +90,8 @@ fn phase1_types_snapshot() {
             "profile-system-permissions",
             "profiles",
             "reach-relations",
+            "report-folders",
+            "reports",
             "retention-policies",
             "scheduled-jobs",
             "seal-rules",

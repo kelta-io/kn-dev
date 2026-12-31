@@ -1,6 +1,7 @@
 import { uiMessages } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { FORMULA_FUNCTIONS } from './formula/functions.ts';
+import { mediaReviewMessages } from './MediaReview.messages.ts';
 import { blocksMessages } from './messages.ts';
 
 const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,tsx}', '!./**/*.stories.tsx'], {
@@ -11,7 +12,7 @@ const sources = import.meta.glob<string>(['./**/*.{ts,tsx}', '!./**/*.test.{ts,t
 
 describe('blocksMessages', () => {
   it('has a message for every key the blocks use', () => {
-    const messages = { ...uiMessages, ...blocksMessages };
+    const messages = { ...uiMessages, ...blocksMessages, ...mediaReviewMessages };
     const used = Object.values(sources).flatMap((source) =>
       [...source.matchAll(/\bt\(\s*'([^']+)'/g)].map((match) => match[1] ?? ''),
     );
@@ -25,7 +26,9 @@ describe('blocksMessages', () => {
   });
 
   it('uses only its own prefix', () => {
-    expect(Object.keys(blocksMessages).filter((key) => !key.startsWith('blocks.'))).toEqual([]);
+    expect(
+      Object.keys({ ...blocksMessages, ...mediaReviewMessages }).filter((key) => !key.startsWith('blocks.')),
+    ).toEqual([]);
   });
 
   it('has the plural forms the confirmation flow needs', () => {

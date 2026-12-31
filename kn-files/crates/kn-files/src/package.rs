@@ -131,6 +131,15 @@ mod tests {
         assert!(types.get("kn-files-s3-access-key").is_some());
     }
 
+    /// A real distribution registry applies the merged setup-route and component checks.
+    #[test]
+    fn moderation_view_passes_the_distribution_registry() {
+        let mut packages = core_modules::seed::metadata_packages().unwrap();
+        packages.push(seed_module().unwrap().metadata().clone());
+        kn_core::wiring::registry_of(packages, 1_000_000_usize)
+            .unwrap_or_else(|problems| panic!("{problems:?}"));
+    }
+
     #[test]
     fn the_version_files_pack_to_the_registered_package() {
         let packed = kn_module::pack::pack(&version_files(), None).unwrap();
@@ -144,7 +153,16 @@ mod tests {
                 "attachment",
                 "completions",
                 "download-links",
-                "content"
+                "content",
+                "public-media-uploads",
+                "public-media-completions",
+                "public-media-list",
+                "public-media-content",
+                "public-media-publications",
+                "public-media-review-list",
+                "public-media-review-content",
+                "public-media-approvals",
+                "public-media-revocation",
             ]
         );
         // Kn-dev spec p4/16 C9, C10: the version ships no UI code.
@@ -183,20 +201,36 @@ mod tests {
                 route.path
             );
         }
-        assert_eq!(routes.routes.len(), crate::wiring::ROUTE_PATHS.len());
+        let unique_paths: std::collections::BTreeSet<_> =
+            routes.routes.iter().map(|route| &route.path).collect();
+        assert_eq!(unique_paths.len(), crate::wiring::ROUTE_PATHS.len());
     }
 
-    /// C14: every route needs a signed-in caller with `KN_FILES__USE`, checked by core before the
-    /// call is made (core's declared-permission check, kn-core
-    /// `modules_it::native_installs::without_kn_mcp_use_is_403`).
+    /// C14 and P6/15: only the exact four native media routes admit Guest callers.
     #[test]
-    fn every_route_needs_kn_files_use() {
+    fn every_route_has_the_approved_admission() {
         let routes: serde_json::Value = serde_json::from_str(file("module-routes.json")).unwrap();
         let routes = routes["routes"].as_array().unwrap();
-        assert_eq!(routes.len(), 5);
+        assert_eq!(routes.len(), 14);
         for route in routes {
-            assert_eq!(route["auth"], "required", "{route}");
-            assert_eq!(route["permission"], "KN_FILES__USE", "{route}");
+            let key = route["key"].as_str().unwrap();
+            if kn_jose::guest_media::GuestMediaAdmission::for_key(key).is_some() {
+                assert_eq!(route["auth"], "public", "{route}");
+                assert!(route.get("permission").is_none(), "{route}");
+            } else {
+                assert_eq!(route["auth"], "required", "{route}");
+                let permission = if matches!(
+                    key,
+                    "public-media-review-list"
+                        | "public-media-review-content"
+                        | "public-media-approvals"
+                ) {
+                    "CUSTOMIZE_APPLICATION"
+                } else {
+                    "KN_FILES__USE"
+                };
+                assert_eq!(route["permission"], permission, "{route}");
+            }
         }
     }
 }

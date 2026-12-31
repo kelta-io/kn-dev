@@ -1,6 +1,6 @@
 # P11.01 — The report engine: one definition, checked and run as the reader
 
-> **Status:** 🟡 Approved by Craig for building, 2026-12-30. Built (§9 says what ran where); it waits for Craig's review. The reviewer bot has not read it. §5 Q1 is built as recommended, in one place (`Checker::undeclared_dimensions`), so it can become a refusal. Amended the same day, after the approval, to keep the MCP tools small (R46, R47, R47a).
+> **Status:** 🟡 Approved by Craig for building, 2026-12-30. Built (§9 says what ran where) and merged. The reviewer bot has not read it. §5 Q1 is built as recommended, in one place (`Checker::undeclared_dimensions`), so it can become a refusal. Amended the same day, after the approval, to keep the MCP tools small (R46, R47, R47a).
 > **Plan:** [`README.md`](README.md), slice R1. Its seven decisions were accepted by Craig on 2026-12-30. Where this spec and the plan disagree, this spec wins (§3 "Differences from the plan").
 > **Depends on:** p1/08 (list grammar), p2/02 (read scope), p2/03 (`_aggregate`), p2/16 (formulas), p2/24 (field security), p2/43 (time buckets, date ranges), p8/09 (metrics), p8/40 (field paths), p9/03 and p9/05 (org tree), p10/03 (money), p10/11 (defined values). All built.
 > **Security slice:** the engine joins records of related collections and counts them. The build touches listed paths (`core-query/src/{sql,grammar,scope,engine,aggregate}.rs`, `core-authz/`) and adds new ones (§3 R46). Craig reviews this spec and the PR; neither merges on its own (root `CLAUDE.md` rule 10).

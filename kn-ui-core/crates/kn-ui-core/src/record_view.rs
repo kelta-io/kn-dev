@@ -546,7 +546,7 @@ mod tests {
     fn admitted(definition: &Value, catalog: &BTreeMap<String, Value>) {
         let served = ServedCatalog::new(catalog);
         assert_eq!(
-            refusals(definition, "app", &served, &DEFAULT_LIMITS),
+            refusals(definition, "app", &served, &DEFAULT_LIMITS, false),
             Vec::<(&str, String)>::new()
         );
     }

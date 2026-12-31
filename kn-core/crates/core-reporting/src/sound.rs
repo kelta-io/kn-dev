@@ -87,6 +87,17 @@ pub(crate) struct Groups {
     pub limit: Option<Limit>,
     pub totals: Totals,
     pub hidden: Hidden,
+    /// The records behind a figure (kn-dev spec p11/02 R30).
+    pub drill: Drill,
+}
+
+/// The columns of the records behind a figure.
+#[derive(Clone, Debug)]
+pub(crate) struct Drill {
+    /// The joins of the groups, and those the columns add.
+    pub joins: Vec<Join>,
+    pub fields: Vec<(Shown, Listed, Option<Money>)>,
+    pub hidden: Hidden,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +144,8 @@ pub(crate) struct Plain {
     pub filter: Option<Tree>,
     /// A metric's own conditions: bound already.
     pub own: Vec<core_query::report::Filter>,
+    /// The same conditions as parameters of the list grammar.
+    pub texts: Vec<(String, String)>,
     /// The fixed currency of a measured amount.
     pub fixed: Option<String>,
     /// The currency column of a measured amount with none.

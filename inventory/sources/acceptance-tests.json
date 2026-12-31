@@ -33,7 +33,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/audit-chain.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 142,
+    "line": 146,
     "suite": "acceptance/api",
     "rows": [
       "core.audit.tamper-evidence",
@@ -44,7 +44,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/audit-events.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 141,
+    "line": 145,
     "suite": "acceptance/api",
     "rows": [
       "core.audit.login-history",
@@ -108,7 +108,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/conditional-fields.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 124,
+    "line": 128,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.conditional-fields"
@@ -118,7 +118,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/config/plan-checks.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 127,
+    "line": 131,
     "suite": "acceptance/api",
     "rows": [
       "mcp.admin-ui-tools"
@@ -128,7 +128,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/config/ui-record-actions.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 128,
+    "line": 132,
     "suite": "acceptance/api",
     "rows": [
       "core.ui-meta.quick-actions",
@@ -139,7 +139,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/derived-values.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 125,
+    "line": 129,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.derived-values"
@@ -149,7 +149,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/export.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 113,
+    "line": 117,
     "suite": "acceptance/api",
     "rows": [
       "dataops.data-export"
@@ -170,7 +170,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-type-records.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 136,
+    "line": 140,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types",
@@ -181,7 +181,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/field-types.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 134,
+    "line": 138,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.extended-field-types",
@@ -217,7 +217,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/formulas/related.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 126,
+    "line": 130,
     "suite": "acceptance/api",
     "rows": [
       "core.formula.formula-fields"
@@ -227,7 +227,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/hierarchy.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 132,
+    "line": 136,
     "suite": "acceptance/api",
     "rows": [
       "core.query.hierarchy"
@@ -248,7 +248,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/jsonapi-conformance.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 139,
+    "line": 143,
     "suite": "acceptance/api",
     "rows": [
       "core.query.error-envelope",
@@ -301,7 +301,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/metadata/related-lists.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 129,
+    "line": 133,
     "suite": "acceptance/api",
     "rows": [
       "core.ui-meta.layout-rules"
@@ -321,7 +321,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/pats.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 138,
+    "line": 142,
     "suite": "acceptance/api",
     "rows": [
       "core.identity-data.pats"
@@ -342,7 +342,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/push-devices.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 144,
+    "line": 148,
     "suite": "acceptance/api",
     "rows": [
       "notify.push"
@@ -352,7 +352,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/quota-enforcement.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 140,
+    "line": 144,
     "suite": "acceptance/api",
     "rows": [
       "core.tenancy.governor-limits"
@@ -362,7 +362,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/range-keys.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 137,
+    "line": 141,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.range-keys"
@@ -395,7 +395,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/agent.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 120,
+    "line": 124,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -405,7 +405,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/entries.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 114,
+    "line": 118,
     "suite": "acceptance/api",
     "rows": [
       "files.notes",
@@ -416,7 +416,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/my-tasks.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 119,
+    "line": 123,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -426,7 +426,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/notify.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 121,
+    "line": 125,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -436,7 +436,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/opt-in.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 115,
+    "line": 119,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -446,7 +446,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/quota.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 116,
+    "line": 120,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -456,7 +456,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/rules.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 117,
+    "line": 121,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -466,7 +466,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/record-entries/scope.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 118,
+    "line": 122,
     "suite": "acceptance/api",
     "rows": [
       "files.notes"
@@ -507,6 +507,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/api/tests/reports/drill.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 115,
+    "suite": "acceptance/api",
+    "rows": [
+      "core.reports.sharing"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/api/tests/reports/engine-access.spec.ts",
     "file": "acceptance/api/README.md",
     "line": 111,
@@ -528,6 +538,38 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/api/tests/reports/reports.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 112,
+    "suite": "acceptance/api",
+    "rows": [
+      "analytics.reports",
+      "core.reports.sharing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/api/tests/reports/runs.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 114,
+    "suite": "acceptance/api",
+    "rows": [
+      "analytics.reports",
+      "core.reports.sharing"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/api/tests/reports/sharing.spec.ts",
+    "file": "acceptance/api/README.md",
+    "line": 113,
+    "suite": "acceptance/api",
+    "rows": [
+      "core.reports.sharing"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/api/tests/rollups.spec.ts",
     "file": "acceptance/api/README.md",
     "line": 89,
@@ -542,7 +584,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/router-golden.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 133,
+    "line": 137,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.relationships",
@@ -566,7 +608,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/search.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 143,
+    "line": 147,
     "suite": "acceptance/api",
     "rows": [
       "core.search.full-text",
@@ -597,7 +639,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/unique-constraints.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 135,
+    "line": 139,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.unique-constraints"
@@ -638,7 +680,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/value-display.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 131,
+    "line": 135,
     "suite": "acceptance/api",
     "rows": [
       "core.metadata.value-display",
@@ -649,7 +691,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/view-check-gaps.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 122,
+    "line": 126,
     "suite": "acceptance/api",
     "rows": [
       "core.ui-meta.page-render"
@@ -659,7 +701,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/view-source-names.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 123,
+    "line": 127,
     "suite": "acceptance/api",
     "rows": [
       "core.ui-meta.page-render"
@@ -669,7 +711,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/views/agent-views.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 112,
+    "line": 116,
     "suite": "acceptance/api",
     "rows": [
       "mcp.view-app"
@@ -679,7 +721,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/views/related-list-grid.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 130,
+    "line": 134,
     "suite": "acceptance/api",
     "rows": [
       "shell.related-list-editing"
@@ -689,7 +731,7 @@
   {
     "id": "kn-dev:acceptance/api/tests/web-push.spec.ts",
     "file": "acceptance/api/README.md",
-    "line": 145,
+    "line": 149,
     "suite": "acceptance/api",
     "rows": [
       "notify.push"
@@ -2357,10 +2399,12 @@
     "line": 492,
     "suite": "acceptance/org-tree",
     "rows": [
-      "core.query.reports"
+      "core.query.reports",
+      "core.reports.sharing"
     ],
     "tags": [
-      "@p11-01"
+      "@p11-01",
+      "@p11-02"
     ]
   },
   {
@@ -2438,7 +2482,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-agent.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 261,
+    "line": 271,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
@@ -2448,7 +2492,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-approve.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 256,
+    "line": 266,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.operation-plans"
@@ -2458,7 +2502,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 258,
+    "line": 268,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.admin-commands",
@@ -2470,7 +2514,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 260,
+    "line": 270,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -2481,7 +2525,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 239,
+    "line": 248,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -2492,7 +2536,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 259,
+    "line": 269,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -2503,7 +2547,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/files.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 234,
+    "line": 243,
     "suite": "acceptance/platform-modules",
     "rows": [
       "files.attachments"
@@ -2513,7 +2557,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 255,
+    "line": 265,
     "suite": "acceptance/platform-modules",
     "rows": [
       "identity.delegated-read",
@@ -2526,7 +2570,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 241,
+    "line": 250,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.user-automation-tools",
@@ -2537,7 +2581,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 257,
+    "line": 267,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.admin-flow-tools",
@@ -2550,7 +2594,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts › P8.09 metrics through the config tools",
     "file": "acceptance/platform-modules/README.md",
-    "line": 254,
+    "line": 264,
     "suite": "acceptance/platform-modules",
     "rows": [
       "core.query.metrics"
@@ -2560,7 +2604,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-fast-path-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 243,
+    "line": 252,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2570,7 +2614,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-fast-path.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 242,
+    "line": 251,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.operation-tools",
@@ -2585,7 +2629,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 244,
+    "line": 253,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.operation-tools"
@@ -2595,7 +2639,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.01 kn-mcp reports toolset",
     "file": "acceptance/platform-modules/README.md",
-    "line": 253,
+    "line": 262,
     "suite": "acceptance/platform-modules",
     "rows": [
       "core.query.reports",
@@ -2604,9 +2648,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.02 kn-mcp saved reports",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 263,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "core.reports.sharing",
+      "mcp.agent-parity"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset",
     "file": "acceptance/platform-modules/README.md",
-    "line": 252,
+    "line": 261,
     "suite": "acceptance/platform-modules",
     "rows": [
       "core.query.metrics",
@@ -2617,7 +2672,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-saved-views-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 249,
+    "line": 258,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2627,7 +2682,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-saved-views.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 248,
+    "line": 257,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2637,7 +2692,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-tool-list.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 245,
+    "line": 254,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.admin-package-tools",
@@ -2651,7 +2706,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-view-authoring-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 251,
+    "line": 260,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2661,7 +2716,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-view-authoring.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 250,
+    "line": 259,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2671,7 +2726,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-view-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 247,
+    "line": 256,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2681,7 +2736,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-view.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 246,
+    "line": 255,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.view-app"
@@ -2691,7 +2746,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 240,
+    "line": 249,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.oauth-discovery",
@@ -2705,7 +2760,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 236,
+    "line": 245,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.endpoint-performance",
@@ -2719,7 +2774,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 235,
+    "line": 244,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
@@ -2729,9 +2784,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/public-media.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 242,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "files.public-media"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 238,
+    "line": 247,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.ses-feedback",
@@ -2742,7 +2807,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 237,
+    "line": 246,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.suppression-unsubscribe"
@@ -2752,7 +2817,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 264,
+    "line": 274,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -2762,7 +2827,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 263,
+    "line": 273,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -2772,7 +2837,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/token-snippet.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 262,
+    "line": 272,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
@@ -3390,6 +3455,45 @@
     ],
     "tags": [
       "@p8-29"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/report-page.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 230,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "analytics.reports",
+      "core.reports.sharing",
+      "ui.blocks.pivot"
+    ],
+    "tags": [
+      "@p11-02"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/report-share.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 231,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.reports.sharing"
+    ],
+    "tags": [
+      "@p11-02"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/reports-library.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 232,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "analytics.reports",
+      "core.reports.sharing"
+    ],
+    "tags": [
+      "@p11-02"
     ]
   },
   {

@@ -118,7 +118,8 @@
         "onDelete": {
           "enum": [
             "restrict",
-            "cascade"
+            "cascade",
+            "clear"
           ]
         },
         "required": {
@@ -485,7 +486,8 @@
                   "onDelete": {
                     "enum": [
                       "restrict",
-                      "cascade"
+                      "cascade",
+                      "clear"
                     ]
                   },
                   "required": {

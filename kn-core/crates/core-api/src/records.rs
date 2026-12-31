@@ -437,6 +437,17 @@ pub trait Gate: Send + Sync + 'static {
         Ok(self.holds(caller, permission))
     }
 
+    /// The internal native media receipt may create its reserved Guest record in the exact
+    /// policy-bound collection. The normal caller, access, field and write fences still run.
+    fn media_guest_create(
+        &self,
+        _identity: &Self::Identity,
+        _collection: &str,
+        _record: Uuid,
+    ) -> Result<bool, ApiError> {
+        Ok(false)
+    }
+
     /// Whether the caller may read setup history now (spec p2/19 annex §5, option A): a config
     /// type's history routes need `VIEW_SETUP` besides the collection's read. The default asks
     /// [`Self::permission_result`]; core-authz also refuses a portal user.
@@ -465,6 +476,19 @@ pub trait Gate: Send + Sync + 'static {
     /// `403` for a caller the socket refuses.
     fn admit_socket(&self, _identity: &Self::Identity) -> Result<(), ApiError> {
         Ok(())
+    }
+
+    /// What the caller may do with row `id` of `collection`, one that declares `sharing` (kn-dev
+    /// spec p11/02 R10): the write judge's answer, for a page to offer only what works. The default
+    /// is nothing.
+    fn row_writes<'a>(
+        &'a self,
+        _caller: &'a Self::Caller,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a Collection,
+        _id: Uuid,
+    ) -> BoxFuture<'a, Result<record_extension::RowWrites, ApiError>> {
+        Box::pin(async { Ok(record_extension::RowWrites::default()) })
     }
 
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
@@ -784,6 +808,19 @@ impl<G: Gate> RecordsState<G> {
     /// The settings.
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// Commits a write with its `pending` events, then applies its configuration changes here too.
+    pub async fn commit(&self, tx: TenantTx<'_>, pending: Vec<kn_outbox::PendingReceipt>) -> Result<(), ApiError> {
+        let outbox = self.engine.pipeline().emitter().outbox();
+        let receipts = outbox.commit(tx, pending).await.map_err(|e| ApiError::internal(&e))?;
+        for receipt in &receipts {
+            if let Err(error) = self.dispatcher.echo(receipt).await {
+                // The NATS delivery of the same event applies it shortly.
+                tracing::warn!(%error, "local echo of a record write failed");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1247,6 +1284,12 @@ async fn admit<G: Gate>(
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
+    let media_guest_create = match (origin, operation) {
+        (Origin::Composed(Some(record)), Operation::Create) if gate.is_guest(identity) => {
+            gate.media_guest_create(identity, name, record)?
+        }
+        _ => false,
+    };
     if matches!(
         origin,
         Origin::Tool(_)
@@ -1256,7 +1299,8 @@ async fn admit<G: Gate>(
             | Origin::Forms
             | Origin::Composed(_)
             | Origin::Atomic
-    ) && !gate.permission_result(&caller, API_ACCESS)?
+    ) && !media_guest_create
+        && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
     }
@@ -1651,6 +1695,8 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             // node admin's placed collection (`org-assignments`) as `root`; kn-dev spec p9/06's
             // placed system collections keep `node`.
             .filter(|_| !state.gate.node_admin(call.name))
+            // Kn-dev spec p11/02 R10: the write judge decides the write of an owned row.
+            .filter(|collection| !(collection.owned_below_root() && operation.is_write() && !op.history()))
             .map(|collection| core_model::tree::below_root_scope(call.name, collection.tree.scope)),
     ) {
         return Err(refused.into());
@@ -1726,20 +1772,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     } = wrote;
     // Kn-dev spec p10/02 R22: the registered group checks over this one write, before the commit.
     single_write_checks(state, &mut tx, op, call.name, &written).await?;
-    let receipts = state
-        .engine
-        .pipeline()
-        .emitter()
-        .outbox()
-        .commit(tx, written.pending)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    for receipt in &receipts {
-        if let Err(error) = state.dispatcher.echo(receipt).await {
-            // The NATS delivery of the same event applies it shortly.
-            tracing::warn!(%error, "local echo of a record write failed");
-        }
-    }
+    state.commit(tx, written.pending).await?;
     let Some(mut data) = data else {
         return Ok(ctx.no_content());
     };
@@ -2012,8 +2045,14 @@ async fn within<G: Gate>(
     if operation.is_write() && !collection.extensions.is_empty() {
         state.engine.check_definition(tx, &resolved).await?;
     }
+    // Kn-dev spec p11/02 R11: read before the write changes what is stored; a refusal waits for
+    // the write's own rules, which say who may know.
+    let saved = match &extension {
+        Some(extension) => save_checked(&request_call, tx, collection, &caller, &**extension).await,
+        None => Ok(serde_json::Map::new()),
+    };
     // 8 to 10.
-    let done = match perform(
+    let done = match performed(
         &request_call,
         tx,
         collection,
@@ -2030,6 +2069,11 @@ async fn within<G: Gate>(
         Err(Failure::Api(error)) if guest && error.is_denial() => return Err(ApiError::no_credential().into()),
         Err(failure) => return Err(explain(state, tx, &resolved, failure).await),
     };
+    for (member, value) in saved? {
+        if let Some(input) = &input {
+            input.report(&member, value);
+        }
+    }
     state.engine.check_definition(tx, &resolved).await?;
     let (mut written, fired) = match done {
         Done::Read(answer) => return Ok(Entered::Read(answer)),
@@ -2116,6 +2160,7 @@ async fn within<G: Gate>(
             };
             let computed = extension.computed_for(tx, &ids, &reader).await?;
             record_extension::decorate([&mut resource], &computed);
+            detail_into(state, tx, &caller, &**extension, &mut resource).await?;
         }
         Some(resource)
     } else {
@@ -2442,6 +2487,218 @@ async fn transition_metas<G: Gate>(
     Ok(())
 }
 
+/// The operation of `call`, boxed. A module's hook reads a record inside a write, so the record entry
+/// is on the stack twice: a read of one record has a function of its own, and does not pay for
+/// everything [`perform`] holds.
+#[allow(clippy::too_many_arguments)]
+fn performed<'a, G: Gate>(
+    call: &'a Call<'_, G>,
+    tx: &'a mut TenantTx<'_>,
+    collection: &'a Collection,
+    caller: &'a G::Caller,
+    actor: Option<&'a Actor>,
+    admissions: Option<&'a Admissions>,
+    scope: &'a ReadScope,
+    scoped: Option<&'a Scoped>,
+) -> BoxFuture<'a, Result<Done, Failure>> {
+    match call.op {
+        Op::Get(id) => Box::pin(read_one(call, tx, collection, caller, actor, scope, scoped, id)),
+        _ => Box::pin(perform(call, tx, collection, caller, actor, admissions, scope, scoped)),
+    }
+}
+
+/// Who asked, for the audit: the client's address and its user agent, when either is known.
+fn client_of<G: Gate>(call: &Call<'_, G>) -> Option<kn_audit::Client> {
+    let agent = call
+        .head
+        .headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    let ip = call.state.gate.client_ip(call.identity);
+    (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent))
+}
+
+/// Kn-dev spec p9/06 R57, R60: an HTTP read's rows, for the ancestor-read audit.
+fn read_rows<G: Gate>(call: &Call<'_, G>, collection: &Collection, actor: Option<&Actor>) -> Option<NodeRows> {
+    matches!(call.origin, Origin::Http).then(|| NodeRows {
+        collection: collection.name().to_owned(),
+        nodes: Vec::new(),
+        actor: actor.cloned(),
+        correlation: Some(call.ctx.request_id.as_str().to_owned()),
+        client: client_of(call),
+        touch: None,
+    })
+}
+
+/// [`Op::Get`]: one record as the caller reads it.
+#[allow(clippy::too_many_arguments)]
+async fn read_one<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    actor: Option<&Actor>,
+    scope: &ReadScope,
+    scoped: Option<&Scoped>,
+    id: &str,
+) -> Result<Done, Failure> {
+    let Call { state, ctx, params, .. } = *call;
+    let params = scoped.map_or(params, |scoped| scoped.rest.as_slice());
+    let mut rows = read_rows(call, collection, actor);
+    // The set's items have per-key visibility (kn-dev spec p10/11 R28, R35).
+    let include_items = collection.name() == core_metadata::defined_sets::SETS
+        && params
+            .iter()
+            .filter(|(name, _)| name == "include")
+            .map(|(_, value)| value.as_str())
+            .eq(["items"]);
+    let ordinary_params;
+    let scan_params = if include_items {
+        ordinary_params = params
+            .iter()
+            .filter(|(name, _)| name != "include")
+            .cloned()
+            .collect::<Vec<_>>();
+        ordinary_params.as_slice()
+    } else {
+        params
+    };
+    let included = scanned(call, tx, collection, caller, scope, scan_params, &[]).await?;
+    let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
+    let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
+    let mut reads = crate::related::Reads::default();
+    let fetched = match &included {
+        Some(included) => Some(
+            included
+                .fetch(call, tx, collection, std::slice::from_ref(&record), &mut reads)
+                .await?,
+        ),
+        None => None,
+    };
+    let data = call
+        .sealing(
+            crate::formulas::Projection::new(collection, call.formula)?,
+            state.engine.field_keys(),
+            tx.tenant().as_uuid(),
+        )
+        .relate(
+            tx,
+            &state.engine,
+            &mut related_scopes(state, caller, scope),
+            &mut reads,
+            &[&record],
+            fields.as_ref(),
+            scope,
+        )
+        .await?
+        .warm(tx, std::iter::once(&record))
+        .await
+        .unseal(std::iter::once(&sealed))
+        .await
+        .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
+    let mut data = data;
+    if fields.is_none() {
+        computed_into(state, tx, collection, caller, std::slice::from_mut(&mut data)).await?;
+        if let Some(extension) = state.extension(collection.name()) {
+            detail_into(state, tx, caller, &**extension, &mut data).await?;
+        }
+    }
+    if matches!(call.origin, Origin::Http)
+        && collection.origin == core_model::Origin::User
+        && let Ok(id) = collection.prefixes.stored_or_bare(collection.name(), id)
+    {
+        record_metas(call, tx, collection, caller, id, &mut data).await?;
+    }
+    if matches!(call.origin, Origin::Http) {
+        transition_metas(
+            call,
+            tx,
+            collection,
+            caller,
+            std::slice::from_ref(&record),
+            std::slice::from_mut(&mut data),
+        )
+        .await?;
+    }
+    if matches!(call.origin, Origin::Http | Origin::Documents | Origin::Forms) {
+        state
+            .gate
+            .label_relationships(tx, collection, std::slice::from_mut(&mut data))
+            .await?;
+    }
+    let mut document = json!({ "data": data });
+    if let Some(rows) = rows.as_mut() {
+        rows.add(collection, std::slice::from_ref(&record));
+        // Kn-dev spec p10/19 R12: a get by a profile marked `reads-and-writes`.
+        if collection.origin == core_model::Origin::User
+            && let Some(Actor::User { user_id, .. }) = actor
+            && let Ok(record_id) = collection.prefixes.stored_or_bare(collection.name(), id)
+            && core_metadata::touch::tenant_mode_of(tx, *user_id)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?
+                >= core_metadata::touch::READS_AND_WRITES
+        {
+            rows.touch = Some(core_metadata::touch::ReadTouch {
+                user: *user_id,
+                record: record_id,
+                node: record
+                    .get(core_model::tree::ORG_NODE_FIELD)
+                    .and_then(Value::as_str)
+                    .and_then(|node| Uuid::parse_str(node).ok())
+                    .unwrap_or_else(|| tx.node()),
+            });
+        }
+    }
+    if let (Some(included), Some(fetched)) = (included, fetched) {
+        included
+            .compound(
+                call,
+                tx,
+                collection,
+                caller,
+                fetched,
+                &mut reads,
+                &mut document,
+                &mut rows,
+            )
+            .await?;
+    }
+    if include_items {
+        let set = document
+            .pointer("/data/id")
+            .and_then(Value::as_str)
+            .and_then(|id| collection.prefixes.stored_or_bare(collection.name(), id).ok())
+            .ok_or_else(|| ApiError::internal(&"a definition set has no valid id"))?;
+        let holds = |permission: &str| state.gate.holds(caller, permission);
+        let set_document = core_metadata::defined_serve::serve_set(
+            &mut core_metadata::store::Tx::Tenant(tx),
+            slug_of(call.head.uri.path()),
+            &collection.prefixes,
+            set,
+            &holds,
+            holds("CUSTOMIZE_APPLICATION"),
+        )
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such definition set"))?;
+        let items = set_document["included"]
+            .as_array()
+            .ok_or_else(|| ApiError::internal(&"definition set items are missing"))?;
+        if fields.is_none() {
+            document["data"]["relationships"]["items"] = json!({"data": items.iter().map(|item| {
+                json!({"type": item["type"], "id": item["id"]})
+            }).collect::<Vec<_>>()});
+        }
+        document["included"] = set_document["included"].clone();
+    }
+    // A record read without `updatedAt` has no tag (R12): its column was not selected.
+    Ok(Done::Read(Answer {
+        document,
+        tag: etag::header_of(&record),
+        rows: rows.map(Box::new),
+    }))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
@@ -2469,12 +2726,7 @@ async fn perform<G: Gate>(
         Some(scoped) => (scoped.rest.as_slice(), scoped.request.as_slice()),
         None => (params, params),
     };
-    let agent = head
-        .headers
-        .get(axum::http::header::USER_AGENT)
-        .and_then(|value| value.to_str().ok());
-    let ip = state.gate.client_ip(identity);
-    let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
+    let client = client_of(call);
     // Kn-dev spec p8/16 R12: a derivation's lookups read as the caller (a flow's run identity).
     let lookups = CallerReader {
         gate: &*state.gate,
@@ -2554,14 +2806,7 @@ async fn perform<G: Gate>(
         }
     };
     // Kn-dev spec p9/06 R57, R60: an HTTP read's rows, for the ancestor-read audit.
-    let mut rows = matches!(call.origin, Origin::Http).then(|| NodeRows {
-        collection: collection.name().to_owned(),
-        nodes: Vec::new(),
-        actor: actor.cloned(),
-        correlation: Some(ctx.request_id.as_str().to_owned()),
-        client: client.clone(),
-        touch: None,
-    });
+    let mut rows = read_rows(call, collection, actor);
     let written = match op {
         Op::List => {
             // Kn-dev spec p10/19 R20: a record's trail needs read access to that record, else `404`.
@@ -2900,155 +3145,7 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(Answer::of(document).at(rows)));
         }
         Op::Get(id) => {
-            // The set's items have per-key visibility (kn-dev spec p10/11 R28, R35).
-            let include_items = collection.name() == core_metadata::defined_sets::SETS
-                && params
-                    .iter()
-                    .filter(|(name, _)| name == "include")
-                    .map(|(_, value)| value.as_str())
-                    .eq(["items"]);
-            let ordinary_params;
-            let scan_params = if include_items {
-                ordinary_params = params
-                    .iter()
-                    .filter(|(name, _)| name != "include")
-                    .cloned()
-                    .collect::<Vec<_>>();
-                ordinary_params.as_slice()
-            } else {
-                params
-            };
-            let included = scanned(call, tx, collection, caller, scope, scan_params, &[]).await?;
-            let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
-            let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
-            let mut reads = crate::related::Reads::default();
-            let fetched = match &included {
-                Some(included) => Some(
-                    included
-                        .fetch(call, tx, collection, std::slice::from_ref(&record), &mut reads)
-                        .await?,
-                ),
-                None => None,
-            };
-            let data = call
-                .sealing(
-                    crate::formulas::Projection::new(collection, call.formula)?,
-                    state.engine.field_keys(),
-                    tx.tenant().as_uuid(),
-                )
-                .relate(
-                    tx,
-                    &state.engine,
-                    &mut related_scopes(state, caller, scope),
-                    &mut reads,
-                    &[&record],
-                    fields.as_ref(),
-                    scope,
-                )
-                .await?
-                .warm(tx, std::iter::once(&record))
-                .await
-                .unseal(std::iter::once(&sealed))
-                .await
-                .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
-            let mut data = data;
-            if fields.is_none() {
-                computed_into(state, tx, collection, caller, std::slice::from_mut(&mut data)).await?;
-            }
-            if matches!(call.origin, Origin::Http)
-                && collection.origin == core_model::Origin::User
-                && let Ok(id) = collection.prefixes.stored_or_bare(collection.name(), id)
-            {
-                record_metas(call, tx, collection, caller, id, &mut data).await?;
-            }
-            if matches!(call.origin, Origin::Http) {
-                transition_metas(
-                    call,
-                    tx,
-                    collection,
-                    caller,
-                    std::slice::from_ref(&record),
-                    std::slice::from_mut(&mut data),
-                )
-                .await?;
-            }
-            if matches!(call.origin, Origin::Http | Origin::Documents | Origin::Forms) {
-                state
-                    .gate
-                    .label_relationships(tx, collection, std::slice::from_mut(&mut data))
-                    .await?;
-            }
-            let mut document = json!({ "data": data });
-            if let Some(rows) = rows.as_mut() {
-                rows.add(collection, std::slice::from_ref(&record));
-                // Kn-dev spec p10/19 R12: a get by a profile marked `reads-and-writes`.
-                if collection.origin == core_model::Origin::User
-                    && let Some(Actor::User { user_id, .. }) = actor
-                    && let Ok(record_id) = collection.prefixes.stored_or_bare(collection.name(), id)
-                    && core_metadata::touch::tenant_mode_of(tx, *user_id)
-                        .await
-                        .map_err(|e| ApiError::busy(&e.to_string()))?
-                        >= core_metadata::touch::READS_AND_WRITES
-                {
-                    rows.touch = Some(core_metadata::touch::ReadTouch {
-                        user: *user_id,
-                        record: record_id,
-                        node: record
-                            .get(core_model::tree::ORG_NODE_FIELD)
-                            .and_then(Value::as_str)
-                            .and_then(|node| Uuid::parse_str(node).ok())
-                            .unwrap_or_else(|| tx.node()),
-                    });
-                }
-            }
-            if let (Some(included), Some(fetched)) = (included, fetched) {
-                included
-                    .compound(
-                        call,
-                        tx,
-                        collection,
-                        caller,
-                        fetched,
-                        &mut reads,
-                        &mut document,
-                        &mut rows,
-                    )
-                    .await?;
-            }
-            if include_items {
-                let set = document
-                    .pointer("/data/id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| collection.prefixes.stored_or_bare(collection.name(), id).ok())
-                    .ok_or_else(|| ApiError::internal(&"a definition set has no valid id"))?;
-                let holds = |permission: &str| state.gate.holds(caller, permission);
-                let set_document = core_metadata::defined_serve::serve_set(
-                    &mut core_metadata::store::Tx::Tenant(tx),
-                    slug_of(call.head.uri.path()),
-                    &collection.prefixes,
-                    set,
-                    &holds,
-                    holds("CUSTOMIZE_APPLICATION"),
-                )
-                .await
-                .map_err(ApiError::from)?
-                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such definition set"))?;
-                let items = set_document["included"]
-                    .as_array()
-                    .ok_or_else(|| ApiError::internal(&"definition set items are missing"))?;
-                if fields.is_none() {
-                    document["data"]["relationships"]["items"] = json!({"data": items.iter().map(|item| {
-                        json!({"type": item["type"], "id": item["id"]})
-                    }).collect::<Vec<_>>()});
-                }
-                document["included"] = set_document["included"].clone();
-            }
-            // A record read without `updatedAt` has no tag (R12): its column was not selected.
-            return Ok(Done::Read(Answer {
-                document,
-                tag: etag::header_of(&record),
-                rows: rows.map(Box::new),
-            }));
+            return Box::pin(read_one(call, tx, collection, caller, actor, scope, scoped, id)).await;
         }
         Op::Aggregate => {
             let AggregateRead {
@@ -3512,10 +3609,18 @@ async fn related_sorts<G: Gate>(
 }
 
 /// The record entry's caller as a [`record_extension::Reader`] (kn-dev spec p6/09 C22).
-struct CallerReader<'a, G: Gate> {
+#[derive(Debug)]
+pub struct CallerReader<'a, G: Gate> {
     gate: &'a G,
     engine: &'a Engine,
     caller: &'a G::Caller,
+}
+
+impl<'a, G: Gate> CallerReader<'a, G> {
+    /// The reader of a request that has its caller.
+    pub fn new(gate: &'a G, engine: &'a Engine, caller: &'a G::Caller) -> Self {
+        Self { gate, engine, caller }
+    }
 }
 
 impl<G: Gate> CallerReader<'_, G> {
@@ -3604,6 +3709,34 @@ impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
             Ok(readable)
         })
     }
+
+    fn decision<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadDecision>, ApiError>> {
+        Box::pin(async move {
+            match read_decision_in(self.gate, self.engine, tx, self.caller, collection).await {
+                Ok(decision) => Ok(Some(decision)),
+                Err(error) if matches!(error.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => Ok(None),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn row_writes<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<record_extension::RowWrites, ApiError>> {
+        Box::pin(async move {
+            match self.engine.pipeline().registry().get(collection) {
+                Some(collection) => self.gate.row_writes(self.caller, tx, collection, id).await,
+                None => Ok(record_extension::RowWrites::default()),
+            }
+        })
+    }
 }
 
 /// Kn-dev spec p8/16 R12, R14: a derivation's lookup reads with the writer's read scope, the
@@ -3643,6 +3776,52 @@ fn lookup_error(error: ApiError) -> WriteError {
 
 /// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5), for
 /// `reader` (kn-dev spec p6/09 C22).
+/// What a write's body asks of `extension` before the write (kn-dev spec p11/02 R11). Boxed, as
+/// [`detail_into`]: a module's hook reads records inside a write, so what the record entry holds
+/// inline is on the stack twice.
+fn save_checked<'a, G: Gate>(
+    call: &'a Call<'_, G>,
+    tx: &'a mut TenantTx<'_>,
+    collection: &'a Collection,
+    caller: &'a G::Caller,
+    extension: &'a dyn RecordExtension,
+) -> BoxFuture<'a, Result<serde_json::Map<String, Value>, ApiError>> {
+    Box::pin(async move {
+        let (id, bytes) = match call.op {
+            Op::Create(bytes) => (None, bytes),
+            Op::Update(id, bytes) => (collection.prefixes.stored_or_bare(collection.name(), id).ok(), bytes),
+            _ => return Ok(serde_json::Map::new()),
+        };
+        let attributes = record_extension::attributes_of(bytes);
+        let saving = record_extension::Saving {
+            id,
+            attributes: &attributes,
+        };
+        let writer = CallerReader::new(&*call.state.gate, &call.state.engine, caller);
+        extension.check_save(tx, saving, &writer).await
+    })
+}
+
+/// Writes what `extension` says of the one record `resource` into it (kn-dev spec p11/02 R25).
+fn detail_into<'a, G: Gate>(
+    state: &'a RecordsState<G>,
+    tx: &'a mut TenantTx<'_>,
+    caller: &'a G::Caller,
+    extension: &'a dyn RecordExtension,
+    resource: &'a mut Value,
+) -> BoxFuture<'a, Result<(), ApiError>> {
+    Box::pin(async move {
+        let Some(id) = record_extension::ids([&*resource]).first().copied() else {
+            return Ok(());
+        };
+        let reader = CallerReader::new(&*state.gate, &state.engine, caller);
+        if let Some(detail) = extension.detail_for(tx, id, &reader).await? {
+            detail.into_resource(resource);
+        }
+        Ok(())
+    })
+}
+
 async fn computed_into<G: Gate>(
     state: &RecordsState<G>,
     tx: &mut TenantTx<'_>,
@@ -4757,6 +4936,7 @@ async fn entry_call<G: Gate>(
             .registry()
             .get(collection)
             .filter(|_| !composed_admin)
+            .filter(|c| !(c.owned_below_root() && op.operation().is_write() && !op.history()))
             .map(|c| core_model::tree::below_root_scope(collection, c.tree.scope)),
     ) {
         return Err(refused);
@@ -5832,20 +6012,7 @@ async fn seed_attempt<G: Gate>(
             state.gate.fence(&mut tx, stamp).await?;
         }
     }
-    let receipts = state
-        .engine
-        .pipeline()
-        .emitter()
-        .outbox()
-        .commit(tx, pending)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    for receipt in &receipts {
-        if let Err(error) = state.dispatcher.echo(receipt).await {
-            tracing::warn!(%error, "local echo of a seed record failed");
-        }
-    }
-    Ok(())
+    Ok(state.commit(tx, pending).await?)
 }
 
 #[cfg(test)]

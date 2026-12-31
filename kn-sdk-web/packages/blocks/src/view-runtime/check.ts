@@ -205,6 +205,8 @@ export function sourceOrder(sources: Readonly<Record<string, unknown>>): string[
 interface Scope {
   readonly state: Readonly<Record<string, unknown>>;
   readonly sources: Readonly<Record<string, unknown>>;
+  /** The definition is a report's layout: the only place a `report` source stands (spec p11/02 R41). */
+  readonly report?: boolean;
 }
 
 function plainBindingProblems(binding: unknown, pointer: string, scope: Scope, depth: number): ViewProblem[] {
@@ -323,7 +325,7 @@ function referenceIdProblems(
 
 /**
  * Kn-dev spec p8/11 R1, as Core's `result_shape` reports it: a source binding's path starts at
- * the whole result, whose shape a `record`, `query`, `aggregate` or `metric` source fixes. Whether
+ * the whole result, whose shape a `record`, `query`, `aggregate`, `metric` or `report` source fixes. Whether
  * an attribute is a field of the collection is the server's check (`serverOnly` in the corpus).
  */
 function resultShapeProblems(
@@ -336,6 +338,13 @@ function resultShapeProblems(
     return reference;
   }
   const { kind } = source;
+  // Kn-dev spec p11/02 R41: a dataset in block form is `{rows, total}`.
+  if (kind === 'report') {
+    const [first] = path;
+    return first === undefined || first === 'rows' || first === 'total'
+      ? []
+      : [{ code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${pointer}/path/0` }];
+  }
   if (kind !== 'record' && kind !== 'query' && kind !== 'aggregate' && kind !== 'metric') {
     return [];
   }
@@ -755,6 +764,17 @@ function moduleRouteProblems(source: Readonly<Record<string, unknown>>, pointer:
   return problems;
 }
 
+const DATASET_KEY = /^[a-z][A-Za-z0-9_]{0,39}$/;
+
+/** The shape of a `report` source (kn-dev spec p11/02 R41): one dataset, by its key. */
+function reportProblems(source: Readonly<Record<string, unknown>>, pointer: string): ViewProblem[] {
+  const wrong = Object.keys(source).filter((member) => member !== 'kind' && member !== 'dataset');
+  if (typeof source.dataset !== 'string' || !DATASET_KEY.test(source.dataset)) {
+    wrong.push('dataset');
+  }
+  return wrong.map((member) => ({ code: 'VIEW_SOURCE_INVALID', pointer: `${pointer}/${member}` }));
+}
+
 function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope): ViewProblem[] {
   const problems: ViewProblem[] = [];
   for (const [name, source] of Object.entries(sources)) {
@@ -772,6 +792,8 @@ function sourceProblems(sources: Readonly<Record<string, unknown>>, scope: Scope
       problems.push(...aggregateProblems(source, pointer));
     } else if (source.kind === 'metric') {
       problems.push(...metricProblems(source, pointer));
+    } else if (source.kind === 'report' && scope.report === true) {
+      problems.push(...reportProblems(source, pointer));
     } else if (source.kind !== 'query' && source.kind !== 'record') {
       invalid(`${pointer}/kind`);
       continue;
@@ -1075,9 +1097,9 @@ function bindingsInProps(value: unknown, pointer: string, scope: Scope, depth = 
 /**
  * What makes a definition unusable as a whole: its closed form, unique ids, typed state, sources,
  * actions and dependency graph. Any problem refuses the view: the runtime renders no half-valid
- * tree (spec p2/29 R6).
+ * tree (spec p2/29 R6). `report`: the definition is a report's own layout (kn-dev spec p11/02 R41).
  */
-export function structureProblems(definition: unknown): ViewProblem[] {
+export function structureProblems(definition: unknown, report = false): ViewProblem[] {
   if (!isRecord(definition)) {
     return [{ code: 'VIEW_INVALID', pointer: '' }];
   }
@@ -1091,7 +1113,7 @@ export function structureProblems(definition: unknown): ViewProblem[] {
   if (!isRecord(state) || !isRecord(sources) || !isRecord(actions) || !Array.isArray(nodes)) {
     return [{ code: 'VIEW_INVALID', pointer: '' }];
   }
-  const scope: Scope = { state, sources };
+  const scope: Scope = { state, sources, report };
   const ids = new Set<string>();
   const problems = nodeProblems(definition, scope, ids);
   return [
@@ -1294,14 +1316,18 @@ export function sourceRefs(
   });
 }
 
+/** The nodes of a report's page alone (kn-dev spec p11/02 R37, R41). */
+const REPORT_NODES: ReadonlySet<string> = new Set(['kn.pivot', 'kn.report-page']);
+
 /**
  * Every node against the catalog, as the server's validator reports it. The runtime applies these
  * node by node instead (a placeholder or a node-local error, spec p2/29 R7): skew must not take a
- * page down.
+ * page down. `report`: the definition is a report's own layout.
  */
 export function catalogProblems(
   definition: unknown,
   contractOf: (key: string) => ViewComponentContract | undefined,
+  report = false,
 ): ViewProblem[] {
   if (!isRecord(definition)) {
     return [];
@@ -1332,6 +1358,9 @@ export function catalogProblems(
       drawers.push(`${pointer}/slots/`);
       const open = isRecord(node.props) ? node.props.openState : undefined;
       if (typeof open === 'string' && open !== '' && typeof node.id === 'string') stateDrawers.add(node.id);
+    }
+    if (REPORT_NODES.has(node.type) && !report) {
+      problems.push({ code: 'VIEW_COMPONENT_PLACEMENT', pointer: `${pointer}/type` });
     }
     queueFacts(node, pointer, pagers, selecting);
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);

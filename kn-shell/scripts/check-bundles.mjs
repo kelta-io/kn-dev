@@ -56,7 +56,9 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // Kn-dev spec p8/31 raised it to its measured 1,349,686 plus 4% (p8/32 included): moving a record on the board and the calendar
 // (`@kn/blocks` `move/`: the pointer drag, the refusal, the Undo bar and the "Move…" dialog) in the list page's
 // chunk, and `kn.interval-tree` 1.3.0's contract and the `blocks.move.*` messages.
-export const END_USER_JS_BUDGET = 1_403_673;
+// Kn-dev spec p11/02 raised it to its measured 1,414,624 plus 4%: the `blocks.report.*` and `blocks.pivot.*` messages, the contracts of
+// `kn.pivot` and `kn.report-page` in `compiled.json`, and `kn.record-list` 1.16.0's; the two blocks are lazy chunks outside the walk.
+export const END_USER_JS_BUDGET = 1_471_208;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

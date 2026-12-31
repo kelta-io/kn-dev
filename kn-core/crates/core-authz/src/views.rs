@@ -1237,6 +1237,7 @@ impl Views {
             limits: bounds.limits,
             required_renderers: &required_renderers,
             existing: false,
+            report_layout: false,
         });
         self.still_holds(subject, &ticket)?;
         tx.commit().await.map_err(|e| ApiError::busy(&e))?;
@@ -2188,6 +2189,7 @@ fn judge_view(
         limits: bounds.limits,
         required_renderers: &required_renderers,
         existing,
+        report_layout: false,
     });
     if !report.valid() {
         return Err(WriteError::View {

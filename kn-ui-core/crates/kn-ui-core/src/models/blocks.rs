@@ -9,10 +9,10 @@ use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
     activity, defined_values, draft_grid, favorites, image, inbox, interval_tree, layout, map,
-    menu_tree, module_route_button, org_node_usage, record_composer, record_detail, record_form,
-    record_input, record_links, record_list, record_page, record_pager, related_record,
-    row_actions, signature, split_view, stage_path, timeline, tree_block, upload_button,
-    value_input, wizard,
+    menu_tree, module_route_button, org_node_usage, pivot, record_composer, record_detail,
+    record_form, record_input, record_links, record_list, record_page, record_pager,
+    related_record, report_page, row_actions, signature, split_view, stage_path, timeline,
+    tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -64,6 +64,9 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | related_record::KEY
             // Kn-dev spec p9/13 R10: a node's usage and health.
             | org_node_usage::KEY
+            // Kn-dev spec p11/02: a saved report's page, and its pivots.
+            | report_page::KEY
+            | pivot::KEY
             // Kn-dev spec p8/27: the home page's recents, favorites and inbox.
             | record_links::RECENT
             | record_links::FAVORITES
@@ -114,6 +117,8 @@ pub(crate) fn block_model(
         related_record::KEY => related_record::model(controller, node, props, env),
         record_pager::KEY => record_pager::model(controller, node, props, env),
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
+        report_page::KEY => report_page::model(controller, node, env),
+        pivot::KEY => pivot::model(controller, node, props, env),
         key if record_links::is_key(key) => record_links::model(controller, node, key, env),
         inbox::KEY => inbox::model(controller, node, props, env),
         // Its model is drawn from its source (`project::draw_model`).
@@ -206,6 +211,7 @@ pub(crate) fn start(
         signature::KEY => signature::start(controller, io, env, node, props),
         "kn.stage-path" => stage_path::start(controller, io, env, node, props),
         org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
+        report_page::KEY => report_page::start(controller, io, env, node),
         "kn.timeline" => activity::start(controller, io, env, node),
         record_composer::KEY => record_composer::start(controller, io, env, node, props),
         related_record::KEY => related_record::start(controller, io, env, node, props),
@@ -254,6 +260,7 @@ pub(crate) fn answered(
         "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         "kn.stage-path" => stage_path::answered(controller, io, env, node, step, reply),
         org_node_usage::KEY => org_node_usage::answered(controller, io, node, step, reply),
+        report_page::KEY => report_page::answered(controller, io, env, node, step, reply),
         "kn.timeline" => activity::answered(controller, io, env, node, step, reply),
         record_composer::KEY => {
             record_composer::answered(controller, io, env, node, step, reply);
@@ -336,6 +343,7 @@ pub(crate) fn fired(
             value_input::fired(controller, io, env, node, key, step)
         }
         image::KEY => image::fired(controller, io, node, step),
+        report_page::KEY => report_page::fired(controller, io, env, node, step),
         _ => {}
     }
 }
@@ -477,6 +485,8 @@ pub(crate) fn event(
         }
         related_record::KEY => related_record::event(controller, io, env, node, props, name),
         record_pager::KEY => record_pager::event(controller, io, env, node, props, name),
+        report_page::KEY => report_page::event(controller, io, env, node, name, payload),
+        pivot::KEY => pivot::event(controller, io, env, node, props, name, payload),
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)
         }

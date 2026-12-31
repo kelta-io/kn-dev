@@ -2108,7 +2108,7 @@ pub(crate) mod tests {
     }
 
     /// One thing's own document, a check's or a preview's answer, or a list without pages.
-    const UNNARROWED: [&str; 47] = [
+    const UNNARROWED: [&str; 48] = [
         "describe_collection",
         "list_config_types",
         "describe_config_type",
@@ -2143,6 +2143,8 @@ pub(crate) mod tests {
         "list_own_menus",
         "get_attachment",
         "get_metric_definition",
+        // The records of one figure, at most `reports.max-records` (kn-dev spec p11/02 R30).
+        "drill_report",
         "get_admin_setting",
         "get_connected_app_grant",
         "get_delivery",

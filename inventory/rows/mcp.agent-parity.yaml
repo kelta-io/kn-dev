@@ -13,6 +13,7 @@ tests:
   - "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts"
   - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P8.09 kn-mcp metrics toolset"
   - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.01 kn-mcp reports toolset"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.02 kn-mcp saved reports"
 notes: |
   built: slice p8/04 (spec specs/p8/04-agent-parity-guard.md): kn-protocol `schemas/agent/agent-exposure.v1` and `security-areas.json`, the lint rule `agent` (`scripts/jsonapi-lint.test.mjs` › agent), `generated/agent-operations.json`, `system-collection-agents.json` (core-model `package::tests::system_collection_agents_are_generated`), `scripts/agent-surface.mjs` writing `generated/agent-surface.json` and `reports/agent-parity.md`; core-model `package::tests::{system_collection_needs_agent, agent_reason_required, read_only_collection_never_writes, security_area_write_is_plan}`. No runtime change: slices p8/05 and p8/06 build kn-mcp's tools from the tags. Slice p8/10 tags `listAgentViews`, `getAgentView` and `getAgentRecordPage` (`tool`, `read`), claimed by kn-mcp's `show_view` and `show_record` and never relayable.
   slice p8/08: `show_view` and `view_request` add no operation or collection to the surface; `view_request` relays only `GET`s of tier `read` that the caller's own tools serve, refusing the security areas (spec specs/p8/08-mcp-view-app.md R14).

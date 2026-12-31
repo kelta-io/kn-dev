@@ -737,6 +737,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/report-registrations",
+      "method": "GET",
+      "operationId": "listReportRegistrations",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/sandboxes",
       "method": "GET",
       "operationId": "listSandboxes",
@@ -3681,9 +3693,129 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-drills",
+      "method": "POST",
+      "operationId": "drillReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-grantees",
+      "method": "GET",
+      "operationId": "listReportGrantees",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/report-previews",
       "method": "POST",
       "operationId": "previewReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-runs",
+      "method": "GET",
+      "operationId": "listReportRuns",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-runs",
+      "method": "POST",
+      "operationId": "runReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-runs/{id}",
+      "method": "GET",
+      "operationId": "getReportRun",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-runs/{id}",
+      "method": "PATCH",
+      "operationId": "cancelReportRun",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-runs/{id}/result",
+      "method": "GET",
+      "operationId": "getReportRunResult",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-shares",
+      "method": "GET",
+      "operationId": "listReportShares",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-shares",
+      "method": "POST",
+      "operationId": "shareReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-transfers",
+      "method": "POST",
+      "operationId": "transferReport",
       "file": "openapi/core/reports.yaml",
       "tree": {
         "scope": "reach"
@@ -5333,6 +5465,114 @@
       "file": "openapi/modules/kn-files.yaml",
       "tree": {
         "scope": "reach"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media",
+      "method": "GET",
+      "operationId": "listPublicMedia",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-publications",
+      "method": "POST",
+      "operationId": "registerPublicMediaPublication",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-publications/{publicId}",
+      "method": "DELETE",
+      "operationId": "revokePublicMediaPublication",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads",
+      "method": "GET",
+      "operationId": "listPublicMediaReview",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads",
+      "method": "POST",
+      "operationId": "reservePublicMediaUpload",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/approvals",
+      "method": "POST",
+      "operationId": "decidePublicMediaReview",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/completions",
+      "method": "POST",
+      "operationId": "completePublicMediaUpload",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/content",
+      "method": "GET",
+      "operationId": "getPublicMediaReviewContent",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media/{publicId}/content",
+      "method": "GET",
+      "operationId": "getPublicMediaContent",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
       }
     },
     {

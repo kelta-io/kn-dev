@@ -24,6 +24,11 @@ impl ObjectKey {
         Self(format!("t/{tenant}/a/{attachment}"))
     }
 
+    /// `t/<tenantId>/m/<publicId>`: a separate private metadata-stripped derivative.
+    pub fn public_derivative(tenant: Uuid, public: Uuid) -> Self {
+        Self(format!("t/{tenant}/m/{public}"))
+    }
+
     /// `t/_probe/<id>`: the self-test's probe object (C3).
     pub fn probe(id: Uuid) -> Self {
         Self(format!("t/_probe/{id}"))
@@ -153,12 +158,19 @@ pub trait ObjectStore: Send + Sync {
         key: &'a ObjectKey,
     ) -> BoxFuture<'a, Result<ObjectStream, StoreError>>;
 
+    /// `GET` the exact immutable ETag, streamed with no fallback on a mismatch.
+    fn get_stream_version<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        etag: &'a str,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>>;
+
     /// `DELETE`: a `404` counts as deleted.
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> BoxFuture<'a, Result<(), StoreError>>;
 
     /// A server-side `PUT` of `body` with `x-amz-checksum-sha256: checksum_b64` and
-    /// `If-None-Match: *`: the self-test's probe only.
-    fn put_probe<'a>(
+    /// `If-None-Match: *`: the self-test probe or a native generated private media derivative.
+    fn put_immutable<'a>(
         &'a self,
         key: &'a ObjectKey,
         body: Bytes,

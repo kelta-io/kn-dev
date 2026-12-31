@@ -52,6 +52,7 @@
   "/api/org-node-email-domains": "VIEW_SETUP",
   "/api/org-node-email-domains/{}": "VIEW_SETUP",
   "/api/org-node-usage": "VIEW_NODE_USAGE",
+  "/api/report-grantees": "SHARE_REPORTS",
   "/api/tenant-module-applies": "VIEW_SETUP",
   "/api/tenant-module-applies/{}": "VIEW_SETUP",
   "/api/tenant-module-dead-letters": "VIEW_SETUP",

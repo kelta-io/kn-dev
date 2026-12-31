@@ -225,6 +225,7 @@ mod tests {
                 "MANAGE_WORKFLOWS",
                 "GENERATE_DOCUMENTS",
                 "CREATE_REPORTS",
+                "SHARE_REPORTS",
                 "VIEW_ANALYTICS",
                 "RUN_CALCULATIONS",
                 "VIEW_CONNECTOR_LOG",

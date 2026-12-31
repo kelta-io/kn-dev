@@ -218,7 +218,9 @@ public struct WorkspaceManifest: Sendable, Equatable {
         for _ in 0 ..< 4 {
             guard let target = routeTargets[name], let ref = target["ref"]?.string, !ref.isEmpty else { return nil }
             let routeParams = JSONValue.object(params.mapValues(JSONValue.string))
-            let pageQuery: [String: JSONValue] = query.isEmpty ? [:] : ["query": .object(query.mapValues(JSONValue.string))]
+            // A report's page always has an address: with a `query`, empty or not, the core writes
+            // its parameters back (kn-dev spec p11/02 R29).
+            let pageQuery: [String: JSONValue] = query.isEmpty && ref != "kn.report-page" ? [:] : ["query": .object(query.mapValues(JSONValue.string))]
             switch target["kind"]?.string {
             case "component":
                 var open: [String: JSONValue] = ["component": ["key": .string(ref), "props": .object(target["params"]?.object ?? [:])], "params": routeParams]

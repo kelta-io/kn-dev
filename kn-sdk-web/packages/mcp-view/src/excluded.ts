@@ -21,12 +21,16 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.inbox': 'writes /api/notifications and /api/notify/inbox-reads',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
+  'kn.media-review': 'moderation writes and private native Files routes',
   // A block that writes by itself, with no view action. `kn.record-detail` and `kn.record-list`
   // are drawn: the View's read-only session (kn-dev spec p8/10 R14, R16; p8/17 R17) turns their
   // writes off, the list reads no list view, and the guard answers any request but a `GET`
   // locally.
   'kn.stage-path': 'moves a record with PATCH',
   'kn.tree': 'reparents records with PATCH',
+  'kn.report-page': 'writes reports and shares',
+  // Drawn only in a saved report's page (kn-dev spec p11/02 R41), which the View does not open.
+  'kn.pivot': "placed only in a report's layout",
   // An embedded document.
   'kn.html-document': 'content Kelta does not draw itself',
 };

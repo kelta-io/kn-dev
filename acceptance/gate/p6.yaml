@@ -36,8 +36,8 @@ groups:
   browser-push: { slices: [p6/14], needs: [], why: "kn-notify and core: browser enrollment and delivery against the push service stand-in" }
   billing-external-return: { slices: [p6/16], needs: [], why: "kn-billing: approved customer app return (requires reviewed v0.6.0+ pin)" }
   documents: { slices: [p6/12, p6/17, p6/18], needs: [], why: "document generation, existing PDF form documents, and built layout blocks" }
-notGated:
-  - { slice: p6/15, why: "public media implementation approved 2026-12-30; native capability and real acceptance are pending, so this slice joins its own group when built" }
+  public-media: { slices: [p6/15], needs: [files], why: "native guest image intake, verified derivatives, signed moderation and private/public revocation" }
+notGated: []
 suites:                                # in run order
   # kn-alerting (specs p6/01, p6/02): 27 watches + 17 ingest (C8's three negatives included) + 26
   # dispatch (the upgrade from the pinned previous version included) + 11 wins and target resolution + 7 member routes and
@@ -68,6 +68,8 @@ suites:                                # in run order
   # Stripe mock's idempotency behavior; uses the Phase 4 billing/module fixture and admin token.
   - { id: kn-billing-external-return, group: billing-external-return, dir: acceptance/modules, fixture: kn-modules, grep: "@p6-16", cases: 7, timeout: 1800, env: { STRIPE_CAPTURE_URL: "http://127.0.0.1:12112" } }
   - { id: kn-conformance-billing-external-return, group: billing-external-return, dir: acceptance/modules, env: { TARGETS: kn-billing }, probes: { conformance.sh: 53 } }
+  # P6/15: native guest media and moderator browser routes, including the existing Files prerequisite.
+  - { id: kn-public-media, group: public-media, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p6-15", cases: 14, timeout: 3600 }
   # Documents and forms (p6/12, p6/17 and the built p6/18 part A), approved 2026-12-30.
   - { id: kn-documents, group: documents, dir: acceptance/automation, fixture: kn-automation, grep: "@p6-12|@p6-17|@p6-18", cases: 92, timeout: 5400 }
 exclude:

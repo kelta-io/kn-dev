@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.15.0',
+  version: '1.16.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -99,12 +99,58 @@ export const recordListDescriptor: ComponentDescriptor = {
           type: 'object',
           properties: {
             field: { type: 'string', title: 'Field', 'x-kn-field': { of: { prop: 'collection' }, hops: 1 } },
-            label: { type: 'string', title: 'Heading' },
+            label: { type: 'string', title: 'Heading', 'x-kn-bindable': true },
           },
           required: ['field'],
           additionalProperties: false,
         },
         'x-kn-order': 2,
+      },
+      servedColumns: {
+        type: 'array',
+        title: 'Served columns',
+        description:
+          'Columns after the others for attributes the server computes, which are no fields of the collection: they never sort or filter. Not in a list with saved views.',
+        items: {
+          type: 'object',
+          properties: {
+            attribute: { type: 'string', title: 'Attribute', pattern: '^[a-zA-Z][a-zA-Z0-9_]*$' },
+            label: { type: 'string', title: 'Heading', 'x-kn-bindable': true },
+            type: { enum: ['text', 'datetime', 'choice'], title: 'Type', default: 'text' },
+            options: {
+              type: 'array',
+              title: 'Words',
+              description: "A choice's values in words; a value without one is shown as served.",
+              items: {
+                type: 'object',
+                properties: {
+                  value: { type: 'string' },
+                  label: { type: 'string', 'x-kn-bindable': true },
+                },
+                required: ['value', 'label'],
+                additionalProperties: false,
+              },
+              maxItems: 50,
+            },
+          },
+          required: ['attribute', 'label'],
+          additionalProperties: false,
+        },
+        maxItems: 10,
+        'x-kn-order': 2,
+      },
+      emptyState: {
+        type: 'object',
+        title: 'Empty state',
+        description:
+          'The words of a list with no records and no search or filter: a title, and a hint, which can be kept to holders of one system permission.',
+        properties: {
+          title: { type: 'string', maxLength: 200, title: 'Title', 'x-kn-bindable': true },
+          hint: { type: 'string', maxLength: 500, title: 'Hint', 'x-kn-bindable': true },
+          hintPermission: { type: 'string', title: 'Hint permission', pattern: '^[A-Z][A-Z0-9_]*$' },
+        },
+        additionalProperties: false,
+        'x-kn-order': 10,
       },
       filters: {
         type: 'array',
@@ -113,7 +159,9 @@ export const recordListDescriptor: ComponentDescriptor = {
           type: 'object',
           properties: {
             control: {
-              enum: ['select', 'text', 'toggle'],
+              enum: ['select', 'text', 'toggle', 'reference'],
+              description:
+                "Select offers the options below; Reference, on a field that references one collection, offers them and then that collection's first 200 records by label.",
             },
             field: {
               type: 'string',
@@ -124,6 +172,7 @@ export const recordListDescriptor: ComponentDescriptor = {
             },
             label: {
               type: 'string',
+              'x-kn-bindable': true,
             },
             op: {
               type: 'string',
@@ -140,6 +189,7 @@ export const recordListDescriptor: ComponentDescriptor = {
                   },
                   label: {
                     type: 'string',
+                    'x-kn-bindable': true,
                   },
                   value: {
                     type: 'string',

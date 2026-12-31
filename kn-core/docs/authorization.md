@@ -821,6 +821,48 @@ A report runs as the person who reads it. It has no access of its own:
 
 What each kind of hidden value does to a table is in [`query.md`](query.md) → Reports.
 
+## Sharing (kn-dev spec p11/02)
+
+A system collection may declare that its rows have an owner who chooses who else opens them
+(`core_model::sharing::SharingSpec`): `sharing: {owner, shares, createPermission, sharePermission,
+editable}`. `reports` is the first. No code names `reports` to decide access.
+
+- **Who opens a row** is one condition, `Condition::Shared`, which only `core_authz::sharing` makes and
+  the read scope carries: a row without an owner (internal members only), the caller's own, or one
+  that a share names them in, by their user, by the profile of the assignment they work in, or by the
+  org node they are bound to (`includeBelow`: a node above theirs too). A share with a node never
+  reaches a portal user. Lists, reads, includes, counts and search all ask it, for administrators and
+  holders of `VIEW_ALL_DATA` as for anyone.
+- **Who writes one** is `sharing::judge`, never the read condition:
+
+  | Row | Create | Change | Delete |
+  |---|---|---|---|
+  | owned | `createPermission` | the owner; a person with an `edit` share, `editable` fields only; both while they hold `createPermission` | the owner, never through an assistant or an app |
+  | without an owner | never by a request | `writePermission`, at the root | `writePermission`, at the root |
+
+  A row the caller cannot open is `404`, one they can open and not change `403`. Below the root a node
+  writes owned rows alone: the write checks of `root-write` collections admit a `sharing` collection
+  and its shares, `judge` answers `403 ORG_NODE_READ_ONLY` for a row without an owner, and kn-db's
+  `org_root_write_*` policies hold the same line in the database.
+- **The owner changes only through `POST /api/report-transfers`** (`Request::transferring`, which a scan
+  keeps to that route): publish needs the owner and `PUBLISH_REPORTS`; taking a row out of the workspace
+  `PUBLISH_REPORTS` and `CREATE_REPORTS`; any other hand-over `MANAGE_REPORTS`, at the root.
+- **An owned row is not configuration**: no config tree, export, plan, version, `ConfigChanged`, setup
+  audit or `record.*` event. The one question is `Collection::is_owned`. While a person owns a row,
+  its versions from when it was the workspace's answer `404` (`Engine::unowned`).
+- **A share gives away the report, never data.** A run reads as its reader. A reader who may not see
+  something the definition names gets the page made for them and `definition: null` with
+  `meta.definitionWithheld`; `definition` is in no list, include, filter, sort, fieldset or version. A
+  definition that no longer passes the check is withheld too, and a parameter that only a condition on
+  a hidden field uses is on no page (`Checked::withheld`).
+- **A run in the background** has the identity of the person who asked for it, read again when it starts
+  (`RecordGate::bound_run_identity`), and asks again whether they may open the report. A delegated
+  caller runs live only.
+- **`GET /api/admin/report-registrations`** (`MANAGE_REPORTS`, the root) says that every report exists,
+  with its name and owner and no content. `GET /api/report-grantees` (`SHARE_REPORTS`) finds active
+  people, profiles and nodes by name; below the root only people in the directory of the caller's
+  node, the nodes in reach and no profile.
+
 ## Formulas over related records (kn-dev spec p8/40)
 
 A formula reveals only what its reader could read directly. Two decisions, both made for the caller:

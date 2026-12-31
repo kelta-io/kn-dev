@@ -69,13 +69,14 @@ test('the catalog names the spec\'s lanes', () => {
   // Kn-dev spec p10/14: the six impersonation entries (impersonation.*).
   // Kn-dev spec p10/16 and p10/17: the connector and analytics-schema entries (connector.*, connector-webhook-secret.set,
   // connector-inbound.refused, analytics-schema.*, analytics-grant.*, analytics-role.unsafe, analytics.replica-lag).
+  // Kn-dev spec p11/02 R20: report.* (five, ordinary).
   // Kn-dev spec p6/17 R30: form-document.* (seven, ordinary).
   // P6/15: the native media receipt and decision (ordinary).
-  assert.equal(audit.length, 255)
+  assert.equal(audit.length, 260)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'connected-app-principal.retired', 'connected-app-principal.suspended', 'connected-app.grant-revoked', 'connected-app.grants-revoked', 'connected-app.secret-deleted', 'consent.withdrawn', 'federated-identity.unlinked', 'federation.backchannel-logout', 'impersonation.ended', 'impersonation.started', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.dpop-mismatch', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 210)
+  assert.equal(lane('ordinary').length, 215)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })
 

@@ -35,6 +35,11 @@
           }
         },
         {
+          "key": "reports",
+          "route": "core.app.reports",
+          "icon": "chart-column"
+        },
+        {
           "key": "data",
           "label": "Data",
           "icon": "database",

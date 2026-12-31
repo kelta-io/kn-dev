@@ -607,6 +607,42 @@ pub(crate) fn reference_query(field: &str, id: &str) -> Map<String, Value> {
     )])
 }
 
+/// A list read's own query (`filter[<field>][<op>]`, `sort`) as the URL state of a page's list
+/// (kn-dev spec p11/02 R31), or `None` when it says something that state cannot.
+pub(crate) fn list_url(query: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let mut conditions = Vec::new();
+    let mut out = Map::new();
+    for (name, value) in query {
+        let text = value.as_str()?;
+        if name == "sort" {
+            out.insert("sort".to_owned(), Value::from(text));
+            continue;
+        }
+        let (field, op) = name
+            .strip_prefix("filter[")?
+            .strip_suffix(']')?
+            .split_once("][")
+            .unwrap_or((name.strip_prefix("filter[")?.strip_suffix(']')?, "eq"));
+        if !is_name(field) || !is_filter_operator(op) {
+            return None;
+        }
+        let value = match op {
+            "in" => Value::from(text.split(',').map(str::to_owned).collect::<Vec<_>>()),
+            "isnull" => Value::Bool(text == "true"),
+            "containsAny" | "containsAll" => serde_json::from_str(text).ok()?,
+            _ => Value::from(text),
+        };
+        conditions.push(serde_json::json!({"field": field, "op": op, "value": value}));
+    }
+    if !conditions.is_empty() {
+        out.insert(
+            "filter".to_owned(),
+            Value::from(conditions_json(&conditions)),
+        );
+    }
+    Some(out)
+}
+
 /// The query string of a state (text values); members left out are not written.
 pub(crate) fn write_url(state: &Map<String, Value>) -> Map<String, Value> {
     let mut query = Map::new();

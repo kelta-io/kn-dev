@@ -41,7 +41,7 @@ pub const SERVICE_DISPLAY_NAME_MAX: usize = 80;
 pub const NO_DELETE_DETAIL: &str = "Users are deactivated, not deleted";
 
 /// The `status` only the anonymization feature sets.
-const ANONYMIZED: &str = "ANONYMIZED";
+pub const ANONYMIZED: &str = "ANONYMIZED";
 /// The `userType` of a module's service principal (kn-dev spec p4/02 C14; never through the API).
 pub const SERVICE: &str = "SERVICE";
 /// The `userType` values the API accepts: `SERVICE` is the module host's (spec p1/06 R21).
@@ -546,7 +546,9 @@ impl EffectHook for PersonalRows {
             let id = text(stored, "id").and_then(|id| Uuid::parse_str(id).ok());
             if let Some(id) = id.filter(|_| !was && text(stored, "status") == Some(ANONYMIZED)) {
                 for collection in context.registry.collections() {
-                    if collection.spec.personal_field.is_some() {
+                    // Kn-dev spec p11/02 R16: a share belongs to what it shares, whose own rules say what
+                    // stays when its owner leaves.
+                    if collection.spec.personal_field.is_some() && collection.shares_of.is_none() {
                         store::delete_owned(tx, collection, id).await?;
                     }
                 }

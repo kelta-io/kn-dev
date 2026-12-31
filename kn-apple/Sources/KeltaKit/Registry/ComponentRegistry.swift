@@ -50,6 +50,7 @@ public enum ComponentRegistry {
         "kn.record-detail": [.route],
         "kn.record-form": [.route],
         "kn.record-list": [.route],
+        "kn.report-page": [.route],
         "kn.action-button": [.slot],
         "kn.module-route-button": [.slot],
     ]

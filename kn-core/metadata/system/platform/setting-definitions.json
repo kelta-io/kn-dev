@@ -645,6 +645,139 @@
       "exposure": "admin"
     },
     {
+      "key": "reports.max-background-seconds",
+      "label": "Longest background report run",
+      "description": "The seconds a report run in the background may take (kn-dev spec p11/02 R27). When they end, finished datasets are kept and the rest are `timedOut`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1800,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.background.max-per-user",
+      "label": "Background reports one person has waiting",
+      "description": "The background report runs one person may have queued or running (kn-dev spec p11/02 R27). One more is `429 REPORT_BUSY`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.results.retention-hours",
+      "label": "Hours a background result is kept",
+      "description": "How long the result of a background report run is kept, encrypted, for the person who ran it (kn-dev spec p11/02 R28). A tenant or tier value may only lower the inherited one.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.runs.retention-days",
+      "label": "Days a report run is kept",
+      "description": "How long the log row of a report run is kept: when, how long and how it ended, never a figure (kn-dev spec p11/02 R7). A tenant or tier value may only lower the inherited one.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 730,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-per-user",
+      "label": "Reports one person owns",
+      "description": "The most reports one person may own (kn-dev spec p11/02 R32). One more is `409 QUOTA_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-shares",
+      "label": "Shares of one report",
+      "description": "The most people, profiles and org nodes one report may be shared with (kn-dev spec p11/02 R32). One more is `409 QUOTA_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.grantees.max-per-minute",
+      "label": "Searches for whom to share with, per minute",
+      "description": "The most searches for people, profiles and org nodes one person may make in a minute while they share a report, in each core process (kn-dev spec p11/02 R18). One more is `429 RATE_LIMIT_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",
@@ -3781,6 +3914,7 @@
     {"key": "list.selection.max", "label": "List selection size", "description": "The most rows (ids, or matches of a filter) one selection of a list may hold; the bar refuses more before any request, and the bulk job takes at most bulk.max-rows whatever this says (kn-dev spec p8/26 R28). A tenant may only lower it.", "category": "list", "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "x-kn-check": "at-most-inherited"}, "default": 10000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "client", "protected": false},
     {"key": "data-export.max-rows", "label": "Export rows", "description": "The most rows one list export may stream; more is 422 EXPORT_TOO_LARGE (kn-dev spec p8/26 R23). A tenant may only lower it.", "category": "data-export", "schema": {"type": "integer", "minimum": 1, "maximum": 1000000, "x-kn-check": "at-most-inherited"}, "default": 50000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": false},
     {"key": "data-export.deadline-seconds", "label": "Export time limit", "description": "The longest one list export may stream, in seconds; past it the stream is cut off, never a clean short file (kn-dev spec p8/26 R23). A tenant may only lower it.", "category": "data-export", "schema": {"type": "integer", "minimum": 1, "maximum": 600, "x-kn-check": "at-most-inherited"}, "default": 60, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": false},
+    {"key": "quota.reports", "label": "Workspace reports", "description": "The most reports that belong to the workspace (kn-dev spec p11/02 R32). The reports people own are `reports.max-per-user`. Empty (null) is no limit.", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": 500, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "reports", "where": {"ownerId": [null]}}},
     {"key": "quota.record-entries", "label": "Record entries", "description": "The most notes and tasks a tenant keeps (kn-dev spec p8/25 R7). Empty (null) is no limit.", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": 100000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "record-entries"}},
     {
       "key": "quota.ui-record-actions",

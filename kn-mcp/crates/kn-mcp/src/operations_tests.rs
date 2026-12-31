@@ -57,12 +57,13 @@ fn catalog_with(permissions: Value) -> Catalog {
 }
 
 /// Every system permission a gate names: a caller who holds every gate.
-const EVERY_GATE: [&str; 16] = [
+const EVERY_GATE: [&str; 17] = [
     "VIEW_SETUP",
     "CUSTOMIZE_APPLICATION",
     MANAGE_WORKFLOWS,
     "GENERATE_DOCUMENTS",
     "CREATE_REPORTS",
+    "SHARE_REPORTS",
     "KN_FILES__USE",
     "MANAGE_APPROVALS",
     "VIEW_CREDENTIALS",
@@ -1561,11 +1562,12 @@ fn draft_tool_annotations() {
             .collect(),
         max_operation_tools: 200,
     };
-    assert!(
-        !listed(&catalog(&EVERY_GATE), &without_admin)
-            .iter()
-            .any(|n| n.starts_with(DRAFT_PREFIX))
-    );
+    // The share is drafted in `reports` (kn-dev spec p11/02 R44).
+    let left: Vec<&str> = listed(&catalog(&EVERY_GATE), &without_admin)
+        .into_iter()
+        .filter(|n| n.starts_with(DRAFT_PREFIX))
+        .collect();
+    assert_eq!(left, ["draft_share_report"]);
 }
 
 /// Spec p8/06 R9, R11, R17: a draft's call stores the operation, its parameters (never `slug`),
@@ -1743,8 +1745,9 @@ fn claims_cover_hand_written_tools() {
     }
 }
 
-/// Kn-dev spec p11/01 R47, R47a: the two report tools and no third, for the holders of
-/// `CREATE_REPORTS`; listed as `tools/list` sends them, each at most 4 KB and the set at most 20 KB.
+/// Kn-dev specs p11/01 R47, R47a and p11/02 R44: the report tools and no other, each for who may use
+/// it; listed as `tools/list` sends them, each at most 4 KB and the set at most 20 KB. A saved report
+/// is run and drilled by whoever may open it. Nothing gives one away.
 #[test]
 fn report_tools_are_small() {
     let tools_of = |catalog: &Catalog, limits: &Limits| -> Vec<Value> {
@@ -1752,7 +1755,9 @@ fn report_tools_are_small() {
         let mut tools: Vec<Value> = operations
             .definitions()
             .filter(|tool| {
-                generated(tool.name()).is_some_and(|op| op.toolset.as_deref() == Some("reports"))
+                generated(tool.name())
+                    .or_else(|| draft(tool.name()))
+                    .is_some_and(|op| op.toolset.as_deref() == Some("reports"))
             })
             .map(|tool| tool.listed(crate::describe::DEFAULT_MAX_LISTED_TOOL_BYTES, |tool| tool))
             .collect();
@@ -1761,20 +1766,40 @@ fn report_tools_are_small() {
         }
         tools
     };
-    let holder = catalog_with(json!({"systemPermissions": {"CREATE_REPORTS": true}}));
+    let holder =
+        catalog_with(json!({"systemPermissions": {"CREATE_REPORTS": true, "SHARE_REPORTS": true}}));
     let tools = tools_of(&holder, &Limits::default());
-    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["preview_report", "describe_report_format"]);
+    let names_of = |tools: &[Value]| -> Vec<String> {
+        let name = |tool: &Value| tool["name"].as_str().map(str::to_owned);
+        tools.iter().filter_map(name).collect()
+    };
+    assert_eq!(
+        names_of(&tools),
+        [
+            "draft_share_report",
+            "drill_report",
+            "list_report_grantees",
+            "preview_report",
+            "run_report",
+            "describe_report_format"
+        ]
+    );
     let sizes: Vec<usize> = tools.iter().map(|t| t.to_string().len()).collect();
     assert!(sizes.iter().all(|size| *size <= 4096), "{sizes:?}");
     assert!(sizes.iter().sum::<usize>() <= 20 * 1024, "{sizes:?}");
-    let definition =
-        &tools[0]["inputSchema"]["properties"]["attributes"]["properties"]["definition"];
-    assert_eq!(definition["type"], "object");
-    assert!(definition.get("properties").is_none(), "{definition}");
+    for tool in &tools {
+        let definition =
+            &tool["inputSchema"]["properties"]["attributes"]["properties"]["definition"];
+        assert!(
+            definition.is_null() || definition["type"] == "object",
+            "{tool}"
+        );
+        assert!(definition.get("properties").is_none(), "{definition}");
+    }
 
     let other = catalog_with(json!({"systemPermissions": {}}));
-    assert!(tools_of(&other, &Limits::default()).is_empty());
+    let tools = tools_of(&other, &Limits::default());
+    assert_eq!(names_of(&tools), ["drill_report", "run_report"]);
     let off = Limits {
         toolsets: vec!["me".into()],
         ..Limits::default()

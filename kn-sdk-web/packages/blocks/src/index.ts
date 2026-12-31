@@ -123,6 +123,7 @@ export {
   type ModeConfig,
   type SortLevel,
 } from './list/state.ts';
+export { MediaReview } from './MediaReviewBlock.tsx';
 export { MenuTreeNode as MenuTree } from './MenuTree.tsx';
 export { MapNode as Map } from './map/Map.tsx';
 export { blocksMessages } from './messages.ts';
@@ -185,6 +186,8 @@ export {
 } from './record-page.tsx';
 export { RecordPagerNode as RecordPager } from './record-pager/RecordPager.tsx';
 export { RelatedRecordNode as RelatedRecord } from './related-record/RelatedRecord.tsx';
+export { PivotNode as Pivot } from './report/Pivot.tsx';
+export { ReportPageNode as ReportPage } from './report/ReportPage.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';

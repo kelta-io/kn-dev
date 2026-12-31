@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.pivot.v1.schema.json",
+  "title": "kn.pivot render model v1",
+  "description": "The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, its figure sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "data",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "enum": [
+            "pending",
+            "error"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "data",
+        "label",
+        "title",
+        "empty",
+        "mode",
+        "rowHeads",
+        "head",
+        "columns",
+        "rows",
+        "outline"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "const": "ready"
+        },
+        "label": {
+          "type": "string",
+          "description": "The accessible name."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "empty": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The text in place of the grid when there is no group."
+        },
+        "mode": {
+          "enum": [
+            "grid",
+            "outline"
+          ]
+        },
+        "rowHeads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The label of each row key."
+        },
+        "head": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "text",
+                "span",
+                "depth"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "span": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "depth": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "description": "The header rows over the figures, outer first: `span` columns wide and `depth` rows deep. The row heads stand to their left, as deep as all of them."
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "description": "The column's whole name."
+              },
+              "kind": {
+                "$ref": "#/$defs/kind"
+              }
+            }
+          },
+          "description": "One per column of figures."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row"
+          },
+          "description": "Empty in `outline` mode."
+        },
+        "outline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "kind",
+              "level",
+              "label",
+              "text",
+              "change",
+              "column",
+              "expandable",
+              "open",
+              "drill"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/kind"
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The first value, or `null` when an outer row has no subtotal."
+              },
+              "change": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/change"
+                  }
+                ]
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The column its figure is of."
+              },
+              "expandable": {
+                "type": "boolean"
+              },
+              "open": {
+                "type": "boolean"
+              },
+              "drill": {
+                "type": "boolean"
+              }
+            }
+          },
+          "description": "Empty in `grid` mode."
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "kind": {
+      "enum": [
+        "group",
+        "subtotal",
+        "other",
+        "total"
+      ]
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "text",
+        "trend",
+        "tone"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The change as it is read: `+12.5%`, or the difference when there was nothing before."
+        },
+        "trend": {
+          "enum": [
+            "up",
+            "down",
+            "flat"
+          ]
+        },
+        "tone": {
+          "enum": [
+            "positive",
+            "negative",
+            "neutral"
+          ]
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "required": [
+        "text",
+        "drill"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/$defs/change"
+        },
+        "shade": {
+          "type": "object",
+          "description": "Colour that repeats what the number says (R37): `size` is one hue by size, `up` and `down` two hues by the change. Step 5 is the strongest.",
+          "required": [
+            "hue",
+            "step"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "hue": {
+              "enum": [
+                "size",
+                "up",
+                "down"
+              ]
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          }
+        },
+        "drill": {
+          "type": "boolean",
+          "description": "Whether `drill` on it opens its records."
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "level",
+        "heads",
+        "label",
+        "cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/kind"
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many row keys it stands for, less one; 0 for the total."
+        },
+        "heads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One text per entry of `rowHeads`, empty where the row does not go that deep. The same text as the row above is still given; a renderer may dim it."
+        },
+        "label": {
+          "type": "string",
+          "description": "The row's whole name, for its accessible name."
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/$defs/cell"
+              }
+            ]
+          },
+          "description": "One per entry of `columns`; `null` has no value."
+        }
+      }
+    }
+  }
+}

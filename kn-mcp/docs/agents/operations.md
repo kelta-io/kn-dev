@@ -88,7 +88,7 @@ of them on each server, in this order:
 | `me` | everyday | `get_me`, `get_my_permissions`, your settings, and your own list views, menus and setting values |
 | `files` | everyday | a record's attachments and their bytes, read only |
 | `metrics` | everyday | the tenant's named metrics: `list_metric_definitions` (find one by meaning with `filter[q]`), `get_metric_definition`, `get_metric_results` (one metric over a range, with a breakdown and a comparison) and `list_metric_drivers` (what moved it); prefer them to `aggregate_records` (kn://docs/metrics) |
-| `reports` | everyday | `preview_report`, and `describe_report_format`, which says how to write what it takes: tables over records and their related records, with comparisons, shares, rankings and blends, run as you and not saved (kn://docs/reports) |
+| `reports` | everyday | `preview_report`, and `describe_report_format`, which says how to write what it takes: tables over records and their related records, with comparisons, shares, rankings and blends, run as you and not saved; `run_report` for a report that is saved, `drill_report` for the records behind one of its figures, `list_report_grantees` and `draft_share_report` to share one of your own (kn://docs/reports) |
 | `admin` | setup | security administration: its reads (credentials, admin settings, search indexes, tenant modules, sandboxes, the email log, connected-app grants, delivery work), one `draft_<operation>` tool per change a person must approve, and your plans (`list_operation_plans`, `get_operation_plan`, `withdraw_operation_plan`): kn://docs/administration |
 
 ## Decisions that are yours
