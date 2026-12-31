@@ -840,6 +840,13 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
+    // P6/15: private tenant-wide media authority. Application-role writes are always denied;
+    // the policy hook or exact receipt endpoint alone holds the privileged tenant transaction.
+    exceptions.push(Exception::new(
+        "public_media_policy_head",
+        Convention::TreeScoped,
+        "private policy generation and tombstone",
+    ));
     let groups: [(&str, &[&str]); 13] = [
         (
             "internal page receipts keyed by job and record; the coordinator must collect or clear \
