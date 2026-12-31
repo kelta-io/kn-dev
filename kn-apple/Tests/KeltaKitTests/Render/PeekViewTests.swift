@@ -30,22 +30,32 @@ import Testing
     }
 
     @Test func hoverOpensAfterTheDelayAndClosesAfterBothLeave() async throws {
-        let c = PeekController(openDelay: .milliseconds(40), closeDelay: .milliseconds(20))
+        let openDelay: Duration = .milliseconds(40), closeDelay: Duration = .milliseconds(20)
+        let c = PeekController(openDelay: openDelay, closeDelay: closeDelay)
+        defer { c.teardown() }
         var events: [String] = []
-        c.onOpen = { events.append("peek") }
-        c.onClose = { events.append("peekClose") }
+        var openedAt: ContinuousClock.Instant?
+        var closedAt: ContinuousClock.Instant?
+        c.onOpen = { openedAt = .now; events.append("peek") }
+        c.onClose = { closedAt = .now; events.append("peekClose") }
+        let hoveredAt = ContinuousClock.now
         c.hoverValue(true)
-        try await Task.sleep(for: .milliseconds(10))
-        #expect(!c.isOpen)
-        try await Task.sleep(for: .milliseconds(60))
-        #expect(c.isOpen)
+        #expect(!c.isOpen && events.isEmpty)
+        // A busy simulator can schedule the controller task late. Wait for its actual
+        // callback, and check the minimum delay at the callback itself.
+        try #require(await CoreRuntimeTests.until(5) { c.isOpen && openedAt != nil })
+        let opened = try #require(openedAt)
+        #expect(opened - hoveredAt >= openDelay)
         // Moving onto the card keeps it open; leaving both closes it after the delay.
         c.hoverCard(true); c.hoverValue(false)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(c.isOpen)
+        #expect(c.isOpen && events == ["peek"])
+        let leftAt = ContinuousClock.now
         c.hoverCard(false)
-        try await Task.sleep(for: .milliseconds(60))
-        #expect(!c.isOpen)
+        #expect(c.isOpen)
+        try #require(await CoreRuntimeTests.until(5) { !c.isOpen && closedAt != nil })
+        let closed = try #require(closedAt)
+        #expect(closed - leftAt >= closeDelay)
         #expect(events == ["peek", "peekClose"])
     }
 
