@@ -6082,6 +6082,50 @@
     [],
     []
   ],
+  "models/kn.record-form.defined-numbers.json": [
+    [],
+    [
+      [
+        "/api/ui-views/acme.page/render",
+        []
+      ]
+    ],
+    [
+      [
+        "/api/collection-definitions/workers",
+        []
+      ],
+      [
+        "/api/field-types",
+        [
+          [
+            "sort",
+            "key"
+          ]
+        ]
+      ]
+    ],
+    [],
+    [
+      [
+        "/api/workers/_defined-fields/details",
+        []
+      ]
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+  ],
   "models/kn.record-form.derived.json": [
     [],
     [

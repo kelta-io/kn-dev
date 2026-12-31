@@ -14,6 +14,11 @@
 //! The model is a render tree of groups and items in `group` then `order` then `key`; each item
 //! names the control its type uses elsewhere (`text`, `textarea`, `integer`, `number`, `toggle`,
 //! `date`, `datetime`, `select`, `multiselect`), so a renderer draws the control it already has.
+//!
+//! A number item is typed as text. Its `text` is what the input shows and `change` takes the text
+//! back: the core keeps the number it means as the value, and the text itself ([`Typed`]) while it
+//! is not that number's own text (`1.`, `1.0`, a half-typed `-`), so no renderer formats or parses
+//! a number.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +26,7 @@ use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env};
 use crate::display::message;
-use crate::fields::matches_pattern;
+use crate::fields::{as_text, js_number_of, json_number, matches_pattern};
 use crate::io::Io;
 use crate::json::{object, str_of};
 
@@ -29,6 +34,12 @@ pub(crate) const KEY: &str = "kn.defined-values";
 
 /// The most conditions an `all` or `any` list holds (R19).
 const MAX_CONDITIONS: usize = 5;
+
+/// The node-local entry a `kn.defined-values` node keeps its [`Typed`] in.
+const TYPED: &str = "typed";
+
+/// The typed texts of number items by key, each kept only while it is not its value's own text.
+pub(crate) type Typed = Map<String, Value>;
 
 /// A condition (R19): data, not a formula.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,6 +199,10 @@ impl Item {
         self.required || self.required_when.as_ref().is_some_and(|c| c.holds(values))
     }
 
+    fn is_number(&self) -> bool {
+        matches!(self.control(), "integer" | "number")
+    }
+
     /// The control the type uses elsewhere.
     pub(crate) fn control(&self) -> &'static str {
         match self.type_key.as_str() {
@@ -231,6 +246,24 @@ pub(crate) type Problem = (&'static str, Vec<(&'static str, Value)>);
 
 fn number_text(value: f64) -> Value {
     serde_json::Number::from_f64(value).map_or(Value::Null, Value::Number)
+}
+
+/// The number a typed text means; null when it is blank or not a number (yet).
+fn typed_number(text: &str) -> Value {
+    if text.trim().is_empty() {
+        return Value::Null;
+    }
+    js_number_of(text).map_or(Value::Null, json_number)
+}
+
+/// What a number item's input shows: the typed text while it means the value held (a value changed
+/// elsewhere wins), else the value's own text.
+fn number_input_text(key: &str, value: &Value, typed: &Typed) -> String {
+    typed
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| typed_number(text) == *value)
+        .map_or_else(|| as_text(Some(value)), str::to_owned)
 }
 
 /// The problem of `value` for `item` (null or empty is the required check's, not this one's).
@@ -322,15 +355,23 @@ pub(crate) fn applying(items: &[Item], values: &Map<String, Value>) -> Map<Strin
         .collect()
 }
 
-/// One error per visible item whose value fails: `required` (R19) or its rules (R17).
-pub(crate) fn check(items: &[Item], values: &Map<String, Value>) -> BTreeMap<String, Problem> {
+/// One error per visible item whose value fails: `required` (R19) or its rules (R17). A typed text
+/// that is no number has no value, and is that problem.
+pub(crate) fn check(
+    items: &[Item],
+    values: &Map<String, Value>,
+    typed: &Typed,
+) -> BTreeMap<String, Problem> {
     let mut errors = BTreeMap::new();
     for item in items.iter().filter(|item| item.visible(values)) {
         let value = values.get(&item.key).unwrap_or(&Value::Null);
         let empty = value.is_null()
             || value.as_str().is_some_and(str::is_empty)
             || value.as_array().is_some_and(Vec::is_empty);
-        if empty {
+        if item.is_number() && empty && !number_input_text(&item.key, value, typed).is_empty() {
+            errors
+                .extend(problem(item, &Value::from("")).map(|problem| (item.key.clone(), problem)));
+        } else if empty {
             if item.is_required(values) {
                 errors.insert(item.key.clone(), ("kn.defined-values.required", Vec::new()));
             }
@@ -353,8 +394,21 @@ fn values_now(controller: &Controller, state: &str) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+fn typed_now(controller: &Controller, node: &str) -> Typed {
+    controller
+        .local(node, TYPED)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// The node's model (`render-models/kn.defined-values.v1`).
-pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &Env<'_>) -> Value {
+pub(crate) fn model(
+    controller: &Controller,
+    node: &str,
+    props: &Map<String, Value>,
+    env: &Env<'_>,
+) -> Value {
     let invalid = |prop: &str| {
         object([
             ("status", Value::from("invalid")),
@@ -377,6 +431,7 @@ pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &E
         env,
         props.get("definition"),
         &values,
+        &typed_now(controller, node),
         &label,
         (show_errors, disabled, read_only),
     )
@@ -426,6 +481,7 @@ pub(crate) fn render(
     env: &Env<'_>,
     definition: Option<&Value>,
     values: &Map<String, Value>,
+    typed: &Typed,
     label: &str,
     (show_errors, disabled, read_only): (bool, bool, bool),
 ) -> Value {
@@ -449,7 +505,7 @@ pub(crate) fn render(
         ]);
     };
     let errors = if show_errors {
-        check(&items, values)
+        check(&items, values, typed)
     } else {
         BTreeMap::new()
     };
@@ -458,6 +514,8 @@ pub(crate) fn render(
     for item in items.iter().filter(|item| item.visible(values)) {
         let value = values.get(&item.key).cloned().unwrap_or(Value::Null);
         let formatted = read_only.then(|| display_text(env, item, &value));
+        let text =
+            (item.is_number() && !read_only).then(|| number_input_text(&item.key, &value, typed));
         let mut shown = object([
             ("key", Value::from(item.key.as_str())),
             ("label", Value::from(item.label.as_str())),
@@ -489,6 +547,9 @@ pub(crate) fn render(
         ]);
         if let Some(text) = formatted {
             shown["displayText"] = Value::from(text);
+        }
+        if let Some(text) = text {
+            shown["text"] = Value::from(text);
         }
         match groups.last_mut() {
             Some((group, entries)) if *group == item.group => entries.push(shown),
@@ -528,6 +589,7 @@ pub(crate) fn render(
 pub(crate) fn event(
     controller: &mut Controller,
     io: &mut Io,
+    node: &str,
     props: &Map<String, Value>,
     name: &str,
     payload: &Value,
@@ -548,36 +610,51 @@ pub(crate) fn event(
         return true;
     };
     let mut values = values_now(controller, &state);
-    if replace(&items, &mut values, key, payload.get("value")) {
+    let mut typed = typed_now(controller, node);
+    if replace(&items, &mut values, &mut typed, key, payload.get("value")) {
+        controller.set_local(io, node, TYPED, Value::Object(typed));
         controller.write_state(io, &state, Value::Object(values));
     }
     true
 }
 
+/// Sets or clears one key of `values`. A number item's text is kept as the number it means, and in
+/// `typed` while it is not that number's own text.
 pub(crate) fn replace(
     items: &[Item],
     values: &mut Map<String, Value>,
+    typed: &mut Typed,
     key: &str,
     value: Option<&Value>,
 ) -> bool {
-    if !items
+    let Some(item) = items
         .iter()
-        .any(|item| item.key == key && item.visible(values))
-    {
+        .find(|item| item.key == key && item.visible(values))
+    else {
         return false;
-    }
-    match value {
-        None | Some(Value::Null) => {
-            values.remove(key);
+    };
+    typed.remove(key);
+    let value = match value {
+        Some(Value::String(text)) if item.is_number() => {
+            let number = typed_number(text);
+            if !text.trim().is_empty() && as_text(Some(&number)) != *text {
+                typed.insert(key.to_owned(), Value::from(text.as_str()));
+            }
+            number
         }
-        Some(Value::String(text)) if text.is_empty() => {
-            values.remove(key);
-        }
-        Some(value) => {
-            values.insert(key.to_owned(), value.clone());
-        }
+        value => value.cloned().unwrap_or(Value::Null),
+    };
+    if value.is_null() || value == "" {
+        values.remove(key);
+    } else {
+        values.insert(key.to_owned(), value);
     }
     *values = applying(items, values);
+    typed.retain(|key, _| {
+        items
+            .iter()
+            .any(|item| item.key == *key && item.visible(values))
+    });
     true
 }
 
@@ -662,7 +739,7 @@ mod tests {
             "the hidden key is dropped"
         );
         let married = values(json!({"married": true, "taxId": "123"}));
-        let errors = check(&items, &married);
+        let errors = check(&items, &married, &Map::new());
         assert_eq!(errors["spouse"].0, "kn.defined-values.required");
         assert!(!errors.contains_key("taxId"));
     }
@@ -674,6 +751,7 @@ mod tests {
         let errors = check(
             &items,
             &values(json!({"taxId": "12", "age": 17, "grade": "z", "married": false})),
+            &Map::new(),
         );
         assert_eq!(errors["taxId"].0, "kn.defined-values.pattern");
         assert_eq!(errors["age"].0, "kn.defined-values.range");
@@ -684,12 +762,64 @@ mod tests {
         assert!(
             check(
                 &items,
-                &values(json!({"taxId": "123", "age": 30, "grade": "a"}))
+                &values(json!({"taxId": "123", "age": 30, "grade": "a"})),
+                &Map::new(),
             )
             .is_empty()
         );
-        let required = check(&items, &values(json!({})));
+        let required = check(&items, &values(json!({})), &Map::new());
         assert_eq!(required.keys().collect::<Vec<_>>(), ["taxId"]);
+    }
+
+    /// R36: a number item is typed as text: the value is the number it means, and what the input
+    /// shows is what was typed.
+    #[test]
+    fn a_number_is_typed_as_text() {
+        let items = items_of(&json!({
+            "data": {"type": "field-definition-sets", "id": "set-1"},
+            "included": [{"type": "field-definitions", "id": "rate", "attributes":
+                {"key": "rate", "label": "Rate", "itemType": "DOUBLE", "required": true}}],
+        }))
+        .unwrap();
+        let mut held = Map::new();
+        let mut typed = Typed::new();
+        for (text, number) in [
+            ("1", json!(1)),
+            ("12", json!(12)),
+            ("1.", json!(1)),
+            ("1.0", json!(1)),
+            ("1.05", json!(1.05)),
+            ("-", Value::Null),
+            ("-1", json!(-1)),
+            (".5", json!(0.5)),
+            ("12a", Value::Null),
+            ("", Value::Null),
+        ] {
+            assert!(replace(
+                &items,
+                &mut held,
+                &mut typed,
+                "rate",
+                Some(&json!(text))
+            ));
+            let value = held.get("rate").cloned().unwrap_or(Value::Null);
+            assert_eq!(value, number, "{text:?}");
+            assert_eq!(number_input_text("rate", &value, &typed), text);
+            let problem = check(&items, &held, &typed).remove("rate").map(|p| p.0);
+            let wanted = match (text, value.is_null()) {
+                ("", _) => Some("kn.defined-values.required"),
+                (_, true) => Some("kn.defined-values.number"),
+                _ => None,
+            };
+            assert_eq!(problem, wanted, "{text:?}");
+        }
+        // A value changed elsewhere is shown, not the text typed before it.
+        replace(&items, &mut held, &mut typed, "rate", Some(&json!("2.")));
+        assert_eq!(number_input_text("rate", &json!(3), &typed), "3");
+        // A renderer that sends the number shows that number's text.
+        replace(&items, &mut held, &mut typed, "rate", Some(&json!(2)));
+        assert!(typed.is_empty());
+        assert_eq!(number_input_text("rate", &json!(1.0), &typed), "1");
     }
 
     #[test]

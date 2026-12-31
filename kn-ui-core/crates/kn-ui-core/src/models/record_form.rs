@@ -86,6 +86,8 @@ const ATOMIC_PATH: &str = "/api/operations";
 const PARENT_LID: &str = "p";
 const SEARCH_STEP: &str = "search:";
 const DEFINITION_STEP: &str = "defined:";
+/// The typed texts of each `DEFINED_VALUES` field's number items, by field (kn-dev spec p10/11 R36).
+const DEFINED_TYPED: &str = "definedTyped";
 const LOOKUP_STEP: &str = "lookup:";
 /// Kn-dev spec p9/13 R14: a field's named choices list, read once per form.
 const CHOICES_STEP: &str = "choices:";
@@ -164,6 +166,7 @@ pub(crate) fn start(
         "deriveWaiting",
         "labels",
         "definitions",
+        DEFINED_TYPED,
         "lines",
         "lineSeq",
         "lineOpen",
@@ -479,6 +482,7 @@ fn reset_values(
     controller.set_local(io, node, "values", Value::Object(values));
     controller.set_local(io, node, "dirty", Value::from(typed.clone()));
     controller.set_local(io, node, "errors", Value::Null);
+    controller.set_local(io, node, DEFINED_TYPED, Value::Null);
     controller.set_local(io, node, "derived", Value::Array(Vec::new()));
     controller.set_local(io, node, "deriveWaiting", Value::Null);
     // R19: a create derives every derived field the view gave no starting value (R26: a given one
@@ -548,6 +552,13 @@ fn defined_input(value: Option<&Value>) -> Map<String, Value> {
         .and_then(Value::as_str)
         .and_then(|value| serde_json::from_str::<Value>(value).ok())
         .and_then(|mut value| value["values"].take().as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn defined_typed(controller: &Controller, form: &str, field: &str) -> defined_values::Typed {
+    controller
+        .local(form, DEFINED_TYPED)
+        .and_then(|typed| typed.get(field)?.as_object().cloned())
         .unwrap_or_default()
 }
 
@@ -2217,10 +2228,13 @@ pub(crate) fn submit(
         };
         waiting |= definition["pending"] == Value::Bool(true);
         if let Some(items) = defined_values::items_of(&definition["document"])
-            && let Some((key, substitutions)) =
-                defined_values::check(&items, &defined_input(values.get(name)))
-                    .values()
-                    .next()
+            && let Some((key, substitutions)) = defined_values::check(
+                &items,
+                &defined_input(values.get(name)),
+                &defined_typed(controller, node, name),
+            )
+            .values()
+            .next()
         {
             errors.insert(
                 name.to_owned(),
@@ -3106,16 +3120,28 @@ pub(crate) fn event(
         .and_then(Value::as_str)
         .map(str::to_owned);
     match name {
+        // A change while the save runs is refused, as `change` refuses it.
+        "definedChange" if controller.block_busy(node, SAVE_STEP) => {}
         "definedChange" => {
             if let (Some(field), Some(key)) = (field, str_of(payload, "key")) {
                 let definitions = local_object(controller, node, "definitions");
                 let values = local_object(controller, node, "values");
                 let mut selected = defined_input(values.get(&field));
+                let mut typed = defined_typed(controller, node, &field);
                 if let Some(items) = definitions
                     .get(&field)
                     .and_then(|definition| defined_values::items_of(&definition["document"]))
-                    && defined_values::replace(&items, &mut selected, key, payload.get("value"))
+                    && defined_values::replace(
+                        &items,
+                        &mut selected,
+                        &mut typed,
+                        key,
+                        payload.get("value"),
+                    )
                 {
+                    let mut every = local_object(controller, node, DEFINED_TYPED);
+                    every.insert(field.clone(), Value::Object(typed));
+                    controller.set_local(io, node, DEFINED_TYPED, Value::Object(every));
                     change(
                         controller,
                         io,
@@ -3626,6 +3652,7 @@ fn control_model(
                 env,
                 definition.map(|definition| &definition["document"]),
                 &defined_input(Some(&value)),
+                &defined_typed(controller, form, name),
                 &field_label(field),
                 (show_errors, controller.block_busy(form, SAVE_STEP), false),
             );

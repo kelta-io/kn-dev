@@ -643,7 +643,7 @@ pub(crate) fn decimal_wire_value(text: &str, number: f64) -> Value {
 }
 
 /// `Number(text)` for a trimmed decimal or integer text; `None` where JS gives `NaN` or ±∞.
-fn js_number_of(text: &str) -> Option<f64> {
+pub(crate) fn js_number_of(text: &str) -> Option<f64> {
     let text = text.trim();
     if text.is_empty() {
         return Some(0.0);
