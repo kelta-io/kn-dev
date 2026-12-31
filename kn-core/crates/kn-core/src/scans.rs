@@ -48,6 +48,11 @@ enum Reads {
 /// with what its readers mean and why.
 const CLASSIFIED: &[(&str, Reads, &str)] = &[
     (
+        "core-authz/src/sandboxes.rs",
+        Reads::Root,
+        "P6/03: the first administrator's immutable creation authority compares root profile and user epochs within the initial sandbox copy",
+    ),
+    (
         "core-authz/src/principal.rs",
         Reads::Bound,
         "the principal read: the profile is the assignment's",

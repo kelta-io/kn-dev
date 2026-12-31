@@ -10,6 +10,7 @@ CREATE TABLE sandbox_initial_invitation (
     user_id uuid NOT NULL,
     subject_generation text NOT NULL CHECK (char_length(subject_generation) = 130 AND subject_generation ~ '^[A-Za-z0-9_-]+$'),
     initiator jsonb NOT NULL CHECK (jsonb_typeof(initiator) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
     CHECK (tenant_id <> parent_tenant_id)
 );
 ALTER TABLE sandbox_initial_invitation ENABLE ROW LEVEL SECURITY;
