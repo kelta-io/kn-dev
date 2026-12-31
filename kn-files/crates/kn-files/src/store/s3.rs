@@ -375,6 +375,45 @@ impl ObjectStore for S3Store {
         })
     }
 
+    fn get_stream_version<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        etag: &'a str,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>> {
+        Box::pin(async move {
+            let response = self
+                .send_with(
+                    &self.stream_http,
+                    reqwest::Method::GET,
+                    key,
+                    vec![("if-match".to_owned(), etag.to_owned())],
+                    None,
+                )
+                .await?;
+            if !response.status().is_success() {
+                return Err(refused(response).await);
+            }
+            if header(&response, "etag").as_deref() != Some(etag) {
+                return Err(StoreError::PreconditionFailed);
+            }
+            let size = response
+                .content_length()
+                .ok_or_else(|| StoreError::Unavailable("no Content-Length".to_owned()))?;
+            let body = futures::stream::unfold(Some(response), |response| async move {
+                let mut response = response?;
+                match response.chunk().await {
+                    Ok(Some(chunk)) => Some((Ok(chunk), Some(response))),
+                    Ok(None) => None,
+                    Err(e) => Some((Err(std::io::Error::other(transport(&e))), None)),
+                }
+            });
+            Ok(ObjectStream {
+                size,
+                body: Box::pin(body),
+            })
+        })
+    }
+
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(async move {
             let response = self
@@ -390,7 +429,7 @@ impl ObjectStore for S3Store {
         })
     }
 
-    fn put_probe<'a>(
+    fn put_immutable<'a>(
         &'a self,
         key: &'a ObjectKey,
         body: Bytes,

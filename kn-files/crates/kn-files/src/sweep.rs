@@ -95,7 +95,7 @@ impl Budget {
         Instant::now() < self.until
     }
 
-    fn remaining(&self) -> Duration {
+    pub(crate) fn remaining(&self) -> Duration {
         self.until.saturating_duration_since(Instant::now())
     }
 }
@@ -295,6 +295,11 @@ pub async fn run(
     }
     complete &= finish(files, tenant, &budget, &mut out).await?;
     complete &= compare(files, tenant, &budget, &mut out).await?;
+    if budget.left() {
+        complete &= crate::public_media_sweep::run(files, tenant, assertion, &budget).await?;
+    } else {
+        complete = false;
+    }
     out.complete = complete && budget.left();
     Ok(out)
 }

@@ -86,6 +86,12 @@ getrandom = {version = "0.3"}
 hmac = {version = "0.13", features = ["zeroize"]}
 html5ever = {version = "0.40"}
 http = {version = "1"}
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+crc32fast = { version = "1.5" }
+gif = { version = "0.14.2" }
+png = { version = "0.18.1" }
+zune-core = { version = "0.5.3" }
+zune-jpeg = { version = "0.5.15" }
 http-body = {version = "1"}
 idna = {version = "1.1"}
 insta = {version = "1.49"}

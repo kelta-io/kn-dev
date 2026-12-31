@@ -64,6 +64,7 @@ pub fn queue(capacity: std::sync::Arc<kn_audit::CapacityView>) -> AuditQueue {
 pub fn actor(caller: Option<Creator>) -> Actor {
     match caller {
         Some(Creator::User(id) | Creator::Module(id)) => Actor::user(id),
+        Some(Creator::Guest) => Actor::anonymous(),
         None => Actor::system(),
     }
 }

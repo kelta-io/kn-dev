@@ -595,6 +595,18 @@ mod tests {
                 "An attachment inherits its record's node, with no column of its own (kn-dev spec p9/06 R51)",
             ),
             (
+                "files.public_media_daily",
+                "Root-bound tenant public-media policy counters (P6/15)",
+            ),
+            (
+                "files.public_media_intent",
+                "Root-bound, exact public-media intent receipt (P6/15)",
+            ),
+            (
+                "files.public_media_publication",
+                "Root-bound public-media publication receipt (P6/15)",
+            ),
+            (
                 "files.audit_pending",
                 "kn-files' own audit queue, written root-bound (kn-dev spec p9/03 R12, R38)",
             ),

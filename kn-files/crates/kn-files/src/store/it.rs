@@ -188,6 +188,28 @@ impl ObjectStore for MemoryStore {
         })
     }
 
+    fn get_stream_version<'a>(
+        &'a self,
+        key: &'a ObjectKey,
+        etag: &'a str,
+    ) -> BoxFuture<'a, Result<ObjectStream, StoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            let objects = self.objects.lock().unwrap();
+            let (body, _, version) = objects.get(key.as_str()).ok_or(StoreError::NotFound)?;
+            if version != etag {
+                return Err(StoreError::PreconditionFailed);
+            }
+            // Two chunks, so a reader that keeps only the first is caught.
+            let half = body.len() / 2;
+            let chunks = vec![Ok(body.slice(..half)), Ok(body.slice(half..))];
+            Ok(ObjectStream {
+                size: body.len() as u64,
+                body: Box::pin(futures::stream::iter(chunks)),
+            })
+        })
+    }
+
     fn delete<'a>(&'a self, key: &'a ObjectKey) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(async move {
             self.check()?;
@@ -196,7 +218,7 @@ impl ObjectStore for MemoryStore {
         })
     }
 
-    fn put_probe<'a>(
+    fn put_immutable<'a>(
         &'a self,
         key: &'a ObjectKey,
         body: Bytes,

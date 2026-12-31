@@ -175,7 +175,9 @@ async fn every_call_has_a_deadline() {
         store.head(&key).await.map(drop),
         store.get_range(&key, 8, "\"e\"").await.map(drop),
         store.delete(&key).await,
-        store.put_probe(&key, Bytes::from_static(b"x"), "x").await,
+        store
+            .put_immutable(&key, Bytes::from_static(b"x"), "x")
+            .await,
     ] {
         assert!(
             matches!(outcome, Err(StoreError::Unavailable(_))),
