@@ -410,6 +410,36 @@ version = "9.0.0"
         self.assertIn("kn-ui-core-wasm", res.rust)
         self.assertIn("ui-core-wasm", res.jobs)
 
+    def test_embedded_mcp_markdown_rebuilds_images_and_is_in_every_rust_context(self):
+        root = affected.ROOT
+        embedded = set()
+        for source in (root / "kn-mcp/crates/kn-mcp/src").rglob("*.rs"):
+            for name in re.findall(r'include_(?:str|bytes)!\(\s*"([^"\n]+\.md)"\s*\)', source.read_text()):
+                path = (source.parent / name).resolve().relative_to(root)
+                self.assertTrue((root / path).is_file(), path)
+                embedded.add(path.as_posix())
+        self.assertIn("kn-mcp/instructions-admin.md", embedded)
+        self.assertIn("kn-mcp/instructions.md", embedded)
+        cfg, *_ = affected.load(root)
+        contexts = {image["dockerfile"] + ".dockerignore" for image in cfg["images"].values()
+                    if image.get("service")}
+        contexts.add("kn-core/crates/kn-migrate-from-kelta/Dockerfile.dockerignore")
+        self.assertIn("kn/Dockerfile.dockerignore", contexts)
+        self.assertIn("kn-mcp/Dockerfile.dockerignore", contexts)
+        for path in sorted(embedded):
+            with self.subTest(path=path):
+                result = affected.compute([path])
+                self.assertFalse(result.everything)
+                self.assertTrue({"kn-mcp", "kn"} <= result.rust)
+                self.assertTrue({"kn-mcp", "kn"} <= result.images.keys())
+                for name in sorted(contexts):
+                    with self.subTest(context=name):
+                        # All these contexts exclude Markdown before the explicit embed includes.
+                        lines = (root / name).read_text().splitlines()
+                        after_markdown_exclusion = lines[lines.index("**/*.md") + 1:]
+                        self.assertTrue(any(line.startswith("!") and affected.matches(path, [line[1:]])
+                                            for line in after_markdown_exclusion), f"{name} omits {path}")
+
     def test_the_view_app_runs_kn_mcp_kn_and_its_job(self):
         # Spec p8/08 R21: the committed build is kn-mcp's input (and kn's), and the job compares it.
         res = affected.compute(["kn-sdk-web/packages/mcp-view/built/view.html"])

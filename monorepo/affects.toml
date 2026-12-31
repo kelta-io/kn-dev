@@ -184,6 +184,13 @@ glob = [
 ]
 jobs = ["apple"]
 
+# The MCP server embeds these Markdown files in its binary. Other documentation remains
+# docs-only; changing an embedded instruction or agent resource must rebuild the MCP images.
+[[path]]
+glob = ["kn-mcp/instructions.md", "kn-mcp/instructions-admin.md", "kn-mcp/docs/agents/*.md"]
+embedded = true
+rust = ["kn-mcp"]
+
 # kn-mcp's view app (kn-dev spec p8/08 R21): kn-mcp embeds the committed build, the catalog and the
 # result schemas through its links (and kn links kn-mcp), kn-ui-core's
 # only_excluded_blocks_write_or_use_ports reads the catalog; the MCP view app job rebuilds and

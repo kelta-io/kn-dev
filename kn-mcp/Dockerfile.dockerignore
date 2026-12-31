@@ -29,6 +29,7 @@
 **/*.md
 # Markdown that kn-mcp embeds with include_str! (its instructions and the agent docs).
 !kn-mcp/instructions.md
+!kn-mcp/instructions-admin.md
 !kn-mcp/docs/agents/*.md
 **/.env
 **/.env.*

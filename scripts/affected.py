@@ -315,22 +315,20 @@ def compute(changed: list[str], root: Path = ROOT, ctx: tuple | None = None, loc
                         res.why.append(f"{path}: not the part that {j} reads")
             lock_unknown |= path == "Cargo.lock"
             continue
-        if matches(path, cfg["nothing"]["paths"]):
+        rule = next((rule for rule in cfg.get("path", []) if matches(path, rule["glob"])), None)
+        if matches(path, cfg["nothing"]["paths"]) and not (rule and rule.get("embedded")):
             continue
         for name, img in cfg["images"].items():
             df = img["dockerfile"]
             if path in (df, df + ".dockerignore"):
                 image_paths.setdefault(name, []).append(path)
-        hit = False
-        for rule in cfg.get("path", []):
-            if matches(path, rule["glob"]):
-                hit = True
-                res.rust |= set(rule.get("rust", []))
-                res.pnpm |= set(rule.get("pnpm", []))
-                res.jobs |= set(rule.get("jobs", []))
-                for i in rule.get("images", []):
-                    image_paths.setdefault(i, []).append(path)
-                break
+        hit = rule is not None
+        if rule:
+            res.rust |= set(rule.get("rust", []))
+            res.pnpm |= set(rule.get("pnpm", []))
+            res.jobs |= set(rule.get("jobs", []))
+            for i in rule.get("images", []):
+                image_paths.setdefault(i, []).append(path)
         r = owner(path, list(rust.values()))
         n = owner(path, list(pnpm.values()))
         if r and (not n or len(r.dir) >= len(n.dir)):
