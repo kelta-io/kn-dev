@@ -24,5 +24,13 @@
         }
       }
     }
+  },
+  "jobs": {
+    "public-media-proof": {
+      "parameters": {
+        "uploadId": "91950bd0-dea6-4d9c-8fe0-4346cbd8bf41",
+        "receiptId": "019a4b2c-3d4e-7f50-8a61-0000000009b1"
+      }
+    }
   }
 }

@@ -1,0 +1,24 @@
+{
+  "collection": "ui-routes",
+  "records": [
+    {
+      "name": "kn-files.media-review",
+      "path": "/m/kn-files/media-review",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-files.media-review"
+      },
+      "title": "Public media review",
+      "description": "Review pending photos and manage publications",
+      "icon": "image",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "administration",
+      "sortOrder": 61,
+      "enabled": true
+    }
+  ]
+}

@@ -437,6 +437,17 @@ pub trait Gate: Send + Sync + 'static {
         Ok(self.holds(caller, permission))
     }
 
+    /// The internal native media receipt may create its reserved Guest record in the exact
+    /// policy-bound collection. The normal caller, access, field and write fences still run.
+    fn media_guest_create(
+        &self,
+        _identity: &Self::Identity,
+        _collection: &str,
+        _record: Uuid,
+    ) -> Result<bool, ApiError> {
+        Ok(false)
+    }
+
     /// Whether the caller may read setup history now (spec p2/19 annex §5, option A): a config
     /// type's history routes need `VIEW_SETUP` besides the collection's read. The default asks
     /// [`Self::permission_result`]; core-authz also refuses a portal user.
@@ -1273,6 +1284,12 @@ async fn admit<G: Gate>(
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
+    let media_guest_create = match (origin, operation) {
+        (Origin::Composed(Some(record)), Operation::Create) if gate.is_guest(identity) => {
+            gate.media_guest_create(identity, name, record)?
+        }
+        _ => false,
+    };
     if matches!(
         origin,
         Origin::Tool(_)
@@ -1282,7 +1299,8 @@ async fn admit<G: Gate>(
             | Origin::Forms
             | Origin::Composed(_)
             | Origin::Atomic
-    ) && !gate.permission_result(&caller, API_ACCESS)?
+    ) && !media_guest_create
+        && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
     }

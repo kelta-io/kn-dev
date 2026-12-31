@@ -2110,6 +2110,25 @@
   },
   {
     "a11y": {
+      "pattern": "region"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.media-review",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "tree"
     },
     "bundle": null,

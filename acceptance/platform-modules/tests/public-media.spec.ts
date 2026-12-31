@@ -1,14 +1,17 @@
 /**
- * P6.15 work item B implementation-contract draft, intentionally outside Playwright testDir.
- * Move to tests/public-media.spec.ts only with the native capability, fixture and reviewed
- * gate count changes. Every operation uses real HTTP and a disposable Phase 6 test stack.
+ * P6.15 native public media acceptance. Every operation uses real HTTP and a disposable
+ * Phase 6 test stack.
  * No production user media, passwords, tokens, or store keys. Fail if the required fixture
  * users/tenants are absent after the slice is implemented; no success from skipped tests.
  */
 import { deflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { expect, type APIRequestContext } from '@playwright/test';
+import { signIn, test, uiPath } from '../support/browser';
+import { withCollectionPrefix } from '../../support/wire';
 import {
-  admin, anonymous, call, isRecord, member, resourceOf, resourcesOf, tenantB, until,
+  admin, anonymous, call, errorsOf, isRecord, member, resourceOf, resourcesOf, show, tenantB, until, whileBusy,
   type ApiResult, type Client,
 } from '../support/api';
 import {
@@ -111,7 +114,7 @@ async function writeProtected(request: APIRequestContext, f: Fixture, key: strin
   const result = current === null
     ? await call(request, operator(), 'POST', f.operatorPath, { data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } } })
     : await call(request, operator(), 'PATCH', `${f.operatorPath}/${current.id}`, { data: { type: 'setting-values', id: current.id, attributes: { value } } });
-  expect([200, 201]).toContain(result.status);
+  expect([200, 201], show(result)).toContain(result.status);
 }
 
 async function policy(request: APIRequestContext, f: Fixture, changes: Partial<Policy>): Promise<void> {
@@ -120,12 +123,17 @@ async function policy(request: APIRequestContext, f: Fixture, changes: Partial<P
 }
 
 async function objectGrant(request: APIRequestContext, profileId: string, collectionId: string, create: boolean): Promise<string> {
-  const response = await call(request, admin, 'POST', '/api/profile-object-permissions', {
-    data: { type: 'profile-object-permissions', attributes: {
-      profileId, collectionId, canRead: true, canCreate: create, canEdit: false, canDelete: false,
-    } },
-  });
-  expect(response.status).toBe(201);
+  const response = await whileBusy(() => call(request, admin, 'POST', '/api/profile-object-permissions', {
+    data: {
+      type: 'profile-object-permissions',
+      attributes: { canRead: true, canCreate: create, canEdit: false, canDelete: false },
+      relationships: {
+        profileId: { data: { type: 'profiles', id: profileId } },
+        collectionId: { data: { type: 'collections', id: collectionId } },
+      },
+    },
+  }));
+  expect(response.status, show(response)).toBe(201);
   return resourceOf(response).id;
 }
 
@@ -143,13 +151,13 @@ async function fixture(request: APIRequestContext): Promise<Fixture> {
 
   const catalog = await parentRecord(request);
   const media = collectionName();
-  const definition = await call(request, admin, 'POST', '/api/collection-definitions', {
+  const definition = await withCollectionPrefix(media, idPrefix => call(request, admin, 'POST', '/api/collection-definitions', {
     data: { type: 'collection-definitions', attributes: {
-      name: media, displayName: media, fields: [
+      name: media, displayName: media, idPrefix, fields: [
         { name: 'catalog', displayName: 'Catalog', type: 'LOOKUP', reference: { collection: catalog.collection } },
       ],
     } },
-  });
+  }));
   expect([200, 201]).toContain(definition.status);
   const collections = await call(request, admin, 'GET', `/api/collections?filter[name][eq]=${media}`);
   expect(collections.status).toBe(200);
@@ -178,7 +186,9 @@ async function fixture(request: APIRequestContext): Promise<Fixture> {
     f.grants.push(await objectGrant(request, guestId, catalog.collectionId, false));
     f.grants.push(await objectGrant(request, guestId, collectionId, true));
     const ready = await until(() => call(request, anonymous, 'GET', `/api/${media}?page[size]=1`), r => r.status === 200, 30_000);
-    expect(ready.status).toBe(200);
+    expect(ready.status, show(ready)).toBe(200);
+    const readableCatalog = await until(() => call(request, anonymous, 'GET', `/api/${catalog.collection}/${catalog.record}`), r => r.status === 200, 30_000);
+    expect(readableCatalog.status, show(readableCatalog)).toBe(200);
     await policy(request, f, {});
     return f;
   } catch (error) {
@@ -191,9 +201,6 @@ async function cleanup(request: APIRequestContext, f: Fixture): Promise<void> {
   if (await setting(request, f.operatorPath, POLICIES) !== null) {
     await policy(request, f, { guestIntakeEnabled: false, guestReadEnabled: false });
   }
-  for (const id of f.grants) await call(request, admin, 'DELETE', `/api/profile-object-permissions/${id}`);
-  await call(request, admin, 'DELETE', `/api/collections/${f.policy.collectionId}?confirmDestructive=true`);
-  await dropParent(request, f.catalog);
   for (const [key, saved] of [...f.saved].reverse()) {
     const current = await setting(request, f.operatorPath, key);
     if (saved === null && current !== null) {
@@ -203,6 +210,9 @@ async function cleanup(request: APIRequestContext, f: Fixture): Promise<void> {
       await writeProtected(request, f, key, saved.value);
     }
   }
+  for (const id of f.grants) await call(request, admin, 'DELETE', `/api/profile-object-permissions/${id}`);
+  await call(request, admin, 'DELETE', `/api/collections/${f.policy.collectionId}?confirmDestructive=true`);
+  await dropParent(request, f.catalog);
 }
 
 function intake(request: APIRequestContext, f: Fixture, bytes: Buffer = PNG,
@@ -263,6 +273,28 @@ function content(request: APIRequestContext, id: string, client = anonymous) {
   });
 }
 
+/** Only an explicit, documented edge pre-admission refusal may retry. A forwarded module failure,
+ * transport failure or any completed admission remains the case's actual result. */
+async function afterGuestConvergence(send: () => Promise<ApiResult>): Promise<ApiResult> {
+  return until(send, response => {
+    const errors = errorsOf(response);
+    return !(response.status === 503 && response.headers['retry-after'] === '1' && errors.length === 1
+      && ['SERVICE_UNAVAILABLE', 'RATE_LIMIT_UNAVAILABLE'].includes(errors[0].code ?? ''));
+  }, 30_000);
+}
+
+async function expectRefusedAfterConvergence(send: () => Promise<ApiResult>): Promise<void> {
+  const settled = await afterGuestConvergence(async () => {
+    const response = await send();
+    if (response.status === 201) {
+      pending(response); // register any unexpectedly issued capability before failing
+      throw new Error('Closed public media admitted an upload');
+    }
+    return response;
+  });
+  expect(settled.status, `closed media response: ${settled.status}, ${errorsOf(settled).map(error => error.code).join(', ')}`).toBe(404);
+}
+
 async function readyForPublicRead(request: APIRequestContext, f: Fixture): Promise<void> {
   const ready = await until(() => list(request, f), r => r.status === 200, 30_000);
   expect(ready.status).toBe(200);
@@ -277,17 +309,18 @@ async function automatic(request: APIRequestContext, f: Fixture): Promise<string
   return published(await complete(request, p));
 }
 
-test.describe.configure({ mode: 'serial' });
+// The platform-modules runner has one worker. Each case owns and restores its fixture,
+// so a failure must preserve the remaining independent case results.
 
-test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
+test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R7 defaults closed, even with ordinary Guest read and create grants', async ({ request }) => {
     const f = await fixture(request);
     try {
-      expect((await intake(request, f)).status).toBe(404);
-      expect((await list(request, f)).status).toBe(404);
+      await expectRefusedAfterConvergence(() => intake(request, f));
+      await expectRefusedAfterConvergence(() => list(request, f));
       expect(await mediaCount(request, f)).toBe(0);
       await policy(request, f, { guestReadEnabled: true });
-      expect((await intake(request, f)).status).toBe(404);
+      await expectRefusedAfterConvergence(() => intake(request, f));
       const visible = await until(() => list(request, f), r => r.status === 200, 30_000);
       expect(resourcesOf(visible)).toHaveLength(0);
     } finally {
@@ -306,8 +339,8 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       const p = pending(await intake(request, f, PNG_WITH_METADATA, {}, admin));
       expect(await mediaCount(request, f)).toBe(0);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
-      expect((await complete(request, p, otherGuest())).status).toBe(404);
-      expect((await complete(request, p, anonymous, 'A'.repeat(43))).status).toBe(404);
+      await expectRefusedAfterConvergence(() => complete(request, p, otherGuest()));
+      await expectRefusedAfterConvergence(() => complete(request, p, anonymous, 'A'.repeat(43)));
       expect((await complete(request, p)).status).toBe(409); // correct proof; bytes not uploaded
       expect(await put(request, p.upload, PNG_WITH_METADATA)).toBe(200);
       const id = published(await complete(request, p));
@@ -335,16 +368,37 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       expect(sha256Hex(servedBytes)).not.toBe(sha256Hex(PNG_WITH_METADATA));
       expect((await content(request, id, otherGuest())).status()).toBe(404);
       expect((await content(request, p.id)).status()).toBe(404);
-      // Browser proof of a guest <img> on another origin with neither cookies nor bearer.
-      // The page itself is fulfilled locally; the image is a real request to the test stack.
-      const base = new URL(admin.base);
-      const origin = `${base.protocol}//${base.hostname}:${base.port === '43210' ? '43211' : '43210'}`;
+      // The browser visits a real separate loopback HTTP origin. The embedding page supplies
+      // only HTML; its image request goes straight to the tested edge without a credential.
       const imageUrl = `${anonymous.base}${MEDIA}/${encodeURIComponent(id)}/content`;
-      await page.route(`${origin}/`, route => route.fulfill({
-        contentType: 'text/html', body: `<img id="image" src="${imageUrl}">`,
-      }));
-      await page.goto(`${origin}/`);
-      await expect.poll(() => page.locator('#image').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+      const embedding = createServer((_request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end(`<img id="image" src="${imageUrl}">`);
+      });
+      embedding.listen(0, '127.0.0.1');
+      await once(embedding, 'listening');
+      try {
+        const address = embedding.address();
+        if (address === null || typeof address === 'string') throw new Error('Loopback media fixture has no port');
+        const origin = `http://127.0.0.1:${address.port}`;
+        expect(new URL(imageUrl).origin).not.toBe(origin);
+        await readyForPublicRead(request, f);
+        const imageResponse = Promise.race([
+          page.waitForResponse(response => response.url() === imageUrl, { timeout: 15_000 }),
+          page.waitForEvent('requestfailed', {
+            predicate: failed => failed.url() === imageUrl, timeout: 15_000,
+          }).then(failed => { throw new Error(`Browser image network failure: ${failed.failure()?.errorText ?? 'unknown'}`); }),
+        ]);
+        const [rendered] = await Promise.all([imageResponse, page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' })]);
+        expect(rendered.status()).toBe(200);
+        const imageHeaders = await rendered.request().allHeaders();
+        expect(imageHeaders.authorization).toBeUndefined();
+        expect(imageHeaders.cookie).toBeUndefined();
+        await expect.poll(() => page.locator('#image').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
+      } finally {
+        embedding.closeAllConnections();
+        await new Promise<void>((resolve, reject) => embedding.close(error => error ? reject(error) : resolve()));
+      }
     } finally {
       await cleanup(request, f);
     }
@@ -356,15 +410,24 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true });
       await readyForPublicRead(request, f);
       const made = await call(request, anonymous, 'POST', `/api/${f.media}`, {
-        data: { type: f.media, attributes: { catalog: f.catalog.record } },
+        data: { type: f.media, attributes: {}, relationships: { catalog: { data: { type: f.catalog.collection, id: f.catalog.record } } } },
       });
-      expect(made.status).toBe(201);
+      expect(made.status, show(made)).toBe(201);
       const id = resourceOf(made).id;
-      expect((await content(request, id)).status()).toBe(404);
-      expect(resourcesOf(await list(request, f))).toHaveLength(0);
-      const forged = await call(request, anonymous, 'POST', PUBLICATIONS, {
-        data: { type: 'public-media-publications', attributes: { collection: f.media, record: id, attachmentId: id } },
+      // The create can invalidate the Edge view. Retry only the explicit pre-admission
+      // refusal, and still require a real 404 with redirects disabled.
+      const denied = await afterGuestConvergence(async () => {
+        const response = await content(request, id);
+        const status = response.status();
+        const headers = response.headers();
+        const body: unknown = status === 503 && headers['retry-after'] === '1' ? await response.json() : {};
+        return { status, headers, body: isRecord(body) ? body : {} };
       });
+      expect(denied.status).toBe(404);
+      expect(resourcesOf(await afterGuestConvergence(() => list(request, f)))).toHaveLength(0);
+      const forged = await afterGuestConvergence(() => call(request, anonymous, 'POST', PUBLICATIONS, {
+        data: { type: 'public-media-publications', attributes: { collection: f.media, record: id, attachmentId: id } },
+      }));
       expect(forged.status).toBe(401);
     } finally {
       await cleanup(request, f);
@@ -375,6 +438,7 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
     const f = await fixture(request);
     try {
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
       const other = await parentRecord(request, otherTenant());
       try {
         expect((await intake(request, f, PNG, { catalogKey: other.record })).status).toBe(404);
@@ -465,9 +529,13 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       const ready = await until(() => list(request, f), r => r.status === 200, 30_000);
       expect(ready.status).toBe(200);
-      const outcomes = await Promise.all([intake(request, f), intake(request, f)]);
-      // Register any successful capability, even when the test fails unexpectedly.
-      const successes = outcomes.filter(r => r.status === 201).map(pending);
+      const attempt = async () => {
+        const result = await afterGuestConvergence(() => intake(request, f));
+        // Register each capability before the other concurrent request can fail.
+        return { status: result.status, accepted: result.status === 201 ? pending(result) : null };
+      };
+      const outcomes = await Promise.all([attempt(), attempt()]);
+      const successes = outcomes.flatMap(result => result.accepted === null ? [] : [result.accepted]);
       expect(outcomes.map(r => r.status).sort()).toEqual([201, 429]);
       expect(await mediaCount(request, f)).toBe(0);
       expect(successes).toHaveLength(1);
@@ -478,8 +546,10 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       published(await call(request, admin, 'POST', `${UPLOADS}/${accepted.id}/approvals`, {
         data: { type: 'public-media-approvals', attributes: { decision: 'approve' } },
       }));
-      // The pending slot was released but both attempts were charged.
-      expect((await intake(request, f)).status).toBe(429);
+      // The pending slot was released but both admitted attempts were charged.
+      const limited = await afterGuestConvergence(() => intake(request, f));
+      if (limited.status === 201) pending(limited);
+      expect(limited.status).toBe(429);
     } finally {
       await cleanup(request, f);
     }
@@ -490,7 +560,8 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
     try {
       const id = await automatic(request, f);
       await policy(request, f, { guestIntakeEnabled: false });
-      expect((await intake(request, f)).status).toBe(404);
+      await expectRefusedAfterConvergence(() => intake(request, f));
+      await readyForPublicRead(request, f);
       expect((await content(request, id)).status()).toBe(200);
       // Drop the exact Guest catalog read grant. A closed generation may return 503, but never bytes.
       await call(request, admin, 'DELETE', `/api/profile-object-permissions/${f.grants[0]}`);
@@ -536,9 +607,9 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true });
       await readyForPublicRead(request, f);
       const made = await call(request, admin, 'POST', `/api/${f.media}`, {
-        data: { type: f.media, attributes: { catalog: f.catalog.record } },
+        data: { type: f.media, attributes: {}, relationships: { catalog: { data: { type: f.catalog.collection, id: f.catalog.record } } } },
       });
-      expect(made.status).toBe(201);
+      expect(made.status, show(made)).toBe(201);
       const record = resourceOf(made).id;
       const parent: Parent = { collectionId: f.policy.collectionId, collection: f.media, record, grants: [] };
       const attachment = await stored(request, admin, parent, PNG_WITH_METADATA);
@@ -586,4 +657,82 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await cleanup(request, f);
     }
   });
+  test('R13 (browser) an administrator sees waiting photos with caption, item and origin', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { allowCaption: true, moderationTtlSeconds: 1209600, maxPending: 200 });
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
+      const p = pending(await intake(request, f, PNG, { caption: 'A visitor photo' }));
+      expect(await put(request, p.upload, PNG)).toBe(200);
+      expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      await signIn(page);
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await expect(page.getByTestId('kn-media-review')).toBeVisible();
+      await page.getByTestId('kn-media-review-collection').selectOption(f.media);
+      const card = page.getByTestId('kn-media-review-item').filter({ hasText: 'A visitor photo' });
+      await expect(card).toHaveCount(1);
+      await expect(card.getByTestId('kn-media-review-origin')).toHaveText('Visitor');
+      await expect(card.getByText('parent', { exact: true })).toBeVisible();
+      await expect(card.getByText('Expires', { exact: true })).toBeVisible();
+      await card.scrollIntoViewIfNeeded();
+      await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+      expect(await card.innerText()).not.toContain('fixture.png');
+      expect(await card.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    } finally { await cleanup(request, f); }
+  });
+
+  test('R13 (browser) a member cannot open the page or its list', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
+      const p = pending(await intake(request, f));
+      expect(await put(request, p.upload, PNG)).toBe(200);
+      expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      expect((await call(request, required(member, 'ordinary member'), 'GET', `${UPLOADS}?collection=${f.media}&status=pending`)).status).toBe(403);
+      await signIn(page, 'member');
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await expect(page.getByTestId('user-menu-button')).toBeVisible();
+      await expect(page.getByTestId('kn-media-review')).toHaveCount(0);
+    } finally { await cleanup(request, f); }
+  });
+
+  test('R14 (browser) approving two of three publishes exactly those and the published tab takes one down', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { allowCaption: true });
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
+      const ids: string[] = [];
+      for (const caption of ['First visitor', 'Second visitor', 'Third visitor']) {
+        const p = pending(await intake(request, f, PNG, { caption }));
+        ids.push(p.id);
+        expect(await put(request, p.upload, PNG)).toBe(200);
+        expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      }
+      await signIn(page);
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await page.getByTestId('kn-media-review-collection').selectOption(f.media);
+      const cards = page.getByTestId('kn-media-review-item');
+      await expect(cards).toHaveCount(3);
+      for (const id of ids.slice(0, 2)) await page.locator(`[data-testid="kn-media-review-item"][data-id="${id}"]`).getByTestId('kn-media-review-select').check();
+      await page.getByTestId('kn-media-review-approve-selected').click();
+      await expect(cards).toHaveCount(1);
+      const gallery = resourcesOf(await list(request, f));
+      expect(gallery.map(row => row.attributes.caption).sort()).toEqual(['First visitor', 'Second visitor']);
+      const decision = { data: { type: 'public-media-approvals', attributes: { decision: 'reject' } } };
+      const repeat = await call(request, admin, 'POST', `${UPLOADS}/${ids[0]}/approvals`, decision);
+      expect([403, 404, 409]).toContain(repeat.status);
+      expect(resourcesOf(await list(request, f))).toHaveLength(2);
+      await cards.first().getByTestId('kn-media-review-reject').click();
+      await expect(cards).toHaveCount(0);
+      await page.getByTestId('kn-media-review-published').click();
+      await expect(cards).toHaveCount(2);
+      await cards.filter({ hasText: 'First visitor' }).getByTestId('kn-media-review-revoke').click();
+      await expect(cards).toHaveCount(1);
+      expect(resourcesOf(await list(request, f)).map(row => row.attributes.caption)).toEqual(['Second visitor']);
+    } finally { await cleanup(request, f); }
+  });
+
 });

@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 /// C6's route.
 pub const RECORD_ACCESS: &str = "/internal/modules/record-access";
+/// Closed native Files public-media receipt capability (P6/15).
+pub const PUBLIC_MEDIA: &str = "/internal/modules/kn-files/public-media";
 /// Core's tenant list.
 pub const TENANTS: &str = "/internal/tenants";
 /// Core's audit receipt lookup (spec p2/11).
@@ -184,6 +186,35 @@ impl Core {
         tokio::time::timeout(deadline, call)
             .await
             .unwrap_or(Err(CoreError::Unavailable))
+    }
+
+    /// The closed native public-media capability, over the same internal listener and bounded
+    /// transport. `operation` is an exact implementation-owned object, never caller JSON.
+    pub async fn public_media<T: serde::de::DeserializeOwned>(
+        &self,
+        assertion: &Secret<String>,
+        mut operation: serde_json::Map<String, Value>,
+        deadline: Duration,
+    ) -> Result<T, CoreError> {
+        operation.insert(
+            "assertion".into(),
+            Value::String(assertion.expose().clone()),
+        );
+        let request = self.http.post(self.url(PUBLIC_MEDIA)).json(&operation);
+        let bytes = self.send(request, deadline, MAX_ANSWER_BYTES).await?;
+        serde_json::from_slice(&bytes).map_err(|_| CoreError::Malformed)
+    }
+
+    /// Domain-separated cursor MAC, keyed by the internal service secret already shared by
+    /// native Files replicas. Cursor context includes current policy generation and tenant.
+    pub fn public_media_cursor_mac(&self, context: &[u8]) -> Result<[u8; 32], CoreError> {
+        use hmac::{KeyInit, Mac};
+        let mut mac =
+            <hmac::Hmac<sha2::Sha256> as KeyInit>::new_from_slice(self.token.expose().as_bytes())
+                .map_err(|_| CoreError::Unavailable)?;
+        mac.update(b"kn-files public media cursor v1\0");
+        mac.update(context);
+        Ok(mac.finalize().into_bytes().into())
     }
 
     /// C6 `read` or `update`: whether the call's principal may, per asked id. A record core

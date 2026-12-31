@@ -800,7 +800,20 @@ counts.moduleRoutes = 0
         if ((route.kind ?? 'http') === 'ws') fail(where, `routes[${i}]: an installed native module's route is http or sse (kn-dev spec p5/14 C1)`)
         continue
       }
-      if (route.auth !== 'required' || (route.kind ?? 'http') !== 'http') fail(where, `routes[${i}]: a platform module's route is auth required and kind http (kn-dev spec p5/17 C20)`)
+      // P6/15 B4 admits exactly four native Files public routes. No other platform module
+      // inherits public admission; the native route compiler separately enforces this shape.
+      const media = {
+        'public-media-uploads': ['/public-media-uploads', 'POST', 16384, 'buffered'],
+        'public-media-completions': ['/public-media-uploads/*/completions', 'POST', 2048, 'buffered'],
+        'public-media-list': ['/public-media', 'GET', 1024, 'buffered'],
+        'public-media-content': ['/public-media/*/content', 'GET', 1024, 'stream'],
+      }[route.key]
+      const nativeMedia = id === 'kn-files' && readData(join(modulesDir, id, MANIFEST)).publicMedia === true &&
+        Array.isArray(media) && route.auth === 'public' && route.path === media[0] &&
+        same(route.methods, [media[1]]) && route.maxBodyBytes === media[2] &&
+        (route.responseMode ?? 'buffered') === media[3] &&
+        Object.keys(route).every((key) => ['key', 'path', 'methods', 'auth', 'kind', 'timeoutMs', 'maxBodyBytes', 'responseMode'].includes(key))
+      if ((!nativeMedia && route.auth !== 'required') || (route.kind ?? 'http') !== 'http') fail(where, `routes[${i}]: a platform module's route is auth required and kind http except for P6/15 native Files admission`)
     }
   }
 }

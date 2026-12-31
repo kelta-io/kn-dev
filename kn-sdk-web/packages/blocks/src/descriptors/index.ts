@@ -35,6 +35,7 @@ import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
 import { mapDescriptor } from './map.ts';
+import { mediaReviewDescriptor } from './media-review.ts';
 import { menuTreeDescriptor } from './menu-tree.ts';
 import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { orgNodeUsageDescriptor } from './org-node-usage.ts';
@@ -110,6 +111,7 @@ export {
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
   mapDescriptor,
+  mediaReviewDescriptor,
   menuTreeDescriptor,
   moduleRouteButtonDescriptor,
   orgNodeUsageDescriptor,
@@ -229,6 +231,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   favoritesDescriptor,
   progressDescriptor,
   // Kn-dev spec p9/13 R10.
+  mediaReviewDescriptor,
   orgNodeUsageDescriptor,
   pivotDescriptor,
   reportPageDescriptor,

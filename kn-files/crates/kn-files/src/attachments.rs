@@ -77,13 +77,16 @@ pub enum Creator {
     User(Uuid),
     /// A tenant module install's service principal, by a port call.
     Module(Uuid),
+    /// An admitted anonymous public-media upload, with no fictitious user identity.
+    Guest,
 }
 
 impl Creator {
-    fn parts(self) -> (&'static str, Uuid) {
+    fn parts(self) -> (&'static str, Option<Uuid>) {
         match self {
-            Self::User(id) => ("user", id),
-            Self::Module(id) => ("module", id),
+            Self::User(id) => ("user", Some(id)),
+            Self::Module(id) => ("module", Some(id)),
+            Self::Guest => ("guest", None),
         }
     }
 }
@@ -157,7 +160,7 @@ fn micros(value: Option<i64>) -> Option<Timestamp> {
 
 fn row(row: &sqlx::postgres::PgRow) -> Result<Attachment, sqlx::Error> {
     let creator_type: String = row.try_get("created_by_type")?;
-    let creator: Uuid = row.try_get("created_by_id")?;
+    let creator: Option<Uuid> = row.try_get("created_by_id")?;
     let size: i64 = row.try_get("size")?;
     let status: String = row.try_get("status")?;
     Ok(Attachment {
@@ -171,10 +174,11 @@ fn row(row: &sqlx::postgres::PgRow) -> Result<Attachment, sqlx::Error> {
         sha256: row.try_get("sha256")?,
         content_type: row.try_get("content_type")?,
         status: Status::parse(&status),
-        created_by: if creator_type == "module" {
-            Creator::Module(creator)
-        } else {
-            Creator::User(creator)
+        created_by: match (creator_type.as_str(), creator) {
+            ("module", Some(id)) => Creator::Module(id),
+            ("user", Some(id)) => Creator::User(id),
+            ("guest", None) => Creator::Guest,
+            _ => return Err(sqlx::Error::Protocol("invalid attachment creator".into())),
         },
         created_at: micros(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         stored_at: micros(row.try_get("stored_us")?),
@@ -232,7 +236,7 @@ pub async fn count_parent(
 pub async fn tenant_bytes(tx: &mut TenantTx<'_>) -> Result<u64, sqlx::Error> {
     let id = tenant(tx);
     let bytes: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(size), 0)::bigint FROM files.attachment WHERE tenant_id = $1",
+        "SELECT (COALESCE((SELECT sum(size) FROM files.attachment WHERE tenant_id = $1), 0) + COALESCE((SELECT sum(reserved_original_bytes + derivative_size) FROM files.public_media_intent WHERE tenant_id = $1), 0))::bigint",
     )
     .bind(id)
     .fetch_one(tx.conn())
@@ -430,7 +434,7 @@ pub async fn finishable(
     let id = tenant(tx);
     sqlx::query_scalar(
         "SELECT id FROM files.attachment WHERE tenant_id = $1 AND status = 'DELETING' \
-         AND created_at + make_interval(secs => $2) < now() AND ($3::uuid[] IS NULL OR id = ANY($3)) \
+         AND created_at + make_interval(secs => $2) < now() AND NOT EXISTS (SELECT 1 FROM files.public_media_intent i WHERE i.tenant_id=$1 AND i.attachment_id=files.attachment.id AND i.origin='guest' AND i.upload_expires_at>now()) AND ($3::uuid[] IS NULL OR id = ANY($3)) \
          ORDER BY created_at, id LIMIT $4",
     )
     .bind(id)
@@ -467,8 +471,9 @@ pub async fn parents_to_check(
 ) -> Result<Vec<(String, String)>, sqlx::Error> {
     let id = tenant(tx);
     let rows = sqlx::query(
-        "SELECT collection, record FROM files.attachment WHERE tenant_id = $1 AND status = 'STORED' \
-         GROUP BY collection, record ORDER BY min(checked_at) NULLS FIRST, collection, record LIMIT $2",
+        "SELECT a.collection, a.record FROM files.attachment a WHERE a.tenant_id = $1 AND a.status = 'STORED' \
+         AND NOT EXISTS (SELECT 1 FROM files.public_media_intent i WHERE i.tenant_id=a.tenant_id AND i.attachment_id=a.id AND i.origin='guest' AND i.state IN ('RESERVING','PENDING','AWAITING_APPROVAL','READY','COMMITTING')) \
+         GROUP BY a.collection, a.record ORDER BY min(a.checked_at) NULLS FIRST, a.collection, a.record LIMIT $2",
     )
     .bind(id)
     .bind(i64::from(limit))
@@ -514,6 +519,7 @@ pub async fn expire_pending(
     let rows = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'DELETING', deleting_at = now(), delete_reason = 'expired' \
          WHERE tenant_id = $1 AND id IN (SELECT id FROM files.attachment WHERE tenant_id = $1 AND status = 'PENDING' \
+         AND NOT EXISTS (SELECT 1 FROM files.public_media_intent i WHERE i.tenant_id = $1 AND i.attachment_id=files.attachment.id AND i.origin='guest' AND i.state IN ('RESERVING','PENDING','AWAITING_APPROVAL','READY','COMMITTING')) \
          AND created_at + make_interval(secs => $2) + interval '15 minutes' < now() ORDER BY created_at LIMIT $3 \
          FOR UPDATE SKIP LOCKED) RETURNING ",
         columns!()

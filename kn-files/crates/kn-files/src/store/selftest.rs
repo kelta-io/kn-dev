@@ -86,16 +86,16 @@ async fn checks(
     right: &str,
     wrong: &str,
 ) -> Result<(), SelfTestError> {
-    match store.put_probe(key, body.clone(), wrong).await {
+    match store.put_immutable(key, body.clone(), wrong).await {
         Err(StoreError::Refused { status: 400, .. }) => {}
         Ok(()) => return Err(SelfTestError::Unsafe(Unsafe::IgnoresChecksum)),
         Err(error) => return Err(unavailable(&error)),
     }
     store
-        .put_probe(key, body.clone(), right)
+        .put_immutable(key, body.clone(), right)
         .await
         .map_err(|error| unavailable(&error))?;
-    match store.put_probe(key, body, right).await {
+    match store.put_immutable(key, body, right).await {
         Err(StoreError::PreconditionFailed) => {}
         Ok(()) => return Err(SelfTestError::Unsafe(Unsafe::IgnoresCondition)),
         Err(error) => return Err(unavailable(&error)),

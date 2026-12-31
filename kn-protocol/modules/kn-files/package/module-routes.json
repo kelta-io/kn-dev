@@ -66,6 +66,117 @@
       "responseMode": "stream",
       "timeoutMs": 15000,
       "maxBodyBytes": 16384
+    },
+    {
+      "key": "public-media-uploads",
+      "path": "/public-media-uploads",
+      "methods": [
+        "POST"
+      ],
+      "auth": "public",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384
+    },
+    {
+      "key": "public-media-completions",
+      "path": "/public-media-uploads/*/completions",
+      "methods": [
+        "POST"
+      ],
+      "auth": "public",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 2048
+    },
+    {
+      "key": "public-media-list",
+      "path": "/public-media",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 1024
+    },
+    {
+      "key": "public-media-content",
+      "path": "/public-media/*/content",
+      "methods": [
+        "GET"
+      ],
+      "auth": "public",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 1024,
+      "responseMode": "stream"
+    },
+    {
+      "key": "public-media-publications",
+      "path": "/public-media-publications",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384,
+      "permission": "KN_FILES__USE",
+      "tree": "root-only"
+    },
+    {
+      "key": "public-media-review-list",
+      "path": "/public-media-uploads",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 1024,
+      "permission": "CUSTOMIZE_APPLICATION",
+      "tree": "root-only"
+    },
+    {
+      "key": "public-media-review-content",
+      "path": "/public-media-uploads/*/content",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 1024,
+      "permission": "CUSTOMIZE_APPLICATION",
+      "tree": "root-only",
+      "responseMode": "stream"
+    },
+    {
+      "key": "public-media-approvals",
+      "path": "/public-media-uploads/*/approvals",
+      "methods": [
+        "POST"
+      ],
+      "auth": "required",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 16384,
+      "permission": "CUSTOMIZE_APPLICATION",
+      "tree": "root-only"
+    },
+    {
+      "key": "public-media-revocation",
+      "path": "/public-media-publications/*",
+      "methods": [
+        "DELETE"
+      ],
+      "auth": "required",
+      "kind": "http",
+      "timeoutMs": 15000,
+      "maxBodyBytes": 1024,
+      "permission": "KN_FILES__USE",
+      "tree": "root-only"
     }
   ]
 }

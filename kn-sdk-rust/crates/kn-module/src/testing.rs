@@ -521,6 +521,8 @@ pub struct CallOptions {
     pub port_version: Option<i64>,
     /// A route call's client address: makes it a `public` route's call.
     pub route_client: Option<String>,
+    /// A native Files public route's exact signed admission (P6/15).
+    pub guest_media_admission: Option<kn_jose::guest_media::GuestMediaAdmission>,
     /// A route call's `route.ui` (kn-dev spec p4/12 C33) instead of the default,
     /// `{api base}/{tenant slug}`.
     pub route_ui: Option<String>,
@@ -1691,7 +1693,7 @@ impl TestPlatform {
             settings: (!options.settings.is_empty()).then(|| options.settings.clone()),
             acts_for: options.acts_for.then_some(kn_jose::call::ActsFor::Caller),
             deadline: options.route_deadline,
-            guest_media_admission: None,
+            guest_media_admission: options.guest_media_admission,
         };
         let mut call = SignedCall::new(method, format!("/routes{path}")).route(route);
         if let Some(query) = query {

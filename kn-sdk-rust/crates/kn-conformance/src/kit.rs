@@ -217,6 +217,15 @@ pub(crate) async fn run_with_platform(
                 declared,
                 fixtures,
                 native: options.native.is_some(),
+                native_files_media: options.native.as_deref() == Some(kn_jose::guest_media::MODULE)
+                    && module.id == kn_jose::guest_media::MODULE
+                    && version.tier().as_deref() == Some("platform")
+                    && version
+                        .manifest
+                        .as_ref()
+                        .and_then(|manifest| manifest.get("publicMedia"))
+                        .and_then(Value::as_bool)
+                        == Some(true),
                 // Kn-dev spec p5/14 C3: a `tenant`-tier native version's routes are installed
                 // calls, `sub` the install id with a recording platform token.
                 installed_native: options.native.is_some() && version.tier().as_deref() == Some("tenant"),
@@ -376,6 +385,8 @@ struct Runner {
     declared: Declared,
     fixtures: Fixtures,
     native: bool,
+    /// Exact native distribution capability, never a fetched or installed module's claim.
+    native_files_media: bool,
     /// A `tenant`-tier native version (kn-dev spec p5/14 C3): its route calls are installed
     /// native calls, each with a token the kit issued.
     installed_native: bool,
@@ -633,6 +644,12 @@ impl Runner {
         let body = body_override.or(request.body);
         if route.public {
             options.route_client = Some(PUBLIC_CLIENT.to_owned());
+            if self.native_files_media {
+                options.guest_media_admission = kn_jose::guest_media::GuestMediaAdmission::for_key(&route.key);
+                if options.guest_media_admission.is_some() {
+                    options.route_deadline = Some(Timestamp::now().as_millisecond() + 15_000);
+                }
+            }
             if let Some(sign) = &sign {
                 let value = sign.value(body.as_deref().unwrap_or_default(), Timestamp::now().as_second());
                 let name =
