@@ -688,16 +688,47 @@ fn one_report_checker() {
         calls(&["core_reporting::", "check("].concat()),
         ["kn-core/src/reports/facts.rs"]
     );
-    // The check, the preview's, and a saved report's: its save, its page, its runs and its drills.
+    // The check and the preview, a saved report's save, page, runs and drills, a question's
+    // proposals (p11/03) and the comparison that says what moved a figure.
     assert_eq!(
-        calls(&["facts::", "check(&mut session"].concat()),
-        ["kn-core/src/reports.rs"; 3]
+        calls(&["facts::", "check("].concat()),
+        [
+            "kn-core/src/reports.rs",
+            "kn-core/src/reports.rs",
+            "kn-core/src/reports/drafting.rs",
+            "kn-core/src/reports/drafting.rs",
+            "kn-core/src/reports/drafting.rs",
+            "kn-core/src/reports/drivers.rs",
+            "kn-core/src/reports/extension.rs",
+            "kn-core/src/reports/extension.rs",
+        ]
     );
     // Nothing else makes a checked definition.
     assert_eq!(
         calls(&["pub fn ", "check(definition: &Value"].concat()),
         ["core-reporting/src/check.rs"]
     );
+}
+
+/// Kn-dev spec p11/03 R11: one client calls a model, for flows and for reports, so each call is
+/// limited, counted and audited the same way.
+#[test]
+fn one_model_client() {
+    let calls = |needle: &str| -> Vec<String> {
+        let mut found: Vec<String> = sources()
+            .into_iter()
+            .flat_map(|(path, text)| vec![path; text.matches(needle).count()])
+            .collect();
+        found.sort();
+        found
+    };
+    // The one that makes a provider's request, and the one that opens a model's credential.
+    for needle in [["protocols::", "build("].concat(), [".open_llm", "("].concat()] {
+        let mut found = calls(&needle);
+        // The replay of the question set hashes requests and sends none.
+        found.retain(|path| path != "core-reporting/src/ask/quality.rs");
+        assert_eq!(found, ["kn-core/src/llm/client.rs"], "{needle}");
+    }
 }
 
 /// Kn-dev spec p11/01 R48: the report engine reaches records only through its `Reads` trait: it
@@ -707,6 +738,10 @@ fn core_reporting_has_no_io() {
     let mut files = 0;
     for (path, text) in sources() {
         if !path.starts_with("core-reporting/src/") || path.starts_with("core-reporting/src/testing") {
+            continue;
+        }
+        // The scored question set is a test: it reads its recordings and writes new ones.
+        if path == "core-reporting/src/ask/quality.rs" {
             continue;
         }
         files += 1;

@@ -23,10 +23,10 @@ use core_api::routes;
 use core_authz::RecordGate;
 use core_authz::records::Identity;
 use core_metadata::store::Tx;
-use core_reporting::Facts;
+use core_reporting::facts::{Gathered, Rules};
 use core_settings::api::RequestHead;
 use kn_db::TenantTx;
-use kn_jobs::{NewJob, NodeContext};
+use kn_jobs::NewJob;
 use kn_service::{RequestId, Routes};
 use kn_settings::View;
 use serde_json::{Map, Value, json};
@@ -36,7 +36,8 @@ use uuid::Uuid;
 
 use super::concurrency::{Limits, Runs, busy};
 use super::rules::{REPORTS, RUNS};
-use super::{Asked, Definition, Ready, Records, answered, background, bound, broken, internal, live_until};
+use super::summaries::{self, Noted};
+use super::{Asked, Definition, Ready, Records, ai, answered, background, bound, broken, internal, live_until};
 use super::{malformed, measured, member, no_report, ready, refused, sent};
 use crate::form_documents::seal::{REPORT_RESULT, Sealer};
 
@@ -265,7 +266,7 @@ async fn insert(tx: &mut TenantTx<'_>, new: New<'_>) -> Result<Run, ApiError> {
     own(tx, new.id, new.user).await
 }
 
-async fn write<'s>(state: &'s Records, identity: &Identity) -> Result<TenantTx<'s>, ApiError> {
+pub(super) async fn write<'s>(state: &'s Records, identity: &Identity) -> Result<TenantTx<'s>, ApiError> {
     let gate = state.gate();
     state
         .db()
@@ -274,7 +275,7 @@ async fn write<'s>(state: &'s Records, identity: &Identity) -> Result<TenantTx<'
         .map_err(|error| ApiError::busy(&error.to_string()))
 }
 
-async fn commit(tx: TenantTx<'_>) -> Result<(), ApiError> {
+pub(super) async fn commit(tx: TenantTx<'_>) -> Result<(), ApiError> {
     tx.commit().await.map_err(|error| ApiError::busy(&error.to_string()))
 }
 
@@ -304,7 +305,7 @@ async fn run(
     let mut sent = sent(
         bytes,
         Target::Create(RUNS),
-        &["parameters", "timeZone", "datasets", "mode"],
+        &["parameters", "timeZone", "datasets", "mode", "summary"],
         &[("report", REPORTS)],
     )?;
     let queued = match sent.attributes.remove("mode") {
@@ -313,6 +314,14 @@ async fn run(
         Some(mode) if mode == "background" => true,
         Some(_) => return Err(malformed("/data/attributes/mode", "The mode is live or background.")),
     };
+    let summary = match sent.attributes.remove("summary") {
+        None => false,
+        Some(Value::Bool(summary)) => summary,
+        Some(_) => return Err(malformed("/data/attributes/summary", "This is true or false.")),
+    };
+    if summary {
+        ai::in_person(&identity)?;
+    }
     let asked = Asked::read(sent.attributes)?;
     let named = sent
         .named
@@ -324,16 +333,16 @@ async fn run(
     }
     let tenant = state.gate().scope(&identity).id();
     let reader = identity.clone();
-    let (ran, hash, began_at, took) = measured(tenant, async {
+    let (ran, hash, noted, began_at, took) = measured(tenant, async {
         // As a preview: the place before the transaction, and the transaction gone with this block,
         // so the row below is written after the snapshot closed.
         let _place = runs.enter(tenant, user, &Limits::of(&view)).await?;
         let ends = live_until(&view);
         let (began, clock) = (jiff::Timestamp::now(), std::time::Instant::now());
-        let (ran, hash) = figures(state, reader, user, &view, report, &asked, ends).await?;
+        let (ran, hash, noted) = figures(state, reader, user, &view, report, &asked, summary, ends).await?;
         let took = i32::try_from(clock.elapsed().as_millis()).unwrap_or(i32::MAX);
         let timed_out = ran.timed_out;
-        Ok(((ran, hash, began, took), timed_out))
+        Ok(((ran, hash, noted, began, took), timed_out))
     })
     .await?;
     let new = New {
@@ -351,16 +360,27 @@ async fn run(
     let mut tx = write(state, &identity).await?;
     let row = insert(&mut tx, new).await?;
     commit(tx).await?;
+    // The figures never wait for the words, nor fail with them (kn-dev spec p11/03 R30).
+    let summary = match noted {
+        None => None,
+        Some(noted) => summaries::ask(state, &identity, user, &view, row.id, noted)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(code = error.code(), "a report ran without its summary");
+                None
+            }),
+    };
+    let mut data = resource(state, ctx, &row, true);
+    if let Some(id) = summary {
+        data["relationships"]["summary"] = json!({"data": {"type": summaries::SUMMARIES, "id": id.to_string()}});
+    }
     let included = json!({"type": RESULTS, "id": state.wire_id(RUNS, row.id), "attributes": ran.result});
-    Ok(began(
-        ctx,
-        StatusCode::CREATED,
-        resource(state, ctx, &row, true),
-        Some(included),
-    ))
+    Ok(began(ctx, StatusCode::CREATED, data, Some(included)))
 }
 
-/// The figures of the saved report `report` as `user`, and the hash of what ran.
+/// The figures of the saved report `report` as `user`, the hash of what ran and, when `summary` is
+/// asked for and there will be one, what it is made from.
+#[allow(clippy::too_many_arguments)]
 async fn figures(
     state: &Records,
     identity: Identity,
@@ -368,9 +388,11 @@ async fn figures(
     view: &View,
     report: Uuid,
     asked: &Asked,
+    summary: bool,
     ends: tokio::time::Instant,
-) -> Result<(core_reporting::Ran, String), ApiError> {
-    let ready = ready(
+) -> Result<(core_reporting::Ran, String, Option<Noted>), ApiError> {
+    let assignment = state.gate().bound(&identity).map(|(_, assignment)| assignment);
+    let mut ready = ready(
         state,
         identity,
         user,
@@ -380,29 +402,47 @@ async fn figures(
         RUNS,
     )
     .await?;
-    let (ran, hash, _) = finish(ready, &asked.parameters, asked.datasets.as_deref(), ends).await?;
-    Ok((ran, hash))
+    let plan = match summary {
+        true => summaries::plan(&mut ready, view, report, assignment).await?,
+        false => None,
+    };
+    let rules = plan.as_ref().map(|plan| &plan.rules);
+    let done = finish(ready, &asked.parameters, asked.datasets.as_deref(), ends, rules).await?;
+    let noted = plan
+        .zip(done.gathered)
+        .and_then(|(plan, gathered)| plan.noted(gathered));
+    Ok((done.ran, done.hash, noted))
 }
 
-/// Runs what is `ready` and closes its snapshot. The facts say what it was built with.
+/// A run that answered.
+pub(super) struct Finished {
+    pub(super) ran: core_reporting::Ran,
+    pub(super) hash: String,
+    /// What a summary is made from, for the rules given.
+    gathered: Option<Gathered>,
+}
+
+/// Runs what is `ready` and closes its snapshot.
 pub(super) async fn finish(
     ready: Ready<'_, RecordGate>,
     parameters: &Map<String, Value>,
     datasets: Option<&[String]>,
     ends: tokio::time::Instant,
-) -> Result<(core_reporting::Ran, String, Facts), ApiError> {
+    rules: Option<&Rules>,
+) -> Result<Finished, ApiError> {
     let Ready {
         mut session,
         checked,
         facts,
         hash,
+        ..
     } = ready;
     let sound = checked.sound.as_ref().ok_or_else(broken)?;
     bound(&mut session, ends).await?;
-    let ran = core_reporting::run(sound, parameters, datasets, &facts, &mut session)
+    let (ran, gathered) = core_reporting::noting(sound, parameters, datasets, &facts, &mut session, rules)
         .await
         .map_err(refused)?;
-    Ok((ran, hash, facts))
+    Ok(Finished { ran, hash, gathered })
 }
 
 /// R27: what would refuse the run refuses it here; the rest waits in the queue.
@@ -469,29 +509,8 @@ async fn queue(
         request: Some(json!({"timeZone": zone, "datasets": asked.datasets})),
     };
     let row = insert(&mut tx, new).await?;
-    let assignment = match gate.bound(&identity) {
-        Some((_, assignment)) => Some(assignment),
-        None => sqlx::query_scalar(
-            "SELECT id FROM org_assignment WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1 \
-             AND status = 'ACTIVE'",
-        )
-        .bind(tenant)
-        .bind(user)
-        .fetch_optional(tx.conn())
-        .await
-        .map_err(|error| internal(&error))?,
-    };
-    let place = NodeContext::bound(&mut tx, assignment, Some(user), &core_org_tree::hop::HopCheck)
-        .await
-        .map_err(|error| {
-            tracing::debug!(%error, "a background report run has no place to run in");
-            ApiError::forbidden("create", RUNS)
-        })?;
     let job = NewJob::new(background::KIND, json!({"run": row.id})).with_policy(background::policy(view));
-    core_jobs::engine::queue()
-        .enqueue(&mut tx, &place, job)
-        .await
-        .map_err(|error| ApiError::internal(&error))?;
+    ai::enqueue(state, &mut tx, &identity, user, job).await?;
     commit(tx).await?;
     Ok(began(
         ctx,
@@ -554,7 +573,23 @@ pub(super) async fn fingerprint(
     ready: &mut Ready<'_, RecordGate>,
     assignment: Option<Uuid>,
 ) -> Result<Vec<u8>, ApiError> {
-    let tx = &mut ready.session.tx;
+    let scopes = ready
+        .facts
+        .collections
+        .iter()
+        .map(|(name, scoped)| (name.clone(), json!(scoped.as_ref().map(|scoped| scoped.scope.mark()))))
+        .collect();
+    mark(&mut ready.session.tx, assignment, &ready.hash, scopes).await
+}
+
+/// The digest of an access: the place, its tree, the definition and what may be read of each
+/// collection.
+pub(super) async fn mark(
+    tx: &mut TenantTx<'_>,
+    assignment: Option<Uuid>,
+    definition: &str,
+    scopes: Map<String, Value>,
+) -> Result<Vec<u8>, ApiError> {
     let node = tx.node();
     let tree: String = sqlx::query_scalar(TREE)
         .bind(tx.tenant().as_uuid())
@@ -562,17 +597,11 @@ pub(super) async fn fingerprint(
         .fetch_one(tx.conn())
         .await
         .map_err(|error| internal(&error))?;
-    let scopes: Map<String, Value> = ready
-        .facts
-        .collections
-        .iter()
-        .map(|(name, scoped)| (name.clone(), json!(scoped.as_ref().map(|scoped| scoped.scope.mark()))))
-        .collect();
     let access = json!({
         "node": node,
         "assignment": assignment,
         "tree": tree,
-        "definition": ready.hash,
+        "definition": definition,
         "collections": scopes,
     });
     Ok(Sha256::digest(access.to_string().as_bytes()).to_vec())
@@ -643,6 +672,7 @@ async fn kept(state: &Records, ctx: &Context, head: &RequestHead, id: &str) -> R
 /// was erased. A run that waits or is under way would store one from before, so it fails.
 pub(crate) async fn forget_results(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
+    ai::forget(tx).await?;
     sqlx::query("DELETE FROM report_run_result WHERE tenant_id = $1")
         .bind(tenant)
         .execute(tx.conn())

@@ -28,6 +28,10 @@ pub(crate) const REVIEW_PDF: (&str, &str) = ("form_review", "pdf");
 pub(crate) const EVIDENCE: (&str, &str) = ("form_evidence", "evidence");
 /// `report_run_result.result` (kn-dev spec p11/02 R28).
 pub(crate) const REPORT_RESULT: (&str, &str) = ("report_run_result", "result");
+/// `report_draft.content` (kn-dev spec p11/03 R27).
+pub(crate) const REPORT_DRAFT: (&str, &str) = ("report_draft", "content");
+/// `report_summary.content` (kn-dev spec p11/03 R37).
+pub(crate) const REPORT_SUMMARY: (&str, &str) = ("report_summary", "content");
 /// `document_content.sealed`.
 pub(crate) const DOCUMENT: (&str, &str) = ("document_content", "sealed");
 

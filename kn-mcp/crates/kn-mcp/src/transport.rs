@@ -39,7 +39,7 @@ use crate::open::{Opening, Slots, VIEW_OPEN, ViewCores};
 use crate::operations::{self, Operations};
 use crate::parts::{self, Kept, Needs, Read, Source};
 use crate::platform::{Api, ApiError, Observed, Platform};
-use crate::reports::{self, DESCRIBE_REPORT_FORMAT};
+use crate::reports::{self, DESCRIBE_REPORT_FORMAT, SHOW_REPORT};
 use crate::resources::{self, ReadError};
 use crate::results::{self, Over};
 use crate::servers::Address;
@@ -1344,6 +1344,10 @@ fn definitions(
     if reports::listed(&operations) {
         tools.push(Definition::own(reports::tool()));
     }
+    // Kn-dev spec p11/03 R6: a report drawn in the chat, for whoever runs reports.
+    if reports::show_listed(catalog, &operations) {
+        tools.push(Definition::own(reports::show_tool()));
+    }
     // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
     // `self`, and none that needs a refused catalog read. Kn-dev spec p8/41 R16: only the
     // address's.
@@ -1969,8 +1973,16 @@ async fn run(
         if !reports::listed(&Operations::of(catalog, &settings.operations)) {
             return Ok(None);
         }
-        let result = reports::call(arguments);
+        let result = reports::call(api, arguments).await;
         metrics.tool_call(DESCRIBE_REPORT_FORMAT, result.outcome, started.elapsed());
+        return Ok(Some(result));
+    }
+    if name == SHOW_REPORT {
+        if !reports::show_listed(catalog, &Operations::of(catalog, &settings.operations)) {
+            return Ok(None);
+        }
+        let result = reports::show(catalog, api, arguments, max_bytes, &settings.workspace).await;
+        metrics.tool_call(SHOW_REPORT, result.outcome, started.elapsed());
         return Ok(Some(result));
     }
     if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {

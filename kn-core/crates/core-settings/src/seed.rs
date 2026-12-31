@@ -230,6 +230,25 @@ mod tests {
         ("reports.max-per-user", r#"200"#, "P T N", "admin", false),
         ("reports.max-shares", r#"50"#, "P T N", "admin", false),
         ("reports.grantees.max-per-minute", r#"60"#, "P T N", "admin", false),
+        // Kn-dev spec p11/03 R15 to R17.
+        ("reports.ai.drafts", r#"false"#, "N", "admin", false),
+        ("reports.ai.summaries", r#"false"#, "N", "admin", false),
+        ("reports.ai.model", r#"null"#, "N", "admin", false),
+        ("reports.ai.leave-out-personal", r#"true"#, "N", "admin", false),
+        ("reports.ai.instructions", r#""""#, "N", "admin", false),
+        ("reports.ai.min-group-records", r#"5"#, "P T N", "admin", false),
+        (
+            "reports.ai.max-requests-per-user-per-hour",
+            r#"30"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("reports.ai.max-attempts", r#"3"#, "P T N", "admin", false),
+        ("reports.ai.max-seconds", r#"120"#, "P T N", "admin", false),
+        ("reports.ai.max-catalog-bytes", r#"65536"#, "P T N", "admin", false),
+        ("reports.ai.max-facts", r#"120"#, "P T N", "admin", false),
+        ("reports.ai.retention-hours", r#"24"#, "P T N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
         (
@@ -1795,6 +1814,57 @@ mod tests {
             assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
             assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
             assert_eq!(d.exposure, Exposure::Platform, "{key}");
+        }
+    }
+
+    /// Kn-dev spec p11/03 R15 to R17: what an admin decides about the model starts off, needs their
+    /// permission and a session, and a tenant only tightens a limit.
+    #[test]
+    fn report_ai_settings() {
+        let defs = embedded();
+        for (key, default) in [
+            ("reports.ai.drafts", json!(false)),
+            ("reports.ai.summaries", json!(false)),
+            ("reports.ai.model", Value::Null),
+            ("reports.ai.leave-out-personal", json!(true)),
+            ("reports.ai.instructions", json!("")),
+            ("reports.ai.min-group-records", json!(5)),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, default, "{key}");
+            assert!(d.guard, "{key} needs a session");
+            assert_eq!(d.write_permission, "MANAGE_LLM_MODELS", "{key}");
+        }
+        for (key, low, high, default, check) in [
+            ("reports.ai.min-group-records", 2, 1000, 5, "at-least-inherited"),
+            (
+                "reports.ai.max-requests-per-user-per-hour",
+                1,
+                1000,
+                30,
+                "at-most-inherited",
+            ),
+            ("reports.ai.max-attempts", 1, 5, 3, "at-most-inherited"),
+            ("reports.ai.max-seconds", 10, 600, 120, "at-most-inherited"),
+            (
+                "reports.ai.max-catalog-bytes",
+                4096,
+                524_288,
+                65_536,
+                "at-most-inherited",
+            ),
+            ("reports.ai.max-facts", 1, 500, 120, "at-most-inherited"),
+            ("reports.ai.retention-hours", 1, 168, 24, "at-most-inherited"),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key}");
+            assert_eq!(d.schema["x-kn-check"], json!(check), "{key}");
+            assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
         }
     }
 

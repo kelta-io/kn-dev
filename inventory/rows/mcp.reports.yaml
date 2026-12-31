@@ -1,0 +1,16 @@
+id: mcp.reports
+name: "An assistant makes, checks, shows and saves a report"
+area: mcp
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: a person asks the assistant they already use, and it works on what that person may see. It shares, publishes and deletes nothing by itself (Craig, 2026-12-30; specs/p11/README.md §7)"
+target: { repo: kn-mcp, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-mcp/docs/agents/reports.md"
+tests:
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.03 kn-mcp makes reports"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-view.spec.ts › P11.03 kn-mcp shows reports"
+notes: |
+  built: slice p11/03 (security slice): `describe_report_format {collection}` (one collection's source card, 16 KB at most), `show_report` (the view app draws the page; contract version 4) and `explain_report_change`; the view app's relay admits two computations, `POST /api/report-previews` and `/api/report-runs`, by a closed body. Saving is `create_record` on `reports` (p11/02).

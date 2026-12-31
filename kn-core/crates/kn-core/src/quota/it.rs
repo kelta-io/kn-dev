@@ -415,6 +415,10 @@ async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectO
         other => panic!("expected Exceeded, got {other:?}"),
     }
     assert_eq!(meter.consume(&mut tx, API_CALLS, 1).await.unwrap().used, 10_000);
+    // What was reserved and not used is given back, never below zero.
+    assert_eq!(meter.record(&mut tx, API_CALLS, -400).await.unwrap().used, 9_600);
+    assert_eq!(meter.consume(&mut tx, API_CALLS, 400).await.unwrap().used, 10_000);
+    assert_eq!(meter.record(&mut tx, API_CALLS, -20_000).await.unwrap().used, 0);
     tx.commit().await.unwrap();
 }
 

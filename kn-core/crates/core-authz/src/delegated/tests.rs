@@ -995,13 +995,20 @@ fn compute_only_paths() {
         "/api/report-previews",
         "/api/report-runs",
         "/api/report-drills",
+        // Kn-dev spec p11/03 R38.
+        "/api/report-drivers",
     ] {
         assert!(COMPUTE_ONLY.contains(&path), "{path}");
         assert!(read_intent(&Method::POST, path), "{path}");
         assert!(!read_intent(&Method::PATCH, path), "{path}");
         assert!(!read_intent(&Method::POST, &format!("{path}/x")), "{path}/x");
     }
-    for path in ["/api/reports", "/api/report-shares", "/api/report-transfers"] {
+    for path in [
+        "/api/reports",
+        "/api/report-shares",
+        "/api/report-transfers",
+        "/api/report-drafts",
+    ] {
         assert!(!read_intent(&Method::POST, path), "{path}");
     }
 }

@@ -148,7 +148,8 @@ pub fn needs(tool: &str) -> Option<Needs> {
         },
         view::VIEW_REQUEST
         | components::DESCRIBE_VIEW_COMPONENTS
-        | crate::reports::DESCRIBE_REPORT_FORMAT => index,
+        | crate::reports::DESCRIBE_REPORT_FORMAT
+        | crate::reports::SHOW_REPORT => index,
         automation::DESCRIBE_FLOW | automation::RUN_FLOW | automation::LIST_FLOW_RUNS => Needs {
             flows: true,
             ..index

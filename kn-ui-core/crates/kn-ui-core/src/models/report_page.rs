@@ -3,7 +3,9 @@
 //! counts; it writes the chosen values into the address and takes them back from it; it runs a
 //! report in the background and offers the result; and it carries out the header's actions. The
 //! definition, the parameters and the block form are `report.rs`; the share dialog is
-//! `report_share.rs`, the drawer `report_drill.rs`.
+//! `report_share.rs`, the drawer `report_drill.rs` with `report_changed.rs`. Kn-dev spec p11/03
+//! adds the page of a draft (`report_draft.rs`) and of a definition the host was given, which run
+//! through a preview; the question input (`report_ask.rs`); and the summary (`report_summary.rs`).
 //!
 //! Kept on the page node: `notices` (`[{key, …}]` as the model has them), `sheet` (the compact
 //! parameter sheet is open), `dialog` (the open question), `background` (the run a notice is
@@ -18,8 +20,12 @@ use crate::egress::Request;
 use crate::format::format_value;
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{empty_object, object, str_of};
-use crate::models::{record_input, report_drill, report_share};
-use crate::report::{Kind, PREFIX, Param, ReportState};
+use crate::models::report_ask::Sent;
+use crate::models::{
+    record_input, report_ask, report_changed, report_draft, report_drill, report_share,
+    report_summary,
+};
+use crate::report::{Kind, Origin, PREFIX, Param, ReportState};
 
 pub(crate) use crate::report::KEY;
 
@@ -36,12 +42,16 @@ const RETRY_MS: u64 = 2_000;
 const RETRIES: u64 = 3;
 /// `reports.displayName`'s length.
 pub(crate) const NAME_MAX: usize = 255;
+/// How long the first figures wait to learn whether a summary can come with them.
+const OPTIONS_MS: u64 = 400;
 const JSON_API: &str = "application/vnd.api+json";
-const RUNS: &str = "/api/report-runs";
+pub(crate) const RUNS: &str = "/api/report-runs";
+/// A definition's run: a draft's, or one the host was given.
+pub(crate) const PREVIEWS: &str = "/api/report-previews";
 const REPORTS: &str = "/api/reports";
 const TRANSFERS: &str = "/api/report-transfers";
 /// The routes a report's page goes to.
-const REPORT_ROUTE: &str = "core.app.report";
+pub(crate) const REPORT_ROUTE: &str = "core.app.report";
 const LIBRARY_ROUTE: &str = "core.app.reports";
 
 // ---- requests ----
@@ -102,7 +112,7 @@ pub(crate) fn linkage(kind: &str, id: &str) -> Value {
     )])
 }
 
-fn report_path(id: &str) -> String {
+pub(crate) fn report_path(id: &str) -> String {
     format!("{REPORTS}/{}", encode_component(id))
 }
 
@@ -243,13 +253,20 @@ pub(crate) fn take_address(controller: &mut Controller, io: &mut Io, env: &Env<'
     let mut dropped = named
         .keys()
         .any(|key| !params(controller).iter().any(|param| param.key == *key));
+    let first = controller
+        .report
+        .as_ref()
+        .map(|report| report.first.clone())
+        .unwrap_or_default();
     for param in params(controller) {
         let value = match named.get(&param.key).and_then(Value::as_str) {
             Some(text) => param.addressed(text).unwrap_or_else(|_| {
                 dropped = true;
                 param.start()
             }),
-            None => param.start(),
+            None => first
+                .get(&param.key)
+                .map_or_else(|| param.start(), |value| param.read(value)),
         };
         if param.value(controller) != Ok(value.clone()) || param.kind == Kind::DateRange {
             put(controller, io, env, &param, &value);
@@ -299,6 +316,15 @@ pub(crate) fn sync(controller: &mut Controller, io: &mut Io, env: &Env<'_>) -> b
     let Some(node) = node_of(controller) else {
         return false;
     };
+    // A draft that has no report yet runs nothing, and the first run is about to be sent.
+    if controller
+        .report
+        .as_ref()
+        .is_some_and(|report| report.origin == Origin::Draft && !report_draft::runs(report))
+        || controller.block_busy(&node, "first")
+    {
+        return false;
+    }
     let wants = wanted(controller, env);
     let before = notices(controller, &node);
     let said = wants
@@ -372,12 +398,33 @@ fn run_request(
     values: &Map<String, Value>,
     mode: &str,
 ) -> Request {
-    let mut attributes = object([
-        ("timeZone", Value::from(env.time_zone)),
-        ("mode", Value::from(mode)),
-    ]);
+    let mut attributes = object([("timeZone", Value::from(env.time_zone))]);
     if !values.is_empty() {
         attributes["parameters"] = Value::Object(values.clone());
+    }
+    if let Some(definition) = controller
+        .report
+        .as_ref()
+        .and_then(|report| report.definition.clone())
+    {
+        attributes["definition"] = definition;
+        return write(
+            "POST",
+            PREVIEWS,
+            "report-previews",
+            None,
+            attributes,
+            empty_object(),
+        );
+    }
+    attributes["mode"] = Value::from(mode);
+    if mode == "live"
+        && controller
+            .report
+            .as_ref()
+            .is_some_and(|report| report.summarized)
+    {
+        attributes["summary"] = Value::Bool(true);
     }
     write(
         "POST",
@@ -387,6 +434,15 @@ fn run_request(
         attributes,
         object([("report", linkage("reports", &report_id(controller)))]),
     )
+}
+
+/// Runs the report and asks for its summary, when there can be one (kn-dev spec p11/03 R30).
+fn run_with_summary(controller: &mut Controller, io: &mut Io, env: &Env<'_>) {
+    let summarized = report_summary::wanted(controller);
+    if let Some(report) = controller.report.as_mut() {
+        report.summarized = summarized;
+    }
+    run(controller, io, env);
 }
 
 /// Runs the report with what is chosen now; an earlier run still out is dropped.
@@ -448,6 +504,10 @@ fn run_answered(
     }
     controller.set_local(io, node, "tried", Value::from(0));
     let result = reply.ok_body().and_then(|body| {
+        // A preview is its own result; a run includes it.
+        if str_of(&body["data"], "type") == Some("report-previews") {
+            return Some(body["data"]["attributes"].clone());
+        }
         body["included"]
             .as_array()?
             .iter()
@@ -470,12 +530,17 @@ fn run_answered(
                 values,
                 env.now.parse().ok(),
             );
+            if let Some(body) = reply.ok_body() {
+                report_summary::ran(controller, io, node, &body["data"]);
+            }
         }
         None => {
             let key = match (reply.error_status(), code_of(reply)) {
                 (_, Some("REPORT_INVALID")) => "blocks.report.notice.invalid",
                 (Some(429), _) => "blocks.report.notice.busy",
                 (Some(404), _) => "blocks.report.notice.gone",
+                // The relay's own limit (kn-dev spec p11/03 R8).
+                (Some(413), _) if env.read_only => "blocks.report.notice.tooLarge",
                 _ => "blocks.report.notice.failed",
             };
             run_failed(controller, io, env, key);
@@ -497,6 +562,7 @@ fn show(
     if let Some(report) = controller.report.as_mut() {
         report.answered(result, values, at, env);
     }
+    report_summary::clear(controller, io, node);
     notice(controller, io, "run", None, None);
     controller.block_timer(io, node, "old", JUST_NOW_MS);
     controller.touched(io);
@@ -509,7 +575,11 @@ pub(crate) fn background(controller: &mut Controller, io: &mut Io, env: &Env<'_>
     let Some(node) = node_of(controller) else {
         return;
     };
-    if controller.block_busy(&node, "background") || env.read_only {
+    let saved = controller
+        .report
+        .as_ref()
+        .is_some_and(|report| report.definition.is_none());
+    if controller.block_busy(&node, "background") || env.read_only || !saved {
         return;
     }
     let values = controller
@@ -657,10 +727,32 @@ fn opened_result(
 // ---- the block ----
 
 pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
-    // Opening a page adds nothing to the history.
-    ask(controller, io, env);
-    if env.read_only {
+    let Some(report) = controller.report.as_ref() else {
         return;
+    };
+    let origin = report.origin;
+    let summary = report.page()["summary"] == true;
+    if origin == Origin::Draft {
+        if report_draft::runs(report) {
+            ask(controller, io, env);
+        }
+        if !env.read_only {
+            report_draft::start(controller, io, node);
+        }
+        return;
+    }
+    if origin == Origin::Given || env.read_only {
+        ask(controller, io, env);
+        return;
+    }
+    controller.block_http(io, node, "options", get(report_ask::OPTIONS, &[]));
+    if summary {
+        // One run holds the figures and the facts of their summary, so it waits a moment to learn
+        // whether there can be one; the figures never wait longer than that.
+        controller.block_timer(io, node, "first", OPTIONS_MS);
+    } else {
+        // Opening a page adds nothing to the history.
+        ask(controller, io, env);
     }
     let id = report_id(controller);
     let latest = get(
@@ -673,6 +765,39 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, nod
         ],
     );
     controller.block_http(io, node, "latest", latest);
+}
+
+/// `report-options` answered; a failed read offers nothing.
+fn options_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    reply: &Reply,
+) {
+    let options = reply
+        .ok_body()
+        .map(|body| body["data"]["attributes"].clone())
+        .filter(Value::is_object)
+        .unwrap_or_else(empty_object);
+    if let Some(report) = controller.report.as_mut() {
+        report.options = Some(options);
+    }
+    if controller.block_busy(node, "first") {
+        controller.block_cancel(io, node, "first");
+        let summarized = report_summary::wanted(controller);
+        if let Some(report) = controller.report.as_mut() {
+            report.summarized = summarized;
+        }
+        ask(controller, io, env);
+    } else if controller
+        .report
+        .as_ref()
+        .is_some_and(|report| report.result.is_some())
+    {
+        report_summary::offer(controller, io, node);
+    }
+    controller.touched(io);
 }
 
 /// The resource read again after a change of the report itself: its words, who may open it and
@@ -695,6 +820,13 @@ pub(crate) fn answered(
 ) {
     match step {
         "run" => run_answered(controller, io, env, node, reply),
+        "options" => options_answered(controller, io, env, node, reply),
+        "summary" => report_summary::answered(controller, io, node, reply),
+        "ask" => report_ask::answered(controller, io, env, node, reply),
+        "explain" => report_changed::answered(controller, io, node, reply),
+        "draft" | "draft-stop" | "base" | "save-changes" => {
+            report_draft::answered(controller, io, env, node, step, reply);
+        }
         "latest" => {
             // A run still going, or one whose result is kept: anything else is old news.
             let run = reply.ok_body().map(|body| body["data"][0].clone());
@@ -775,7 +907,19 @@ pub(crate) fn fired(
     step: &str,
 ) {
     match step {
-        "pause" | "retry" => run(controller, io, env),
+        // A choice changed: the figures alone (kn-dev spec p11/03 R30).
+        "pause" => {
+            if let Some(report) = controller.report.as_mut() {
+                report.summarized = false;
+            }
+            run(controller, io, env);
+        }
+        "retry" => run(controller, io, env),
+        "first" => {
+            ask(controller, io, env);
+        }
+        "summary-poll" => report_summary::again(controller, io, node),
+        "draft-poll" => report_draft::fired(controller, io, node),
         "old" => controller.touched(io),
         "poll" => {
             if let Some(id) = background_run(controller, node) {
@@ -830,6 +974,22 @@ pub(crate) fn event(
             report_share::event(controller, io, env, node, name, payload);
         }
         "close" => report_drill::close(controller, io, node),
+        "explain" => report_changed::ask(controller, io, node),
+        "explainBy" => {
+            let field = str_of(payload, "value").unwrap_or_default();
+            report_changed::choose(controller, io, node, field);
+        }
+        "summarize" => run_with_summary(controller, io, env),
+        "question" => {
+            let text = str_of(payload, "value").unwrap_or_default();
+            report_ask::typed(controller, io, node, text);
+        }
+        _ if report_draft::event(controller, io, env, node, name, payload) => {}
+        "ask" if asks(controller, env) => {
+            let question = report_ask::text(controller, node);
+            let about = object([("report", linkage("reports", &report_id(controller)))]);
+            report_ask::send(controller, io, env, node, &question, about);
+        }
         _ => return false,
     }
     true
@@ -846,21 +1006,42 @@ fn action(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, k
                 put(controller, io, env, &param, &value);
             }
         }
-        run(controller, io, env);
+        run_with_summary(controller, io, env);
         return;
     }
-    if !report.may(key) {
+    if !allowed(report, key, env) {
         return;
     }
     notice(controller, io, "action", None, None);
     match key {
         "share" => report_share::open(controller, io, env, node),
         "copy" => copy(controller, io, env, node),
-        "rename" | "move" | "publish" | "takeBack" | "delete" => {
+        "saveChanges" => report_draft::save_changes(controller, io, env, node),
+        "rename" | "move" | "publish" | "takeBack" | "delete" | "save" | "saveAsNew" => {
             open_dialog(controller, io, env, node, key);
         }
         _ => {}
     }
+}
+
+/// Whether the page offers the action now.
+fn allowed(report: &ReportState, key: &str, env: &Env<'_>) -> bool {
+    match report.origin {
+        Origin::Draft => !env.read_only && report_draft::actions(report).contains(&key),
+        Origin::Given => key == "refresh",
+        Origin::Saved => key == "refresh" || (report.may(key) && !env.read_only),
+    }
+}
+
+/// Whether the reader can ask about this saved report (kn-dev spec p11/03 R26, R43): one whose
+/// definition they see.
+fn asks(controller: &Controller, env: &Env<'_>) -> bool {
+    !env.read_only
+        && controller.report.as_ref().is_some_and(|report| {
+            report.origin == Origin::Saved
+                && report.offers("ask")
+                && report.resource["attributes"]["definition"].is_object()
+        })
 }
 
 fn copy(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
@@ -976,7 +1157,7 @@ fn open_dialog(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &s
     ]);
     let mut read = None;
     match kind {
-        "rename" => {
+        "rename" | "save" | "saveAsNew" => {
             dialog["value"] = Value::from(report.text("displayName").unwrap_or_default());
         }
         "move" => {
@@ -1068,7 +1249,7 @@ fn dialog_event(
                 .trim()
                 .to_owned();
             let request = match kind.as_str() {
-                "rename" if value.is_empty() => {
+                "rename" | "save" | "saveAsNew" if value.is_empty() => {
                     dialog_failed(
                         controller,
                         io,
@@ -1079,6 +1260,24 @@ fn dialog_event(
                     );
                     return;
                 }
+                "save" | "saveAsNew" => write(
+                    "POST",
+                    REPORTS,
+                    "reports",
+                    None,
+                    object([
+                        ("displayName", Value::from(value)),
+                        (
+                            "definition",
+                            controller
+                                .report
+                                .as_ref()
+                                .and_then(|report| report.definition.clone())
+                                .unwrap_or(Value::Null),
+                        ),
+                    ]),
+                    empty_object(),
+                ),
                 "rename" => patch(
                     controller,
                     object([("displayName", Value::from(value))]),
@@ -1188,7 +1387,10 @@ fn dialog_answered(
         return;
     }
     close_dialog(controller, io, node);
-    if kind == "delete" {
+    if let ("save" | "saveAsNew", Some(id)) = (kind.as_str(), str_of(&body["data"], "id")) {
+        let params = Map::from_iter([("id".to_owned(), Value::from(id))]);
+        io.navigate(env.manifest, REPORT_ROUTE, params, false);
+    } else if kind == "delete" {
         if !io.navigate(env.manifest, LIBRARY_ROUTE, Map::new(), true) {
             run_failed(controller, io, env, "blocks.report.notice.gone");
         }
@@ -1279,12 +1481,15 @@ fn dialog_model(controller: &Controller, node: &str, report: &ReportState, env: 
             &[("name", name())],
         )
     };
-    let text = if matches!(kind, "publish" | "takeBack" | "delete") {
+    let text = if matches!(
+        kind,
+        "publish" | "takeBack" | "delete" | "save" | "saveAsNew"
+    ) {
         vec![Value::from(say("text"))]
     } else {
         Vec::new()
     };
-    let input = if kind == "rename" {
+    let input = if matches!(kind, "rename" | "save" | "saveAsNew") {
         object([
             ("label", Value::from(say("label"))),
             ("value", dialog["value"].clone()),
@@ -1335,6 +1540,12 @@ fn dialog_model(controller: &Controller, node: &str, report: &ReportState, env: 
 
 /// Who can open the report, in words (R33, R35).
 fn audience(report: &ReportState, env: &Env<'_>) -> String {
+    match report.origin {
+        Origin::Saved => {}
+        Origin::Draft => return message(env, "blocks.report.audience.draft", &[]),
+        // The host knows; the page was not told.
+        Origin::Given => return String::new(),
+    }
     let key = match report.text("visibility") {
         Some("workspace") => "blocks.report.audience.everyone",
         Some("shared") => "blocks.report.audience.people",
@@ -1385,6 +1596,9 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         return Value::Null;
     };
     let actions: Vec<Value> = [
+        ("save", "bar"),
+        ("saveChanges", "bar"),
+        ("saveAsNew", "bar"),
         ("refresh", "bar"),
         ("share", "bar"),
         ("copy", "bar"),
@@ -1395,7 +1609,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ("delete", "menu"),
     ]
     .into_iter()
-    .filter(|(key, _)| *key == "refresh" || (report.may(key) && !env.read_only))
+    .filter(|(key, _)| allowed(report, key, env))
     .map(|(key, place)| {
         object([
             ("key", Value::from(key)),
@@ -1432,7 +1646,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
             ])
         })
         .collect();
-    let busy = ["pause", "run", "retry"]
+    let busy = ["first", "pause", "run", "retry"]
         .iter()
         .any(|step| controller.block_busy(node, step));
     let own = |name: &str| report.text(name).map_or(Value::Null, Value::from);
@@ -1479,9 +1693,30 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ("dialog", dialog_model(controller, node, report, env)),
         ("share", report_share::model(controller, node, report, env)),
         ("drill", report_drill::model(controller, node, env)),
+        ("summary", report_summary::model(controller, node, env)),
+        (
+            "ask",
+            if report.origin == Origin::Draft {
+                report_draft::input(controller, node, report, env)
+            } else if asks(controller, env) {
+                let sent = if report.page()["summary"] == true && report.offers("summaries") {
+                    Sent::Totals
+                } else {
+                    Sent::Report
+                };
+                report_ask::input(controller, node, "reportLabel", "reportSubmit", sent, env)
+            } else {
+                Value::Null
+            },
+        ),
+        ("draft", report_draft::model(controller, node, report, env)),
     ])
 }
 
 #[cfg(test)]
 #[path = "report_page_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "report_ai_tests.rs"]
+mod ai_tests;

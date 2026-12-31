@@ -11,7 +11,7 @@ fn page() -> Page {
     open(server(ALL), json!({}), "regular")
 }
 
-fn runs(effects: &[Value]) -> Vec<Value> {
+pub(super) fn runs(effects: &[Value]) -> Vec<Value> {
     http(effects, "POST")
         .into_iter()
         .filter(|effect| effect["path"] == "/api/report-runs")
@@ -19,7 +19,7 @@ fn runs(effects: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn attributes(effect: &Value) -> &Value {
+pub(super) fn attributes(effect: &Value) -> &Value {
     &effect["body"]["data"]["attributes"]
 }
 
@@ -42,7 +42,7 @@ fn addresses(effects: &[Value]) -> Vec<Value> {
 }
 
 /// Chooses a stage in its own input.
-fn choose(page: &mut Page, value: &str) -> Vec<Value> {
+pub(super) fn choose(page: &mut Page, value: &str) -> Vec<Value> {
     page.event("kn.choice-input", "change", json!({"value": value}))
 }
 
@@ -432,7 +432,7 @@ fn a_taken_name_takes_the_free_one_first() {
     assert_eq!(page.model(KEY)["dialog"]["status"], "ready");
 }
 
-fn drilled(value: Value) -> Value {
+pub(super) fn drilled(value: Value) -> Value {
     json!({"data": {"type": "report-drills", "id": "d", "attributes": {
             "ranAt": "2026-03-31T12:00:00Z", "timeZone": "Europe/Berlin", "dataset": "sales",
             "figure": {"value": {"key": "amount", "label": "Amount", "type": "number",
@@ -603,7 +603,7 @@ fn an_address_cannot_name_a_record_the_reader_may_not_open() {
 // with `KN_FIXTURE=kn.report-page` and `…=kn.pivot` then records their `expect`, which a reviewer
 // reads like code.
 
-fn record(name: &str, description: &str, page: &Page) {
+pub(super) fn record(name: &str, description: &str, page: &Page) {
     use crate::models::report_harness::{catalog, context};
     let path = format!(
         "{}/../../../kn-protocol/ui/conformance/render/models/{name}.json",
@@ -617,10 +617,17 @@ fn record(name: &str, description: &str, page: &Page) {
         "kn.date-range-input",
         "kn.choice-input",
         "kn.text-input",
+        crate::models::report_ask::KEY,
+        "kn.page-header",
     ];
+    // A fixture carries what its own pages draw.
+    let drawn = page.core.tree("s1").expect("the session").to_string();
     let mut entries = catalog();
     if let Some(all) = entries.as_array_mut() {
-        all.retain(|entry| used.iter().any(|key| entry["key"] == *key));
+        all.retain(|entry| {
+            used.iter()
+                .any(|key| entry["key"] == *key && drawn.contains(&format!("\"{key}\"")))
+        });
     }
     let steps: Vec<Value> = page
         .inputs

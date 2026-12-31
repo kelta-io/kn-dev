@@ -1597,13 +1597,25 @@ codes:
     title: Conflict
     detail: "This run has already ended"
     since: p11/02
-    description: "`PATCH /api/report-runs/{id}` with `status: cancelled` on a run that is neither `queued` nor `running` (kn-dev spec p11/02 R27)."
+    description: "`PATCH /api/report-runs/{id}` with `status: cancelled` on a run that is neither `queued` nor `running` (kn-dev spec p11/02 R27); the same on `/api/report-drafts/{id}` (kn-dev spec p11/03 R19)."
   - code: REPORT_RESULT_OUTDATED
     status: 409
     title: Conflict
     detail: "Your access or the report changed since this was built. Run it again."
     since: p11/02
-    description: "`GET /api/report-runs/{id}/result` where the access fingerprint of the caller no longer matches the one the result was built with (kn-dev spec p11/02 R28): their place, a row scope, a readable field or the definition changed. The stored result is not served."
+    description: "`GET /api/report-runs/{id}/result` where the access fingerprint of the caller no longer matches the one the result was built with (kn-dev spec p11/02 R28): their place, a row scope, a readable field or the definition changed. The stored result is not served. The same for a draft and a summary (kn-dev spec p11/03 R27, R37)."
+  - code: REPORT_AI_OFF
+    status: 409
+    title: Conflict
+    detail: "Asking for a report is not switched on in this workspace"
+    since: p11/03
+    description: "`POST /api/report-drafts` while a switch or the model is missing (kn-dev spec p11/03 R15, R18). `GET /api/report-options` says so before anyone asks, and tells an admin what to set."
+  - code: REPORT_AI_LIMIT
+    status: 429
+    title: Too Many Requests
+    detail: "You have asked for many reports this hour; try again later"
+    since: p11/03
+    description: "`POST /api/report-drafts` past `reports.ai.max-requests-per-user-per-hour` (kn-dev spec p11/03 R17), counting the drafts asked for and the summaries begun by the caller. `Retry-After` is when the oldest of them leaves the hour."
   - code: DECISION_TEST_FAILED
     status: 422
     title: Unprocessable Entity

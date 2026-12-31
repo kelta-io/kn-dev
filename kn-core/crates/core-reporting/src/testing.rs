@@ -345,15 +345,23 @@ impl Joined<'_> {
         (!self.closed[part]).then(|| self.value(column))
     }
 
-    fn admits(&self, filter: &Filter) -> bool {
+    fn admits(&self, relation: &Relation, filter: &Filter) -> bool {
         match filter {
-            Filter::All(parts) => parts.iter().all(|f| self.admits(f)),
-            Filter::Any(parts) => parts.iter().any(|f| self.admits(f)),
+            Filter::All(parts) => parts.iter().all(|f| self.admits(relation, f)),
+            Filter::Any(parts) => parts.iter().any(|f| self.admits(relation, f)),
             Filter::Is { part, .. } if self.closed[*part] => false,
             Filter::Is { part, condition } => match self.parts[*part] {
                 Some(image) => eval::condition(condition, image).expect("a condition memory decides"),
                 None => matches!(condition, Condition::IsNull { null: true, .. }),
             },
+            Filter::Grouped(key, groups) => {
+                let group = atom(relation, key, self).pick();
+                match groups {
+                    Outer::All => true,
+                    Outer::Only(picks) => picks.contains(&group),
+                    Outer::Except(picks) => !picks.contains(&group),
+                }
+            }
         }
     }
 }
@@ -449,7 +457,7 @@ impl Memory {
                 }
                 out
             })
-            .filter(|row| relation.filter.as_ref().is_none_or(|f| row.admits(f)))
+            .filter(|row| relation.filter.as_ref().is_none_or(|f| row.admits(relation, f)))
             .collect()
     }
 }
@@ -493,7 +501,7 @@ fn answered(relation: &Relation, column: &Column, value: Value) -> Value {
 fn measured(relation: &Relation, measure: &Measure, rows: &[&Joined<'_>]) -> Measured {
     let rows: Vec<&&Joined<'_>> = rows
         .iter()
-        .filter(|row| measure.filter.as_ref().is_none_or(|f| row.admits(f)))
+        .filter(|row| measure.filter.as_ref().is_none_or(|f| row.admits(relation, f)))
         .collect();
     let codes: BTreeSet<String> = measure
         .currency

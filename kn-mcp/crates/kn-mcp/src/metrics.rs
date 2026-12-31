@@ -275,11 +275,13 @@ pub enum ViewRequestOutcome {
     PlanTier,
     /// R14.4: an operation, path or collection of a security area.
     SecurityArea,
+    /// Kn-dev spec p11/03 R8: a report's run whose document is not one a View may send.
+    Body,
 }
 
 impl ViewRequestOutcome {
     /// Every outcome.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Sent,
         Self::Path,
         Self::UnknownOperation,
@@ -287,6 +289,7 @@ impl ViewRequestOutcome {
         Self::WriteTier,
         Self::PlanTier,
         Self::SecurityArea,
+        Self::Body,
     ];
 
     /// The label value, also a refusal's `meta.reason`.
@@ -299,6 +302,7 @@ impl ViewRequestOutcome {
             Self::WriteTier => "write-tier",
             Self::PlanTier => "plan-tier",
             Self::SecurityArea => "security-area",
+            Self::Body => "body",
         }
     }
 }
@@ -848,7 +852,8 @@ mod tests {
                 "not-in-catalog",
                 "write-tier",
                 "plan-tier",
-                "security-area"
+                "security-area",
+                "body"
             ]
         );
         for tool in crate::view::VIEW_TOOL_NAMES {

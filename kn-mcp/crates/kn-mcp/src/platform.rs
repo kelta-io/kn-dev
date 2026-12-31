@@ -142,26 +142,27 @@ pub trait Api: Send + Sync {
         max_bytes: usize,
     ) -> BoxFuture<'a, Result<Answer, ApiError>> {
         let _ = max_bytes;
-        Box::pin(async move {
-            match self.send(call).await {
-                Ok(body) => Ok(Answer {
-                    status: StatusCode::OK,
-                    etag: None,
-                    location: None,
-                    content_type: None,
-                    body: (!body.is_null()).then_some(body),
-                }),
-                Err(ApiError::Api { status, errors }) => Ok(Answer {
-                    status,
-                    etag: None,
-                    location: None,
-                    content_type: None,
-                    body: Some(serde_json::json!({"errors": errors})),
-                }),
-                Err(other) => Err(other),
-            }
-        })
+        Box::pin(async move { answered(self.send(call).await, StatusCode::OK) })
     }
+}
+
+/// A sent request as a whole answer: a success is `ok`, a refusal the platform's status and
+/// errors.
+fn answered(sent: Result<Value, ApiError>, ok: StatusCode) -> Result<Answer, ApiError> {
+    let (status, body) = match sent {
+        Ok(body) => (ok, (!body.is_null()).then_some(body)),
+        Err(ApiError::Api { status, errors }) => {
+            (status, Some(serde_json::json!({"errors": errors})))
+        }
+        Err(other) => return Err(other),
+    };
+    Ok(Answer {
+        status,
+        etag: None,
+        location: None,
+        content_type: None,
+        body,
+    })
 }
 
 /// An [`Api`] that knows how long its call waited for the platform and whether it sent anything
@@ -320,6 +321,17 @@ impl Api for Platform<'_> {
     ) -> BoxFuture<'a, Result<Answer, ApiError>> {
         Box::pin(async move {
             let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
+            // A computation (kn-dev spec p11/03 R8): its document goes with the request, and the
+            // client's own bound holds the answer, which the caller sizes to `max_bytes`.
+            if call.body.is_some() {
+                return answered(
+                    self.0
+                        .request(call.method, &segments, &call.query, call.body.as_ref())
+                        .await
+                        .map_err(ApiError::from),
+                    StatusCode::CREATED,
+                );
+            }
             self.0
                 .request_answer_within(call.method, &segments, &call.query, max_bytes)
                 .await

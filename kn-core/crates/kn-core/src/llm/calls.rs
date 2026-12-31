@@ -25,16 +25,16 @@ pub struct Calls {
     emitter: core_outbox::Emitter,
 }
 
-/// What identifies a call row: the run, the step and the prompt.
+/// What identifies a call row: who asked, and for a flow's step its run.
 #[derive(Clone, Debug)]
 pub struct Identity {
-    /// The run.
-    pub run: Uuid,
+    /// The run, for a flow's step.
+    pub run: Option<Uuid>,
     /// The run's flow.
     pub flow: Option<Uuid>,
     /// The acting user.
     pub actor: Option<Uuid>,
-    /// The step's call id, the correlation of every row of one visit.
+    /// The step's call id, or the report job's subject: the correlation of every row of one visit.
     pub call_id: Uuid,
 }
 
@@ -77,7 +77,9 @@ impl Calls {
         body.insert("status".into(), json!("STARTED"));
         body.insert("attempt".into(), json!(attempt));
         body.insert("queuedAt".into(), json!(jiff::Timestamp::now().to_string()));
-        body.insert("run".into(), json!(who.run));
+        if let Some(run) = who.run {
+            body.insert("run".into(), json!(run));
+        }
         if let Some(flow) = who.flow {
             body.insert("flow".into(), json!(flow));
         }
@@ -149,6 +151,7 @@ impl Calls {
         {
             let mut details = Map::new();
             for key in [
+                "purpose",
                 "model",
                 "promptName",
                 "promptVersion",

@@ -116,6 +116,10 @@
                   "items": {
                     "$ref": "#/$defs/datasetShape"
                   }
+                },
+                "page": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json",
+                  "description": "The page of a definition that is valid, as the caller sees it (kn-dev spec p11/03 R6). Its title is the first dataset's; it has no actions."
                 }
               }
             }

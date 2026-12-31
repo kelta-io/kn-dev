@@ -111,14 +111,29 @@ pub async fn run<R: Reads>(
     facts: &Facts,
     reads: &mut R,
 ) -> Result<Ran, RunError<R::Error>> {
+    let ran = noting(sound, given, asked, facts, reads, None).await?;
+    Ok(ran.0)
+}
+
+/// [`run`], and the facts of a summary (kn-dev spec p11/03 R30, R31): made with the run, so the
+/// words are about the figures beside them.
+pub async fn noting<R: Reads>(
+    sound: &Sound,
+    given: &Map<String, Value>,
+    asked: Option<&[String]>,
+    facts: &Facts,
+    reads: &mut R,
+    rules: Option<&crate::facts::Rules>,
+) -> Result<(Ran, Option<crate::facts::Gathered>), RunError<R::Error>> {
     let values = params::chosen(&sound.parameters, given).map_err(RunError::Parameters)?;
     let printed = printed(sound, asked)?;
     let (outcomes, timed_out) = outcomes(sound, &printed, &values, facts, reads).await?;
+    let gathered = rules.map(|rules| crate::facts::gather(sound, &printed, &outcomes, facts, rules));
     let datasets: Vec<Value> = printed
         .iter()
         .filter_map(|place| Some(written(&sound.datasets[*place], outcomes[*place].as_ref()?)))
         .collect();
-    Ok(Ran {
+    let ran = Ran {
         result: json!({
             "ranAt": facts.clock.now.to_string(),
             "timeZone": facts.clock.time_zone,
@@ -126,7 +141,8 @@ pub async fn run<R: Reads>(
             "datasets": datasets,
         }),
         timed_out,
-    })
+    };
+    Ok((ran, gathered))
 }
 
 /// What [`run`] refuses before its first statement (kn-dev spec p11/02 R27): a run that waits in a
@@ -194,7 +210,7 @@ pub(crate) async fn outcomes<R: Reads>(
             Body::Groups(Err(stop)) | Body::Records(Err(stop)) => Ok((*stop).into()),
             // The transaction is gone with the statement that ran out of time.
             _ if timed_out => Ok(Outcome::TimedOut),
-            Body::Groups(Ok(groups)) => plan::groups(groups, values, facts, reads).await,
+            Body::Groups(Ok(groups)) => plan::groups(groups, &plan::Narrowed::default(), values, facts, reads).await,
             Body::Records(Ok(records)) => plan::records(records, values, facts, reads).await,
         };
         outcomes[*place] = Some(match answer {

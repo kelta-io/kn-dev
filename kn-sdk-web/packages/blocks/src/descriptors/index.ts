@@ -57,6 +57,7 @@ import { recordPagerDescriptor } from './record-pager.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { relatedRecordDescriptor } from './related-record.ts';
+import { reportAskDescriptor } from './report-ask.ts';
 import { reportPageDescriptor } from './report-page.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
@@ -133,6 +134,7 @@ export {
   recordSectionDescriptor,
   relatedListDescriptor,
   relatedRecordDescriptor,
+  reportAskDescriptor,
   reportPageDescriptor,
   routeLinkDescriptor,
   scanInputDescriptor,
@@ -234,6 +236,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   mediaReviewDescriptor,
   orgNodeUsageDescriptor,
   pivotDescriptor,
+  reportAskDescriptor,
   reportPageDescriptor,
   // Kn-dev spec p8/28.
   drawerDescriptor,

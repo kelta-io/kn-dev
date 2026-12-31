@@ -22,11 +22,16 @@
 //!   ([`reference_refused`]);
 //! - **the guard:** an `http` effect whose method is not `GET` (an own-preference write too) and
 //!   an `upload` are never emitted: the request is answered in the core as `403
-//!   VIEW_REQUEST_REFUSED` with `meta.reason` `read-only` ([`refusal`]).
+//!   VIEW_REQUEST_REFUSED` with `meta.reason` `read-only` ([`refusal`]). The one exception is
+//!   [`COMPUTATIONS`] (kn-dev spec p11/03 R8): the two `POST`s that work out a report's figures
+//!   and store nothing, by their exact paths and with no query;
+//! - **a report's page** (kn-dev spec p11/03 R7, R8): it has no action but Refresh, no drill, no
+//!   question, no summary and no background run (`models/report_page.rs`).
 
 use serde_json::{Value, json};
 
 use crate::controller::Env;
+use crate::egress::Request;
 use crate::fields::ObjectPermission;
 use crate::io::{Io, Pending, PendingKind, Reply};
 
@@ -34,6 +39,11 @@ use crate::io::{Io, Pending, PendingKind, Reply};
 pub(crate) const REASON: &str = "read-only";
 /// The error code of a refused write, the view app's own (kn-dev spec p8/08 R11).
 pub(crate) const REFUSED: &str = "VIEW_REQUEST_REFUSED";
+
+/// The `POST`s a read-only session sends: a definition's preview and a saved report's run. The
+/// relay (kn-mcp) and the view app's host name the same two, and core lists both operations as
+/// computations (`COMPUTE_ONLY`); `computations_agree` compares the lists.
+pub(crate) const COMPUTATIONS: [&str; 2] = ["/api/report-previews", "/api/report-runs"];
 
 /// What a read-only session may do with a collection's records: read, as the manifest says.
 pub(crate) fn object_permission(env: &Env<'_>, permission: ObjectPermission) -> ObjectPermission {
@@ -109,10 +119,18 @@ pub(crate) fn refusal() -> Value {
 }
 
 impl Io {
-    /// Whether the guard refuses a request of `method` from `session`: any method but `GET` of a
+    /// Whether the guard refuses `request` from `session`: any but a `GET` or a computation of a
     /// read-only session.
-    pub(crate) fn refuses(&self, session: u64, method: &str) -> bool {
-        method != "GET" && self.read_only.contains(&session)
+    pub(crate) fn refuses(&self, session: u64, request: &Request) -> bool {
+        let computes = request.method == "POST"
+            && request.query.is_empty()
+            && COMPUTATIONS.contains(&request.path.as_str());
+        request.method != "GET" && !computes && self.read_only.contains(&session)
+    }
+
+    /// Whether the guard refuses an upload from `session`.
+    pub(crate) fn refuses_upload(&self, session: u64) -> bool {
+        self.read_only.contains(&session)
     }
 
     /// Takes the refused request's id and queues its local answer; nothing is emitted, no guard

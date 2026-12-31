@@ -2,326 +2,6 @@
   "catalog": [
     {
       "a11y": {
-        "pattern": "figure"
-      },
-      "bundle": null,
-      "events": [
-        "select"
-      ],
-      "key": "kn.chart",
-      "props": {
-        "additionalProperties": false,
-        "properties": {
-          "height": {
-            "default": "md",
-            "enum": [
-              "sm",
-              "md",
-              "lg"
-            ],
-            "type": "string"
-          },
-          "kind": {
-            "default": "bar",
-            "enum": [
-              "bar",
-              "line",
-              "area"
-            ],
-            "type": "string"
-          },
-          "maxPoints": {
-            "default": 500,
-            "maximum": 1000,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "maxSeries": {
-            "default": 8,
-            "maximum": 12,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "measures": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "format": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "accounting": {
-                      "default": false,
-                      "type": "boolean"
-                    },
-                    "age": {
-                      "default": true,
-                      "type": "boolean"
-                    },
-                    "currency": {
-                      "pattern": "^[A-Z]{3}$",
-                      "type": "string",
-                      "x-kn-bindable": true
-                    },
-                    "currencyDisplay": {
-                      "enum": [
-                        "symbol",
-                        "narrowSymbol",
-                        "code",
-                        "name"
-                      ],
-                      "type": "string"
-                    },
-                    "dateForm": {
-                      "enum": [
-                        "medium",
-                        "full",
-                        "time",
-                        "monthDay",
-                        "monthYear",
-                        "year",
-                        "weekday"
-                      ],
-                      "type": "string"
-                    },
-                    "digits": {
-                      "maximum": 6,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "grouping": {
-                      "default": true,
-                      "type": "boolean"
-                    },
-                    "kind": {
-                      "enum": [
-                        "number",
-                        "integer",
-                        "percent",
-                        "duration",
-                        "bytes",
-                        "currency",
-                        "unit",
-                        "datetime",
-                        "date",
-                        "text"
-                      ],
-                      "type": "string"
-                    },
-                    "minDigits": {
-                      "maximum": 6,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "notation": {
-                      "enum": [
-                        "standard",
-                        "compact"
-                      ],
-                      "type": "string"
-                    },
-                    "scale": {
-                      "default": "fraction",
-                      "enum": [
-                        "fraction",
-                        "points"
-                      ],
-                      "type": "string"
-                    },
-                    "signDisplay": {
-                      "enum": [
-                        "auto",
-                        "always",
-                        "exceptZero",
-                        "negative"
-                      ],
-                      "type": "string"
-                    },
-                    "unit": {
-                      "maxLength": 40,
-                      "pattern": "^[a-z]+(?:-[a-z]+)*$",
-                      "type": "string"
-                    },
-                    "unitDisplay": {
-                      "enum": [
-                        "short",
-                        "narrow",
-                        "long"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ],
-                  "type": "object",
-                  "x-kn-value-format": true
-                },
-                "label": {
-                  "maxLength": 200,
-                  "type": "string",
-                  "x-kn-bindable": true
-                },
-                "value": {
-                  "items": {
-                    "type": [
-                      "string",
-                      "integer"
-                    ]
-                  },
-                  "maxItems": 16,
-                  "minItems": 1,
-                  "type": "array"
-                }
-              },
-              "required": [
-                "value",
-                "label"
-              ],
-              "type": "object"
-            },
-            "maxItems": 8,
-            "minItems": 1,
-            "type": "array"
-          },
-          "nulls": {
-            "default": "gap",
-            "enum": [
-              "gap",
-              "zero"
-            ],
-            "type": "string"
-          },
-          "orientation": {
-            "default": "vertical",
-            "enum": [
-              "vertical",
-              "horizontal"
-            ],
-            "type": "string"
-          },
-          "points": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "rows": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "selectState": {
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "type": "string",
-            "x-kn-state": "string"
-          },
-          "seriesBy": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "seriesLabel": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "source": {
-            "maxLength": 64,
-            "pattern": "^[a-z][A-Za-z0-9]*$",
-            "type": "string",
-            "x-kn-source": true
-          },
-          "stacked": {
-            "default": false,
-            "type": "boolean"
-          },
-          "title": {
-            "maxLength": 200,
-            "type": "string",
-            "x-kn-bindable": true
-          },
-          "x": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "xLabel": {
-            "items": {
-              "type": [
-                "string",
-                "integer"
-              ]
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": "array"
-          },
-          "xOrder": {
-            "default": "source",
-            "enum": [
-              "source",
-              "options"
-            ],
-            "type": "string"
-          },
-          "xType": {
-            "default": "category",
-            "enum": [
-              "category",
-              "time"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "source",
-          "rows",
-          "x",
-          "measures"
-        ],
-        "type": "object"
-      },
-      "renderers": [
-        "web",
-        "apple"
-      ],
-      "slots": [],
-      "surface": "runtime",
-      "version": "1.3.0"
-    },
-    {
-      "a11y": {
         "pattern": "listbox"
       },
       "bundle": null,
@@ -559,7 +239,8 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [],
       "surface": "runtime",
@@ -574,228 +255,34 @@
       "key": "kn.report-page",
       "props": {
         "additionalProperties": false,
-        "properties": {},
-        "type": "object"
-      },
-      "renderers": [
-        "web"
-      ],
-      "slots": [
-        {
-          "multiple": true,
-          "name": "parameters"
-        },
-        {
-          "multiple": true,
-          "name": "children"
-        }
-      ],
-      "surface": "runtime",
-      "version": "1.0.0"
-    },
-    {
-      "a11y": {
-        "pattern": "region"
-      },
-      "bundle": null,
-      "events": [],
-      "key": "kn.stat",
-      "props": {
-        "additionalProperties": false,
         "properties": {
-          "caption": {
-            "maxLength": 500,
+          "draft": {
             "type": "string",
             "x-kn-bindable": true
           },
-          "compare": {
-            "maxLength": 100,
-            "type": [
-              "number",
-              "string",
-              "null"
-            ],
-            "x-kn-bindable": true
-          },
-          "compareLabel": {
-            "maxLength": 200,
+          "id": {
             "type": "string",
             "x-kn-bindable": true
-          },
-          "delta": {
-            "default": "percent",
-            "enum": [
-              "percent",
-              "absolute"
-            ],
-            "type": "string"
-          },
-          "format": {
-            "additionalProperties": false,
-            "properties": {
-              "accounting": {
-                "default": false,
-                "type": "boolean"
-              },
-              "age": {
-                "default": true,
-                "type": "boolean"
-              },
-              "currency": {
-                "pattern": "^[A-Z]{3}$",
-                "type": "string",
-                "x-kn-bindable": true
-              },
-              "currencyDisplay": {
-                "enum": [
-                  "symbol",
-                  "narrowSymbol",
-                  "code",
-                  "name"
-                ],
-                "type": "string"
-              },
-              "dateForm": {
-                "enum": [
-                  "medium",
-                  "full",
-                  "time",
-                  "monthDay",
-                  "monthYear",
-                  "year",
-                  "weekday"
-                ],
-                "type": "string"
-              },
-              "digits": {
-                "maximum": 6,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "grouping": {
-                "default": true,
-                "type": "boolean"
-              },
-              "kind": {
-                "enum": [
-                  "number",
-                  "integer",
-                  "percent",
-                  "duration",
-                  "bytes",
-                  "currency",
-                  "unit",
-                  "datetime",
-                  "date",
-                  "text"
-                ],
-                "type": "string"
-              },
-              "minDigits": {
-                "maximum": 6,
-                "minimum": 0,
-                "type": "integer"
-              },
-              "notation": {
-                "enum": [
-                  "standard",
-                  "compact"
-                ],
-                "type": "string"
-              },
-              "scale": {
-                "default": "fraction",
-                "enum": [
-                  "fraction",
-                  "points"
-                ],
-                "type": "string"
-              },
-              "signDisplay": {
-                "enum": [
-                  "auto",
-                  "always",
-                  "exceptZero",
-                  "negative"
-                ],
-                "type": "string"
-              },
-              "unit": {
-                "maxLength": 40,
-                "pattern": "^[a-z]+(?:-[a-z]+)*$",
-                "type": "string"
-              },
-              "unitDisplay": {
-                "enum": [
-                  "short",
-                  "narrow",
-                  "long"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object",
-            "x-kn-value-format": true
-          },
-          "goodDirection": {
-            "default": "up",
-            "enum": [
-              "up",
-              "down",
-              "none"
-            ],
-            "type": "string"
-          },
-          "label": {
-            "maxLength": 200,
-            "type": "string",
-            "x-kn-bindable": true
-          },
-          "params": {
-            "additionalProperties": {
-              "type": "string",
-              "x-kn-bindable": true
-            },
-            "type": "object"
-          },
-          "route": {
-            "type": "string"
-          },
-          "value": {
-            "maxLength": 100,
-            "type": [
-              "number",
-              "string",
-              "null"
-            ],
-            "x-kn-bindable": true
-          },
-          "variant": {
-            "default": "tile",
-            "enum": [
-              "tile",
-              "plain"
-            ],
-            "type": "string"
           }
         },
-        "required": [
-          "label",
-          "value"
-        ],
         "type": "object"
       },
       "renderers": [
         "web",
-        "apple",
-        "watch"
+        "apple"
       ],
-      "slots": [],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        },
+        {
+          "multiple": true,
+          "name": "parameters"
+        }
+      ],
       "surface": "runtime",
-      "version": "1.5.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -890,6 +377,21 @@
               "$route": "collection"
             },
             "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.report-page"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.report-draft",
+        "path": "/app/report-drafts/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "draft": {
               "$route": "id"
             }
           },
@@ -1019,6 +521,22 @@
       "expect": {
         "effects": [
           {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/report-options",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          },
+          {
             "body": {
               "data": {
                 "attributes": {
@@ -1040,7 +558,7 @@
               "Accept": "application/vnd.api+json",
               "Content-Type": "application/vnd.api+json"
             },
-            "id": "e3",
+            "id": "e5",
             "kind": "http",
             "method": "POST",
             "path": "/api/report-runs",
@@ -1049,14 +567,14 @@
           },
           {
             "afterMs": 30000,
-            "id": "e4",
+            "id": "e6",
             "kind": "timer"
           },
           {
             "headers": {
               "Accept": "application/vnd.api+json"
             },
-            "id": "e5",
+            "id": "e7",
             "kind": "http",
             "method": "GET",
             "path": "/api/report-runs",
@@ -1082,7 +600,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e6",
+            "id": "e8",
             "kind": "timer"
           }
         ],
@@ -1148,12 +666,14 @@
                               "place": "menu"
                             }
                           ],
+                          "ask": null,
                           "audience": "blocks.report.audience.private",
                           "built": null,
                           "busy": true,
                           "compact": false,
                           "description": "Every open deal.",
                           "dialog": null,
+                          "draft": null,
                           "drill": null,
                           "menuLabel": "blocks.report.more",
                           "notices": [],
@@ -1186,6 +706,7 @@
                             "open": false
                           },
                           "share": null,
+                          "summary": null,
                           "title": "Sales by region"
                         },
                         "props": {},
@@ -1427,7 +948,7 @@
                         },
                         "status": "ready",
                         "testId": "view-node-report-page",
-                        "version": "1.0.0"
+                        "version": "1.1.0"
                       }
                     ]
                   },
@@ -1579,7 +1100,7 @@
         "effects": [
           {
             "afterMs": 60000,
-            "id": "e7",
+            "id": "e9",
             "kind": "timer"
           }
         ],
@@ -2335,7 +1856,7 @@
         ]
       },
       "input": {
-        "id": "e3",
+        "id": "e5",
         "kind": "answer",
         "result": {
           "body": {
@@ -2625,7 +2146,7 @@
         "patches": []
       },
       "input": {
-        "id": "e5",
+        "id": "e7",
         "kind": "answer",
         "result": {
           "body": {

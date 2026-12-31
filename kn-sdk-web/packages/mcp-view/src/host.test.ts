@@ -44,9 +44,22 @@ function ui() {
   };
 }
 
-function http(method: HttpEffect['method'], path: string, query: [string, string][] = []): HttpEffect {
-  return { kind: 'http', id: 'e1', method, path, query, headers: {}, timeoutMs: 30000 } as HttpEffect;
+function http(method: HttpEffect['method'], path: string, query: [string, string][] = [], body?: unknown): HttpEffect {
+  const effect = { kind: 'http', id: 'e1', method, path, query, headers: {}, timeoutMs: 30000 };
+  return (body === undefined ? effect : { ...effect, body }) as HttpEffect;
 }
+
+/** A report's run and an unsaved one's preview, as the core writes them (kn-dev spec p11/03 R8). */
+const run = (attributes: Record<string, unknown> = {}) => ({
+  data: {
+    type: 'report-runs',
+    attributes: { timeZone: 'UTC', mode: 'live', ...attributes },
+    relationships: { report: { data: { type: 'reports', id: 'r1' } } },
+  },
+});
+const preview = (attributes: Record<string, unknown> = {}) => ({
+  data: { type: 'report-previews', attributes: { definition: { schemaVersion: 1 }, timeZone: 'UTC', ...attributes } },
+});
 
 const signal = () => new AbortController().signal;
 
@@ -280,6 +293,77 @@ describe('the View host', () => {
       ]);
     }
     expect(requests).toHaveLength(0);
+  });
+
+  it('a report runs through view_request', async () => {
+    const { bridge, requests } = recording(() => Promise.resolve(relayed(201, { data: {} })));
+    const host = createViewHost(bridge, ui());
+    for (const [path, body] of [
+      ['/api/report-runs', run({ parameters: { stage: 'won' }, datasets: ['deals'] })],
+      ['/api/report-previews', preview()],
+    ] as const) {
+      requests.length = 0;
+      await expect(host.http(http('POST', path, [], body), signal())).resolves.toMatchObject({ status: 201 });
+      expect(requests).toEqual([
+        { method: 'tools/call', params: { name: 'view_request', arguments: { method: 'POST', path, body } } },
+      ]);
+    }
+    // One too large for the client is the core's 413, whose text the page shows.
+    const large = [{ status: '413', code: 'RESULT_TOO_LARGE' }];
+    const tooLarge = recording(() => Promise.resolve({ isError: true, structuredContent: { errors: large } }));
+    await expect(
+      createViewHost(tooLarge.bridge, ui()).http(http('POST', '/api/report-runs', [], run()), signal()),
+    ).resolves.toMatchObject({ status: 413 });
+  });
+
+  it('a refused POST never leaves', async () => {
+    // Kn-dev spec p11/03 R8: the method, the exact path, no query and a closed list of members.
+    const { bridge, requests } = recording();
+    const host = createViewHost(bridge, ui());
+    const refused: readonly HttpEffect[] = [
+      ...[
+        '/api/report-drills',
+        '/api/report-drivers',
+        '/api/report-checks',
+        '/api/report-registrations',
+        '/api/report-runs/',
+        '/api/report%2Druns',
+        '/api/report-runs/r1',
+        '/api/reports',
+        '/api/orders',
+      ].map((path) => http('POST', path, [], run())),
+      http('POST', '/api/report-runs', [['include', 'report']], run()),
+      http('PATCH', '/api/report-runs', [], run()),
+      http('POST', '/api/report-runs'),
+      http('POST', '/api/report-runs', [], 'text'),
+      http('POST', '/api/report-runs', [], run({ mode: 'background' })),
+      http('POST', '/api/report-runs', [], run({ summary: true })),
+      http('POST', '/api/report-runs', [], run({ definition: {} })),
+      http('POST', '/api/report-runs', [], { ...run(), included: [] }),
+      http('POST', '/api/report-previews', [], preview({ summary: false })),
+      http('POST', '/api/report-previews', [], run({ definition: {} })),
+    ];
+    for (const effect of refused) {
+      const answer = (await host.http(effect, signal())) as { status: number };
+      expect(answer.status, JSON.stringify(effect)).toBe(403);
+    }
+    // @kn/sdk's client in the View only reads.
+    const answered = await relayFetch(new RelayGate(bridge), 'acme')('https://kelta.test/acme/api/report-runs', {
+      method: 'POST',
+      body: JSON.stringify(run()),
+    });
+    expect(answered.status).toBe(403);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('two runs join only when their documents are equal', async () => {
+    const { bridge, requests } = recording(() => new Promise(() => {}));
+    const gate = new RelayGate(bridge);
+    for (const body of [run(), run(), run({ parameters: { stage: 'won' } })]) {
+      void gate.relay(http('POST', '/api/report-runs', [], body), signal());
+    }
+    void gate.relay(http('GET', '/api/report-runs'), signal());
+    expect(requests).toHaveLength(3);
   });
 
   it('a JSON-RPC error is failure network', async () => {

@@ -126,6 +126,23 @@ export function viewResult(definition: Record<string, unknown>, extra: Record<st
   };
 }
 
+/** `show_report`'s result (kn-dev spec p11/03 R7) for `report`. */
+export function reportResult(report: unknown, extra: Record<string, unknown> = {}) {
+  const { definition: _definition, params: _params, ...shown } = viewResult({}).structuredContent;
+  return {
+    content: [{ type: 'text', text: 'A report' }],
+    structuredContent: {
+      ...shown,
+      contractVersion: 4,
+      title: 'Won deals',
+      origin: 'report',
+      routes: [],
+      report,
+      ...extra,
+    },
+  };
+}
+
 /** A component node at the kept catalog's version of `type`; `slots` hold the child nodes. */
 export function node(
   id: string,

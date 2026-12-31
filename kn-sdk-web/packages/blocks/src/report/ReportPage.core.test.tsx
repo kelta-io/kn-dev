@@ -5,13 +5,19 @@ import { renderCoreView } from '../testing/coreView.tsx';
 import { type FakeRequest, jsonResponse } from '../testing/fakeServer.ts';
 import { FakeBlocks, sampleServer } from '../testing/harness.tsx';
 import fixture from './conformance/kn.pivot.json' with { type: 'json' };
+import summarized from './conformance/kn.report-page.summary.json' with { type: 'json' };
 
 type Answer = { readonly input: { readonly result: { readonly body: Record<string, unknown> } } };
-const answer = (step: number): Record<string, unknown> => (fixture.steps[step] as unknown as Answer).input.result.body;
+const answer = (step: number, of: { readonly steps: readonly unknown[] } = fixture): Record<string, unknown> =>
+  (of.steps[step] as Answer).input.result.body;
 
 const REPORT = answer(1);
 const RUN = answer(2);
 const DRILL = answer(5);
+
+const options = (on: boolean) => ({
+  data: { type: 'report-options', id: 'mine', attributes: { ask: on, summaries: on } },
+});
 
 function body(request: FakeRequest): { parameters?: Record<string, unknown>; mode?: string } {
   return (request.body as { data: { attributes: Record<string, unknown> } }).data.attributes;
@@ -33,6 +39,7 @@ async function open(over: (request: FakeRequest) => unknown = () => undefined) {
         const other = over(request);
         if (other !== undefined) return jsonResponse(200, other);
         if (request.path === '/api/reports/rpt1') return jsonResponse(200, REPORT);
+        if (request.path === '/api/report-options') return jsonResponse(200, options(false));
         if (request.path === '/api/report-drills') return jsonResponse(200, DRILL);
         if (request.path !== '/api/report-runs') return undefined;
         return request.method === 'POST' ? jsonResponse(201, RUN) : jsonResponse(200, { data: [] });
@@ -53,6 +60,27 @@ describe('a report page', () => {
     expect(screen.getByRole('grid', { name: 'Sales' })).toBeTruthy();
     expect(screen.getByTestId('view-node-tile').textContent).toContain('76');
     expect(screen.getAllByTestId('view-node-cross-line').length).toBeGreaterThan(0);
+  });
+
+  it('has no question and asks for no summary where both are off', async () => {
+    const { runs } = await open();
+    expect(screen.queryByTestId('kn-report-ask-block')).toBeNull();
+    expect(screen.queryByTestId('kn-report-summary')).toBeNull();
+    expect(JSON.stringify(runs()[0]?.body)).not.toContain('summary');
+  });
+
+  it('shows its figures, then the summary of them', async () => {
+    const { runs, settle } = await open((request) => {
+      if (request.path === '/api/report-options') return options(true);
+      if (request.path === '/api/reports/rpt1') return answer(1, summarized);
+      if (request.path === '/api/report-runs' && request.method === 'POST') return answer(4, summarized);
+      return request.path === '/api/report-summaries/sum1' ? answer(7, summarized) : undefined;
+    });
+    await settle();
+    expect(body(runs()[0] as FakeRequest)).toMatchObject({ summary: true });
+    expect(screen.getByRole('grid', { name: 'Sales' })).toBeTruthy();
+    expect(screen.getByTestId('kn-report-summary-text').textContent).toContain('76');
+    expect(screen.getByTestId('kn-report-ask-input')).toBeTruthy();
   });
 
   it('runs once for several quick changes, with the last', async () => {

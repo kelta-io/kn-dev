@@ -163,7 +163,7 @@ pub async fn drill<R: Reads>(
             ];
             let filters: Vec<Filter> = filters.into_iter().flatten().collect();
             detail.relation.filter = (!filters.is_empty()).then_some(Filter::All(filters));
-            detail.within = own.within(source);
+            detail.within = own.within(source, &source.keys);
             if let Some(query) = own.query(source, bind) {
                 list = json!({"collection": groups.rows.root.collection.name(), "query": query});
             }
@@ -189,14 +189,14 @@ pub async fn drill<R: Reads>(
 }
 
 /// A line as the request names it.
-struct Wanted<'a> {
-    role: Role,
-    keys: Vec<&'a Value>,
+pub(crate) struct Wanted<'a> {
+    pub role: Role,
+    pub keys: Vec<&'a Value>,
 }
 
 impl<'a> Wanted<'a> {
     /// `{kind, keys}`; `None` when `axis` can have no such line.
-    fn read(asked: &'a Value, axis: &Axis) -> Option<Wanted<'a>> {
+    pub(crate) fn read(asked: &'a Value, axis: &Axis) -> Option<Wanted<'a>> {
         let role = [Role::Group, Role::Subtotal, Role::Other, Role::Total]
             .into_iter()
             .find(|role| asked.get("kind").and_then(Value::as_str) == Some(role.as_str()))?;
@@ -211,7 +211,7 @@ impl<'a> Wanted<'a> {
     }
 
     /// The place of the line among `places`.
-    fn find(&self, axis: &Axis, places: &[usize]) -> Option<usize> {
+    pub(crate) fn find(&self, axis: &Axis, places: &[usize]) -> Option<usize> {
         places.iter().copied().find(|place| {
             let line = &axis.lines[*place];
             line.role == self.role
@@ -232,12 +232,12 @@ impl<'a> Wanted<'a> {
 }
 
 /// A cell of a dataset of groups.
-struct Cell<'a> {
-    groups: &'a Groups,
-    table: &'a Table,
-    row: usize,
-    column: usize,
-    value: Option<&'a ValueOf>,
+pub(crate) struct Cell<'a> {
+    pub groups: &'a Groups,
+    pub table: &'a Table,
+    pub row: usize,
+    pub column: usize,
+    pub value: Option<&'a ValueOf>,
 }
 
 type Member<'a> = (usize, &'a Groups, &'a Table);
@@ -257,7 +257,7 @@ fn open_member<'a>(blend: &Blend, outcomes: &'a [Option<Outcome>], sound: &'a So
 
 /// The cell of the member a blend's figure comes from: the value's own, else the first the caller
 /// sees. `None` when that member has no such group.
-fn member<'a>(
+pub(crate) fn member<'a>(
     blend: &Blend,
     outcomes: &'a [Option<Outcome>],
     sound: &'a Sound,
@@ -334,14 +334,19 @@ impl Cell<'_> {
         row.path.iter().enumerate().chain(columns).collect()
     }
 
-    fn within(&self, source: &Source) -> Vec<(core_query::report::Key, Outer)> {
+    /// The groups of the cell, each key as `keys` cut it: the range's or the comparison's.
+    pub(crate) fn within(
+        &self,
+        source: &Source,
+        keys: &[core_query::report::Key],
+    ) -> Vec<(core_query::report::Key, Outer)> {
         let mut out: Vec<(core_query::report::Key, Outer)> = self
             .slots()
             .into_iter()
-            .filter_map(|(key, slot)| Some((source.keys.get(key)?.clone(), Outer::Only(vec![pick(slot)]))))
+            .filter_map(|(key, slot)| Some((keys.get(key)?.clone(), Outer::Only(vec![pick(slot)]))))
             .collect();
         if self.lines().0.role == Role::Other
-            && let Some(key) = source.keys.first()
+            && let Some(key) = keys.first()
         {
             let chosen = source.chosen.clone().unwrap_or_default();
             out.push((key.clone(), Outer::Except(chosen)));

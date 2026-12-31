@@ -87,7 +87,7 @@ fn keeps(tx: &TenantTx<'_>, reader: &dyn Reader, owner: Option<Uuid>) -> bool {
 
 /// Whether the definition may name what is not there for the caller of the check. One that no longer
 /// passes was not judged to its end, so it may.
-fn hides(checked: &Checked) -> bool {
+pub(super) fn hides(checked: &Checked) -> bool {
     !checked.valid()
         || checked
             .problems
@@ -293,14 +293,7 @@ impl RecordExtension for Reports {
             .into_iter()
             .filter_map(|(action, may)| may.then_some(action))
             .collect();
-            let page = json!({
-                "title": report.title,
-                "description": report.description,
-                "parameters": paged.parameters,
-                "datasets": paged.datasets,
-                "layout": paged.layout,
-                "actions": actions,
-            });
+            let page = paged.json(&report.title, report.description.as_deref(), &actions);
             let mut detail = Detail::default();
             detail.attributes.insert("page".into(), page);
             let definition = if served { report.definition } else { Value::Null };

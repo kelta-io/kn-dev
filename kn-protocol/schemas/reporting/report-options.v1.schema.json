@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-options.v1.schema.json",
+  "title": "Report options v1 (kn-dev spec p11/03 R18)",
+  "description": "Which of the two uses of a model work for the caller now, so a page shows a control only when it does something.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-options"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "`mine`."
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "ask",
+            "summaries"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ask": {
+              "type": "boolean",
+              "description": "The caller may draft a report with a question."
+            },
+            "summaries": {
+              "type": "boolean",
+              "description": "A report that asks for a summary gets one."
+            },
+            "missing": {
+              "type": "array",
+              "description": "For a holder of `MANAGE_LLM_MODELS` alone: what is still to set, first things first.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "by",
+                  "setting"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "PLATFORM_OFF",
+                      "WORKSPACE_OFF",
+                      "MODEL_MISSING",
+                      "MODEL_OUTPUT_SMALL",
+                      "DRAFTS_OFF",
+                      "SUMMARIES_OFF"
+                    ]
+                  },
+                  "by": {
+                    "enum": [
+                      "workspace",
+                      "platform"
+                    ],
+                    "description": "Who can set it."
+                  },
+                  "setting": {
+                    "type": "string",
+                    "description": "The setting's key; for `MODEL_OUTPUT_SMALL` the model row's member."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

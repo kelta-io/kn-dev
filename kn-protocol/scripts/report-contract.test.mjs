@@ -62,12 +62,12 @@ test('a value takes what its function needs and nothing else', () => {
 // R47a: a tool's schema is in the model's context before it does anything, and kn-mcp copies every
 // `$ref` where it is used, so the format stays out of a request and is read once, when it is needed.
 test('a request takes the definition as an object', () => {
-  for (const name of ['report-check', 'report-preview']) {
+  for (const name of ['report-check', 'report-preview', 'report-drill', 'report-drivers', 'report-draft']) {
     const request = read(`reporting/${name}.v1.schema.json`)
     const { definition } = request.properties.data.properties.attributes.properties
     assert.deepEqual(Object.keys(definition).sort(), ['description', 'type'], name)
     assert.equal(definition.type, 'object', name)
-    assert.match(definition.description, /describe_report_format/, name)
+    if (name !== 'report-draft') assert.match(definition.description, /describe_report_format/, name)
     assert.doesNotMatch(JSON.stringify(request.properties), /"\$ref":"[^"]*report\.v1/, name)
   }
 })
@@ -104,6 +104,37 @@ test('a run, a drill, a share and a transfer fit their contracts', () => {
     const valid = request(name)
     assert.equal(valid(body), fits, `${name} ${JSON.stringify(body)}: ${JSON.stringify(valid.errors)}`)
   }
+})
+
+// Kn-dev spec p11/03 §7: Ask, summaries, the source card and what changed.
+test('a draft, a summary and the drivers fit their contracts', () => {
+  for (const name of ['report-draft', 'report-summary', 'report-drivers', 'report-source', 'report-options'])
+    if (!ajv.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/reporting/${name}.v1.schema.json`)) ajv.addSchema(read(`reporting/${name}.v1.schema.json`))
+  const at = (name, pointer = '') => ajv.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/reporting/${name}.v1.schema.json${pointer}`)
+  const draft = (attributes, relationships) => ({ data: { type: 'report-drafts', attributes, ...(relationships ? { relationships } : {}) } })
+  const ask = at('report-draft')
+  assert.ok(ask(draft({ question: 'Won deals by region' })), JSON.stringify(ask.errors))
+  assert.ok(ask(draft({ question: 'By month' }, { previous: { data: { type: 'report-drafts', id: 'x' } } })))
+  assert.equal(ask(draft({ question: '' })), false)
+  assert.equal(ask(draft({ question: 'x'.repeat(2001) })), false)
+  const stop = at('report-draft', '#/$defs/patch')
+  assert.ok(stop({ data: { type: 'report-drafts', id: 'x', attributes: { status: 'cancelled' } } }))
+  assert.equal(stop({ data: { type: 'report-drafts', id: 'x', attributes: { status: 'completed' } } }), false)
+  const drivers = at('report-drivers')
+  assert.ok(drivers({ data: { type: 'report-drivers', attributes: { dataset: 'a', value: 'won', by: ['region'] } } }), JSON.stringify(drivers.errors))
+  assert.equal(drivers({ data: { type: 'report-drivers', attributes: { dataset: 'a' } } }), false)
+  const part = at('report-summary', '#/$defs/part')
+  assert.ok(part({ text: 'Won rose by ' }))
+  assert.ok(part({ column: { key: 'won', label: 'Won', type: 'number' }, value: '12' }), JSON.stringify(part.errors))
+  assert.equal(part({ html: '<b>12</b>' }), false)
+})
+
+// R29: the definition takes a summary, and a page says only that it wants one.
+test('a report may ask for a summary', () => {
+  const [first] = report.examples
+  assert.ok(isReport({ ...first, summary: { enabled: true, instructions: 'Say what moved.', datasets: ['open'] } }), JSON.stringify(isReport.errors))
+  assert.equal(isReport({ ...first, summary: { enabled: true, instructions: 'x'.repeat(501) } }), false)
+  assert.equal(isReport({ ...first, summary: { instructions: 'x' } }), false)
 })
 
 // R17: the administrators' list holds nothing of what is in a report.

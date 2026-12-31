@@ -113,6 +113,10 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/reports/sharing.spec.ts` | `core.reports.sharing` |
 | `tests/reports/runs.spec.ts` | `core.reports.sharing`, `analytics.reports` |
 | `tests/reports/drill.spec.ts` | `core.reports.sharing` |
+| `tests/reports/ask.spec.ts` | `core.reports.ai` |
+| `tests/reports/summary.spec.ts` | `core.reports.ai` |
+| `tests/reports/sources.spec.ts` | `core.reports.ai` |
+| `tests/reports/drivers.spec.ts` | `core.reports.ai` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
 | `tests/export.spec.ts` | `dataops.data-export` |
 | `tests/record-entries/entries.spec.ts` | `files.notes`, `shell.activity-timeline` |
@@ -747,6 +751,10 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 | `tests/reports/sharing.spec.ts` | Playwright `request` spec: `› P11.02 report sharing` (`forSlice('p11/02')`, 12 cases; the reader or editor is `MEMBER_TOKEN`) | p11/02 K2, R4, R6, R9–R18, R25 (an org node and a caller at one are `org-tree`'s `reports.spec.ts`; a portal user is kn-core's `authz_it::reports`) |
 | `tests/reports/runs.spec.ts` | Playwright `request` spec: `› P11.02 report runs` (`forSlice('p11/02')`, 4 cases; `MEMBER_TOKEN` for one) | p11/02 R7, R26–R28 |
 | `tests/reports/drill.spec.ts` | Playwright `request` spec: `› P11.02 drill through` (`forSlice('p11/02')`, 2 cases) | p11/02 R30, R31 |
+| `tests/reports/ask.spec.ts` | Playwright `request` spec: `› P11.03 ask` (`forSlice('p11/03')`, 14 cases; the model is `compose/llm-stand-in`, by `LLM_STAND_IN_ADMIN` and `PLATFORM_TOKEN`; `LLM_STAND_IN_URL` when the stack reaches it elsewhere; `MEMBER_TOKEN` for some) | [p11/03](../../specs/p11/03-ai.md) R13–R29 |
+| `tests/reports/summary.spec.ts` | Playwright `request` spec: `› P11.03 summary` (`forSlice('p11/03')`, 6 cases; the same model) | p11/03 R30–R37 (a portal user, an assistant and staff acting as a person are kn-core's `authz_it::report_ai`) |
+| `tests/reports/sources.spec.ts` | Playwright `request` spec: `› P11.03 report sources` (`forSlice('p11/03')`, 1 case; `MEMBER_TOKEN`) | p11/03 R3 |
+| `tests/reports/drivers.spec.ts` | Playwright `request` spec: `› P11.03 what changed` (`forSlice('p11/03')`, 3 cases; `MEMBER_TOKEN` for one) | p11/03 R38–R40 |
 | `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
 | `tests/export.spec.ts` | Playwright `request` spec: `› P8.26 export` (`forSlice('p8/26')`, 4 cases; written, not yet run on a stack) | R20–R23, R25 (CSV and JSON, Accept, parameters, formula cells, the cap, the audit event) |
 | `tests/record-entries/entries.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 6 cases) | R1–R5, R8, R11 (create, fields, size, read shapes, immutables) |

@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 91 | 45 | 29 | 198 | 4 | 367 |
+| core | 98 | 45 | 29 | 198 | 4 | 374 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 5 | 4 | 16 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **102** | **61** | **45** | **227** | **42** | **477** |
+| **All** | **109** | **61** | **45** | **227** | **42** | **484** |
 
 ## What a non-root binding reaches today
 
-102 `reach` operations (on collections whose `treeScope` is not `root`: 37 of 126 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
+109 `reach` operations (on collections whose `treeScope` is not `root`: 37 of 126 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -573,8 +573,13 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | GET | `/{slug}/api/admin/report-registrations` | listReportRegistrations | root-only |  |
 | POST | `/{slug}/api/report-checks` | checkReport | reach |  |
+| POST | `/{slug}/api/report-drafts` | createReportDraft | reach |  |
+| GET | `/{slug}/api/report-drafts/{id}` | getReportDraft | reach |  |
+| PATCH | `/{slug}/api/report-drafts/{id}` | cancelReportDraft | reach |  |
 | POST | `/{slug}/api/report-drills` | drillReport | reach |  |
+| POST | `/{slug}/api/report-drivers` | explainReportChange | reach |  |
 | GET | `/{slug}/api/report-grantees` | listReportGrantees | reach |  |
+| GET | `/{slug}/api/report-options` | getReportOptions | reach |  |
 | POST | `/{slug}/api/report-previews` | previewReport | reach |  |
 | GET | `/{slug}/api/report-runs` | listReportRuns | reach |  |
 | POST | `/{slug}/api/report-runs` | runReport | reach |  |
@@ -583,6 +588,8 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/report-runs/{id}/result` | getReportRunResult | reach |  |
 | GET | `/{slug}/api/report-shares` | listReportShares | reach |  |
 | POST | `/{slug}/api/report-shares` | shareReport | reach |  |
+| GET | `/{slug}/api/report-sources/{collection}` | getReportSource | reach |  |
+| GET | `/{slug}/api/report-summaries/{id}` | getReportSummary | reach |  |
 | POST | `/{slug}/api/report-transfers` | transferReport | reach |  |
 
 #### `openapi/core/sandboxes.yaml`

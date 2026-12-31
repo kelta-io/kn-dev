@@ -1,7 +1,7 @@
 /**
- * The view app (kn-dev spec p8/08 R8, R11, R12; p8/10 R10, R14–R19; p8/17 R21): boots on the host
- * channel, waits for `show_view`'s or `show_record`'s result, compiles the UI core and draws one read-only
- * session of the definition inside a fixed frame whose caption no definition can change or hide.
+ * The view app (kn-dev spec p8/08 R8, R11, R12; p8/10 R10, R14–R19; p8/17 R21; p11/03 R6, R7): boots
+ * on the host channel, waits for `show_view`'s, `show_record`'s or `show_report`'s result, compiles the UI
+ * core and draws one read-only session of the definition, or of the report's page, inside a fixed frame whose caption no definition can change or hide.
  * An admin-written page links into the workspace through the host (R18); its record blocks read
  * through `view_request` as the caller, the core's reads and `@kn/sdk`'s alike (R17). A refresh closes and re-opens the
  * session; a host context change re-opens it only when its theme, locale, zone or size class
@@ -14,7 +14,7 @@ import { CoreRuntimeContext, CoreView } from '@kn/blocks/view-runtime';
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, uiMessages } from '@kn/ui';
-import { CoreRuntime, intlLocale, loadUiCore } from '@kn/ui-core';
+import { CoreRuntime, intlLocale, loadUiCore, type OpenTarget } from '@kn/ui-core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type BlocksNavigation, BlocksProvider } from '../../blocks/src/context.tsx';
@@ -37,6 +37,8 @@ export const COPY = {
   workspaceCaption: 'From your Kelta workspace',
   /** Kn-dev spec p8/17 R21: a record page the model drafted, not saved. */
   draftCaption: 'A draft drawn by your agent, not saved',
+  /** Kn-dev spec p11/03 R7: a report the assistant wrote, not saved. */
+  reportDraftCaption: 'A draft by your assistant, not saved',
   /** Kn-dev spec p8/10 R15. */
   readOnly: 'This view only reads here. Open it in Kelta to make changes.',
   /** Kn-dev spec p8/17 R21: a draft's inert button. */
@@ -55,23 +57,32 @@ export const COPY = {
 
 /**
  * Who wrote what the View draws (kn-dev spec p8/10 R10): `draft` is a record page the model wrote
- * and did not save (kn-dev spec p8/17 R21, contract version 3).
+ * and did not save (kn-dev spec p8/17 R21, contract version 3). `report` is a saved report and
+ * `report-draft` one the model wrote (kn-dev spec p11/03 R7, contract version 4).
  */
-export type ViewOrigin = 'agent' | 'saved' | 'record' | 'draft';
+export type ViewOrigin = 'agent' | 'saved' | 'record' | 'draft' | 'report' | 'report-draft';
 
-/** The contract versions the View opens (kn-dev spec p8/17 R21). */
-export const CONTRACT_VERSIONS: readonly number[] = [1, 2, 3];
+/** The contract versions the View opens (kn-dev specs p8/17 R21, p11/03 R7). */
+export const CONTRACT_VERSIONS: readonly number[] = [1, 2, 3, 4];
+
+/** The report of a version 4 result: its page, and its id or its definition. */
+export type ShownReport = {
+  readonly page: Readonly<Record<string, unknown>>;
+  readonly parameters: Readonly<Record<string, unknown>>;
+} & ({ readonly id: string } | { readonly definition: Readonly<Record<string, unknown>> });
 
 /**
  * `show_view`'s or `show_record`'s `structuredContent` (`view-result.v1`), as the View reads it.
  * Contract version 1 is p8/08's: a model-written view with no routes. Version 3 adds the origin
- * `draft`.
+ * `draft`. Version 4 is `show_report`'s: `report` in place of `definition`.
  */
 export interface ViewResult {
   readonly kind: 'kn-view';
-  readonly contractVersion: 1 | 2 | 3;
+  readonly contractVersion: 1 | 2 | 3 | 4;
   readonly title: string;
-  readonly definition: Readonly<Record<string, unknown>>;
+  /** What is drawn: a view's definition, or a report. */
+  readonly definition: Readonly<Record<string, unknown>> | null;
+  readonly report: ShownReport | null;
   readonly params: Readonly<Record<string, string>>;
   readonly workspace: { readonly origin: string; readonly slug: string };
   readonly permissions: unknown;
@@ -84,33 +95,50 @@ export interface ViewResult {
   readonly viewOpenWaitMs: number;
 }
 
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A version 4 result's `report`, or null: exactly one of `id` and `definition`, with its page. */
+function shownReport(value: unknown): ShownReport | null {
+  if (!isObject(value) || !isObject(value.page)) return null;
+  const { page, id, definition } = value;
+  const parameters = isObject(value.parameters) ? value.parameters : {};
+  if (typeof id === 'string' && id !== '' && definition === undefined) return { page, parameters, id };
+  return id === undefined && isObject(definition) ? { page, parameters, definition } : null;
+}
+
+/** Who wrote what a result shows; a name its contract version does not have is a model's view. */
+function originOf(version: unknown, origin: unknown, report: ShownReport | null): ViewOrigin {
+  if (report !== null) return 'id' in report ? 'report' : 'report-draft';
+  if (version !== 1 && (origin === 'saved' || origin === 'record')) return origin;
+  return version === 3 && origin === 'draft' ? 'draft' : 'agent';
+}
+
 /** Whether a tool result's `structuredContent` is a Kelta view this View draws. */
 export function viewResultOf(params: unknown): ViewResult | null {
   const structured = (params as { structuredContent?: unknown } | null)?.structuredContent;
   if (structured === null || typeof structured !== 'object') return null;
   const result = structured as Partial<Omit<ViewResult, 'routes'>> & { routes?: unknown };
   if (result.kind !== 'kn-view' || !CONTRACT_VERSIONS.includes(result.contractVersion as number)) return null;
-  if (result.definition === null || typeof result.definition !== 'object') return null;
+  const report = result.contractVersion === 4 ? shownReport(result.report) : null;
+  const definition = result.contractVersion !== 4 && isObject(result.definition) ? result.definition : null;
+  if (report === null && definition === null) return null;
   if (typeof result.workspace?.slug !== 'string') return null;
-  const second = result.contractVersion !== 1;
-  const origin: ViewOrigin =
-    second && (result.origin === 'saved' || result.origin === 'record')
-      ? result.origin
-      : result.contractVersion === 3 && result.origin === 'draft'
-        ? 'draft'
-        : 'agent';
+  const origin = originOf(result.contractVersion, result.origin, report);
   // A model-written view or draft never links into the workspace (kn-dev spec p8/10 Q4, p8/17 R21).
-  const modelWritten = origin === 'agent' || origin === 'draft';
+  const modelWritten = origin === 'agent' || origin === 'draft' || origin === 'report-draft';
   return {
     kind: 'kn-view',
     contractVersion: result.contractVersion as ViewResult['contractVersion'],
     title: typeof result.title === 'string' ? result.title : 'Kelta view',
-    definition: result.definition,
-    params: result.params !== null && typeof result.params === 'object' ? result.params : {},
+    definition,
+    report,
+    params: isObject(result.params) ? result.params : {},
     workspace: result.workspace,
     permissions: result.permissions,
     origin,
-    view: second && !modelWritten && typeof result.view === 'string' ? result.view : null,
+    view: result.contractVersion !== 1 && !modelWritten && typeof result.view === 'string' ? result.view : null,
     routes: modelWritten ? [] : viewRoutes(result.routes),
     maxRelaysInFlight: relaysOf((structured as { limits?: unknown }).limits),
     viewOpenWaitMs: openWaitOf((structured as { limits?: unknown }).limits),
@@ -136,6 +164,8 @@ export function captionOf(origin: ViewOrigin): string {
       return COPY.caption;
     case 'draft':
       return COPY.draftCaption;
+    case 'report-draft':
+      return COPY.reportDraftCaption;
     default:
       return COPY.workspaceCaption;
   }
@@ -143,11 +173,24 @@ export function captionOf(origin: ViewOrigin): string {
 
 /** Kn-dev spec p8/10 R15, p8/17 R21: the inert toast's text by who wrote the view. */
 export function inertTextOf(origin: ViewOrigin): string {
-  return origin === 'draft' ? COPY.draftReadOnly : COPY.readOnly;
+  return origin === 'draft' || origin === 'report-draft' ? COPY.draftReadOnly : COPY.readOnly;
 }
 
 /** The record route an admin-written page links a reference to, if the result lists one. */
 const RECORD_ROUTE = 'core.app.record';
+/** A saved report's page in the workspace, which its result lists (kn-dev spec p11/03 R7). */
+const REPORT_ROUTE = 'core.app.report';
+
+/** What the core opens: the definition, or the report's page, which it already has (R6). */
+export function targetOf(result: ViewResult): OpenTarget {
+  if (result.report !== null) return { reportPage: { given: result.report } };
+  return {
+    definition: result.definition ?? {},
+    name: result.view ?? 'mcp-view',
+    area: 'app',
+    params: result.params,
+  };
+}
 
 /** `@kn/blocks`' navigation in the View (R18): every route opens the workspace through the host. */
 export function viewNavigation(links: ViewLinks, open: (url: string) => void): BlocksNavigation {
@@ -359,7 +402,8 @@ export function App(options: AppOptions): ReactNode {
       const startsWeek = weekStart(settings['calendar.week-start']);
       const first = !state.current.openedOnce;
       state.current.openedOnce = true;
-      if (first && result.viewOpenWaitMs > 0) {
+      // A report's reads are one run: nothing for `view_open` to fetch ahead (kn-dev spec p11/03 R7).
+      if (first && result.viewOpenWaitMs > 0 && result.definition !== null) {
         const opening = {
           definition: result.definition,
           params: result.params,
@@ -544,12 +588,7 @@ export function App(options: AppOptions): ReactNode {
                   <CoreView
                     key={opened}
                     registry={REGISTRY}
-                    target={{
-                      definition: phase.result.definition,
-                      name: phase.result.view ?? 'mcp-view',
-                      area: 'app',
-                      params: phase.result.params,
-                    }}
+                    target={targetOf(phase.result)}
                     // R14: every View session only reads, whoever wrote the view.
                     options={{
                       sizeClass: sizeClassOf(phase.context.width ?? 800),
@@ -600,14 +639,20 @@ export function App(options: AppOptions): ReactNode {
 }
 
 /**
- * R15: the toast's link: the view's own page (a record's), else the workspace's app home. A draft
+ * R15: the toast's link: the view's own page (a record's, a report's), else the workspace's app home. A draft
  * links nothing (kn-dev spec p8/17 R21): its page is not in the workspace.
  */
 function inertLink(result: ViewResult, links: ViewLinks): string | undefined {
-  if (result.origin === 'draft') return undefined;
+  if (result.origin === 'draft' || result.origin === 'report-draft') return undefined;
   if (!links.openLinks || result.workspace.origin === '' || result.workspace.slug === '') return undefined;
-  const record = result.origin === 'record' ? workspaceUrl(links, RECORD_ROUTE, result.params) : null;
-  return record ?? `${result.workspace.origin}/${encodeURIComponent(result.workspace.slug)}/app`;
+  const { report } = result;
+  const own =
+    report !== null && 'id' in report
+      ? workspaceUrl(links, REPORT_ROUTE, { id: report.id })
+      : result.origin === 'record'
+        ? workspaceUrl(links, RECORD_ROUTE, result.params)
+        : null;
+  return own ?? `${result.workspace.origin}/${encodeURIComponent(result.workspace.slug)}/app`;
 }
 
 /**

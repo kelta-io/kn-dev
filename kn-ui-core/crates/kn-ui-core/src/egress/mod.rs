@@ -161,7 +161,7 @@ impl Io {
         {
             return None;
         }
-        if self.refuses(session, request.method) {
+        if self.refuses(session, &request) {
             return Some(self.refuse(session, PendingKind::Http(cont)));
         }
         let id = self.next_effect();
@@ -218,7 +218,7 @@ impl Io {
         {
             return None;
         }
-        if self.refuses(session, "PUT") {
+        if self.refuses_upload(session) {
             return Some(self.refuse(session, PendingKind::Upload(cont)));
         }
         let id = self.next_effect();

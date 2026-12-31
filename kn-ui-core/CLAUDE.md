@@ -104,7 +104,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `record_list_without_aggregate_has_no_totals`, `record_list_reference_refused_shows_id`,
   `record_list_reads_are_listed`, which names each read the relay refuses and what the list does
   without it), `models::tests::only_excluded_blocks_write_or_use_ports` (every kept block of the
-  view app's catalog, read-only, no admitted case), `read_only_record_detail_has_no_write_controls`
+  view app's catalog, read-only; a report's two computations are the one admitted case, kn-dev spec p11/03 R8), `read_only_record_detail_has_no_write_controls`
   and `read_only_record_list_has_no_write_controls`.
 - **The manifest.** `UiCore::new` and the `manifest` input take a `GET /api/ui/manifest`
   document and flatten it (`core::runtime_manifest`: routes, settings, principal, theme,
@@ -593,6 +593,18 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `render/models/kn.{pivot,report-page}*.json`, their inputs written with
   `KN_WRITE_REPORT_FIXTURES=1 cargo test -p kn-ui-core report`, then recorded with
   `KN_WRITE_CORE_FIXTURES=1`.
+- **Asking for reports, summaries, what changed** (kn-dev spec p11/03 R36, R40–R43;
+  `models/{report_ask,report_draft,report_summary,report_changed}.rs`). `GET /api/report-options`
+  decides what is drawn; a read that fails draws none of it. The `reportPage` target has two more
+  forms: `{draft: id}` (`/app/report-drafts/:id`; polls the draft, then opens its `page` in place and
+  runs it with `POST /api/report-previews`; every question makes a draft with its own address, so Back
+  works) and `{given: {page, result, definition}}` (kn-mcp's `show_report`, no read at open). The
+  figures never wait for the words: a run asks for a summary only for the choices the report opens
+  with or after `summarize`. `kn.report-ask` is the library's question; it writes the list's empty hint
+  to the state entry `hintState` names. The model's words stay text: a figure in a summary is a datum
+  the core formats. `read_only.rs` lets exactly two `POST`s leave a read-only session, `COMPUTATIONS`
+  (`/api/report-previews`, `/api/report-runs`); `computations_agree` compares the list with kn-mcp's,
+  the view app's and core-authz's. Tests: `models/report_ai_tests.rs`, `read_only/tests.rs`.
 - **A list of a platform type** (kn-dev spec p11/02 R33): `kn.record-list`'s `servedColumns` draw
   attributes the server adds to a row (a name, a choice's words, a time) and are never sorted or
   asked for; a `reference` filter offers the records of a collection and filters by id; `emptyState`

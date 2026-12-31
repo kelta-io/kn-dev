@@ -1,0 +1,494 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-draft.v1.schema.json",
+  "title": "Report draft v1 (kn-dev spec p11/03 R19)",
+  "description": "Asks the workspace's model for a report, as the caller. The answer is a job; the draft is the caller's alone, sealed, and deleted after `reports.ai.retention-hours`.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-drafts"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "question"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "question": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "In the caller's own words."
+            },
+            "definition": {
+              "type": "object",
+              "description": "The `report.v1` document to change, for a report that is not saved."
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "An IANA zone. Default: the caller's own, then `UTC`."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "The saved report to change: one the caller may open and see all of. At most one of `report`, `definition` and `previous`."
+            },
+            "previous": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "report-drafts"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "An earlier draft of the caller: its definition and last ten questions are carried on."
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$defs": {
+    "patch": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-drafts"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "const": "cancelled"
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      }
+    },
+    "readingRow": {
+      "type": "object",
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "measure",
+            "split",
+            "period",
+            "comparison",
+            "filter",
+            "order",
+            "columns",
+            "join"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-drafts"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "status",
+                "question",
+                "earlier",
+                "createdAt"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "completed",
+                    "needsAnswer",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "description": "`needsAnswer`: the model asks back; there may be a definition as well."
+                },
+                "step": {
+                  "enum": [
+                    "choosing",
+                    "drafting",
+                    "repairing"
+                  ],
+                  "description": "`running` only: what it is doing."
+                },
+                "question": {
+                  "type": "string"
+                },
+                "earlier": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "description": "The questions before this one, oldest first.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "reason": {
+                  "enum": [
+                    "AI_OFF",
+                    "MODEL_UNAVAILABLE",
+                    "LIMIT_REACHED",
+                    "NOT_UNDERSTOOD",
+                    "TIMED_OUT"
+                  ],
+                  "description": "`failed` only (R28)."
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "definition": {
+                  "type": "object",
+                  "description": "A `report.v1` document that passed the check as the caller."
+                },
+                "page": {
+                  "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json"
+                },
+                "reading": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "description": "What the definition does, made from it by Kelta and not by the model (R23), in the caller's language.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "dataset",
+                      "title",
+                      "rows"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "dataset": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "rows": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/readingRow"
+                        }
+                      }
+                    }
+                  }
+                },
+                "assumptions": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "description": "What the model says it guessed.",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "questions": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "question",
+                      "answers"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "question": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "answers": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100
+                        }
+                      }
+                    }
+                  }
+                },
+                "suggestions": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "id"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "reports"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "meta": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "links": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  },
+                  "description": "The saved report it changes, if any."
+                },
+                "previous": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "id"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "const": "report-drafts"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "meta": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "links": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object",
+              "properties": {
+                "personalFieldsLeftOut": {
+                  "type": "boolean",
+                  "description": "Fields with personal data were kept from the model (R20)."
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

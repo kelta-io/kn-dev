@@ -184,3 +184,38 @@ fn parameters() {
     );
     assert!(found.iter().any(|p| p.ends_with("/parameters/0/default")), "{found:?}");
 }
+
+/// Kn-dev spec p11/03 R29: what a report says about its summary.
+#[test]
+fn summary_member() {
+    let with = |summary: Value| {
+        let mut definition = one(&json!({}));
+        definition["summary"] = summary;
+        definition
+    };
+    let key = one(&json!({}))["datasets"][0]["key"].clone();
+    for summary in [
+        json!({"enabled": false}),
+        json!({"enabled": true, "instructions": "Look at the north.", "datasets": [key]}),
+    ] {
+        assert!(found(&with(summary)).is_empty());
+    }
+    for (summary, problem) in [
+        (json!({}), "REPORT_MEMBER_REQUIRED /summary"),
+        (json!({"enabled": "yes"}), "REPORT_MEMBER_INVALID /summary/enabled"),
+        (
+            json!({"enabled": true, "model": "x"}),
+            "REPORT_MEMBER_UNKNOWN /summary/model",
+        ),
+        (
+            json!({"enabled": true, "instructions": "x".repeat(501)}),
+            "REPORT_MEMBER_INVALID /summary/instructions",
+        ),
+        (
+            json!({"enabled": true, "datasets": ["nothing"]}),
+            "REPORT_KEY_UNKNOWN /summary/datasets/0",
+        ),
+    ] {
+        assert_eq!(found(&with(summary)), [problem]);
+    }
+}

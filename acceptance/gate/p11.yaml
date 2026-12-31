@@ -34,6 +34,12 @@ suites:                                # in run order
   - { id: kn-reports-saved-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-02", cases: 1, timeout: 900 }
   # The library, the report page and the share dialog (p11/02).
   - { id: kn-reports-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-02", cases: 11, timeout: 1800 }
+  # Ask, summaries, source cards and what changed, over the stand-in model (p11/03).
+  - { id: kn-reports-ai, dir: acceptance/api, fixture: kn-api, grep: "@p11-03", cases: 24, timeout: 1800 }
+  # An assistant makes a report, shows it and saves it (p11/03).
+  - { id: kn-reports-ai-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-03", cases: 4, timeout: 900 }
+  # The question, the draft page and the summary (p11/03).
+  - { id: kn-reports-ai-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-03", cases: 11, timeout: 1800 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes

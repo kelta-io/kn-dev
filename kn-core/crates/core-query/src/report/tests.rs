@@ -165,6 +165,21 @@ fn statements(filter: Option<&Filter>) -> Vec<(&'static str, SelectStatement)> {
             ])
             .select(&sources),
         ),
+        (
+            "groups of some cells",
+            Groups {
+                relation: self::relation(Some(Filter::Grouped(
+                    Box::new(closed.clone()),
+                    Outer::Only(vec![Pick::NoAccess, Pick::Empty]),
+                ))),
+                keys: vec![key(column(&gadgets, 0, "colour"), None)],
+                measures: vec![sum.clone()],
+                sets: vec![vec![0], vec![]],
+                outer: Outer::All,
+                limit: 11,
+            }
+            .select(&sources),
+        ),
     ]
 }
 

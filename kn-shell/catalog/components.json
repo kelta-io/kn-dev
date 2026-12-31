@@ -17917,6 +17917,88 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Sends the question.",
+            "keys": "Enter"
+          },
+          {
+            "action": "Starts a new line.",
+            "keys": "Shift+Enter"
+          }
+        ],
+        "notes": "The note under the input describes it. A refusal is an alert and the question stays.",
+        "pattern": "form"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "ReportAsk"
+      },
+      "description": "An input for a question in plain words; sending it opens a draft report the workspace's model writes. Shows only for a person who may create reports where asking is switched on. A person who may set that up sees what is still to set; everyone else sees nothing.",
+      "displayName": "Ask for a report",
+      "events": [],
+      "icon": "message-circle-question-mark",
+      "key": "kn.report-ask",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "title": "Hint when asking works",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "hintOff": {
+            "title": "Hint when it does not",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "hintState": {
+            "description": "A state entry of type string that takes `hint` or `hintOff` once it is known whether asking works: a list's empty state can bind it.",
+            "title": "Hint state",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-state": "string"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The question input and its note.",
+            "id": "kn-report-ask"
+          },
+          {
+            "description": "The question.",
+            "id": "kn-report-ask-input"
+          },
+          {
+            "description": "What is still to set, for a person who may set it.",
+            "id": "kn-report-ask-setup"
+          },
+          {
+            "description": "Sends the question.",
+            "id": "kn-report-ask-submit"
+          }
+        ],
+        "root": "kn-report-ask-block"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the actions, the parameters and the blocks.",
             "keys": "Tab"
           },
@@ -17925,7 +18007,7 @@
             "keys": "Escape"
           }
         ],
-        "notes": "The name is the heading of the page. A run is announced politely when it starts and when its figures are in; a notice is a status, a failure an alert.",
+        "notes": "The name is the heading of the page. A run is announced politely when it starts and when its figures are in; a notice is a status, a failure an alert. A summary, and how a draft ended, are announced once when they are complete.",
         "pattern": "region"
       },
       "category": "data",
@@ -17933,7 +18015,7 @@
         "module": "@kn/blocks",
         "name": "ReportPage"
       },
-      "description": "The page of a saved report: its name, who can open it, its parameters, its blocks, and the dialogs to share, rename, move, publish and delete it. Made by the UI core for a report's page; no view may place it.",
+      "description": "The page of a saved report: its name, who can open it, a summary of its figures, its parameters, its blocks, a question about it, and the dialogs to share, rename, move, publish and delete it. For a draft, the conversation that made it beside the report. Made by the UI core for a report's page; no view may place it.",
       "displayName": "Report page",
       "events": [],
       "icon": "file-chart-column",
@@ -17945,6 +18027,13 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "draft": {
+            "description": "A draft report's id, in place of a saved one; a route fills it from its path.",
+            "title": "Draft",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
           "id": {
             "description": "The report's id; a route fills it from its path.",
             "title": "Report",
@@ -17979,6 +18068,22 @@
             "id": "kn-report-action"
           },
           {
+            "description": "An answer to one of the model's questions.",
+            "id": "kn-report-answer"
+          },
+          {
+            "description": "The question input and its note.",
+            "id": "kn-report-ask"
+          },
+          {
+            "description": "The question.",
+            "id": "kn-report-ask-input"
+          },
+          {
+            "description": "Sends the question.",
+            "id": "kn-report-ask-submit"
+          },
+          {
             "description": "Who can open it.",
             "id": "kn-report-audience"
           },
@@ -17989,6 +18094,30 @@
           {
             "description": "When it was built.",
             "id": "kn-report-built"
+          },
+          {
+            "description": "Puts one part of the reading into the question.",
+            "id": "kn-report-change"
+          },
+          {
+            "description": "What the change of a figure is made of.",
+            "id": "kn-report-changed"
+          },
+          {
+            "description": "Asks for it.",
+            "id": "kn-report-changed-ask"
+          },
+          {
+            "description": "One group as a bar.",
+            "id": "kn-report-changed-bar"
+          },
+          {
+            "description": "The field it is split by.",
+            "id": "kn-report-changed-by"
+          },
+          {
+            "description": "One group in the table.",
+            "id": "kn-report-changed-row"
           },
           {
             "description": "One parameter in a narrow page: data-key its key.",
@@ -18013,6 +18142,30 @@
           {
             "description": "Answers the open question.",
             "id": "kn-report-dialog-submit"
+          },
+          {
+            "description": "The conversation of a draft.",
+            "id": "kn-report-draft"
+          },
+          {
+            "description": "Said while there is no report.",
+            "id": "kn-report-draft-empty"
+          },
+          {
+            "description": "How the draft ended.",
+            "id": "kn-report-draft-message"
+          },
+          {
+            "description": "What is being done now.",
+            "id": "kn-report-draft-progress"
+          },
+          {
+            "description": "The reader's question.",
+            "id": "kn-report-draft-question"
+          },
+          {
+            "description": "Stops the draft.",
+            "id": "kn-report-draft-stop"
           },
           {
             "description": "The drawer of a figure.",
@@ -18067,6 +18220,10 @@
             "id": "kn-report-parameters"
           },
           {
+            "description": "What the report does.",
+            "id": "kn-report-reading"
+          },
+          {
             "description": "The share dialog.",
             "id": "kn-report-share"
           },
@@ -18115,6 +18272,26 @@
             "id": "kn-report-sheet-bar"
           },
           {
+            "description": "A question the model proposes.",
+            "id": "kn-report-suggestion"
+          },
+          {
+            "description": "Asks for a summary of the figures shown.",
+            "id": "kn-report-summarize"
+          },
+          {
+            "description": "The summary.",
+            "id": "kn-report-summary"
+          },
+          {
+            "description": "Who wrote it and where its numbers come from.",
+            "id": "kn-report-summary-label"
+          },
+          {
+            "description": "Its sentences.",
+            "id": "kn-report-summary-text"
+          },
+          {
             "description": "The name of the report.",
             "id": "kn-report-title"
           },
@@ -18125,7 +18302,7 @@
         ],
         "root": "kn-report-page"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

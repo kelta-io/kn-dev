@@ -187,6 +187,7 @@ export {
 export { RecordPagerNode as RecordPager } from './record-pager/RecordPager.tsx';
 export { RelatedRecordNode as RelatedRecord } from './related-record/RelatedRecord.tsx';
 export { PivotNode as Pivot } from './report/Pivot.tsx';
+export { ReportAskNode as ReportAsk } from './report/ReportAsk.tsx';
 export { ReportPageNode as ReportPage } from './report/ReportPage.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';

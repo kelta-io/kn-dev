@@ -25,7 +25,9 @@ describe('the view app registry', () => {
     for (const [key, entry] of own) {
       const blocks = theirs.get(key);
       expect(blocks, key).toBeDefined();
-      if (Object.hasOwn(NODES, key)) expect(entry.Component, key).toBe(blocks?.Component);
+      // `@kn/blocks` loads a report's two lazily, the one-file View cannot.
+      const lazy = key === 'kn.report-page' || key === 'kn.pivot';
+      if (Object.hasOwn(NODES, key) && !lazy) expect(entry.Component, key).toBe(blocks?.Component);
       expect(entry.role, key).toBe(blocks?.role);
       expect(entry.children, key).toBe(blocks?.children);
       expect(entry.version, key).toBe(blocks?.version);

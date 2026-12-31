@@ -4,7 +4,16 @@ A report is one or more tables worked out from the tenant's records: counted, me
 fields of the record or of a record it refers to, compared with the period before, ranked, totalled
 and put side by side. `preview_report` checks a definition, runs it as the person and answers its
 tables; it saves nothing. This page is the definition's format (`describe_report_format` answers it),
-and at its end how to save, run and share one.
+and at its end how to save, show, run and share one.
+
+## The order
+
+1. `describe_report_format`: this page, once.
+2. `describe_report_format` with `collection`, for each collection you use: what a report over it may
+   use.
+3. `preview_report`. When it answers problems, correct them and call it again.
+4. `create_record` on `reports`, when the person wants to keep it.
+5. `show_report`, to draw it in the chat.
 
 ## Pick the smallest tool
 
@@ -17,11 +26,15 @@ and at its end how to save, run and share one.
    total, a top ten with the rest, two collections side by side): a report.
 
 A report can use a metric as a value (`{"key": "bookings", "metric": "bookings"}`), so the number
-stays the tenant's own.
+stays the tenant's own. When two readings of the question are equally likely (won or booked, created
+or closed), ask which one is meant before you run it.
 
 ## Write one
 
-Read the collection first (`describe_collection`): use its field names, never labels. A definition is
+Read the collection's card first (`describe_report_format` with `collection`). `fields` has each path
+with its `use`: `key` (split by it), `value` (measure it), `filter`, `column` (list it); `dateFields`
+and `metrics` follow. `leftOut` names what did not fit: `describe_collection` has the rest. Use paths,
+never labels. A definition is
 `{"schemaVersion": 1, "parameters"?: […], "datasets": [1 to 8]}`. Every `key` starts with a lowercase
 letter and holds letters, digits and `_`.
 
@@ -205,6 +218,20 @@ definition. When you answer with one, say whose data it is and what was hidden:
 choices by key; the report's `page` (`get_record` on `reports`) says which there are, with their
 labels and defaults. `datasets` runs only the ones you need.
 
+## Show it
+
+`show_report` draws a report in the person's client, which runs it as them: pass `report`, a saved
+one's id, or `definition`, and `parameters` with their choices. It answers no figures: to say one, call
+`run_report` or `preview_report`. A draft is shown as not saved; a saved report's answer has its
+address. Prefer it to a long table in text.
+
+## Say what moved a number
+
+`explain_report_change` says what one figure's change is made of: for each field in `by`, the groups
+that changed most. The dataset needs a `compare`, or pass one. Name the `report` or the `definition`,
+the `dataset` and the `value`, with `row` and `column` copied from the answer you have; leave `by` out
+to get the fields that fit best. It shows where a change is, never why it happened.
+
 ## See the records behind a number
 
 `drill_report` lists them: name the `report`, or give the `definition` you ran, with the same
@@ -224,5 +251,6 @@ one that belongs to the workspace: the person does that in Kelta.
 ## Share one
 
 `list_report_grantees` finds the person, profile or org node by name, and `draft_share_report` drafts the
-share; the person approves it in Kelta. Sharing gives away the report, never data: everyone sees it
+share; the person approves it in Kelta. Until then it is a draft: never say that a report is shared,
+published or scheduled when you only drafted that. You cannot publish or schedule one. Sharing gives away the report, never data: everyone sees it
 built from the records they can open, so say that their numbers can differ.

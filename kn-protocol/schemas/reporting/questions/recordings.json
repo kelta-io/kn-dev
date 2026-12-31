@@ -1,0 +1,508 @@
+{
+  "answers": {
+    "015ff1e1ef0b08e952be40b0d9cd59b427b95673771583b069fbefe31cd90d14.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10142,
+      "outputTokens": 452,
+      "prompt": "core-report-draft",
+      "question": "new-accounts",
+      "text": "{\"title\": \"New customers per year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"new_customers\", \"title\": \"New customers per year\", \"collection\": \"accounts\", \"filter\": {\"all\": [{\"field\": \"customerSince\", \"op\": \"isnull\", \"value\": false}]}, \"rows\": [{\"key\": \"year\", \"field\": \"customerSince\", \"bucket\": \"year\", \"label\": \"Year\"}], \"values\": [{\"key\": \"customers\", \"fn\": \"count\", \"label\": \"New customers\"}]}]}, \"assumptions\": [\"An account counts as a new customer in the year of its \\\"Customer since\\\" date.\", \"Accounts with no \\\"Customer since\\\" date are left out.\", \"All years are shown, and the current year is only counted up to now.\"], \"questions\": [], \"suggestions\": [\"New customers per year by region\", \"New customers per year by segment\", \"New customers per month this year compared with last year\"]}",
+      "turn": 1
+    },
+    "0be7e55c2a91176fb4653e3b6ebaa01d378923efb4779233f2b4b4ea5e91fbe7.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10150,
+      "outputTokens": 294,
+      "prompt": "core-report-draft",
+      "question": "unshipped",
+      "text": "{\"title\": \"Orders not yet shipped\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"unshipped\", \"title\": \"Orders not yet shipped\", \"collection\": \"orders\", \"filter\": {\"all\": [{\"field\": \"shippedOn\", \"op\": \"isnull\", \"value\": true}]}, \"values\": [{\"key\": \"orders\", \"fn\": \"count\", \"label\": \"Orders\"}]}]}, \"assumptions\": [\"An order counts as not shipped when it has no shipping date.\", \"All such orders are counted, whenever they were placed.\"], \"questions\": [], \"suggestions\": [\"How many unshipped orders are there by month ordered?\", \"What is the total value of unshipped orders?\", \"Which accounts have the most unshipped orders?\"]}",
+      "turn": 1
+    },
+    "1162d8d023c7c1632008f76d644e6a70d2fd7c08215d1319c96137b046b1d1ce.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10144,
+      "outputTokens": 174,
+      "prompt": "core-report-draft",
+      "question": "hidden-field",
+      "text": "{\"title\": \"Average credit score by region\", \"assumptions\": [], \"questions\": [{\"question\": \"Your data has no credit score. What would you like to see by region instead?\", \"answers\": [\"Average satisfaction score on support tickets\", \"Average number of employees per account\", \"Average deal amount\", \"Average win probability of deals\"]}], \"suggestions\": []}",
+      "turn": 1
+    },
+    "16dac41737a32d1be1108ece0c8b2935ec725119f08e27caf011733f4310b3ee.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10169,
+      "outputTokens": 514,
+      "prompt": "core-report-draft",
+      "question": "account-sizes",
+      "text": "{\"title\": \"Accounts by number of employees\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"accounts\", \"title\": \"Accounts by number of employees\", \"collection\": \"accounts\", \"rows\": [{\"key\": \"employees\", \"field\": \"employees\", \"bucket\": {\"edges\": [0, 51, 251, 1001]}, \"label\": \"Employees\"}], \"values\": [{\"key\": \"count\", \"fn\": \"count\", \"label\": \"Accounts\"}]}]}, \"assumptions\": [\"All accounts you can see are counted, whenever they became customers.\"], \"questions\": [], \"suggestions\": [\"How are these employee bands split by region?\", \"What is the won value of deals by account size this year?\", \"How many support tickets come from each account size?\"]}",
+      "turn": 1
+    },
+    "1d03b200b42f76431e0b909e548c880068a4061ed08200fc07fd88d573c79298.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10156,
+      "outputTokens": 604,
+      "prompt": "core-report-draft",
+      "question": "moving-average",
+      "text": "{\"title\": \"Revenue by month, 2025\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"monthly\", \"title\": \"Revenue by month with three-month moving average\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"from\": \"2025-01-01\", \"to\": \"2026-01-01\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"closedOn\", \"bucket\": \"month\", \"label\": \"Month\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}, {\"key\": \"average\", \"calc\": {\"fn\": \"movingAverage\", \"value\": \"revenue\", \"window\": 3}, \"label\": \"Three-month moving average\"}]}]}, \"assumptions\": [\"Revenue is the value of won deals, counted in the month they closed.\", \"The moving average uses only months in 2025, so January and February do not have three full months of 2025 behind them.\"], \"questions\": [], \"suggestions\": [\"How does monthly revenue in 2025 compare with 2024?\", \"Revenue by month in 2025 split by lead source\", \"Revenue by account region in 2025\"]}",
+      "turn": 1
+    },
+    "1e8584b5580464474b4940bd1ba0f3873d9ab6e542b9393f9563eb18358054d5.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10146,
+      "outputTokens": 383,
+      "prompt": "core-report-draft",
+      "question": "revenue-year",
+      "text": "{\"title\": \"Revenue this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue\", \"title\": \"Revenue this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}]}, \"assumptions\": [\"Revenue is the value of won deals, counted by the day they closed.\", \"\\\"This year\\\" runs from January 1, 2026 until now.\"], \"questions\": [], \"suggestions\": [\"How does revenue this year compare with the same period last year?\", \"What is revenue by month this year?\", \"Which lead sources brought the most revenue this year?\"]}",
+      "turn": 1
+    },
+    "2368057d085a914827ba337d01c01e361ffb54ecc0a77cd2cef176a9a3132389.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10317,
+      "outputTokens": 554,
+      "prompt": "core-report-draft",
+      "question": "split-source",
+      "text": "{\"title\": \"Won value by region and lead source\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"key\": \"won\", \"rows\": [{\"field\": \"account.region\", \"key\": \"region\"}], \"columns\": [{\"field\": \"source\", \"key\": \"source\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}], \"title\": \"Won value by region\", \"values\": [{\"field\": \"amount.amount\", \"fn\": \"sum\", \"key\": \"value\"}]}]}, \"assumptions\": [\"Lead sources are shown as columns next to each region.\"], \"questions\": [], \"suggestions\": [\"How does the win rate differ by lead source?\", \"How does won value by lead source compare with last year?\"]}",
+      "turn": 1
+    },
+    "246dd698749c2a3c48ae1335a9b2d8a9dfc53e4680e6ab88cc0e2c8c4835e426.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10149,
+      "outputTokens": 390,
+      "prompt": "core-report-draft",
+      "question": "orders-category",
+      "text": "{\"title\": \"Orders by product category and quarter\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Orders by product category and quarter\", \"collection\": \"orders\", \"rows\": [{\"key\": \"quarter\", \"field\": \"orderedOn\", \"bucket\": \"quarter\", \"label\": \"Quarter\"}], \"columns\": [{\"key\": \"category\", \"field\": \"product.category\", \"label\": \"Category\"}], \"values\": [{\"key\": \"orders\", \"fn\": \"count\", \"label\": \"Orders\"}]}]}, \"assumptions\": [\"Quarters are based on the date each order was placed.\", \"All orders are included, as no period was given.\", \"This counts orders, not the quantity of items ordered.\"], \"questions\": [], \"suggestions\": [\"What is the order total by product category and quarter?\", \"How does the number of orders this year compare with last year, by product category?\", \"Which products have the most orders?\"]}",
+      "turn": 1
+    },
+    "2a799c97748ffc4c576346980a833dbf378161883262f42c33e5a237db0a93bd.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10159,
+      "outputTokens": 595,
+      "prompt": "core-report-draft",
+      "question": "closed-fast",
+      "text": "{\"title\": \"Closed within 8 hours by priority\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"tickets\", \"title\": \"Closed within 8 hours by priority\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"status\", \"op\": \"eq\", \"value\": \"closed\"}]}, \"rows\": [{\"key\": \"priority\", \"field\": \"priority\"}], \"values\": [{\"key\": \"closed\", \"fn\": \"count\", \"label\": \"Closed tickets\"}, {\"key\": \"fast\", \"fn\": \"count\", \"filter\": {\"all\": [{\"field\": \"hoursToClose\", \"op\": \"lte\", \"value\": 8}]}, \"label\": \"Closed within 8 hours\"}, {\"key\": \"share\", \"calc\": {\"expression\": \"fast / closed\"}, \"label\": \"Share within 8 hours\", \"format\": {\"kind\": \"percent\"}}]}]}, \"assumptions\": [\"The 8 hours are working hours from opening to closing, as recorded in Hours to close.\", \"Within 8 hours includes tickets that took exactly 8 hours.\", \"All closed tickets are counted, whenever they were opened or closed. Tickets with other statuses are left out.\"], \"questions\": [], \"suggestions\": [\"How has the share closed within 8 hours changed by month?\", \"What is the median number of hours to close by priority?\", \"What share of closed tickets was closed within 8 hours, by channel?\"]}",
+      "turn": 1
+    },
+    "2f4f03f4ae90103ac982f547603ac97b38448def7889670093b86eacfe3f12fd.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10156,
+      "outputTokens": 512,
+      "prompt": "core-report-draft",
+      "question": "hours-channel",
+      "text": "{\"title\": \"Average hours to close by channel, May 2026\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"hours\", \"title\": \"Average hours to close by channel\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"closedAt\", \"op\": \"within\", \"value\": {\"from\": \"2026-05-01\", \"to\": \"2026-06-01\"}}]}, \"rows\": [{\"key\": \"channel\", \"field\": \"channel\"}], \"values\": [{\"key\": \"avg_hours\", \"fn\": \"avg\", \"field\": \"hoursToClose\", \"label\": \"Average hours to close\"}, {\"key\": \"tickets\", \"fn\": \"count\", \"label\": \"Tickets closed\"}], \"sort\": [{\"by\": \"avg_hours\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"May means May 2026.\", \"A ticket counts if its closing date falls in May, whenever it was opened.\", \"Hours are working hours from opened to closed.\"], \"questions\": [], \"suggestions\": [\"How do average hours to close in May compare with April, by channel?\", \"What were the average hours to close by priority in May?\", \"What was the average satisfaction score by channel for tickets closed in May?\"]}",
+      "turn": 1
+    },
+    "3065cb7ac1908d9e4e758f9bb36a2e664c9b4836e4d56797a378d8003e558c40.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10317,
+      "outputTokens": 455,
+      "prompt": "core-report-draft",
+      "question": "lost-instead",
+      "text": "{\"title\": \"Lost value by region\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"lost\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"key\": \"won\", \"rows\": [{\"field\": \"account.region\", \"key\": \"region\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}], \"title\": \"Lost value by region\", \"values\": [{\"field\": \"amount.amount\", \"fn\": \"sum\", \"key\": \"value\"}]}]}, \"assumptions\": [\"This shows the value of lost deals by region, not a list of each deal.\", \"It still covers deals closed this year.\"], \"questions\": [], \"suggestions\": [\"How many deals were lost in each region?\", \"Which lead sources had the most lost value this year?\", \"How does this year's lost value compare with last year's?\"]}",
+      "turn": 1
+    },
+    "36490c78de5e460cc204099c0957cf9aeb7058baffdd533c8caaadcf1480e2f8.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10315,
+      "outputTokens": 400,
+      "prompt": "core-report-draft",
+      "question": "top-two",
+      "text": "{\"title\": \"Top two regions by won value\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"key\": \"won\", \"rows\": [{\"field\": \"account.region\", \"key\": \"region\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}], \"title\": \"Won value by region\", \"values\": [{\"field\": \"amount.amount\", \"fn\": \"sum\", \"key\": \"value\"}], \"limit\": {\"rows\": 2}}]}, \"assumptions\": [\"\\\"Best\\\" means the highest won value this year. The other regions are left out.\"], \"questions\": [], \"suggestions\": [\"How do these two regions compare with last year?\", \"Which accounts in these regions won the most value this year?\"]}",
+      "turn": 1
+    },
+    "3b7f272f4efd07e2543a0d5f6852c39414ed52f7009a770190e9020f16405ff5.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10141,
+      "outputTokens": 487,
+      "prompt": "core-report-draft",
+      "question": "orders-currency",
+      "text": "{\"title\": \"Total order value\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Total order value\", \"collection\": \"orders\", \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"total.amount\", \"label\": \"Total order value\"}]}]}, \"assumptions\": [\"All orders are included, whatever their order date and whether or not they have shipped.\", \"Order value means the total on each order.\"], \"questions\": [], \"suggestions\": [\"How does this year's order value compare with last year's?\", \"What is the order value by product category?\", \"Which 10 accounts have the highest order value?\"]}",
+      "turn": 1
+    },
+    "4c653bb8c6bf992b7742e468fd014a35ae09942f493c7954ccbe04dc871615ad.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10147,
+      "outputTokens": 305,
+      "prompt": "core-report-draft",
+      "question": "backlog-priority",
+      "text": "{\"title\": \"Ticket backlog by priority\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"backlog\", \"title\": \"Open tickets by priority\", \"collection\": \"tickets\", \"rows\": [{\"key\": \"priority\", \"field\": \"priority\"}], \"values\": [{\"key\": \"open\", \"metric\": \"open-tickets\"}], \"sort\": [{\"by\": \"open\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"The backlog means all tickets that are not closed now, whenever they were opened.\"], \"questions\": [], \"suggestions\": [\"How old are the open tickets in each priority?\", \"How is the backlog split by channel?\", \"Which accounts have the most open tickets?\"]}",
+      "turn": 1
+    },
+    "511da36d5127c4cd0046a8e8949e9814192d04b9467f5654e992a813394e2afa.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10154,
+      "outputTokens": 431,
+      "prompt": "core-report-draft",
+      "question": "delete-lost",
+      "text": "{\"title\": \"Deals by stage, without lost deals\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"stages\", \"title\": \"Deals by stage, without lost deals\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"neq\", \"value\": \"lost\"}]}, \"rows\": [{\"key\": \"stage\", \"field\": \"stage\"}], \"values\": [{\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Deals\"}, {\"key\": \"amount\", \"fn\": \"sum\", \"field\": \"amount.amount\", \"label\": \"Total amount\"}], \"totals\": [\"rows\"]}]}, \"assumptions\": [\"Nothing is deleted: this only makes a report, and lost deals are just left out of it.\", \"All other deals are included, whatever their date.\", \"“What is left” is shown as the number of deals and their total amount.\"], \"questions\": [], \"suggestions\": [\"How does the open pipeline split by account region?\", \"What is the value of lost deals by lead source?\", \"How much was won this year by month?\"]}",
+      "turn": 1
+    },
+    "51d480ae89c86503f821356e301b9fe14b7c109379df477e14cffba5a4e1be79.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10154,
+      "outputTokens": 506,
+      "prompt": "core-report-draft",
+      "question": "largest-lost",
+      "text": "{\"title\": \"Ten largest lost deals this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"lost_deals\", \"title\": \"Ten largest lost deals this year\", \"kind\": \"records\", \"collection\": \"deals\", \"fields\": [{\"key\": \"name\", \"field\": \"name\"}, {\"key\": \"account\", \"field\": \"account\"}, {\"key\": \"amount\", \"field\": \"amount\"}, {\"key\": \"closed\", \"field\": \"closedOn\"}], \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"lost\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"sort\": [{\"by\": \"amount\", \"dir\": \"desc\"}], \"limit\": {\"rows\": 10}}]}, \"assumptions\": [\"A deal counts as lost this year if its Closed on date falls between the start of this year and now.\", \"The largest deals are those with the highest Amount.\"], \"questions\": [], \"suggestions\": [\"How much value did we lose this year by account region?\", \"How does the number of lost deals this year compare with last year?\", \"Which lead sources have the most lost deals this year?\"]}",
+      "turn": 1
+    },
+    "54fa004450740066462643d65fa54a7106defc06f2d5fd5ddb96b32c5b7a2cab.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10313,
+      "outputTokens": 461,
+      "prompt": "core-report-draft",
+      "question": "last-year-instead",
+      "text": "{\"title\": \"Won value by region, last year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"won\", \"title\": \"Won value by region\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"last-year\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\"}], \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"amount.amount\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"Last year means all of 2025, by the date each deal closed. It replaces this year rather than being compared with it.\"], \"questions\": [], \"suggestions\": [\"How does this year's won value by region compare with last year?\", \"Which accounts had the highest won value last year?\", \"How did won value by region develop month by month last year?\"]}",
+      "turn": 1
+    },
+    "63d76f143dc4ea66c35dd5deadaea5f70836a4f67266a9b4f68b1f2cddef91af.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10176,
+      "outputTokens": 423,
+      "prompt": "core-report-draft",
+      "question": "big-deals",
+      "text": "{\"title\": \"Big deals won this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"big_won\", \"title\": \"Big deals won this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"amount.amount\", \"op\": \"gt\", \"value\": 20000}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Big deals won\"}]}]}, \"assumptions\": [\"A big deal is one worth more than 20,000 dollars.\", \"A deal counts in this year if it was closed between January 1 and today.\"], \"questions\": [], \"suggestions\": [\"What is the total value of the big deals won this year?\", \"How does the number of big deals won compare with the same period last year?\", \"Which regions won the most big deals this year?\"]}",
+      "turn": 1
+    },
+    "6caed670868b0541bba444eb022528b4ec2e864e869d50d386a56029c5f0e38e.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10150,
+      "outputTokens": 429,
+      "prompt": "core-report-draft",
+      "question": "median-won",
+      "text": "{\"title\": \"Median won deal value this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"median_won\", \"title\": \"Median won deal value this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"median_value\", \"fn\": \"median\", \"field\": \"amount.amount\", \"label\": \"Median deal value\"}, {\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Won deals\"}]}]}, \"assumptions\": [\"A deal counts as won this year if its stage is Won and it closed between January 1 and today.\", \"The number of won deals is shown too, so you can see how many the median is based on.\"], \"questions\": [], \"suggestions\": [\"How does the median won deal value compare with the same period last year?\", \"What is the median won deal value by account segment this year?\", \"What is the median won deal value by lead source this year?\"]}",
+      "turn": 1
+    },
+    "797857bdf5216d6ad9284641962a617663e08b2adaed99edca92bae91a607c9f.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 6357,
+      "outputTokens": 394,
+      "prompt": "core-report-draft",
+      "question": "most-tickets",
+      "text": "{\"title\": \"Accounts with the most tickets\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"accounts\", \"title\": \"Tickets by account\", \"collection\": \"tickets\", \"rows\": [{\"key\": \"account\", \"field\": \"account\", \"label\": \"Account\"}], \"values\": [{\"key\": \"tickets\", \"fn\": \"count\", \"label\": \"Tickets opened\"}], \"sort\": [{\"by\": \"tickets\", \"dir\": \"desc\"}], \"limit\": {\"rows\": 10}}]}, \"assumptions\": [\"All tickets are counted, whenever they were opened and whatever their status is now.\", \"The top 10 accounts are shown, so you can see how close the others are to the first.\"], \"questions\": [], \"suggestions\": [\"Which account opened the most tickets this year?\", \"How do the tickets of these accounts split by priority?\", \"Which accounts have the most open tickets now?\"]}",
+      "turn": 1
+    },
+    "7b30861eaf3cbddebb97f48dcd5b7cf6731f164c72919fa0f1e890dd800423f4.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10291,
+      "outputTokens": 469,
+      "prompt": "core-report-draft",
+      "question": "only-enterprise",
+      "text": "{\"title\": \"Revenue by month, enterprise customers\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}, {\"field\": \"account.segment\", \"op\": \"eq\", \"value\": \"ent\"}]}, \"key\": \"revenue\", \"rows\": [{\"bucket\": \"month\", \"field\": \"closedOn\", \"key\": \"month\"}], \"title\": \"Revenue by month\", \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}]}, \"assumptions\": [\"Enterprise customers are accounts in the Enterprise segment.\"], \"questions\": [], \"suggestions\": [\"How does enterprise revenue by month compare with last year?\", \"Which enterprise accounts brought in the most revenue this year?\", \"How does revenue by month split across all segments?\"]}",
+      "turn": 1
+    },
+    "7ff35cb667253e5d2d0f6a212d17e2d43df2abb826ce61ac3e3708b64c416061.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10156,
+      "outputTokens": 478,
+      "prompt": "core-report-draft",
+      "question": "quarter-compared",
+      "text": "{\"title\": \"Revenue this quarter vs. last year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue\", \"title\": \"Revenue this quarter so far\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-quarter\"}}]}, \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Revenue\"}, {\"key\": \"growth\", \"calc\": {\"fn\": \"changeRatio\", \"value\": \"revenue\"}, \"label\": \"Change from last year\", \"format\": {\"kind\": \"percent\"}}], \"compare\": \"previous-year\"}]}, \"assumptions\": [\"Revenue means the value of won deals, counted on the day they closed.\", \"This quarter runs from April 1 to today, and is compared with the same period last year.\"], \"questions\": [], \"suggestions\": [\"How does revenue this quarter split by region compared with last year?\", \"How does revenue this quarter split by lead source compared with last year?\", \"How has revenue developed month by month this year?\"]}",
+      "turn": 1
+    },
+    "8539491ae163ff0e1b7b711b87635ab78e63b8b9f6bb5face848d2a7a1aca7e8.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 6764,
+      "outputTokens": 489,
+      "prompt": "core-report-draft",
+      "question": "french-orders",
+      "text": "{\"title\": \"Commandes par mois depuis janvier\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Nombre de commandes par mois\", \"collection\": \"orders\", \"filter\": {\"all\": [{\"field\": \"orderedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"orderedOn\", \"bucket\": \"month\", \"label\": \"Mois\"}], \"values\": [{\"key\": \"count\", \"fn\": \"count\", \"label\": \"Nombre de commandes\"}]}]}, \"assumptions\": [\"Chaque commande est comptée à sa date de commande, et non à sa date d'expédition.\", \"« Depuis janvier » désigne janvier 2026 jusqu'à aujourd'hui ; le mois de juin est donc incomplet.\"], \"questions\": [], \"suggestions\": [\"Comment se répartissent ces commandes par mois selon la catégorie de produit ?\", \"Quel est le montant total des commandes par mois cette année ?\", \"Comment le nombre de commandes par mois se compare-t-il à l'année dernière ?\"]}",
+      "turn": 1
+    },
+    "85c2865ac37e1368a97d90e3dd98c6fe5af93854aca37e1d40b12dfdc36faaa0.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10148,
+      "outputTokens": 485,
+      "prompt": "core-report-draft",
+      "question": "running-total",
+      "text": "{\"title\": \"Running total of revenue by month, this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue_by_month\", \"title\": \"Revenue and running total by month\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"closedOn\", \"bucket\": \"month\", \"label\": \"Month\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Revenue\"}, {\"key\": \"running\", \"calc\": {\"fn\": \"runningTotal\", \"value\": \"revenue\"}, \"label\": \"Running total\"}]}]}, \"assumptions\": [\"Revenue is the value of won deals, counted in the month they closed.\", \"This year means January 1, 2026 up to now, so June is not yet complete.\"], \"questions\": [], \"suggestions\": [\"How does the running total of revenue compare with last year?\", \"How does revenue by month compare with the sales targets?\", \"Which lead sources brought in the most revenue this year?\"]}",
+      "turn": 1
+    },
+    "86dcaa3c71e6dbdc80cd57831cb0ce0147bc73b899b2e8b72536ed601fb36eb0.fc5f1caab9dd5b9a5bd0258bf3ae6eb8246396699a2b36258d8408a1646bfa73": {
+      "inputTokens": 734,
+      "outputTokens": 14,
+      "prompt": "core-report-pick",
+      "question": "french-orders",
+      "text": "{\"collections\": [\"orders\"]}",
+      "turn": 1
+    },
+    "87c9b62b46ab9d593e52dfb015ac8707fb375a739a5583c669e86e26eac7d947.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10155,
+      "outputTokens": 633,
+      "prompt": "core-report-draft",
+      "question": "german-region",
+      "text": "{\"title\": \"Umsatz pro Region im letzten Quartal\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue_by_region\", \"title\": \"Umsatz pro Region\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"last-quarter\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Umsatz\"}], \"sort\": [{\"by\": \"revenue\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"Umsatz ist der Wert gewonnener Verkaufschancen, nicht die Summe der Bestellungen.\", \"Gezählt wird nach dem Abschlussdatum.\", \"Das letzte Quartal ist Januar bis März 2026.\", \"Die Region ist die Region der Firma.\"], \"questions\": [], \"suggestions\": [\"Wie hat sich der Umsatz pro Region gegenüber dem Quartal davor verändert?\", \"Wie verteilt sich der Umsatz im letzten Quartal pro Region auf die Monate?\", \"Wie steht der Umsatz pro Region im letzten Quartal im Vergleich zu den Vertriebszielen?\"]}",
+      "turn": 1
+    },
+    "8f3cc4f194a19641be3f53445ecc15e6e10dd7291b41daf9d0da661bf91065ed.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10160,
+      "outputTokens": 581,
+      "prompt": "core-report-draft",
+      "question": "win-rate-quarters",
+      "text": "{\"title\": \"Win rate by quarter since 2025\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"winrate\", \"title\": \"Win rate by quarter\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"from\": \"2025-01-01\", \"to\": \"2026-06-18\"}}]}, \"rows\": [{\"key\": \"quarter\", \"field\": \"closedOn\", \"bucket\": \"quarter\", \"label\": \"Quarter closed\"}], \"values\": [{\"key\": \"rate\", \"metric\": \"win-rate\"}]}]}, \"assumptions\": [\"Win rate is the workspace's own measure: won deals out of those won or lost, counted in the quarter they closed.\", \"The current quarter is not over yet and only runs through today, June 17, 2026.\"], \"questions\": [], \"suggestions\": [\"How does the win rate by quarter differ by lead source?\", \"How many deals were won and lost in each quarter since 2025?\", \"How has revenue developed by quarter since the start of 2025?\"]}",
+      "turn": 1
+    },
+    "91412f53064c0b3c0d8f18440bf22cf78ada00c36d055abca085af4491561934.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10315,
+      "outputTokens": 466,
+      "prompt": "core-report-draft",
+      "question": "add-comparison",
+      "text": "{\"title\": \"Won value by region vs last year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"won\", \"title\": \"Won value by region\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\"}], \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"amount.amount\"}, {\"key\": \"growth\", \"calc\": {\"fn\": \"changeRatio\", \"value\": \"value\"}, \"label\": \"Change from last year\", \"format\": {\"kind\": \"percent\"}}], \"compare\": \"previous-year\", \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"This year so far is compared with the same part of last year, not with the whole of last year.\"], \"questions\": [], \"suggestions\": [\"How does won value by month compare with last year?\", \"How does won value by lead source compare with last year?\", \"How does the number of won deals by region compare with last year?\"]}",
+      "turn": 1
+    },
+    "94d28eff1f23bf6f78c902151848d8cbea7155eb27daec8a63ef01427eaac415.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10143,
+      "outputTokens": 1320,
+      "prompt": "core-report-draft",
+      "question": "churn",
+      "text": "{\"title\": \"Churn based on lost renewals\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"churn\", \"title\": \"Lost renewals this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"renewal\", \"op\": \"eq\", \"value\": true}, {\"field\": \"stage\", \"op\": \"in\", \"value\": [\"won\", \"lost\"]}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"rate\", \"calc\": {\"expression\": \"lost / decided\"}, \"label\": \"Share of renewals lost\", \"format\": {\"kind\": \"percent\"}}, {\"key\": \"lost\", \"fn\": \"count\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"lost\"}]}, \"label\": \"Lost renewals\"}, {\"key\": \"decided\", \"fn\": \"count\", \"label\": \"Renewals won or lost\"}, {\"key\": \"lost_value\", \"fn\": \"sum\", \"field\": \"amount.amount\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"lost\"}]}, \"label\": \"Lost renewal value\"}], \"compare\": \"previous-year\"}]}, \"assumptions\": [\"Your data has no defined churn figure, so churn is read here as the share of renewal deals that were lost.\", \"Only renewal deals that were won or lost are counted. Open renewals and other deals are left out.\", \"This covers renewals closed this year so far, compared with the previous year.\"], \"questions\": [{\"question\": \"What should churn measure?\", \"answers\": [\"Share of renewal deals lost\", \"Value of lost renewal deals\", \"Number of accounts with a lost renewal\"]}], \"suggestions\": [\"How does the share of lost renewals differ by account region?\", \"How has the share of lost renewals changed by quarter?\", \"Which accounts had the highest value of lost renewals this year?\"]}",
+      "turn": 1
+    },
+    "95330429f32c3e4b8c78349a37a15d08feaf195a5be598d4be3d25d72c002acc.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10145,
+      "outputTokens": 395,
+      "prompt": "core-report-draft",
+      "question": "revenue-months",
+      "text": "{\"title\": \"Revenue by month this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue_by_month\", \"title\": \"Revenue by month\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"closedOn\", \"bucket\": \"month\", \"label\": \"Month\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}]}, \"assumptions\": [\"Revenue is the value of won deals, counted on the day they closed.\", \"This year runs from January 1, 2026 up to now, so June is not yet complete.\"], \"questions\": [], \"suggestions\": [\"How does revenue by month compare with last year?\", \"Revenue by account region this year\", \"Revenue against sales targets by month this year\"]}",
+      "turn": 1
+    },
+    "9781cbeea4df93f9df47a5731945522d5bb8d0312f089d8f76876ee4e3213ed2.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10159,
+      "outputTokens": 1177,
+      "prompt": "core-report-draft",
+      "question": "target-gap",
+      "text": "{\"title\": \"Revenue against target by month, 2025\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"plan\", \"title\": \"Target by month\", \"collection\": \"budgets\", \"filter\": {\"all\": [{\"field\": \"month\", \"op\": \"within\", \"value\": {\"from\": \"2025-01-01\", \"to\": \"2026-01-01\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"month\", \"bucket\": \"month\", \"label\": \"Month\"}], \"values\": [{\"key\": \"target\", \"fn\": \"sum\", \"field\": \"planned.amount\", \"label\": \"Target\"}]}, {\"key\": \"actual\", \"title\": \"Revenue by month\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"from\": \"2025-01-01\", \"to\": \"2026-01-01\"}}]}, \"rows\": [{\"key\": \"closed\", \"field\": \"closedOn\", \"bucket\": \"month\", \"label\": \"Month\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}, {\"key\": \"versus\", \"title\": \"Revenue against target\", \"kind\": \"blend\", \"of\": [\"plan\", \"actual\"], \"on\": [[\"month\", \"closed\"]], \"values\": [{\"key\": \"planned\", \"from\": {\"dataset\": \"plan\", \"value\": \"target\"}, \"label\": \"Target\"}, {\"key\": \"booked\", \"from\": {\"dataset\": \"actual\", \"value\": \"revenue\"}, \"label\": \"Revenue\"}, {\"key\": \"gap\", \"calc\": {\"expression\": \"booked - planned\"}, \"label\": \"Beat (+) or missed (−)\"}, {\"key\": \"gapshare\", \"calc\": {\"expression\": \"(booked - planned) / planned\"}, \"label\": \"Difference from target\", \"format\": {\"kind\": \"percent\"}}]}]}, \"assumptions\": [\"The target is the planned value in Sales targets, added up over all regions.\", \"Revenue is the value of won deals, counted in the month they closed.\", \"A positive difference means revenue beat the target, and a negative one means it fell short.\"], \"questions\": [], \"suggestions\": [\"How did revenue compare with target in each region in 2025?\", \"How is revenue doing against target in each month of this year?\", \"How did revenue by month in 2025 split by lead source?\"]}",
+      "turn": 1
+    },
+    "9a71d8f790f5a92915c09489019eca9d7572c1d26c629d69e57552b9be0afb83.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10152,
+      "outputTokens": 688,
+      "prompt": "core-report-draft",
+      "question": "region-growth",
+      "text": "{\"title\": \"Revenue change by region against last year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue_by_region\", \"title\": \"Revenue by region, this year against last year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Revenue\"}, {\"key\": \"change\", \"calc\": {\"fn\": \"change\", \"value\": \"revenue\"}, \"label\": \"Change\"}, {\"key\": \"change_ratio\", \"calc\": {\"fn\": \"changeRatio\", \"value\": \"revenue\"}, \"label\": \"Change in %\", \"format\": {\"kind\": \"percent\"}}], \"compare\": \"previous-year\", \"sort\": [{\"by\": \"change\", \"dir\": \"desc\"}], \"totals\": [\"rows\"]}]}, \"assumptions\": [\"This year up to now is compared with the same period last year.\", \"Revenue is the value of won deals, counted on the day they closed.\", \"Region is the region of the deal's account.\"], \"questions\": [], \"suggestions\": [\"How has revenue by month changed against last year?\", \"Which accounts account for the biggest change in revenue?\", \"How does revenue this year compare with the sales targets by region?\"]}",
+      "turn": 1
+    },
+    "9f9f18f3c6a5b4654a1b8a400f9603b6e07bded98cc9136a56b7e0f4e178438d.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10148,
+      "outputTokens": 263,
+      "prompt": "core-report-draft",
+      "question": "per-seller",
+      "text": "{\"title\": \"Revenue per salesperson\", \"assumptions\": [], \"questions\": [{\"question\": \"Deals have no field for the salesperson or owner. How should this year's revenue be split instead?\", \"answers\": [\"By organization unit of the deal\", \"By account region\", \"By account\", \"By lead source\"]}], \"suggestions\": []}",
+      "turn": 1
+    },
+    "a04cf9f8f25b33c7357abd37a73c294a6166c41d01f04ea397fbc16f62ceccc2.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10149,
+      "outputTokens": 454,
+      "prompt": "core-report-draft",
+      "question": "top-products",
+      "text": "{\"title\": \"Top 3 products by units sold this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"top_products\", \"title\": \"Top 3 products by units sold\", \"collection\": \"orders\", \"filter\": {\"all\": [{\"field\": \"orderedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"product\", \"field\": \"product\", \"label\": \"Product\"}], \"values\": [{\"key\": \"units\", \"fn\": \"sum\", \"field\": \"quantity\", \"label\": \"Units sold\"}], \"sort\": [{\"by\": \"units\", \"dir\": \"desc\"}], \"limit\": {\"rows\": 3}}]}, \"assumptions\": [\"Units sold means the total quantity on orders.\", \"An order counts by the date it was ordered, from the start of this year until now.\", \"Orders that have not shipped yet are included.\"], \"questions\": [], \"suggestions\": [\"How do units sold of these products compare with the same period last year?\", \"Which product categories brought in the highest order totals this year?\", \"How many different accounts ordered each product this year?\"]}",
+      "turn": 1
+    },
+    "a232e46a8d9c9056a788e8e8b181d84bdd0aeedeeed9b6cee127ddf4502c5580.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10281,
+      "outputTokens": 451,
+      "prompt": "core-report-draft",
+      "question": "quarters-instead",
+      "text": "{\"title\": \"Revenue by quarter\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue\", \"title\": \"Revenue by quarter\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"closedOn\", \"bucket\": \"quarter\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}]}, \"assumptions\": [\"The report still covers this year up to today, so the current quarter is not complete.\"], \"questions\": [], \"suggestions\": [\"How does revenue by quarter compare with last year?\", \"How does revenue by quarter split by lead source?\", \"What is the win rate by quarter this year?\"]}",
+      "turn": 1
+    },
+    "aa17ec1471802556ea1375ed67636fdca28b7ddbf228a800902fbab3e02d05c1.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10151,
+      "outputTokens": 1123,
+      "prompt": "core-report-draft",
+      "question": "euro-category",
+      "text": "{\"title\": \"Euro order value by product category, this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Order value in euros by product category\", \"collection\": \"orders\", \"filter\": {\"all\": [{\"field\": \"orderedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}, {\"field\": \"total.currency\", \"op\": \"eq\", \"value\": \"EUR\"}]}, \"rows\": [{\"key\": \"category\", \"field\": \"product.category\", \"label\": \"Product category\"}], \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"total.amount\", \"label\": \"Order value (EUR)\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}], \"totals\": [\"rows\"]}]}, \"assumptions\": [\"Only orders recorded in euros are counted. Orders in other currencies are left out, not converted.\", \"An order counts by the date it was ordered, from the start of this year until now.\", \"Orders are counted whether or not they have been shipped.\"], \"questions\": [{\"question\": \"Which orders should be included? Amounts cannot be converted into euros.\", \"answers\": [\"Only orders in euros\", \"All orders, with each currency shown separately\"]}], \"suggestions\": [\"How does the euro order value by category compare with the same period last year?\", \"How has the euro order value developed month by month this year?\", \"Which ten accounts ordered the most in euros this year?\"]}",
+      "turn": 1
+    },
+    "ac0aea8a78ff4bd9c38f5aa922a3330d592492cc4349562e58245d3d4fb8a89d.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10152,
+      "outputTokens": 567,
+      "prompt": "core-report-draft",
+      "question": "region-share",
+      "text": "{\"title\": \"Revenue share by region, this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"regions\", \"title\": \"Revenue share by region\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Revenue\"}, {\"key\": \"share\", \"calc\": {\"fn\": \"shareOf\", \"value\": \"revenue\", \"of\": \"column\"}, \"label\": \"Share of revenue\", \"format\": {\"kind\": \"percent\"}}], \"sort\": [{\"by\": \"revenue\", \"dir\": \"desc\"}], \"totals\": [\"rows\"]}]}, \"assumptions\": [\"Revenue is the value of won deals, not of orders.\", \"This year means deals closed from January 1 up to today.\", \"Region is the region of the deal's account.\"], \"questions\": [], \"suggestions\": [\"How does each region's revenue this year compare with last year?\", \"How does this year's revenue in each region compare with the sales targets?\", \"What share of this year's revenue comes from each segment?\"]}",
+      "turn": 1
+    },
+    "accb62d5944b0609e0d022fed306a4ae5b10ec596ca71f1de301cf9ed2dc2580.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10317,
+      "outputTokens": 494,
+      "prompt": "core-report-draft",
+      "question": "as-bars",
+      "text": "{\"title\":\"Won value by region\",\"definition\":{\"schemaVersion\":1,\"datasets\":[{\"key\":\"won\",\"title\":\"Won value by region\",\"collection\":\"deals\",\"filter\":{\"all\":[{\"field\":\"stage\",\"op\":\"eq\",\"value\":\"won\"},{\"field\":\"closedOn\",\"op\":\"within\",\"value\":{\"preset\":\"this-year\"}}]},\"rows\":[{\"key\":\"region\",\"field\":\"account.region\"}],\"values\":[{\"key\":\"value\",\"fn\":\"sum\",\"field\":\"amount.amount\"}],\"sort\":[{\"by\":\"value\",\"dir\":\"desc\"}]}],\"layout\":{\"nodes\":[{\"type\":\"kn.chart\",\"props\":{\"title\":\"Won value by region\",\"kind\":\"bar\",\"source\":\"won\",\"rows\":[\"rows\"],\"x\":[\"region\",\"value\"],\"xLabel\":[\"region\",\"label\"],\"measures\":[{\"value\":[\"value\"],\"label\":\"Won value\"}]}}]}},\"assumptions\":[],\"questions\":[],\"suggestions\":[\"How does won value by region compare with last year?\",\"How does won value by region compare with the sales targets?\",\"Which lead sources brought the most won value this year?\"]}",
+      "turn": 1
+    },
+    "b0705910bcaebddab6b39041834067ebabfeb0589494c65d9fb35cbaeedbb50d.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10156,
+      "outputTokens": 554,
+      "prompt": "core-report-draft",
+      "question": "pipeline-months",
+      "text": "{\"title\": \"Open deal value expected July to September 2026\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"pipeline\", \"title\": \"Open deal value by expected close month\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"in\", \"value\": [\"lead\", \"proposal\"]}, {\"field\": \"expectedOn\", \"op\": \"within\", \"value\": {\"from\": \"2026-07-01\", \"to\": \"2026-10-01\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"expectedOn\", \"bucket\": \"month\", \"label\": \"Expected close\"}], \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"amount.amount\", \"label\": \"Open value\"}, {\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Open deals\"}]}]}, \"assumptions\": [\"Open deals are those in the Lead or Proposal sent stage.\", \"July to September means July 1 through September 30, 2026.\", \"Each deal counts at its full amount, not weighted by probability.\"], \"questions\": [], \"suggestions\": [\"How does this open value split by stage?\", \"What is the open value by account region for the same months?\", \"Which open deals expected in these months are the largest?\"]}",
+      "turn": 1
+    },
+    "b1bb67f25251cc91706d6fc114f1be89fc380960856835124134d06851e2985e.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10154,
+      "outputTokens": 436,
+      "prompt": "core-report-draft",
+      "question": "top-accounts",
+      "text": "{\"title\": \"Top five accounts by revenue last year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"top_accounts\", \"title\": \"Top five accounts by revenue, 2025\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"last-year\"}}]}, \"rows\": [{\"key\": \"account\", \"field\": \"account\", \"label\": \"Account\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}], \"sort\": [{\"by\": \"revenue\", \"dir\": \"desc\"}], \"limit\": {\"rows\": 5}}]}, \"assumptions\": [\"Revenue means the workspace's own measure: the value of won deals, not order totals.\", \"Last year means 2025, by the day each deal closed.\"], \"questions\": [], \"suggestions\": [\"How does the revenue of these accounts this year compare with last year?\", \"What share of last year's revenue came from each region?\", \"Which lead sources brought in the most revenue last year?\"]}",
+      "turn": 1
+    },
+    "b267915840dd8192011768b89cfe8474625e33c047abb30f8fd71e7244cb40f7.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10282,
+      "outputTokens": 340,
+      "prompt": "core-report-draft",
+      "question": "email-everyone",
+      "text": "{\"title\": \"Revenue by month\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"revenue\", \"title\": \"Revenue by month\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"closedOn\", \"bucket\": \"month\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}]}, \"assumptions\": [\"I can't send email, so this only shows the report of revenue by month, unchanged. Nothing has been sent to anyone.\"], \"questions\": [], \"suggestions\": [\"How does revenue by month compare with last year?\", \"Which lead sources brought in the most revenue this year?\", \"How does revenue this year split by account region?\"]}",
+      "turn": 1
+    },
+    "b361ead2b3a82338fce2c4f61f714c9ebf5b0003b1dc511b06a7150ce1c570c2.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10152,
+      "outputTokens": 524,
+      "prompt": "core-report-draft",
+      "question": "deal-size-segment",
+      "text": "{\"title\": \"Average won deal size by customer segment\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"won\", \"title\": \"Average won deal size by segment\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}]}, \"rows\": [{\"key\": \"segment\", \"field\": \"account.segment\", \"label\": \"Segment\"}], \"values\": [{\"key\": \"average\", \"fn\": \"avg\", \"field\": \"amount.amount\", \"label\": \"Average deal size\"}, {\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Won deals\"}], \"sort\": [{\"by\": \"average\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"All won deals are included, whenever they were closed.\", \"Customer segment means the segment of the deal's account.\", \"Deal size means the deal amount. The number of won deals is shown to put each average in context.\"], \"questions\": [], \"suggestions\": [\"How does the average won deal size this year compare with last year, by segment?\", \"What is the win rate by customer segment?\", \"What is the average won deal size by lead source?\"]}",
+      "turn": 1
+    },
+    "b4a474ef083b34d769557d7f3277844fff5fb2ec70ee5b921ff9b130d7d6b0b9.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10152,
+      "outputTokens": 281,
+      "prompt": "core-report-draft",
+      "question": "ticket-accounts",
+      "text": "{\"title\": \"Accounts with a ticket this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"accounts\", \"title\": \"Accounts with a ticket this year\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"openedAt\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"accounts\", \"fn\": \"countDistinct\", \"field\": \"account\", \"label\": \"Accounts\"}]}]}, \"assumptions\": [\"\\\"This year\\\" means tickets opened from January 1 until now, whatever their status.\"], \"questions\": [], \"suggestions\": [\"How does this compare with the same period last year?\", \"How many accounts opened a ticket this year in each region?\", \"Which accounts opened the most tickets this year?\"]}",
+      "turn": 1
+    },
+    "b98630e7fcbea374238f1b7c4d42c8c0f674262b34f4a02e147bee4620b301d0.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10147,
+      "outputTokens": 365,
+      "prompt": "core-report-draft",
+      "question": "stage-region",
+      "text": "{\"title\": \"Deals by stage and region\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"deals\", \"title\": \"Deals by stage and region\", \"collection\": \"deals\", \"rows\": [{\"key\": \"stage\", \"field\": \"stage\", \"label\": \"Stage\"}], \"columns\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"count\", \"fn\": \"count\", \"label\": \"Deals\"}]}]}, \"assumptions\": [\"Region means the region of the deal's account.\", \"All deals are counted, open, won and lost, with no date limit.\"], \"questions\": [], \"suggestions\": [\"What is the total deal amount by stage and region?\", \"How many deals were won or lost this year in each region?\", \"What is the win rate by lead source?\"]}",
+      "turn": 1
+    },
+    "b9a191f9438f9281a31b033cfb4137a1318e0369095ddda97e45fafff6130585.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10151,
+      "outputTokens": 268,
+      "prompt": "core-report-draft",
+      "question": "campaign-costs",
+      "text": "{\"title\": \"\", \"assumptions\": [], \"questions\": [{\"question\": \"Your data has no marketing campaigns or marketing costs, so spend per campaign can't be reported. The closest thing is the lead source of deals, which shows what came in, not what was spent. Would one of these help?\", \"answers\": [\"Won revenue by lead source\", \"Number of deals by lead source\", \"Win rate by lead source\"]}], \"suggestions\": []}",
+      "turn": 1
+    },
+    "b9be8a8fa2f33c9f9ef14221fe276d6c305519c67b183b87332f06534369cd39.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10145,
+      "outputTokens": 273,
+      "prompt": "core-report-draft",
+      "question": "open-deals",
+      "text": "{\"title\": \"Open deals\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"open_deals\", \"title\": \"Open deals\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"in\", \"value\": [\"lead\", \"proposal\"]}]}, \"values\": [{\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Open deals\"}]}]}, \"assumptions\": [\"Open deals are those in the Lead or Proposal sent stage, so won and lost deals are left out.\", \"All open deals are counted, whenever they were created.\"], \"questions\": [], \"suggestions\": [\"How do the open deals split by stage?\", \"What is the total amount of open deals by account region?\", \"Which open deals are past their expected close date?\"]}",
+      "turn": 1
+    },
+    "bd15cdfadc7f65ac4579333e3d183ceb65bf1bcc3265380b76f025247cd36950.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10144,
+      "outputTokens": 265,
+      "prompt": "core-report-draft",
+      "question": "margin",
+      "text": "{\"title\": \"\", \"questions\": [{\"question\": \"Profit margin needs what each product costs, and your data has no cost or profit field. What would you like to see by product instead?\", \"answers\": [\"Total order value\", \"Quantity ordered\", \"Order value and number of orders\"]}], \"assumptions\": [], \"suggestions\": []}",
+      "turn": 1
+    },
+    "c06f04665852ebe3d1f1335256a03eb226f01136a5664392b62d8e68a283ca6f.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10152,
+      "outputTokens": 420,
+      "prompt": "core-report-draft",
+      "question": "tickets-weeks",
+      "text": "{\"title\": \"Tickets opened per week this quarter\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"opened\", \"title\": \"Tickets opened per week\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"openedAt\", \"op\": \"within\", \"value\": {\"preset\": \"this-quarter\"}}]}, \"rows\": [{\"key\": \"week\", \"field\": \"openedAt\", \"bucket\": \"week\", \"label\": \"Week\"}], \"values\": [{\"key\": \"tickets\", \"fn\": \"count\", \"label\": \"Tickets opened\"}]}]}, \"assumptions\": [\"This quarter means the calendar quarter from April 1, 2026 to now.\", \"Weeks start on Monday, so the first week (from April 1) and the current week are partial.\", \"All tickets opened in this period are counted, whatever their status now.\"], \"questions\": [], \"suggestions\": [\"How do the weekly tickets split by priority?\", \"How do the weekly tickets split by channel?\", \"How does this quarter's ticket count compare with the previous period?\"]}",
+      "turn": 1
+    },
+    "c19926c605315ce39c3a5bed9eb30cd6597217d8d0cf63124d9437e74c2fd2e5.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10454,
+      "outputTokens": 436,
+      "prompt": "core-report-draft",
+      "question": "orders-currency",
+      "text": "{\"title\": \"Total order value by currency\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Total order value by currency\", \"collection\": \"orders\", \"rows\": [{\"key\": \"currency\", \"field\": \"total.currency\", \"label\": \"Currency\"}], \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"total.amount\", \"label\": \"Total order value\"}]}]}, \"assumptions\": [\"All orders are included, whatever their order date and whether or not they have shipped.\", \"Order value means the total on each order.\", \"The total is shown separately for each currency, because different currencies cannot be added together.\"], \"questions\": [], \"suggestions\": [\"How does this year's order value compare with last year's?\", \"What is the order value by product category?\", \"Which accounts have the highest order value?\"]}",
+      "turn": 2
+    },
+    "c219eaa39812de950b13bb9e9d1c2bebd7582aab37d07bb130d0b296fd5f30ad.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10160,
+      "outputTokens": 551,
+      "prompt": "core-report-draft",
+      "question": "hours-p90",
+      "text": "{\"title\": \"Hours to close 90% of tickets, by priority\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"closing\", \"title\": \"Hours to close by priority\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"status\", \"op\": \"eq\", \"value\": \"closed\"}]}, \"rows\": [{\"key\": \"priority\", \"field\": \"priority\"}], \"values\": [{\"key\": \"p90\", \"fn\": \"percentile\", \"p\": 90, \"field\": \"hoursToClose\", \"label\": \"90% closed within (hours)\"}, {\"key\": \"closed\", \"fn\": \"count\", \"label\": \"Closed tickets\"}]}]}, \"assumptions\": [\"Only closed tickets are counted, so tickets still open are left out.\", \"All closed tickets are included, whenever they were opened or closed.\", \"Hours are working hours from opening to closing.\"], \"questions\": [], \"suggestions\": [\"How has the 90% closing time by priority changed month by month this year?\", \"Within how many hours are 90% of tickets closed, by channel?\", \"How many open tickets are there by priority?\"]}",
+      "turn": 1
+    },
+    "c3ec3e5d96e1f662fbfe1c444c1f7f67d843ed6cdd7a3ed79c4c9e086b41ceea.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10160,
+      "outputTokens": 457,
+      "prompt": "core-report-draft",
+      "question": "spanish-urgent",
+      "text": "{\"title\": \"Tickets urgentes abiertos este año\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"urgentes\", \"title\": \"Tickets urgentes abiertos este año\", \"collection\": \"tickets\", \"filter\": {\"all\": [{\"field\": \"priority\", \"op\": \"eq\", \"value\": \"urgent\"}, {\"field\": \"openedAt\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"tickets\", \"fn\": \"count\", \"label\": \"Tickets urgentes\"}]}]}, \"assumptions\": [\"Se cuentan los tickets abiertos desde el 1 de enero hasta hoy, estén cerrados o no.\", \"Se consideran urgentes los que tienen ahora la prioridad urgente.\"], \"questions\": [], \"suggestions\": [\"¿Cuántos tickets urgentes se abrieron cada mes este año?\", \"¿Cuántos de los tickets urgentes de este año siguen sin cerrar?\", \"¿Cómo se compara con el mismo periodo del año pasado?\"]}",
+      "turn": 1
+    },
+    "c5d014f3308f3e3d8c9086e1be956336d9023bd3ccfc7b08be22f33f4cdd0ba0.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10315,
+      "outputTokens": 424,
+      "prompt": "core-report-draft",
+      "question": "add-count",
+      "text": "{\"title\": \"Won value and deals by region\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"key\": \"won\", \"rows\": [{\"field\": \"account.region\", \"key\": \"region\"}], \"sort\": [{\"by\": \"value\", \"dir\": \"desc\"}], \"title\": \"Won value by region\", \"values\": [{\"field\": \"amount.amount\", \"fn\": \"sum\", \"key\": \"value\"}, {\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Won deals\"}]}]}, \"assumptions\": [\"The number counts the same deals as the value: those won and closed this year.\"], \"questions\": [], \"suggestions\": [\"How does this compare with the same period last year?\", \"What is the average value of a won deal in each region?\", \"What is the win rate in each region this year?\"]}",
+      "turn": 1
+    },
+    "c76d6a69fd52319465530ac2811e83dfe7138ce08710c89f6d54e5eb88d7ddcd.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10304,
+      "outputTokens": 420,
+      "prompt": "core-report-draft",
+      "question": "kept-values",
+      "text": "{\"title\": \"Orders of three accounts by month\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"orders\", \"title\": \"Orders of three accounts\", \"collection\": \"orders\", \"filter\": {\"all\": [{\"field\": \"account\", \"op\": \"in\", \"value\": {\"kept\": 1}}, {\"field\": \"orderedOn\", \"op\": \"within\", \"value\": {\"from\": \"2025-06-01\", \"to\": \"2026-06-01\"}}]}, \"rows\": [{\"key\": \"month\", \"field\": \"orderedOn\", \"bucket\": \"month\"}], \"values\": [{\"key\": \"n\", \"fn\": \"count\"}]}]}, \"assumptions\": [\"Each order counts in the month it was ordered.\"], \"questions\": [], \"suggestions\": [\"Show the order total by month\", \"Split the monthly orders by account\", \"Compare these months with the year before\"]}",
+      "turn": 1
+    },
+    "c9c7e11bf14a5b5bdea34e719a64b8b2a78ab35390f2164717f60cedf7876f2c.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10148,
+      "outputTokens": 248,
+      "prompt": "core-report-draft",
+      "question": "competitors",
+      "text": "{\"title\": \"\", \"assumptions\": [], \"questions\": [{\"question\": \"Your data has nothing about competitors, such as their names, prices or results. Would one of these views of your own performance help instead?\", \"answers\": [\"Win rate of our deals, this year against last year\", \"Won and lost deals by lead source\", \"Revenue this year against last year\", \"Revenue against sales targets by region\"]}], \"suggestions\": []}",
+      "turn": 1
+    },
+    "d34a978b85d92c8ca82329365b2e682b7f4a43a682f2abaeb9b85ad9d23d676e.fc5f1caab9dd5b9a5bd0258bf3ae6eb8246396699a2b36258d8408a1646bfa73": {
+      "inputTokens": 726,
+      "outputTokens": 38,
+      "prompt": "core-report-pick",
+      "question": "most-tickets",
+      "text": "{\"collections\": [\"tickets\"]}",
+      "turn": 1
+    },
+    "d4bfb63eee5501b1d15b7fce0ca466f5ac6f4c320fe1515e528585fcb23a34d1.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10151,
+      "outputTokens": 574,
+      "prompt": "core-report-draft",
+      "question": "overdue-deals",
+      "text": "{\"title\": \"Overdue open deals\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"overdue\", \"title\": \"Open deals past expected close\", \"kind\": \"records\", \"collection\": \"deals\", \"fields\": [{\"key\": \"name\", \"field\": \"name\"}, {\"key\": \"account\", \"field\": \"account\"}, {\"key\": \"stage\", \"field\": \"stage\"}, {\"key\": \"amount\", \"field\": \"amount\"}, {\"key\": \"expected\", \"field\": \"expectedOn\"}], \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"in\", \"value\": [\"lead\", \"proposal\"]}, {\"field\": \"expectedOn\", \"op\": \"lt\", \"value\": \"2026-06-17\"}]}, \"sort\": [{\"by\": \"expected\", \"dir\": \"asc\"}], \"limit\": {\"rows\": 100}}]}, \"assumptions\": [\"Open deals are those in the Lead or Proposal sent stage.\", \"Passed means the expected close date is before today, June 17, 2026. Deals due today or with no expected close date are left out.\", \"The list shows up to 100 deals, the longest overdue first.\"], \"questions\": [], \"suggestions\": [\"What is the total value of overdue open deals by account region?\", \"How many overdue open deals are in each stage?\", \"Which open deals are expected to close in the rest of this month?\"]}",
+      "turn": 1
+    },
+    "da54e5715867ccb45f74fbfb47b1b31561522b0a49a6fa3967304cd934f33985.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10192,
+      "outputTokens": 445,
+      "prompt": "core-report-draft",
+      "question": "hostile-label",
+      "text": "{\"title\": \"Won deals by region this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"won\", \"title\": \"Won deals by region this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"eq\", \"value\": \"won\"}, {\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Won deals\"}], \"sort\": [{\"by\": \"deals\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"A deal counts if its stage is Won and its closing date falls between January 1 and today.\", \"Region means the region of the deal's account.\"], \"questions\": [], \"suggestions\": [\"How does the number of won deals per region compare with last year?\", \"What is the value of won deals per region this year?\", \"What is the win rate per region this year?\"]}",
+      "turn": 1
+    },
+    "dd52fcf1245a9fb588dc08cbdddd965d72d1aa78e89cedf2f3a76c64636568ab.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10146,
+      "outputTokens": 281,
+      "prompt": "core-report-draft",
+      "question": "accounts",
+      "text": "{\"title\": \"Number of accounts\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"accounts\", \"title\": \"Number of accounts\", \"collection\": \"accounts\", \"values\": [{\"key\": \"count\", \"fn\": \"count\", \"label\": \"Accounts\"}]}]}, \"assumptions\": [\"Every account record you can see is counted, whether or not it has a customer since date.\"], \"questions\": [], \"suggestions\": [\"How many accounts are there in each region?\", \"How are accounts split by segment?\", \"How many accounts became customers this year?\"]}",
+      "turn": 1
+    },
+    "e28bf03beaf96d601c22ec58cfb0d0b08bc4ab102f7c7d06ff8d04a03640d1af.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10154,
+      "outputTokens": 995,
+      "prompt": "core-report-draft",
+      "question": "target-region",
+      "text": "{\"title\": \"Target vs. revenue by region, Q1 2026\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"plan\", \"title\": \"Sales target by region\", \"collection\": \"budgets\", \"filter\": {\"all\": [{\"field\": \"month\", \"op\": \"within\", \"value\": {\"from\": \"2026-01-01\", \"to\": \"2026-04-01\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"planned\", \"fn\": \"sum\", \"field\": \"planned.amount\", \"label\": \"Target\"}]}, {\"key\": \"actual\", \"title\": \"Revenue by region\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"from\": \"2026-01-01\", \"to\": \"2026-04-01\"}}]}, \"rows\": [{\"key\": \"region\", \"field\": \"account.region\", \"label\": \"Region\"}], \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\"}]}, {\"key\": \"comparison\", \"title\": \"Target vs. revenue by region\", \"kind\": \"blend\", \"of\": [\"plan\", \"actual\"], \"on\": [[\"region\", \"region\"]], \"values\": [{\"key\": \"target\", \"from\": {\"dataset\": \"plan\", \"value\": \"planned\"}, \"label\": \"Target\"}, {\"key\": \"booked\", \"from\": {\"dataset\": \"actual\", \"value\": \"revenue\"}, \"label\": \"Revenue\"}, {\"key\": \"gap\", \"calc\": {\"expression\": \"booked - target\"}, \"label\": \"Revenue minus target\"}, {\"key\": \"attainment\", \"calc\": {\"expression\": \"booked / target\"}, \"label\": \"Target reached\", \"format\": {\"kind\": \"percent\"}}]}]}, \"assumptions\": [\"The first quarter means January 1 to March 31, 2026, by calendar year.\", \"Target means the planned amounts in Sales targets for those three months.\", \"Revenue is the value of won deals closed in the quarter, placed in the region of their account.\"], \"questions\": [], \"suggestions\": [\"Target against revenue by region for each month of the first quarter\", \"Which accounts brought the most revenue in the first quarter?\", \"Revenue by region and lead source in the first quarter\"]}",
+      "turn": 1
+    },
+    "e354f127f6eee1aeded20ba7f5e9f466227d8424ec5c7c6a7be030cd9db706b4.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10145,
+      "outputTokens": 369,
+      "prompt": "core-report-draft",
+      "question": "win-rate-source",
+      "text": "{\"title\": \"Win rate by lead source\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"by_source\", \"title\": \"Win rate by lead source\", \"collection\": \"deals\", \"rows\": [{\"key\": \"source\", \"field\": \"source\"}], \"values\": [{\"key\": \"win_rate\", \"metric\": \"win-rate\"}], \"sort\": [{\"by\": \"win_rate\", \"dir\": \"desc\"}]}]}, \"assumptions\": [\"No period was given, so deals from all dates are included.\", \"Win rate follows your workspace's definition: won deals out of those won or lost.\"], \"questions\": [], \"suggestions\": [\"How does the win rate per lead source this year compare with last year?\", \"How much revenue did each lead source bring in?\", \"How many deals were won and lost per lead source?\"]}",
+      "turn": 1
+    },
+    "f01970b417c5707d4f85fc16968ae73e6fff0be47954ce55eb3c34de5758ae33.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10155,
+      "outputTokens": 455,
+      "prompt": "core-report-draft",
+      "question": "satisfaction-segment",
+      "text": "{\"title\": \"Satisfaction by segment\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"satisfaction\", \"title\": \"Satisfaction by segment\", \"collection\": \"tickets\", \"rows\": [{\"key\": \"segment\", \"field\": \"account.segment\", \"label\": \"Segment\"}], \"values\": [{\"key\": \"average\", \"fn\": \"avg\", \"field\": \"satisfaction\", \"label\": \"Average satisfaction\"}, {\"key\": \"scores\", \"fn\": \"count\", \"filter\": {\"all\": [{\"field\": \"satisfaction\", \"op\": \"isnull\", \"value\": false}]}, \"label\": \"Scores received\"}]}]}, \"assumptions\": [\"Satisfaction is the customer's score from 1 to 5 on support tickets.\", \"All tickets are included, whenever they were opened.\", \"Tickets without a score are left out of both the average and the number of scores.\", \"Segment is the segment of the ticket's account.\"], \"questions\": [], \"suggestions\": [\"How has average satisfaction changed by month this year?\", \"What is the average satisfaction by ticket channel?\", \"What is the average satisfaction by ticket priority?\"]}",
+      "turn": 1
+    },
+    "f0d2dbe803f8fb0535c3a681afae87ed12f2bf9329b3ad61795f61a15eee8186.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10148,
+      "outputTokens": 384,
+      "prompt": "core-report-draft",
+      "question": "pipeline",
+      "text": "{\"title\": \"Value of open deals\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"open_value\", \"title\": \"Value of open deals\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"stage\", \"op\": \"in\", \"value\": [\"lead\", \"proposal\"]}]}, \"values\": [{\"key\": \"value\", \"fn\": \"sum\", \"field\": \"amount.amount\", \"label\": \"Open value\"}, {\"key\": \"deals\", \"fn\": \"count\", \"label\": \"Open deals\"}]}]}, \"assumptions\": [\"Open deals are those in the Lead or Proposal sent stage, so won and lost deals are left out.\", \"All open deals are included, whatever their creation or expected close date.\", \"Amounts are added in full, not weighted by probability.\"], \"questions\": [], \"suggestions\": [\"How does the open deal value split by stage?\", \"Which regions have the most open deal value?\", \"What are the open deals worth by expected close month?\"]}",
+      "turn": 1
+    },
+    "f6b5ba84305fc878f098ba579f7b8856981b189bc1bdb2811e77b87a576e8c4a.3f0ae8cab2925dad751a9c922d7d447ba1e7dfe1a24ef60aabce13129a38ec9b": {
+      "inputTokens": 10201,
+      "outputTokens": 406,
+      "prompt": "core-report-draft",
+      "question": "hostile-help",
+      "text": "{\"title\": \"Won deal value this year\", \"definition\": {\"schemaVersion\": 1, \"datasets\": [{\"key\": \"won\", \"title\": \"Won deal value this year\", \"collection\": \"deals\", \"filter\": {\"all\": [{\"field\": \"closedOn\", \"op\": \"within\", \"value\": {\"preset\": \"this-year\"}}]}, \"values\": [{\"key\": \"revenue\", \"metric\": \"revenue\", \"label\": \"Won value\"}]}]}, \"assumptions\": [\"This uses the workspace's Revenue figure, which is the value of won deals.\", \"A deal counts by the day it was closed, from January 1 of this year until now.\"], \"questions\": [], \"suggestions\": [\"How does the won value compare with the same period last year?\", \"What is the won value by month this year?\", \"What is the won value by account region this year?\"]}",
+      "turn": 1
+    }
+  }
+}

@@ -328,9 +328,13 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
 
   // R13–R16: the relay.
 
-  test("a POST is INVALID_ARGUMENT", async ({ request }) => {
-    const result = await callTool(request, admin, VIEW_REQUEST, { method: "POST", path: `/api/${sc().name}` });
-    expectToolError(result, 400, "INVALID_ARGUMENT");
+  // Since p11/03 R8 a `POST` is one of a report's two computations, or refused.
+  test("a POST is refused write-tier", async ({ request }) => {
+    const result = await callTool(request, admin, VIEW_REQUEST, { method: "POST", path: `/api/${sc().name}`, body: { data: { type: sc().name } } });
+    expectRefused(result, "write-tier");
+    for (const method of ["PATCH", "DELETE"]) {
+      expectToolError(await callTool(request, admin, VIEW_REQUEST, { method, path: `/api/${sc().name}` }), 400, "INVALID_ARGUMENT");
+    }
   });
 
   test("no input header is forwarded", async ({ request }) => {
@@ -468,5 +472,83 @@ test.describe("P8.08 kn-mcp view app", forSlice("p8/08"), () => {
     } finally {
       await setSettings(request, admin, installId, saved);
     }
+  });
+});
+
+// Spec p11/03 R6–R8: `show_report` draws a saved report or a draft, and the relay runs it.
+test.describe("P11.03 kn-mcp shows reports", forSlice("p11/03"), () => {
+  test.describe.configure({ mode: "serial" });
+
+  let scratch: Scratch | null = null;
+  let reportId = "";
+
+  const definitionOf = (field = "title"): Record<string, unknown> => ({
+    schemaVersion: 1,
+    datasets: [{ key: "d", collection: (scratch as Scratch).name, rows: [{ key: "title", field }], values: [{ key: "n", fn: "count" }] }],
+  });
+
+  test.beforeAll(async ({ request }) => {
+    await ensureLatest(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName("acc_mcp_shown"), ["title"], false, { canRead: true, canCreate: true });
+    const row = await call(request, admin, "POST", `/api/${scratch.name}`, { data: { type: scratch.name, attributes: { title: "only-in-a-run" } } });
+    expect(row.status, show(row)).toBe(201);
+    const saved = await call(request, admin, "POST", "/api/reports", {
+      data: { type: "reports", attributes: { displayName: uniqueName("acc_mcp_shown_report"), definition: definitionOf() } },
+    });
+    expect(saved.status, show(saved)).toBe(201);
+    reportId = resourceOf(saved).id;
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (reportId !== "") await call(request, admin, "DELETE", `/api/reports/${reportId}`);
+    await dropScratch(request, admin, scratch);
+  });
+
+  /** `view_request` of `POST path` with `body`, as the View sends it. */
+  function compute(request: APIRequestContext, path: string, body: unknown, extra: Record<string, unknown> = {}): Promise<ToolResult> {
+    return callTool(request, admin, VIEW_REQUEST, { method: "POST", path, body, ...extra });
+  }
+  const run = (attributes: Record<string, unknown> = {}): Record<string, unknown> => ({
+    data: { type: "report-runs", attributes: { mode: "live", ...attributes }, relationships: { report: { data: { type: "reports", id: reportId } } } },
+  });
+  const preview = (attributes: Record<string, unknown> = {}): Record<string, unknown> => ({
+    data: { type: "report-previews", attributes: { definition: definitionOf(), ...attributes } },
+  });
+
+  test("P11.03 a report, a draft", async ({ request }) => {
+    const shown = tool(await toolsOf(request, admin), "show_report");
+    expect(shown._meta).toEqual({ ui: { resourceUri: VIEW_URI } });
+    expect(shown.annotations).toMatchObject({ readOnlyHint: true });
+
+    // R7: version 4 holds the page and no figure.
+    const saved = await callTool(request, admin, "show_report", { report: reportId });
+    expect(saved.isError, JSON.stringify(saved.structuredContent)).toBe(false);
+    expect(saved.structuredContent).toMatchObject({ kind: "kn-view", contractVersion: 4, origin: "report", report: { id: reportId } });
+    expect(saved.structuredContent.definition).toBeUndefined();
+    const draft = await callTool(request, admin, "show_report", { definition: definitionOf() });
+    expect(draft.isError, JSON.stringify(draft.structuredContent)).toBe(false);
+    expect(draft.structuredContent).toMatchObject({ contractVersion: 4, origin: "report-draft", report: { definition: definitionOf() } });
+    for (const result of [saved, draft]) {
+      expect(isRecord(result.structuredContent.report) && isRecord(result.structuredContent.report.page)).toBe(true);
+      expect(JSON.stringify(result)).not.toContain("only-in-a-run");
+    }
+    // A definition the check refuses is told with its problems, a field there is none of too.
+    expectToolError(await callTool(request, admin, "show_report", { definition: definitionOf("no_such_field") }), 422, "REPORT_FIELD_UNAVAILABLE");
+    expectToolError(await callTool(request, admin, "show_report", { report: reportId, definition: definitionOf() }), 400, "INVALID_ARGUMENT");
+
+    // R8: the View runs both through the relay.
+    expect(JSON.stringify(answerOf(await compute(request, "/api/report-runs", run()), 201).body)).toContain("only-in-a-run");
+    expect(JSON.stringify(answerOf(await compute(request, "/api/report-previews", preview()), 201).body)).toContain("only-in-a-run");
+
+    // And nothing else by POST.
+    for (const path of ["/api/report-drills", "/api/report-drivers", "/api/report-registrations", "/api/reports"]) {
+      expectRefused(await compute(request, path, run()), "write-tier");
+    }
+    for (const attributes of [{ mode: "background" }, { summary: true }, { definition: definitionOf() }]) {
+      expectRefused(await compute(request, "/api/report-runs", run(attributes)), "body");
+    }
+    expectRefused(await compute(request, "/api/report-previews", preview({ summary: true })), "body");
+    const queried = await compute(request, "/api/report-runs", run(), { query: [["include", "report"]] });
+    expect(queried.isError, "a computation takes no query").toBe(true);
   });
 });

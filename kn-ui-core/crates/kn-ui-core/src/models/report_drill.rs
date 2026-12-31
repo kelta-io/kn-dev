@@ -1,7 +1,7 @@
 //! The records behind one figure of a report (kn-dev spec p11/02 R39), in the report page's
 //! drawer: what the reader chose stays as it was shown, the records are read as the reader, and
 //! when the data moved in between both figures are said. Kept on the page node as `drill`
-//! (`{dataset, title, figure, previous, change, status, answer}`).
+//! (`{title, figure, previous, change, status, answer}` and `report_changed.rs`'s `changed`).
 
 use serde_json::{Map, Value};
 
@@ -11,7 +11,8 @@ use crate::io::{Io, Reply};
 use crate::json::{object, str_of};
 use crate::models::pivot::{figure_name, figure_of};
 use crate::models::record_list::link_with_query;
-use crate::models::report_page::{linkage, node_of, write};
+use crate::models::report_changed;
+use crate::models::report_page::{node_of, write};
 use crate::report::{change, datum_text, key_label};
 
 const PATH: &str = "/api/report-drills";
@@ -46,7 +47,7 @@ pub(crate) fn open(
     };
     let own = &table["values"][value];
     let before = cell.get("previous");
-    let drill = object([
+    let mut drill = object([
         ("status", Value::from("loading")),
         (
             "title",
@@ -76,6 +77,7 @@ pub(crate) fn open(
                 .unwrap_or(Value::Null),
         ),
     ]);
+    let (definition, relationships) = report.named();
     let mut attributes = object([
         // The zone and the values the figure was built with.
         (
@@ -95,13 +97,18 @@ pub(crate) fn open(
     if !report.shown.is_empty() {
         attributes["parameters"] = Value::Object(report.shown.clone());
     }
+    if let Some(definition) = definition {
+        attributes["definition"] = definition;
+    }
+    // What changed (kn-dev spec p11/03 R43) is asked with the same figure.
+    report_changed::keep(&mut drill, &attributes, before.is_some());
     let request = write(
         "POST",
         PATH,
         "report-drills",
         None,
         attributes,
-        object([("report", linkage("reports", &report.id))]),
+        relationships,
     );
     controller.set_local(io, &node, "drill", drill);
     if !controller.block_http(io, &node, "drill", request) {
@@ -135,6 +142,7 @@ pub(crate) fn answered(controller: &mut Controller, io: &mut Io, node: &str, rep
 
 pub(crate) fn close(controller: &mut Controller, io: &mut Io, node: &str) {
     controller.block_cancel(io, node, "drill");
+    controller.block_cancel(io, node, "explain");
     controller.set_local(io, node, "drill", Value::Null);
 }
 
@@ -246,6 +254,7 @@ pub(crate) fn model(controller: &Controller, node: &str, env: &Env<'_>) -> Value
         ("moved", moved),
         ("previous", drill["previous"].clone()),
         ("change", drill["change"].clone()),
+        ("changed", report_changed::model(drill, env)),
         (
             "records",
             if status == "ready" {

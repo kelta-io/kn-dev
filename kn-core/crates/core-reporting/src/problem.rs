@@ -85,7 +85,7 @@ impl Problem {
 }
 
 /// `{name}` replaced once per name, in one pass: a filled-in name is never read again.
-fn filled(text: &str, names: &[(&str, &str)]) -> String {
+pub(crate) fn filled(text: &str, names: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('{') {

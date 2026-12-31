@@ -21,6 +21,8 @@
 //!   value the context would get without it: the first value set at a broader scope (its tier's,
 //!   else the platform's), else the default. A platform or tier value is free (spec p1/09b
 //!   finding 19: a tenant can only shorten a lifetime). Code `maxValue`.
+//! - `"at-least-inherited"`: the same, but at least that value: a tenant can only raise a floor
+//!   (kn-dev spec p11/03 R17). Code `minValue`.
 //! - `"map-image-url"`: an `https://` URL template whose only placeholders are `{lat}`, `{lng}`,
 //!   `{zoom}`, `{width}`, `{height}`, `{style}` and `{token}` (spec p2/05 → Map settings). Code
 //!   `format`.
@@ -59,7 +61,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 18] = [
+pub const CHECKS: [&str; 19] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -69,6 +71,7 @@ pub const CHECKS: [&str; 18] = [
     "response-header-profiles",
     "oidc-clients",
     "at-most-inherited",
+    "at-least-inherited",
     "rate-limit-rules",
     "git-ref-name",
     "passive-media-types",
@@ -240,7 +243,7 @@ pub fn check(definition: &Definition, value: &Value, scope: Scope, view: &View, 
 
 /// The value `view`'s context would get for `definition` without a value at `scope`, and the
 /// scope it comes from: the first value set at a broader scope, else the default. `None` at the
-/// platform or a tier scope, which `at-most-inherited` leaves free.
+/// platform or a tier scope, which `at-most-inherited` and `at-least-inherited` leave free.
 fn inherited(definition: &Definition, scope: Scope, view: &View) -> Option<(Value, &'static str)> {
     if scope >= Scope::Tier {
         return None;
@@ -523,6 +526,12 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                 let (limit, from) = inherited(definition, scope, view)?;
                 (v > limit.as_f64()?)
                     .then(|| Violation::new("", "maxValue", format!("must be at most {limit}, the {from} value")))
+            }
+            "at-least-inherited" => {
+                let v = value.as_f64()?;
+                let (limit, from) = inherited(definition, scope, view)?;
+                (v < limit.as_f64()?)
+                    .then(|| Violation::new("", "minValue", format!("must be at least {limit}, the {from} value")))
             }
             _ => None,
         },
@@ -933,7 +942,12 @@ mod tests {
 
     #[test]
     fn module_checks_are_known() {
-        for name in ["oidc-clients", "at-most-inherited", "attachment-media-types"] {
+        for name in [
+            "oidc-clients",
+            "at-most-inherited",
+            "at-least-inherited",
+            "attachment-media-types",
+        ] {
             assert_eq!(check_annotation(&json!({"x-kn-check": name})), None, "{name}");
         }
     }
@@ -1055,6 +1069,51 @@ mod tests {
         // Platform and tier values are free.
         assert!(at(Scope::Platform, 2_592_000, &tiered).is_empty());
         assert!(at(Scope::Tier, 2_592_000, &tiered).is_empty());
+    }
+
+    /// Kn-dev spec p11/03 R17: a floor a tenant can only raise.
+    #[test]
+    fn at_least_inherited_bounds_tenant_values_only() {
+        let d = Definition {
+            allowed_scopes: vec![Scope::Platform, Scope::Tenant],
+            ..definition(
+                "t.min-records",
+                json!({"type": "integer", "x-kn-check": "at-least-inherited"}),
+                json!(5),
+            )
+        };
+        let view = |platform: Option<i64>| {
+            let values = platform.map(|value| PlatformValue {
+                scope: Scope::Platform,
+                tier_id: None,
+                key: d.key.clone(),
+                value: json!(value),
+            });
+            let registry = Registry::from_layers(Layers {
+                definitions: vec![d.clone()],
+                tiers: Vec::new(),
+                values: values.into_iter().collect(),
+                tenant: None,
+            });
+            View::new(Arc::new(registry), None)
+        };
+        let at = |scope: Scope, value: i64, view: &View| -> Vec<String> {
+            check(&d, &json!(value), scope, view, LIMITS)
+                .into_iter()
+                .map(|violation| format!("{} {}", violation.code, violation.message))
+                .collect()
+        };
+        assert!(at(Scope::Tenant, 5, &view(None)).is_empty());
+        assert_eq!(
+            at(Scope::Tenant, 4, &view(None)),
+            ["minValue must be at least 5, the default value"]
+        );
+        assert!(at(Scope::Tenant, 20, &view(Some(20))).is_empty());
+        assert_eq!(at(Scope::Tenant, 19, &view(Some(20))).len(), 1);
+        assert!(
+            at(Scope::Platform, 1, &view(Some(20))).is_empty(),
+            "a platform value is free"
+        );
     }
 
     #[test]

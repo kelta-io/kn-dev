@@ -14,11 +14,12 @@ pub const DEFAULT_MAX_MODEL_RESULT_BYTES: usize = 49_152;
 
 /// The tools whose result `max-model-result-bytes` never bounds (R18): the view app's, a view's
 /// definition, and what a person must see whole. Every draft and every file is one too.
-pub const WHOLE: [&str; 7] = [
+pub const WHOLE: [&str; 8] = [
     view::VIEW_REQUEST,
     open::VIEW_OPEN,
     view::SHOW_VIEW,
     view::SHOW_RECORD,
+    reports::SHOW_REPORT,
     catalog::PLAN_CONFIG,
     catalog::APPLY_CONFIG,
     "get_operation_plan",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json",
   "title": "kn.report-page render model v1",
-  "description": "The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev spec p11/02 R34–R40): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer.",
+  "description": "The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.",
   "type": "object",
   "required": [
     "title",
@@ -32,7 +32,7 @@
     },
     "audience": {
       "type": "string",
-      "description": "Who can open it."
+      "description": "Who can open it; empty when the page was not told."
     },
     "built": {
       "type": [
@@ -65,6 +65,9 @@
         "properties": {
           "key": {
             "enum": [
+              "save",
+              "saveChanges",
+              "saveAsNew",
               "refresh",
               "share",
               "copy",
@@ -219,6 +222,39 @@
           "$ref": "#/$defs/drill"
         }
       ]
+    },
+    "summary": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/summary"
+        }
+      ],
+      "description": "What a model wrote about the figures shown; `null` when there is none to have (R35)."
+    },
+    "ask": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/ask"
+        }
+      ],
+      "description": "The question input; `null` when the reader cannot ask."
+    },
+    "draft": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/draft"
+        }
+      ],
+      "description": "The conversation of a draft report; `null` on a saved one."
     }
   },
   "$defs": {
@@ -306,7 +342,9 @@
             "move",
             "publish",
             "takeBack",
-            "delete"
+            "delete",
+            "save",
+            "saveAsNew"
           ]
         },
         "title": {
@@ -879,6 +917,17 @@
         },
         "closeLabel": {
           "type": "string"
+        },
+        "changed": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/changed"
+            }
+          ],
+          "description": "What the figure's change is made of (kn-dev spec p11/03 R43); `null` for a figure with no comparison."
         }
       }
     },
@@ -905,6 +954,597 @@
           "additionalProperties": {
             "type": "string"
           }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "The summary of the figures on the page (kn-dev spec p11/03 R30, R36).",
+      "required": [
+        "title",
+        "status",
+        "writing",
+        "text",
+        "language",
+        "label",
+        "partial",
+        "offer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "writing",
+            "ready",
+            "offer"
+          ]
+        },
+        "writing": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Said while it is being written; the figures do not wait."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The sentences, every value formatted as the page formats it. Announced once, when complete."
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The language it is written in, as a BCP 47 tag."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Always shown with the text: who wrote it, and where its numbers come from (R36)."
+        },
+        "partial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Said when parts of the report are hidden from the reader."
+        },
+        "offer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The button of a report whose figures have no summary yet: `summarize`."
+        }
+      }
+    },
+    "ask": {
+      "type": "object",
+      "description": "`question {value}` changes the text, `ask` sends it: a new draft opens on its own page.",
+      "required": [
+        "label",
+        "value",
+        "maxLength",
+        "submit",
+        "note",
+        "status",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "submit": {
+          "type": "string"
+        },
+        "note": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the model sees and what it does not (R42): always shown."
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "sending",
+            "waiting"
+          ],
+          "description": "`waiting`: a draft is still being made, so a question can be typed and not sent."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "named": {
+      "type": "object",
+      "required": [
+        "title",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "draft": {
+      "type": "object",
+      "description": "One turn of a conversation about a draft report (kn-dev spec p11/03 R41). Every question is a draft of its own.",
+      "required": [
+        "label",
+        "status",
+        "earlier",
+        "question",
+        "progress",
+        "stop",
+        "message",
+        "reading",
+        "assumptions",
+        "personal",
+        "questions",
+        "suggestions",
+        "empty"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The name of the conversation's region."
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "needsAnswer",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "earlier": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The questions before this one, oldest first."
+        },
+        "question": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The reader's question."
+        },
+        "progress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What is being done now."
+        },
+        "stop": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Present while it works: `stop`."
+        },
+        "message": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "tone",
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "tone": {
+                  "enum": [
+                    "info",
+                    "danger"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          ],
+          "description": "How it ended, and what to do. Announced once."
+        },
+        "reading": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "title",
+                "change",
+                "datasets"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "description": "The button of each row: `change {dataset, row}` puts a phrase into the input, which the renderer then focuses."
+                },
+                "datasets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "title",
+                      "rows"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "rows": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "label",
+                            "text"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "description": "What the report does, read from its definition and not from the model."
+        },
+        "assumptions": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/named"
+            }
+          ]
+        },
+        "personal": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Said when personal fields were kept from the model."
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "question",
+              "answers"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "answers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "chosen"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "chosen": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "description": "`answer {question, answer}`, both by their place; the last answer sends them all."
+        },
+        "suggestions": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/named"
+            }
+          ],
+          "description": "`suggest {index}` asks one."
+        },
+        "empty": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Said in the place of the report while there is none."
+        }
+      }
+    },
+    "changed": {
+      "type": "object",
+      "required": [
+        "title",
+        "status",
+        "busy",
+        "total",
+        "choice",
+        "headings",
+        "rows",
+        "note"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The section's name, and the button that asks for it: `explain`."
+        },
+        "status": {
+          "enum": [
+            "idle",
+            "loading",
+            "ready",
+            "error"
+          ]
+        },
+        "busy": {
+          "type": "string",
+          "description": "Said while it is worked out."
+        },
+        "total": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "value",
+                "previous",
+                "delta",
+                "ratio",
+                "trend",
+                "tone"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "description": "The figure now."
+                },
+                "previous": {
+                  "type": "string"
+                },
+                "delta": {
+                  "type": "string",
+                  "description": "The change, with its sign."
+                },
+                "ratio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "trend": {
+                  "enum": [
+                    "up",
+                    "down",
+                    "flat"
+                  ]
+                },
+                "tone": {
+                  "enum": [
+                    "positive",
+                    "negative",
+                    "neutral"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "choice": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "label",
+                "value",
+                "options"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/option"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "The fields the change can be split by, when there are several: `explainBy {value}`."
+        },
+        "headings": {
+          "type": "object",
+          "description": "The table's column names.",
+          "required": [
+            "group",
+            "value",
+            "previous",
+            "delta",
+            "share"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "group": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "previous": {
+              "type": "string"
+            },
+            "delta": {
+              "type": "string"
+            },
+            "share": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Present when the rows have a share."
+            }
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "value",
+              "previous",
+              "delta",
+              "ratio",
+              "trend",
+              "tone",
+              "bar",
+              "share"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string",
+                "description": "The figure now."
+              },
+              "previous": {
+                "type": "string"
+              },
+              "delta": {
+                "type": "string",
+                "description": "The change, with its sign."
+              },
+              "ratio": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trend": {
+                "enum": [
+                  "up",
+                  "down",
+                  "flat"
+                ]
+              },
+              "tone": {
+                "enum": [
+                  "positive",
+                  "negative",
+                  "neutral"
+                ]
+              },
+              "bar": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "The size of the change as a part of the largest."
+              },
+              "share": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its part of the whole change."
+              }
+            }
+          },
+          "description": "The groups that changed, drawn as bars and as a table."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why there is nothing to show, or that there is more."
         }
       }
     }

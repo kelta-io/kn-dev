@@ -17,6 +17,7 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
+use crate::actor::Actor;
 use crate::apis::{CREDENTIAL_BINDING_MISMATCH, EGRESS_HOST_NOT_APPROVED, host_port, normalize_base_url};
 use crate::error::{FieldError, WriteError};
 use crate::guards::references::IN_USE;
@@ -31,6 +32,11 @@ pub const MODELS: &str = "llm-models";
 pub const PROMPTS: &str = "llm-prompts";
 /// The model hook's name in the binding snapshot.
 pub const MODEL_RULES: &str = "llm-model-rules";
+/// The names of the prompts the platform ships start so; only its package writes them (kn-dev spec
+/// p11/03 R14).
+pub const PACKAGED_PREFIX: &str = "core-";
+/// The setting that names the model of the report assistant (kn-dev spec p11/03 R15).
+pub const REPORTS_MODEL: &str = "reports.ai.model";
 /// The prompt hook's name in the binding snapshot.
 pub const PROMPT_RULES: &str = "llm-prompt-rules";
 /// A literal prompt a flow's task names (R9): its pointer, name and optional version.
@@ -293,6 +299,25 @@ pub fn immutable_problems(before: &Record, after: &Record) -> Vec<FieldError> {
     errors
 }
 
+/// Whether `name` is a packaged prompt's.
+fn is_packaged(name: Option<&str>) -> bool {
+    name.is_some_and(|name| name.starts_with(PACKAGED_PREFIX))
+}
+
+/// Kn-dev spec p11/03 R14: a workspace reads the platform's prompts and changes none, not even to
+/// retire one: each was scored as it is. `None` for the package's own writes.
+#[must_use]
+pub fn packaged_problem(actor: &Actor, name: Option<&str>) -> Option<FieldError> {
+    let package = [Actor::MIGRATE, Actor::PACKAGE_INSTALL].contains(actor);
+    (is_packaged(name) && !package).then(|| {
+        FieldError::new(
+            "name",
+            IMMUTABLE,
+            "Prompts whose name starts with \"core-\" come with the platform and cannot be written. Use another name",
+        )
+    })
+}
+
 /// The rules.
 pub struct Rules {
     settings: kn_settings::Settings,
@@ -404,6 +429,7 @@ impl ValidatorHook for Rules {
                 if let Some(before) = before {
                     errors.extend(immutable_problems(before, after));
                 }
+                errors.extend(packaged_problem(context.actor, text(after, "name")));
                 let publishing = text(after, "status") == Some("PUBLISHED")
                     && before.is_none_or(|b| text(b, "status") == Some("DRAFT"));
                 if publishing {
@@ -520,6 +546,7 @@ impl ValidatorHook for Rules {
                 &Trigger::AnyUpdate,
                 PROMPTS,
                 &[
+                    "name",
                     "status",
                     "system",
                     "user",
@@ -586,14 +613,16 @@ impl DefaultsHook for Rules {
 impl DeleteGuard for Rules {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         _tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
-            // R5: only a draft is deleted.
-            if text(record, "status").is_some_and(|s| s != "DRAFT") {
+            // R5: only a draft is deleted; a packaged prompt never, by a workspace.
+            if text(record, "status").is_some_and(|s| s != "DRAFT")
+                || packaged_problem(context.actor, text(record, "name")).is_some()
+            {
                 return Err(WriteError::Conflict {
                     code: IN_USE,
                     detail: "A published version is never deleted".to_owned(),
@@ -606,7 +635,10 @@ impl DeleteGuard for Rules {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        vec![StoredRead::new(Trigger::Delete, PROMPTS, "status")]
+        vec![
+            StoredRead::new(Trigger::Delete, PROMPTS, "status"),
+            StoredRead::new(Trigger::Delete, PROMPTS, "name"),
+        ]
     }
 }
 
@@ -666,6 +698,49 @@ mod tests {
         assert_eq!(codes, [SYSTEM_NOT_TEMPLATED, TEMPLATE_UNKNOWN_VARIABLE]);
         let broken = rec(json!({"user": "{{#if x}}", "variables": {"properties": {"x": {}}}}));
         assert_eq!(template_problems(&broken)[0].code(), TEMPLATE_INVALID);
+    }
+
+    /// Kn-dev spec p11/03 R14: only the platform's package writes the names it keeps.
+    #[test]
+    fn a_packaged_prompt_is_the_packages_own() {
+        let user = Actor::User {
+            tenant_id: kn_db::TenantId::generate(),
+            user_id: uuid::Uuid::nil(),
+            via: None,
+            credential: None,
+        };
+        assert_eq!(
+            packaged_problem(&user, Some("core-report-draft")).unwrap().code(),
+            IMMUTABLE
+        );
+        for (actor, name) in [
+            (user, Some("reminders")),
+            (user, None),
+            (Actor::MIGRATE, Some("core-report-draft")),
+            (Actor::PACKAGE_INSTALL, Some("core-report-draft")),
+        ] {
+            assert!(packaged_problem(&actor, name).is_none());
+        }
+    }
+
+    /// R11a, R14: each packaged prompt is one a workspace could publish, asks for no temperature
+    /// (some models refuse the member) and for enough output.
+    #[test]
+    fn packaged_prompts_set_no_temperature() {
+        let text = include_str!("../../../metadata/system/records/llm-prompts.json");
+        let package: Value = serde_json::from_str(text).unwrap();
+        let prompts = package["records"].as_array().unwrap();
+        assert_eq!(prompts.len(), 3);
+        for prompt in prompts {
+            let prompt = rec(prompt.clone());
+            let name = prompt["name"].as_str().unwrap();
+            assert!(name.starts_with(PACKAGED_PREFIX), "{name}");
+            assert_eq!(prompt["parameters"], json!({"maxOutputTokens": 16_000}), "{name}");
+            assert!(template_problems(&prompt).is_empty(), "{name}");
+            assert!(publish_problems(&prompt).is_empty(), "{name}");
+            assert!(size_problem(&prompt, 262_144).is_none(), "{name}");
+            assert!(prompt["system"].as_str().unwrap().len() <= 20_000, "{name}");
+        }
     }
 
     #[test]
@@ -759,15 +834,39 @@ impl DeleteGuard for ModelAudit {
     fn check<'a>(
         &'a self,
         _context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
-        _record: &'a Record,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
-        Box::pin(async { Ok(()) })
+        async move {
+            let (Some(tenant), Some(name)) = (tx.tenant(), text(record, "name")) else {
+                return Ok(());
+            };
+            // Kn-dev spec p11/03 R15. `setting_value` holds the tenant's own values only.
+            let named: bool = on_conn!(tx, |conn| {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM setting_value WHERE tenant_id = $1 AND key = $2 AND value = $3)",
+                )
+                .bind(tenant.as_uuid())
+                .bind(REPORTS_MODEL)
+                .bind(json!(name))
+                .fetch_one(conn)
+                .await?
+            });
+            if !named {
+                return Ok(());
+            }
+            Err(WriteError::Conflict {
+                code: IN_USE,
+                detail: "Reports use this model: choose another in `reports.ai.model` first".to_owned(),
+                meta: Map::from_iter([("setting".to_owned(), json!(REPORTS_MODEL))]),
+            })
+        }
+        .boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<crate::hooks::StoredRead> {
-        Vec::new()
+        vec![StoredRead::new(Trigger::Delete, MODELS, "name")]
     }
 
     fn prepare<'a>(

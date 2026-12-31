@@ -211,6 +211,7 @@ const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("
 /// What `LLM_CALLS` maintains (kn-dev spec p10/12 R17): every field of a call row.
 const LLM_CALL_FIELDS: &[(&str, &str)] = &[
     ("llm-calls", "status"),
+    ("llm-calls", "purpose"),
     ("llm-calls", "attempt"),
     ("llm-calls", "promptName"),
     ("llm-calls", "promptVersion"),

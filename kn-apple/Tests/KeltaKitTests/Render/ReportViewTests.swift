@@ -269,7 +269,8 @@ final class Sent {
         }
         #expect(Pressing.press("kn-report-action-share", in: view))
         #expect(Pressing.press("kn-report-clear", in: view))
-        #expect(sent.events == [
+        // The page's own events: the pointer resting over the test window can select a bar of its chart.
+        #expect(sent.events.filter { $0["node"] == "report-page" } == [
             event("report-page", "action", ["key": "share"]),
             event("report-page", "clear", ["key": "stage"]),
         ])

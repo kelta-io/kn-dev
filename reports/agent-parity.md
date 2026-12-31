@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-431 operations, 126 system collections.
+438 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 110 |
-| never (refused) | 92 |
+| tool read | 112 |
+| never (refused) | 97 |
 | never (platform) | 60 |
 | tool plan | 37 |
 | never (caller-credential) | 32 |
@@ -526,8 +526,13 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/api/admin/report-registrations` | listReportRegistrations | never (refused) |  | Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable. |
 | POST | `/api/report-checks` | checkReport | tool read |  | Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems. |
+| POST | `/api/report-drafts` | createReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: an assistant has a model of its own; it calls preview_report. |
+| GET | `/api/report-drafts/{id}` | getReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: a draft is for the person who asked. |
+| PATCH | `/api/report-drafts/{id}` | cancelReportDraft | never (refused) |  | Kn-dev spec p11/03 R19: a draft is for the person who asked. |
 | POST | `/api/report-drills` | drillReport | tool read | reports | The records behind one figure of a report, as you. |
+| POST | `/api/report-drivers` | explainReportChange | tool read | reports | What moved one figure of a report, as you. |
 | GET | `/api/report-grantees` | listReportGrantees | tool read | reports | Finds who you can share a report with. |
+| GET | `/api/report-options` | getReportOptions | never (refused) |  | Kn-dev spec p11/03 R18: an assistant writes reports itself, and it asks for no summary. |
 | POST | `/api/report-previews` | previewReport | tool read | reports | Runs a report definition as you and answers its tables; stores nothing. |
 | GET | `/api/report-runs` | listReportRuns | never (platform) |  | The generic list of report-runs: list_records reads it. |
 | POST | `/api/report-runs` | runReport | tool read | reports | Runs a saved report as you and answers its tables. |
@@ -536,6 +541,8 @@ tool serves it.
 | GET | `/api/report-runs/{id}/result` | getReportRunResult | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result. |
 | GET | `/api/report-shares` | listReportShares | never (platform) |  | The generic list of report-shares: list_records reads it. |
 | POST | `/api/report-shares` | shareReport | tool plan | reports | Drafts sharing one of your reports; you approve it in Kelta. |
+| GET | `/api/report-sources/{collection}` | getReportSource | tool read |  | One collection as a report may use it: fields, choices, metrics. No tool of its own: describe_report_format answers it. |
+| GET | `/api/report-summaries/{id}` | getReportSummary | never (refused) |  | Kn-dev spec p11/03 R30: a summary is for the page; an assistant has the figures. |
 | POST | `/api/report-transfers` | transferReport | tool plan |  | Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta. |
 
 ### core/sandboxes

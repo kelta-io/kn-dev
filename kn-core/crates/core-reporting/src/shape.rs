@@ -72,6 +72,9 @@ pub(crate) struct Pair {
     pub before: Option<Datum>,
     /// The amounts are in more than one currency, so there is no one number (K3).
     pub mixed: bool,
+    /// How many records (or different values) made the value, and the comparison's: what decides
+    /// whether a figure may leave as a fact (kn-dev spec p11/03 R31). Set for measured values only.
+    pub counted: [u64; 2],
 }
 
 impl Pair {

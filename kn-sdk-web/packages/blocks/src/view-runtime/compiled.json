@@ -4886,6 +4886,39 @@
   },
   {
     "a11y": {
+      "pattern": "form"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.report-ask",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "hint": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "hintOff": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "hintState": {
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "region"
     },
     "bundle": null,
@@ -4894,6 +4927,10 @@
     "props": {
       "additionalProperties": false,
       "properties": {
+        "draft": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
         "id": {
           "type": "string",
           "x-kn-bindable": true
@@ -4916,7 +4953,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

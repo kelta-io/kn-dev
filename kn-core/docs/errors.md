@@ -854,3 +854,21 @@ the result field (platform writers and packages are trusted).
 - `POST /api/report-drills`: `400 reportCell` for a row, column or value the data set does not have.
 - `GET /api/report-grantees`: `400` below two characters, `429 RATE_LIMIT_EXCEEDED` past
   `reports.grantees.max-per-minute`.
+
+### Ask, summaries and what changed (kn-dev spec p11/03, `crates/kn-core/src/reports/`)
+
+- `POST /api/report-drafts`: `409 REPORT_AI_OFF` (a switch is off or no model is chosen; `GET
+  /api/report-options` names what is missing to who may set it), `409 REPORT_USES_HIDDEN_FIELDS` for a
+  report to change whose definition the caller may not see all of, `429 REPORT_AI_LIMIT` with
+  `Retry-After` past `reports.ai.max-requests-per-user-per-hour`, `403` without `CREATE_REPORTS` and for
+  an assistant, an app or staff acting as the person.
+- A question that fails is not an error: the draft ends `failed` with `reason` `AI_OFF`,
+  `MODEL_UNAVAILABLE`, `LIMIT_REACHED`, `NOT_UNDERSTOOD` or `TIMED_OUT`.
+- `GET /api/report-drafts/{id}` and `GET /api/report-summaries/{id}`: `404` for another person's or one no
+  longer kept, `409 REPORT_RESULT_OUTDATED` when what the caller may see changed since. `PATCH` of a draft
+  that ended is `409 REPORT_RUN_ENDED`.
+- `POST /api/report-runs` with `summary: true` never fails for the summary: past the limit, or when it
+  could not begin, the run is answered without one.
+- `POST /api/report-drivers`: `400 reportCell` for a row, column or value the dataset does not have; a
+  calculated value and a missing period are `400`, with `meta.hint` for the first; `403` for `by` or
+  `definition` without `CREATE_REPORTS`.

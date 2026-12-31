@@ -25,8 +25,20 @@ export type OpenTarget =
       readonly query?: Readonly<Record<string, string>>;
     }
   | {
-      /** A saved report's page (kn-dev spec p11/02 R34): the core reads the report and runs it. */
-      readonly reportPage: { readonly id: string };
+      /**
+       * A saved report's page (kn-dev spec p11/02 R34): the core reads the report and runs it.
+       * `draft` is one of the caller's drafts, by id (kn-dev spec p11/03 R41); `given` a page the
+       * host already has, with the report's id or its definition (R6): nothing is read before the run.
+       */
+      readonly reportPage:
+        | { readonly id: string }
+        | { readonly draft: string }
+        | {
+            readonly given: {
+              readonly page: Readonly<Record<string, unknown>>;
+              readonly parameters?: Readonly<Record<string, unknown>>;
+            } & ({ readonly id: string } | { readonly definition: Readonly<Record<string, unknown>> });
+          };
       readonly params?: Readonly<Record<string, string>>;
       readonly query?: Readonly<Record<string, string>>;
     }

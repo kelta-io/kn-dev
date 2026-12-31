@@ -1126,6 +1126,35 @@
           "minItems": 1,
           "type": "array"
         },
+        "summary": {
+          "additionalProperties": false,
+          "description": "A few sentences about the figures, written by the workspace's model when its admins allow it (kn-dev spec p11/03 R29).",
+          "properties": {
+            "datasets": {
+              "description": "Only these; every one when absent.",
+              "items": {
+                "$ref": "#/$defs/key"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "instructions": {
+              "description": "What to look at, in the author's words.",
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "type": "object"
+        },
         "title": {
           "maxLength": 255,
           "minLength": 1,
@@ -1148,7 +1177,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
       "additionalProperties": false,
-      "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `summary` and `paper` are not members yet.",
+      "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `paper` is not a member yet.",
       "properties": {
         "datasets": {
           "description": "The tables. `key` is unique; the result keeps this order.",
@@ -1173,6 +1202,9 @@
         },
         "schemaVersion": {
           "const": 1
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
         }
       },
       "required": [

@@ -2,7 +2,8 @@
  * `kn.report-page`, the web renderer (kn-dev spec p11/02 R34–R40): a saved report's page from the
  * core's model (`render-models/kn.report-page.v1`). The core owns the run, the address, what each
  * caller may do and every text; this draws them and sends the events back. Only the link copy is
- * the browser's own work.
+ * the browser's own work. Kn-dev spec p11/03 adds the summary (`ReportSummary.tsx`), the question
+ * (`ReportAsk.tsx`) and a draft's conversation beside the report (`ReportDraft.tsx`).
  */
 import type { RenderModelReportPage, RenderModelReportPageDrill } from '@kn/protocol';
 import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, toast, useT } from '@kn/ui';
@@ -11,7 +12,10 @@ import { RouteLink } from '../context.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { ChildNodeContext } from '../view-runtime/runtime.ts';
 import { Change } from './Pivot.tsx';
+import { AskForm } from './ReportAsk.tsx';
 import { QuestionDialog, ShareDialog } from './ReportDialogs.tsx';
+import { DraftConversation } from './ReportDraft.tsx';
+import { Changed, Summary } from './ReportSummary.tsx';
 
 type Dispatch = ViewComponentProps['dispatch'];
 type Notice = RenderModelReportPage['notices'][number];
@@ -23,7 +27,17 @@ const NOTICE_TONE: Readonly<Record<Notice['tone'], string>> = {
   danger: 'border-danger bg-[color-mix(in_srgb,var(--kn-color-danger)_12%,var(--kn-color-surface))]',
 };
 
-const ACTION_ICON: Readonly<Record<string, string>> = { refresh: 'refresh-cw', share: 'share-2', copy: 'copy' };
+const ACTION_ICON: Readonly<Record<string, string>> = {
+  refresh: 'refresh-cw',
+  share: 'share-2',
+  copy: 'copy',
+  save: 'save',
+  saveChanges: 'save',
+  saveAsNew: 'copy-plus',
+};
+
+/** What a draft's page is for: the one action that keeps it. */
+const PRIMARY: ReadonlySet<string> = new Set(['save', 'saveChanges']);
 
 function NoticeBar({ notice, dispatch }: { readonly notice: Notice; readonly dispatch: Dispatch }): ReactNode {
   return (
@@ -70,7 +84,7 @@ function Head({ model, dispatch }: { readonly model: RenderModelReportPage; read
         </h1>
         {model.description === null ? null : <p className="m-0 text-muted-fg text-sm">{model.description}</p>}
         <p className="m-0 flex flex-wrap gap-x-3 text-muted-fg text-sm">
-          <span data-testid="kn-report-audience">{model.audience}</span>
+          {model.audience === '' ? null : <span data-testid="kn-report-audience">{model.audience}</span>}
           {model.built === null ? null : <span data-testid="kn-report-built">{model.built}</span>}
         </p>
       </div>
@@ -80,7 +94,7 @@ function Head({ model, dispatch }: { readonly model: RenderModelReportPage; read
             key={action.key}
             testId="kn-report-action"
             data-key={action.key}
-            variant="secondary"
+            variant={PRIMARY.has(action.key) ? 'primary' : 'secondary'}
             aria-busy={action.key === 'refresh' && model.busy ? true : undefined}
             onClick={() => dispatch('action', { key: action.key })}
           >
@@ -276,6 +290,9 @@ function DrillDrawer({
             {drill.error}
           </p>
         )}
+        {(drill.changed ?? null) === null ? null : (
+          <Changed changed={drill.changed as NonNullable<typeof drill.changed>} dispatch={dispatch} />
+        )}
         <DrillRecords drill={drill} />
         {drill.more === null ? null : <p className="m-0 text-muted-fg text-sm">{drill.more}</p>}
         {drill.list === null ? null : (
@@ -314,6 +331,34 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
       () => toast(t('blocks.report.copyFailed'), 'danger'),
     );
   };
+  const summary = model.summary ?? null;
+  const ask = model.ask ?? null;
+  const draft = model.draft ?? null;
+  const report = (
+    <>
+      <Parameters model={model} dispatch={dispatch} />
+      {summary === null ? null : <Summary summary={summary} dispatch={dispatch} />}
+      {(draft?.empty ?? null) === null ? (
+        <div
+          data-testid="kn-report-body"
+          className={cn(
+            // Stats stand side by side, two across in a narrow page; every other block has the whole width.
+            'grid gap-4 [&>*:not([data-component="kn.stat"])>*]:col-span-full [&>*>*]:min-w-0',
+            model.compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]',
+          )}
+        >
+          {slots.children}
+        </div>
+      ) : (
+        <p
+          data-testid="kn-report-draft-empty"
+          className="m-0 rounded-lg border border-border border-dashed p-8 text-center text-muted-fg text-sm"
+        >
+          {draft?.empty}
+        </p>
+      )}
+    </>
+  );
   return (
     <section
       data-testid="kn-report-page"
@@ -324,20 +369,23 @@ export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<Re
     >
       <Head model={model} dispatch={dispatch} />
       <LiveRegion message={model.busy ? t('blocks.report.busy') : (model.built ?? '')} />
+      {/* Said once, when it is complete: the regions stay, so a new text is a change in them. */}
+      <LiveRegion message={summary?.text ?? ''} />
+      <LiveRegion message={draft === null ? '' : (draft.progress ?? draft.message?.text ?? '')} />
       {model.notices.map((notice) => (
         <NoticeBar key={notice.key} notice={notice} dispatch={dispatch} />
       ))}
-      <Parameters model={model} dispatch={dispatch} />
-      <div
-        data-testid="kn-report-body"
-        className={cn(
-          // Stats stand side by side, two across in a narrow page; every other block has the whole width.
-          'grid gap-4 [&>*:not([data-component="kn.stat"])>*]:col-span-full [&>*>*]:min-w-0',
-          model.compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]',
-        )}
-      >
-        {slots.children}
-      </div>
+      {draft === null ? (
+        <>
+          {report}
+          {ask === null ? null : <AskForm ask={ask} dispatch={dispatch} />}
+        </>
+      ) : (
+        <div className={cn('grid gap-6', !model.compact && 'lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)]')}>
+          <DraftConversation draft={draft} ask={ask} dispatch={dispatch} />
+          <div className="flex min-w-0 flex-col gap-4">{report}</div>
+        </div>
+      )}
       {model.dialog === null ? null : <QuestionDialog dialog={model.dialog} dispatch={dispatch} />}
       {model.share === null ? null : <ShareDialog share={model.share} dispatch={dispatch} onCopy={copy} />}
       {model.drill === null ? null : <DrillDrawer drill={model.drill} compact={model.compact} dispatch={dispatch} />}

@@ -81,6 +81,9 @@ pub enum Filter {
         /// The condition, on the part's own field.
         condition: Condition,
     },
+    /// The row is in one of these groups of a key, named as a statement of groups names them: what
+    /// one cell of a table holds (kn-dev spec p11/03 R39).
+    Grouped(Box<Key>, Outer),
 }
 
 /// The rows a dataset reads.
@@ -131,7 +134,7 @@ impl Sources {
 }
 
 /// What the rows or columns are split by.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Key {
     /// The field.
     pub column: Column,
@@ -459,6 +462,24 @@ fn filter(filter: &Filter, relation: &Relation, sources: &Sources, columns: &mut
                 holds.and(col(&closed(*part)).not())
             }
         }
+        Filter::Grouped(key, groups) => grouped(key, groups, columns),
+    }
+}
+
+/// Whether a row of layer 1 is in one of `groups` of `key`.
+fn grouped(key: &Key, groups: &Outer, columns: &mut Columns) -> Expr {
+    let closed = mark(key.column.part, key.follows);
+    let value = col(&columns.name(&key.column));
+    let value = match &key.bins {
+        Some(bins) => binned(value, bins),
+        None => value,
+    };
+    let value = unless(closed.clone(), value);
+    let closed = closed.unwrap_or_else(|| Expr::val(false));
+    match groups {
+        Outer::All => Expr::val(true),
+        Outer::Only(picks) => one_of(key, value, closed, picks),
+        Outer::Except(picks) => one_of(key, value, closed, picks).not(),
     }
 }
 
@@ -1111,23 +1132,7 @@ impl Records {
             select.and_where(filter(f, &self.relation, sources, &mut columns));
         }
         for (key, groups) in &self.within {
-            let closed = mark(key.column.part, key.follows);
-            let value = col(&columns.name(&key.column));
-            let value = match &key.bins {
-                Some(bins) => binned(value, bins),
-                None => value,
-            };
-            let value = unless(closed.clone(), value);
-            let closed = closed.unwrap_or_else(|| Expr::val(false));
-            match groups {
-                Outer::All => {}
-                Outer::Only(picks) => {
-                    select.and_where(one_of(key, value, closed, picks));
-                }
-                Outer::Except(picks) => {
-                    select.and_where(one_of(key, value, closed, picks).not());
-                }
-            }
+            select.and_where(grouped(key, groups, &mut columns));
         }
         select.from_subquery(joined(&self.relation, sources, &columns), Alias::new(T));
         for (i, descending) in &self.order {

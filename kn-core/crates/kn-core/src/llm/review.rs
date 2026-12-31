@@ -50,7 +50,7 @@ impl Complete {
         review: Review<'_>,
         mut facts: serde_json::Map<String, Value>,
     ) -> Result<ToolAnswer, FlowError> {
-        let records = &self.calls.records;
+        let records = &self.client.calls.records;
         let actor = call
             .actor
             .ok_or_else(|| error(errors::TASK_FAILED, "the review needs a user to submit it"))?;
@@ -82,7 +82,12 @@ impl Complete {
         .map_err(internal)?;
         let process = process.ok_or_else(|| error(errors::PARAMETERS_INVALID, "review.process"))?;
         facts.insert("status".into(), json!("PENDING_REVIEW"));
-        let mut pending = self.calls.settle_in(&mut tx, who, row, facts).await.map_err(internal)?;
+        let mut pending = self
+            .client
+            .calls
+            .settle_in(&mut tx, who, row, facts)
+            .await
+            .map_err(internal)?;
         let resource = json!({"data": {"type": REQUESTS, "relationships": {
             "record": {"data": {"type": LLM_CALLS, "id": records.wire_id(LLM_CALLS, row)}},
             "process": {"data": {"type": "approval-processes", "id": records.wire_id("approval-processes", process)}}
@@ -116,7 +121,8 @@ impl Complete {
             .ok_or_else(|| error(errors::TASK_FAILED, "the review has no request id"))?;
         pending.extend(submitted.pending);
         pending.extend(
-            self.calls
+            self.client
+                .calls
                 .settle_in(
                     &mut tx,
                     who,
@@ -126,7 +132,7 @@ impl Complete {
                 .await
                 .map_err(internal)?,
         );
-        self.calls.outbox.commit(tx, pending).await.map_err(internal)?;
+        self.client.calls.outbox.commit(tx, pending).await.map_err(internal)?;
         let deadline = Timestamp::now()
             .checked_add(SignedDuration::from_secs(review.timeout_seconds.unwrap_or(604_800)))
             .map_err(internal)?;
@@ -164,7 +170,8 @@ impl Complete {
             call_id: id,
         };
         // The outbox relay publishes the committed receipts from the flow worker's transaction.
-        self.calls
+        self.client
+            .calls
             .settle_in(
                 tx,
                 &who,

@@ -89,6 +89,7 @@ const LazySignatureInput = lazy(async () => ({
 const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
 // A report's page and its pivot too (kn-dev spec p11/02 R39): most pages show neither.
 const LazyPivot = lazy(async () => ({ default: (await import('../report/Pivot.tsx')).PivotNode }));
+const LazyReportAsk = lazy(async () => ({ default: (await import('../report/ReportAsk.tsx')).ReportAskNode }));
 const LazyReportPage = lazy(async () => ({ default: (await import('../report/ReportPage.tsx')).ReportPageNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
@@ -310,6 +311,13 @@ const IMPLEMENTATIONS: Readonly<
     Component: (node) => (
       <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-pivot-loading`} />}>
         <LazyPivot {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.report-ask': {
+    Component: (node) => (
+      <Suspense fallback={null}>
+        <LazyReportAsk {...(node as ViewComponentProps<never>)} />
       </Suspense>
     ),
   },

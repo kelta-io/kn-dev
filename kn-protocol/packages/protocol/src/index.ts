@@ -1291,7 +1291,7 @@ export type FormulaCheckRequestResponse = {
 /**
  * Report definition v1
  *
- * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `summary` and `paper` are not members yet.
+ * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `paper` is not a member yet.
  *
  * Source: `schemas/reporting/report.v1.schema.json`.
  */
@@ -1302,6 +1302,7 @@ export type ReportDefinition = {
   /** The tables. `key` is unique; the result keeps this order. */
   datasets: ReportDefinitionDataset[];
   layout?: ReportDefinitionLayout;
+  summary?: ReportDefinitionSummary;
 };
 
 /**
@@ -1339,6 +1340,8 @@ export type ReportCheckRequestResponse = {
       problems: ReportCheckRequestProblem[];
       /** The datasets that could be read, in the definition's order. */
       datasets: ReportCheckRequestDatasetShape[];
+      /** The page of a definition that is valid, as the caller sees it (kn-dev spec p11/03 R6). Its title is the first dataset's; it has no actions. */
+      page?: unknown;
     };
   };
 } & JsonApiDocumentResourceDocument;
@@ -1400,6 +1403,362 @@ export type ReportResult = {
   parameters: Record<string, unknown>;
   datasets: ((ReportResultTable | ReportResultList | ReportResultStopped))[];
 };
+
+/**
+ * Report options v1 (kn-dev spec p11/03 R18)
+ *
+ * Which of the two uses of a model work for the caller now, so a page shows a control only when it does something.
+ *
+ * Source: `schemas/reporting/report-options.v1.schema.json`.
+ */
+export type ReportOptions = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-options";
+    /** `mine`. */
+    id: string;
+    attributes: {
+      /** The caller may draft a report with a question. */
+      ask: boolean;
+      /** A report that asks for a summary gets one. */
+      summaries: boolean;
+      /** For a holder of `MANAGE_LLM_MODELS` alone: what is still to set, first things first. */
+      missing?: ({
+        code: "PLATFORM_OFF" | "WORKSPACE_OFF" | "MODEL_MISSING" | "MODEL_OUTPUT_SMALL" | "DRAFTS_OFF" | "SUMMARIES_OFF";
+        /** Who can set it. */
+        by: "workspace" | "platform";
+        /** The setting's key; for `MODEL_OUTPUT_SMALL` the model row's member. */
+        setting: string;
+      })[];
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report source card v1 (kn-dev spec p11/03 R3)
+ *
+ * What a report over one collection may name, for the caller: made from the same facts as `core_reporting::check`, so it never offers what the checker refuses. A field the caller may not read is not here, and nothing says so.
+ *
+ * Source: `schemas/reporting/report-source.v1.schema.json`.
+ */
+export type ReportSource = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-sources";
+    /** The collection's name. */
+    id: string;
+    attributes: {
+      collection: string;
+      label: string;
+      description?: string;
+      /** The paths a period may be on, the default one first. */
+      dateFields: string[];
+      fields: ({
+        /** As a definition names it; `account.region` follows the reference `account`. */
+        path: string;
+        label: string;
+        type: "text" | "number" | "money" | "boolean" | "date" | "datetime" | "picklist" | "reference" | "other";
+        /** `key`: `rows` or `columns`. `value`: what `fn` measures. `filter`: a condition. `column`: a detail column. */
+        use: ("key" | "value" | "filter" | "column")[];
+        help?: string;
+        options?: {
+          value: string;
+          label: string;
+        }[];
+        /** There are more options than these. */
+        moreOptions?: true;
+        /** `money` only: the fixed currency. Without it, group by or filter on `<path>.currency`. */
+        currency?: string;
+        /** `reference` only: the collection it points to. */
+        target?: string;
+      })[];
+      metrics: {
+        name: string;
+        label: string;
+        description?: string;
+        synonyms?: string[];
+        timeField?: string;
+        dimensions: {
+          field: string;
+          label: string;
+        }[];
+      }[];
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report draft v1 (kn-dev spec p11/03 R19)
+ *
+ * Asks the workspace's model for a report, as the caller. The answer is a job; the draft is the caller's alone, sealed, and deleted after `reports.ai.retention-hours`.
+ *
+ * Source: `schemas/reporting/report-draft.v1.schema.json`.
+ */
+export type ReportDraftRequest = {
+  data: {
+    type: "report-drafts";
+    attributes: {
+      /** In the caller's own words. */
+      question: string;
+      /** The `report.v1` document to change, for a report that is not saved. */
+      definition?: Record<string, unknown>;
+      /** An IANA zone. Default: the caller's own, then `UTC`. */
+      timeZone?: string;
+    };
+    relationships?: {
+      /** The saved report to change: one the caller may open and see all of. At most one of `report`, `definition` and `previous`. */
+      report?: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+      /** An earlier draft of the caller: its definition and last ten questions are carried on. */
+      previous?: {
+        data: {
+          type: "report-drafts";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-draft.v1.schema.json#/$defs/response`. */
+export type ReportDraftRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-drafts";
+    id: string;
+    attributes: {
+      /** `needsAnswer`: the model asks back; there may be a definition as well. */
+      status: "queued" | "running" | "completed" | "needsAnswer" | "failed" | "cancelled";
+      /** `running` only: what it is doing. */
+      step?: "choosing" | "drafting" | "repairing";
+      question: string;
+      /** The questions before this one, oldest first. */
+      earlier: string[];
+      /** `failed` only (R28). */
+      reason?: "AI_OFF" | "MODEL_UNAVAILABLE" | "LIMIT_REACHED" | "NOT_UNDERSTOOD" | "TIMED_OUT";
+      title?: string;
+      /** A `report.v1` document that passed the check as the caller. */
+      definition?: Record<string, unknown>;
+      page?: unknown;
+      /** What the definition does, made from it by Kelta and not by the model (R23), in the caller's language. */
+      reading?: {
+        dataset: string;
+        title: string;
+        rows: ReportDraftRequestReadingRow[];
+      }[];
+      /** What the model says it guessed. */
+      assumptions?: string[];
+      questions?: {
+        question: string;
+        answers: string[];
+      }[];
+      suggestions?: string[];
+      createdAt: string;
+      endedAt?: string | null;
+    };
+    relationships?: {
+      /** The saved report it changes, if any. */
+      report?: {
+        data?: ({
+          type: "reports";
+          id: string;
+          meta?: Record<string, unknown>;
+        } | null);
+        links?: Record<string, unknown>;
+        meta?: Record<string, unknown>;
+        [key: string]: unknown;
+      };
+      previous?: {
+        data?: ({
+          type: "report-drafts";
+          id: string;
+          meta?: Record<string, unknown>;
+        } | null);
+        links?: Record<string, unknown>;
+        meta?: Record<string, unknown>;
+        [key: string]: unknown;
+      };
+    };
+    links?: Record<string, unknown>;
+    meta?: {
+      /** Fields with personal data were kept from the model (R20). */
+      personalFieldsLeftOut?: boolean;
+      [key: string]: unknown;
+    };
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report summary v1 (kn-dev spec p11/03 R30-R37)
+ *
+ * A few sentences about one run, for the person who ran it. The model writes the words; every value is Kelta's, formatted by the client as it formats the tables.
+ *
+ * Source: `schemas/reporting/report-summary.v1.schema.json`.
+ */
+export type ReportSummary = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-summaries";
+    id: string;
+    attributes: {
+      /** `none`: there is nothing to say, or the text was refused (R35). A page then shows nothing. */
+      status: "queued" | "running" | "completed" | "failed" | "none";
+      /** `completed` only: to be written one after the other. */
+      parts?: ReportSummaryPart[];
+      /** `completed` only: the language of the text. */
+      language?: string;
+      /** Parts of the report were hidden from the reader (R36). */
+      partial?: boolean;
+      createdAt: string;
+    };
+    relationships?: {
+      run?: {
+        data?: ({
+          type: "report-runs";
+          id: string;
+          meta?: Record<string, unknown>;
+        } | null);
+        links?: Record<string, unknown>;
+        meta?: Record<string, unknown>;
+        [key: string]: unknown;
+      };
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
+ * Report drivers v1 (kn-dev spec p11/03 R38, R39)
+ *
+ * A creation resource that is not stored: what moved one figure of a report, read as the caller. Name either a saved `report` or a `definition`.
+ *
+ * Source: `schemas/reporting/report-drivers.v1.schema.json`.
+ */
+export type ReportDriversRequest = {
+  data: {
+    type: "report-drivers";
+    attributes: {
+      /** A `report.v1` document (`describe_report_format`), for a report that is not saved. Leave it out when `report` is given. */
+      definition?: Record<string, unknown>;
+      /** The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none. */
+      parameters?: { [key: string]: (string | number | boolean | (string | number | boolean)[] | {
+        preset?: string;
+        from?: string;
+        to?: string;
+      } | null) };
+      /** An IANA zone. Default: the caller's own, then `UTC`. */
+      timeZone?: string;
+      /** The key of a dataset of kind groups or blend. */
+      dataset: string;
+      /** The key of one of its values; not a `calc`. */
+      value: string;
+      /** One entry of the dataset's `rows` in the result, as it is. Absent: the total. */
+      row?: {
+        kind: "group" | "subtotal" | "other" | "total";
+        keys: Record<string, unknown>[];
+      };
+      /** One entry of its `columns`. Absent: all of them. */
+      column?: {
+        kind: "group" | "subtotal" | "other" | "total";
+        keys: Record<string, unknown>[];
+      };
+      /** Needed when the dataset has no `compare`. */
+      compare?: "previous" | "previous-year";
+      /** The field paths to split by. Absent: the dataset's keys, the metric's dimensions, then other fields that fit. */
+      by?: string[];
+    };
+    relationships?: {
+      /** The saved report. */
+      report?: {
+        data: {
+          type: "reports";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-drivers.v1.schema.json#/$defs/response`. */
+export type ReportDriversRequestResponse = {
+  jsonapi: {
+    version: "1.1";
+  };
+  data: {
+    type: "report-drivers";
+    /** A fresh id. Nothing is stored under it. */
+    id: string;
+    attributes: {
+      ranAt: string;
+      timeZone: string;
+      dataset: string;
+      value: ReportResultColumn;
+      /** A metric's own. */
+      goodDirection?: "up" | "down" | "neutral";
+      total: {
+        value: ReportResultDatum;
+        previous: ReportResultDatum;
+        delta: ReportResultDatum;
+        /** Decimal text. */
+        deltaRatio: string | null;
+      };
+      /** One per field, in the order asked. */
+      dimensions: ({
+        field: string;
+        column: ReportResultColumn;
+        status: "ok" | "tooLarge" | "timedOut";
+        /** There are more groups than these. */
+        more: boolean;
+        /** The largest change first. */
+        values: ({
+          key: ReportResultKeyValue;
+          value: ReportResultDatum;
+          previous: ReportResultDatum;
+          delta: ReportResultDatum;
+          /** Decimal text. */
+          deltaRatio: string | null;
+          /** Of the whole change; only for a count or a sum. */
+          share: string | null;
+        })[];
+      })[];
+    };
+    links?: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
 
 /**
  * JSON:API 1.1 document
@@ -3554,16 +3913,29 @@ export type RenderModelRelatedRecord = ({
 });
 
 /**
+ * kn.report-ask render model v1
+ *
+ * The `model` of a `kn.report-ask` node (kn-dev spec p11/03 R40, R42): the question that becomes a draft report. Both members are `null` when the reader cannot ask and has nothing to set: the renderer then draws nothing. Events: `question {value}`, `ask`.
+ *
+ * Source: `schemas/ui/render-models/kn.report-ask.v1.schema.json`.
+ */
+export type RenderModelReportAsk = {
+  ask: (null | RenderModelReportPageAsk);
+  /** What is still to set, for a reader who may set it. */
+  setup: string | null;
+};
+
+/**
  * kn.report-page render model v1
  *
- * The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev spec p11/02 R34–R40): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer.
+ * The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev specs p11/02 R34–R40, p11/03 R36, R40–R43): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Kn-dev spec p11/03 adds the summary, the question input, a draft's conversation and what changed. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer; `summarize`, `question {value}` and `ask`, and those of `draft` and of a drawer's `changed`.
  *
  * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json`.
  */
 export type RenderModelReportPage = {
   title: string;
   description: string | null;
-  /** Who can open it. */
+  /** Who can open it; empty when the page was not told. */
   audience: string;
   /** When it was built and from what; `null` before the first answer. */
   built: string | null;
@@ -3574,7 +3946,7 @@ export type RenderModelReportPage = {
   menuLabel: string;
   /** Only what this caller may do, in order. */
   actions: ({
-    key: "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete";
+    key: "save" | "saveChanges" | "saveAsNew" | "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete";
     label: string;
     place: "bar" | "menu";
   })[];
@@ -3605,6 +3977,12 @@ export type RenderModelReportPage = {
   dialog: (null | RenderModelReportPageDialog);
   share: (null | RenderModelReportPageShare);
   drill: (null | RenderModelReportPageDrill);
+  /** What a model wrote about the figures shown; `null` when there is none to have (R35). */
+  summary?: (null | RenderModelReportPageSummary);
+  /** The question input; `null` when the reader cannot ask. */
+  ask?: (null | RenderModelReportPageAsk);
+  /** The conversation of a draft report; `null` on a saved one. */
+  draft?: (null | RenderModelReportPageDraft);
 };
 
 /**
@@ -5467,9 +5845,19 @@ export type CoreInputOpen = {
       [key: string]: unknown;
     };
   } | {
-    reportPage: {
+    reportPage: ({
       id: string;
-    };
+    } | {
+      draft: string;
+    } | {
+      given: {
+        page: unknown;
+        id?: string;
+        definition?: Record<string, unknown>;
+        /** The reader's first choices, by key. */
+        parameters?: Record<string, unknown>;
+      } & (unknown | unknown);
+    });
     params?: CoreInputParams;
     query?: CoreInputQuery;
   });
@@ -9193,6 +9581,19 @@ export type ReportDefinitionLayoutNode = {
   slots?: { [key: string]: ReportDefinitionLayoutNodes };
 };
 
+/**
+ * A few sentences about the figures, written by the workspace's model when its admins allow it (kn-dev spec p11/03 R29).
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/summary`.
+ */
+export type ReportDefinitionSummary = {
+  enabled: boolean;
+  /** What to look at, in the author's words. */
+  instructions?: string;
+  /** Only these; every one when absent. */
+  datasets?: ReportDefinitionKey[];
+};
+
 /** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/problem`. */
 export type ReportCheckRequestProblem = {
   /** A JSON pointer into the definition; `` is the definition itself. */
@@ -9351,6 +9752,39 @@ export type ReportResultStopped = {
     limit?: number;
   };
 };
+
+/** Source: `schemas/reporting/report-draft.v1.schema.json#/$defs/patch`. */
+export type ReportDraftRequestPatch = {
+  data: {
+    type: "report-drafts";
+    id: string;
+    attributes: {
+      status: "cancelled";
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+};
+
+/** Source: `schemas/reporting/report-draft.v1.schema.json#/$defs/readingRow`. */
+export type ReportDraftRequestReadingRow = {
+  kind: "measure" | "split" | "period" | "comparison" | "filter" | "order" | "columns" | "join";
+  text: string;
+};
+
+/** Source: `schemas/reporting/report-summary.v1.schema.json#/$defs/part`. */
+export type ReportSummaryPart = ({
+  text: string;
+} | {
+  column: ReportResultColumn;
+  value: ReportResultDatum;
+} | {
+  keys: {
+    column: ReportResultColumn;
+    key: ReportResultKeyValue;
+  }[];
+});
 
 /**
  * The `jsonapi` member: version 1.1, no extension or profile applied.
@@ -10960,7 +11394,7 @@ export type RenderModelReportPageChange = {
  * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/dialog`.
  */
 export type RenderModelReportPageDialog = {
-  kind: "rename" | "move" | "publish" | "takeBack" | "delete";
+  kind: "rename" | "move" | "publish" | "takeBack" | "delete" | "save" | "saveAsNew";
   title: string;
   text: string[];
   input: (null | {
@@ -11079,6 +11513,8 @@ export type RenderModelReportPageDrill = {
     link: RenderModelReportPageLink;
   });
   closeLabel: string;
+  /** What the figure's change is made of (kn-dev spec p11/03 R43); `null` for a figure with no comparison. */
+  changed?: (null | RenderModelReportPageChanged);
 };
 
 /**
@@ -11090,6 +11526,156 @@ export type RenderModelReportPageLink = {
   route: string;
   params: { [key: string]: string };
   query?: { [key: string]: string };
+};
+
+/**
+ * The summary of the figures on the page (kn-dev spec p11/03 R30, R36).
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/summary`.
+ */
+export type RenderModelReportPageSummary = {
+  title: string;
+  status: "writing" | "ready" | "offer";
+  /** Said while it is being written; the figures do not wait. */
+  writing: string | null;
+  /** The sentences, every value formatted as the page formats it. Announced once, when complete. */
+  text: string | null;
+  /** The language it is written in, as a BCP 47 tag. */
+  language: string | null;
+  /** Always shown with the text: who wrote it, and where its numbers come from (R36). */
+  label: string | null;
+  /** Said when parts of the report are hidden from the reader. */
+  partial: string | null;
+  /** The button of a report whose figures have no summary yet: `summarize`. */
+  offer: string | null;
+};
+
+/**
+ * `question {value}` changes the text, `ask` sends it: a new draft opens on its own page.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/ask`.
+ */
+export type RenderModelReportPageAsk = {
+  label: string;
+  value: string;
+  maxLength: number;
+  submit: string;
+  /** What the model sees and what it does not (R42): always shown. */
+  note: string[];
+  /** `waiting`: a draft is still being made, so a question can be typed and not sent. */
+  status: "ready" | "sending" | "waiting";
+  error: string | null;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/named`. */
+export type RenderModelReportPageNamed = {
+  title: string;
+  items: string[];
+};
+
+/**
+ * One turn of a conversation about a draft report (kn-dev spec p11/03 R41). Every question is a draft of its own.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/draft`.
+ */
+export type RenderModelReportPageDraft = {
+  /** The name of the conversation's region. */
+  label: string;
+  status: "queued" | "running" | "completed" | "needsAnswer" | "failed" | "cancelled";
+  /** The questions before this one, oldest first. */
+  earlier: string[];
+  /** The reader's question. */
+  question: string | null;
+  /** What is being done now. */
+  progress: string | null;
+  /** Present while it works: `stop`. */
+  stop: string | null;
+  /** How it ended, and what to do. Announced once. */
+  message: (null | {
+    tone: "info" | "danger";
+    text: string;
+  });
+  /** What the report does, read from its definition and not from the model. */
+  reading: (null | {
+    title: string;
+    /** The button of each row: `change {dataset, row}` puts a phrase into the input, which the renderer then focuses. */
+    change: string;
+    datasets: {
+      title: string;
+      rows: {
+        label: string;
+        text: string;
+      }[];
+    }[];
+  });
+  assumptions: (null | RenderModelReportPageNamed);
+  /** Said when personal fields were kept from the model. */
+  personal: string | null;
+  /** `answer {question, answer}`, both by their place; the last answer sends them all. */
+  questions: {
+    question: string;
+    answers: {
+      text: string;
+      chosen: boolean;
+    }[];
+  }[];
+  /** `suggest {index}` asks one. */
+  suggestions: (null | RenderModelReportPageNamed);
+  /** Said in the place of the report while there is none. */
+  empty: string | null;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/changed`. */
+export type RenderModelReportPageChanged = {
+  /** The section's name, and the button that asks for it: `explain`. */
+  title: string;
+  status: "idle" | "loading" | "ready" | "error";
+  /** Said while it is worked out. */
+  busy: string;
+  total: (null | {
+    /** The figure now. */
+    value: string;
+    previous: string;
+    /** The change, with its sign. */
+    delta: string;
+    ratio: string | null;
+    trend: "up" | "down" | "flat";
+    tone: "positive" | "negative" | "neutral";
+  });
+  /** The fields the change can be split by, when there are several: `explainBy {value}`. */
+  choice: (null | {
+    label: string;
+    value: string | null;
+    options: RenderModelReportPageOption[];
+  });
+  /** The table's column names. */
+  headings: {
+    group: string;
+    value: string;
+    previous: string;
+    delta: string;
+    /** Present when the rows have a share. */
+    share: string | null;
+  };
+  /** The groups that changed, drawn as bars and as a table. */
+  rows: ({
+    key: string;
+    label: string;
+    /** The figure now. */
+    value: string;
+    previous: string;
+    /** The change, with its sign. */
+    delta: string;
+    ratio: string | null;
+    trend: "up" | "down" | "flat";
+    tone: "positive" | "negative" | "neutral";
+    /** The size of the change as a part of the largest. */
+    bar: number;
+    /** Its part of the whole change. */
+    share: string | null;
+  })[];
+  /** Why there is nothing to show, or that there is more. */
+  note: string | null;
 };
 
 /**

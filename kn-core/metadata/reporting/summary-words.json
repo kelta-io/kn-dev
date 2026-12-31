@@ -1,0 +1,47 @@
+{
+  "$comment": "The words a report summary may not write, or only with the claim that goes with them, by language (kn-dev spec p11/03 R33, R34), and those no suggestion of Ask may offer (R25). A `*` stands for any letters; several words are a phrase. A language that is not here is written in English.",
+  "en": {
+    "name": "English",
+    "numbers": ["zero", "one", "ones", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "*teen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred*", "thousand*", "million*", "billion*", "trillion*", "dozen*", "once", "twice", "thrice", "half", "halves", "halved", "halving", "double*", "doubling", "triple*", "tripling", "quadrupl*", "*fold", "second", "third*", "fourth*", "fifth*", "tenth*", "a quarter of", "quarter of", "quarters of", "couple", "percent", "per cent", "percentage"],
+    "comparisons": ["exceed*", "outpac*", "outperform*", "outsold", "ahead", "behind", "beat", "beats", "surpass*", "overtook", "overtake*"],
+    "rose": ["rise", "rises", "rose", "risen", "rising", "increas*", "grew", "grow", "grows", "grown", "growing", "growth", "gain", "gains", "gained", "gaining", "climb*", "up", "upward*", "jump*", "surg*", "soar*", "improv*", "more", "higher", "stronger", "expand*"],
+    "fell": ["fall", "falls", "fell", "fallen", "falling", "decreas*", "declin*", "drop", "drops", "dropped", "dropping", "down", "downward*", "shrank", "shrink*", "shrunk", "lost", "loss", "losses", "lose", "slid", "slide*", "slip*", "sank", "plung*", "reduc*", "less", "fewer", "lower", "weaker", "worsen*"],
+    "unchanged": ["unchanged", "flat", "stable", "steady", "constant", "the same", "no change"],
+    "highest": ["highest", "largest", "biggest", "greatest", "most", "top", "leading", "leads", "led", "best", "maximum", "peak*", "strongest"],
+    "lowest": ["lowest", "smallest", "least", "fewest", "bottom", "worst", "minimum", "weakest"],
+    "offers": ["send*", "sent", "email*", "e-mail*", "mail*", "schedul*", "shar*", "subscri*", "notify", "notif*", "export*", "download*", "publish*", "print*", "post", "remind*"]
+  },
+  "de": {
+    "name": "German",
+    "numbers": ["null", "eins", "zwei", "zwo", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf", "*zehn", "*zwanzig*", "*dreißig*", "*vierzig*", "*fünfzig*", "*sechzig*", "*siebzig*", "*achtzig*", "*neunzig*", "*hundert*", "*tausend*", "*million*", "*milliard*", "dutzend*", "einmal", "*mal", "halb*", "hälfte*", "doppelt*", "verdoppel*", "verdreifach*", "vervierfach*", "*fach", "*fache*", "drittel*", "viertel*", "fünftel*", "zehntel*", "zweit*", "dritt*", "viert*", "fünft*", "prozent*", "paar"],
+    "comparisons": ["übertr*", "überhol*", "übersteig*", "überstieg*", "hinter", "vor allem anderen"],
+    "rose": ["stieg*", "steig*", "gestiegen*", "anstieg*", "angestiegen*", "wuchs*", "wachs*", "gewachsen*", "wächst", "zunahm*", "zugenommen*", "nahm zu", "nahmen zu", "erhöh*", "zugelegt", "legte zu", "legten zu", "plus", "mehr", "höher*", "verbesser*", "gewann*", "gewonnen"],
+    "fell": ["fiel*", "fallen*", "gefallen*", "fällt", "sank*", "sink*", "gesunken*", "rückgang*", "zurück", "zurückgegangen*", "abnahm*", "abgenommen*", "nahm ab", "nahmen ab", "verringer*", "verlor*", "verlust*", "minus", "weniger", "niedriger*", "geringer*", "schrumpf*", "verschlechter*", "reduzier*"],
+    "unchanged": ["unverändert*", "stabil*", "konstant*", "gleich*"],
+    "highest": ["höchst*", "größt*", "meist*", "stärkst*", "best*", "maxim*", "spitze*", "führend*", "führt*"],
+    "lowest": ["niedrigst*", "kleinst*", "wenigst*", "geringst*", "schwächst*", "schlechtest*", "minim*"],
+    "offers": ["send*", "schick*", "verschick*", "versend*", "mail*", "email*", "teil*", "freigeb*", "plan*", "abonn*", "benachrichtig*", "exportier*", "herunterlad*", "veröffentlich*", "druck*"]
+  },
+  "es": {
+    "name": "Spanish",
+    "numbers": ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "trece", "catorce", "quince", "dieci*", "veint*", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa", "cien", "ciento*", "*cientos", "*cientas", "quinient*", "mil", "miles", "millar*", "millon*", "millón", "millones", "docena*", "mitad*", "medio", "media", "doble*", "duplic*", "triple*", "triplic*", "cuadruplic*", "segundo", "segunda", "tercer*", "tercio*", "cuarto", "cuarta", "cuartos", "quinto", "quinta", "décim*", "por ciento", "porcentaje*"],
+    "comparisons": ["super*", "delante", "detrás", "adelant*", "rebas*"],
+    "rose": ["subió", "subieron", "subir", "sube*", "subida*", "subiendo", "aument*", "creció", "crecieron", "crec*", "increment*", "alza*", "ganó", "ganaron", "mejor", "mejora*", "mejoró", "más", "arriba"],
+    "fell": ["bajó", "bajaron", "baja", "bajan", "bajada*", "bajando", "cayó", "cayeron", "cae", "caen", "caída*", "disminu*", "descen*", "descend*", "redu*", "perdió", "perdieron", "pérdida*", "menos", "empeor*", "abajo"],
+    "unchanged": ["igual*", "estable*", "constante*", "sin cambio*", "mismo", "misma", "mantuvo", "mantuvieron"],
+    "highest": ["máxim*", "mayor*", "el más", "la más", "los más", "las más", "líder*", "encabez*", "principal*"],
+    "lowest": ["mínim*", "menor*", "peor*", "el menos", "la menos"],
+    "offers": ["envi*", "enví*", "mand*", "correo*", "email*", "compart*", "program*", "suscri*", "notific*", "export*", "descarg*", "public*", "imprim*"]
+  },
+  "fr": {
+    "name": "French",
+    "numbers": ["zéro", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "vingt*", "trente", "quarante", "cinquante", "soixante", "septante", "huitante", "octante", "nonante", "cent", "cents", "mille", "millier*", "million*", "milliard*", "douzaine*", "dizaine*", "centaine*", "moitié*", "demi*", "doubl*", "tripl*", "quadrupl*", "tiers", "quart", "quarts", "second", "seconde", "deuxième*", "troisième*", "quatrième*", "cinquième*", "*ième", "*ièmes", "pour cent", "pourcent*"],
+    "comparisons": ["dépass*", "surpass*", "devant", "derrière", "devanc*"],
+    "rose": ["augment*", "hausse*", "progress*", "croît", "croissance*", "crû", "accru*", "accroî*", "grimp*", "monté*", "monte", "montent", "gagn*", "amélior*", "plus", "supérieur*"],
+    "fell": ["baiss*", "diminu*", "chut*", "recul*", "réduc*", "rédui*", "perdu*", "perte*", "perd", "moins", "inférieur*", "décro*", "déclin*", "tombé*", "détérior*"],
+    "unchanged": ["inchangé*", "stable*", "constant*", "identique*", "même niveau", "stagn*"],
+    "highest": ["le plus", "la plus", "les plus", "maxim*", "maximum", "meilleur*", "record*", "en tête", "principal*"],
+    "lowest": ["le moins", "la moins", "les moins", "minim*", "minimum", "pire*", "plus bas", "plus faible*"],
+    "offers": ["envoy*", "envoi*", "email*", "courriel*", "partag*", "planifi*", "programm*", "abonn*", "notifi*", "export*", "télécharg*", "publi*", "imprim*"]
+  }
+}

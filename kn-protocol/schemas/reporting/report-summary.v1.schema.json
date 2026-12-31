@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-summary.v1.schema.json",
+  "title": "Report summary v1 (kn-dev spec p11/03 R30-R37)",
+  "description": "A few sentences about one run, for the person who ran it. The model writes the words; every value is Kelta's, formatted by the client as it formats the tables.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-summaries"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "status",
+            "createdAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "none"
+              ],
+              "description": "`none`: there is nothing to say, or the text was refused (R35). A page then shows nothing."
+            },
+            "parts": {
+              "type": "array",
+              "description": "`completed` only: to be written one after the other.",
+              "items": {
+                "$ref": "#/$defs/part"
+              }
+            },
+            "language": {
+              "type": "string",
+              "description": "`completed` only: the language of the text."
+            },
+            "partial": {
+              "type": "boolean",
+              "description": "Parts of the report were hidden from the reader (R36)."
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-runs"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "part": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "column",
+            "value"
+          ],
+          "additionalProperties": false,
+          "description": "A figure, as a cell of `column`.",
+          "properties": {
+            "column": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json#/$defs/column"
+            },
+            "value": {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "keys"
+          ],
+          "additionalProperties": false,
+          "description": "The name of a group: one entry per key of it.",
+          "properties": {
+            "keys": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "required": [
+                  "column",
+                  "key"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "column": {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json#/$defs/column"
+                  },
+                  "key": {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

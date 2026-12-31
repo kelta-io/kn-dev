@@ -55,6 +55,8 @@ pub const COMPUTE_ONLY: &[&str] = &[
     // background run is refused to a delegated caller.
     "/api/report-runs",
     "/api/report-drills",
+    // Kn-dev spec p11/03 R38: what one figure's change is made of, worked out and not kept.
+    "/api/report-drivers",
 ];
 
 /// Whether a request is a read (kn-dev spec p8/06 R4): `GET` or `HEAD`, or a `POST` to a

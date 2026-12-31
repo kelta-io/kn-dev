@@ -66,6 +66,10 @@ import Testing
                     "name": "core.app.report", "path": "/app/reports/:id", "area": "app",
                     "target": ["kind": "component", "ref": "kn.report-page", "params": ["id": ["$route": "id"]]],
                 ]],
+                ["type": "ui-routes", "id": "r2", "attributes": [
+                    "name": "core.app.report-draft", "path": "/app/report-drafts/:id", "area": "app",
+                    "target": ["kind": "component", "ref": "kn.report-page", "params": ["draft": ["$route": "id"]]],
+                ]],
             ],
         ]
         return try #require(WorkspaceManifest(document: document, settings: [:]))
@@ -75,6 +79,10 @@ import Testing
         let manifest = try Self.manifest()
         #expect(manifest.coreTarget(route: "core.app.report", params: ["id": "rpt1"])?["query"] == [:])
         #expect(manifest.coreTarget(route: "core.app.report", params: ["id": "rpt1"], query: ["p.stage": "won"])?["query"] == ["p.stage": "won"])
+        // A draft's page is the same component, given its draft (kn-dev spec p11/03 R41).
+        let draft = manifest.coreTarget(route: "core.app.report-draft", params: ["id": "d1"])
+        #expect(draft?["component"] == ["key": "kn.report-page", "props": ["draft": ["$route": "id"]]])
+        #expect(draft?["params"] == ["id": "d1"] && draft?["query"] == [:])
     }
 
     /// A link opens its report on its parameters, and Copy link gives the same page without them.

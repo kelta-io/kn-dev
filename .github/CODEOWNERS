@@ -975,6 +975,26 @@
 /kn-core/crates/core-reporting/src/layout.rs @cklinker
 # spec p11/02: the records behind a figure: never more than the figure counted, and no hidden field decides (R30)
 /kn-core/crates/core-reporting/src/drill.rs @cklinker
+# spec p11/03: what a question sends to an outside model and what is believed of the answer (R20, R21, R24-R26)
+/kn-core/crates/core-reporting/src/ask.rs @cklinker
+# spec p11/03: which figures of a report leave for an outside model: never a record, a small group or a person's name (R31, R32)
+/kn-core/crates/core-reporting/src/facts.rs @cklinker
+# spec p11/03: the words a model may put above a report's figures: each number a reference, each claim checked (R33-R35)
+/kn-core/crates/core-reporting/src/summary.rs @cklinker
+# spec p11/03: the word lists a summary is judged by (R33, R34)
+/kn-core/crates/core-reporting/src/words.rs @cklinker
+# spec p11/03: which fields are personal, so neither named nor told to a model (R16, R32)
+/kn-core/crates/core-reporting/src/personal.rs @cklinker
+# spec p11/03: what of a collection is offered to a report's author, and through Ask to a model (R3, R20)
+/kn-core/crates/core-reporting/src/sources.rs @cklinker
+# spec p11/03: which fields may split a figure for its reader (R38, R39)
+/kn-core/crates/core-reporting/src/drivers.rs @cklinker
+# spec p11/03: the words a summary may not write (R33, R34)
+/kn-core/metadata/reporting/ @cklinker
+# spec p11/03: the packaged prompts sent to every workspace's model (R14)
+/kn-core/metadata/system/records/llm-prompts.json @cklinker
+# spec p11/03: the tenant policies of drafts and summaries, sealed and personal by row (R19, R27, R37)
+/kn-core/crates/kn-core/migrations/0450_report_ai.sql @cklinker
 # spec p11/02: the tenant and node policies of reports, shares and runs, and the sealed results (R28, R45)
 /kn-core/crates/kn-core/migrations/0449_reports.sql @cklinker
 # spec p11/01: the one place a name in a report becomes a field of a collection for its reader; a hidden and a missing name must read alike (R21, R28, R32)

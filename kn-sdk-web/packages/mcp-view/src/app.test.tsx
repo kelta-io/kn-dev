@@ -3,8 +3,19 @@
 import { loadUiCore } from '@kn/ui-core';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { COPY, viewResultOf } from './app.tsx';
-import { type FakeHost, fakeHost, mountView, node, openedWith, relayed, settle, text, viewResult } from './testing.tsx';
+import { COPY, captionOf, targetOf, viewResultOf } from './app.tsx';
+import {
+  type FakeHost,
+  fakeHost,
+  mountView,
+  node,
+  openedWith,
+  relayed,
+  reportResult,
+  settle,
+  text,
+  viewResult,
+} from './testing.tsx';
 
 const JOBS = [
   { type: 'jobs', id: 'j1', attributes: { name: 'Import', status: 'done' } },
@@ -121,6 +132,7 @@ describe('the view app', () => {
       'agent',
     );
     expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 4 }))).toBeNull();
+    expect(viewResultOf(viewResult({ nodes: [] }, { contractVersion: 5 }))).toBeNull();
     const host = fakeHost(() => relayed(404));
     await mountView(host);
     host.emit(
@@ -133,6 +145,58 @@ describe('the view app', () => {
     await settle();
     // R19: an admin-written page's caption.
     expect(screen.getByTestId('mcp-view-caption').textContent).toBe(COPY.workspaceCaption);
+  });
+
+  it('contract version 4 is a report, by its id or its definition', () => {
+    // Kn-dev spec p11/03 R7.
+    const page = { title: 'Won deals', parameters: [], datasets: [], layout: {}, actions: [] };
+    const routes = [{ name: 'core.app.report', path: '/app/reports/:id' }];
+    const saved = viewResultOf(reportResult({ page, id: 'r1', parameters: { stage: 'won' } }, { routes }));
+    expect(saved?.origin).toBe('report');
+    expect(saved?.definition).toBeNull();
+    expect(saved?.routes).toEqual(routes);
+    expect(captionOf('report')).toBe('From your Kelta workspace');
+    expect(saved === null ? null : targetOf(saved)).toEqual({
+      reportPage: { given: { page, id: 'r1', parameters: { stage: 'won' } } },
+    });
+
+    // The model's own report links nothing, whatever the result carries.
+    const definition = { schemaVersion: 1 };
+    const draft = viewResultOf(reportResult({ page, definition }, { origin: 'report', routes }));
+    expect(draft?.origin).toBe('report-draft');
+    expect(draft?.routes).toEqual([]);
+    expect(captionOf('report-draft')).toBe('A draft by your assistant, not saved');
+    expect(draft === null ? null : targetOf(draft)).toEqual({
+      reportPage: { given: { page, definition, parameters: {} } },
+    });
+
+    for (const report of [undefined, {}, { page }, { page, id: 'r1', definition }, { id: 'r1' }, { page, id: 7 }]) {
+      expect(viewResultOf(reportResult(report)), JSON.stringify(report)).toBeNull();
+    }
+    // An older version holds no report.
+    expect(viewResultOf(reportResult({ page, id: 'r1' }, { contractVersion: 3 }))).toBeNull();
+  });
+
+  it('a report runs once, in one POST, and view_open is not called', async () => {
+    // Kn-dev spec p11/03 R6–R8: the page came with the result, so its run is the only request.
+    const layout = { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [] };
+    const page = { title: 'Won deals', parameters: [], datasets: [], layout, actions: [] };
+    const host = fakeHost(
+      () => relayed(503),
+      undefined,
+      () => openedWith([]),
+    );
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', reportResult({ page, id: 'r1', parameters: {} }));
+    await settle();
+    expect(screen.getByTestId('mcp-view-caption').textContent).toBe(COPY.workspaceCaption);
+    expect(host.opened).toHaveLength(0);
+    const posts = host.relayed.filter(({ method }) => method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      path: '/api/report-runs',
+      body: { data: { type: 'report-runs', relationships: { report: { data: { type: 'reports', id: 'r1' } } } } },
+    });
   });
 
   it("a draft's caption says not saved", async () => {
