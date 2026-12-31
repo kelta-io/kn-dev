@@ -177,11 +177,19 @@ fn binding(bundle: &Bundle, policy: &Policy) -> Result<Binding, BindingError> {
             }
         }
     }
+    let stamp = bundle.metadata.version;
+    let catalog_field = field.name().to_owned();
+    // The ordinary record gate requires the collection to carry the exact usable metadata
+    // version. Stamp the copies from this bundle, just as other runtime record targets do.
+    let mut media = media.clone();
+    let mut catalog = catalog.clone();
+    media.authorization_version = Some(stamp);
+    catalog.authorization_version = Some(stamp);
     Ok(Binding {
-        stamp: bundle.metadata.version,
-        media: media.clone(),
-        catalog: catalog.clone(),
-        catalog_field: field.name().to_owned(),
+        stamp,
+        media,
+        catalog,
+        catalog_field,
     })
 }
 
@@ -781,6 +789,15 @@ mod tests {
             moderation_ttl_seconds: 300,
         };
         (bundle, policy)
+    }
+
+    #[test]
+    fn public_media_binding_carries_the_current_record_authorization() {
+        let (bundle, policy) = media_policy_bundle(false);
+        let resolved = binding(&bundle, &policy).unwrap();
+        assert_eq!(resolved.stamp, bundle.metadata.version);
+        assert_eq!(resolved.media.authorization_version, Some(resolved.stamp));
+        assert_eq!(resolved.catalog.authorization_version, Some(resolved.stamp));
     }
 
     #[test]
