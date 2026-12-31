@@ -36,6 +36,7 @@ import {
   expectToolError,
   installApply,
   onAdmin,
+  planConsent,
   profileId,
   rpc,
   rpcErrorOf,
@@ -49,7 +50,7 @@ import {
   issuerOf,
   planOfDraft,
   readPlan,
-  userIdOf,
+  storedUserIdOf,
   withdraw,
 } from "../support/plans";
 import { MODULE as OBSERVABILITY, TRACE_ID, traced, waitForRequest } from "../support/observability";
@@ -57,8 +58,12 @@ import { registerSecret } from "../support/run-secrets";
 import { forSlice } from "../support/slices";
 import { storedId } from "../../support/wire";
 
-/** The read-only delegated permissions kn-mcp's generated grant holds (R2, R3). */
-const READ_ONLY = ["MANAGE_USERS", "MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES", "MANAGE_EGRESS"];
+/**
+ * The read-only delegated permissions kn-mcp's generated grant holds (R2, R3). MANAGE_EGRESS is
+ * delegation-readable too, but the grant needs it for nothing: VIEW_SETUP reads `egress-hosts` (R2,
+ * rule 1).
+ */
+const READ_ONLY = ["MANAGE_CONNECTED_APPS", "MANAGE_SANDBOXES", "MANAGE_USERS"];
 const SYSTEM_READS = ["connected-apps", "sandboxes", "egress-hosts"];
 
 function rowsOf(document: Record<string, unknown>): Record<string, unknown>[] {
@@ -209,20 +214,17 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
       expect(JSON.stringify(apps)).not.toMatch(/kcs_/);
     });
 
-    test("update_record of profiles is OPERATION_NEEDS_APPROVAL", async ({ request }) => {
+    test("update_record of profiles is refused, and a delegated write is OPERATION_NEEDS_APPROVAL", async ({ request }) => {
       const id = await profileId(request, admin, "Standard User");
       const before = await call(request, admin, "GET", `/api/profiles/${id}`);
       expect(before.status, show(before)).toBe(200);
-      const refused = expectToolError(
-        await callTool(request, admin, "update_record", {
-          collection: "profiles",
-          id,
-          attributes: { description: "changed by an agent" },
-        }),
-        403,
-        "OPERATION_NEEDS_APPROVAL",
-      );
-      expect(isRecord(refused.meta) && refused.meta.collection, JSON.stringify(refused)).toBe("profiles");
+      // R6: `profiles` is not in the write tools' enum, so kn-mcp sends nothing.
+      const attributes = { description: "changed by an agent" };
+      const unlisted = expectToolError(await callTool(request, admin, "update_record", { collection: "profiles", id, attributes }), 400, "INVALID_ARGUMENT");
+      expect(unlisted.source, JSON.stringify(unlisted)).toEqual({ pointer: "/collection" });
+      // R8: the platform refuses a delegated token's write itself, whatever the module sends.
+      const direct = await call(request, await fullToken(request), "PATCH", `/api/profiles/${id}`, { data: { type: "profiles", id, attributes } });
+      expect(errorMeta(direct, 403, "OPERATION_NEEDS_APPROVAL").collection, show(direct)).toBe("profiles");
       const after = await call(request, admin, "GET", `/api/profiles/${id}`);
       expect(resourceOf(after).attributes.description).toEqual(resourceOf(before).attributes.description);
     });
@@ -334,7 +336,7 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
     expect(String(plan.attributes.requestDigest)).toMatch(/^[0-9a-f]{64}$/);
     expect(plan.attributes.approveCommand).toBe(`kelta approve ${plan.id}`);
     expect(plan.attributes.note).toBe("Invite the new teammate so they can sign in.");
-    expect(plan.relationships?.requestedBy?.data).toEqual({ type: "users", id: await userIdOf(request, admin) });
+    expect(plan.relationships?.requestedBy?.data).toEqual({ type: "users", id: await storedUserIdOf(request, admin) });
     const via = plan.relationships?.via?.data;
     expect(isRecord(via) && via.type, JSON.stringify(plan.relationships)).toBe("users");
     // Nothing else happened: the plan reads back pending, and no invitation of the user is audited.
@@ -375,11 +377,14 @@ test.describe("P8.06 kn-mcp admin read and plan", forSlice("p8/06"), () => {
   // -------------------------------------------------------------------------------------------
 
   test("the upgrade's consent lists the read-only grants", async ({ request }) => {
-    const consent = await installApply(request, admin, null);
-    const text = JSON.stringify(consent);
+    const delegated = (await planConsent(request, admin, await ensureLatest(request, admin))).delegated;
+    const readOnly = isRecord(delegated) && isRecord(delegated.readOnlySystem) ? delegated.readOnlySystem : {};
+    expect([...(Array.isArray(readOnly.permissions) ? readOnly.permissions : [])].sort(), JSON.stringify(delegated)).toEqual(READ_ONLY);
+    expect(readOnly.disclosure).toContain("It can never use them to change anything");
+    // The stored consent record names the same grants.
+    const text = JSON.stringify(await installApply(request, admin, null));
     expect(text).toContain("readOnlySystem");
     for (const name of READ_ONLY) expect(text, name).toContain(name);
-    expect(text).toContain("It can never use them to change anything");
     // The read-only grants stay out of the full delegated grant (R3).
     for (const refused of ["MODIFY_ALL_DATA", "MANAGE_MODULES", "MANAGE_DELEGATED_ADMINS"]) expect(text, refused).not.toContain(refused);
   });

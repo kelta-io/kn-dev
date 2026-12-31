@@ -79,7 +79,7 @@ of them on each server, in this order:
 
 | Toolset | Server | What it does |
 |---|---|---|
-| `records` | everyday | a record's versions, one version and the diff of two (`list_record_versions`, `get_record_version`, `diff_record_versions`), a collection's versions (`list_collection_versions`, how a deleted record is found), `revert_record` (an ordinary update to an earlier version's values), and `aggregate_records` (counts and measures per group, instead of paging every row), and `create_calendar_evaluation` (business days and hours between dates) |
+| `records` | everyday | a record's versions, one version and the diff of two (`list_record_versions`, `get_record_version`, `diff_record_versions`), a collection's versions (`list_collection_versions`, how a deleted record is found), `revert_record` (an ordinary update to an earlier version's values, only in a collection with a `DEFINED_VALUES` field; elsewhere it is a `404`, and `update_record` with the version's values does the job), and `aggregate_records` (counts and measures per group, instead of paging every row), and `create_calendar_evaluation` (business days and hours between dates) |
 | `config` | setup | the config reads the config tools leave out: the graph, an item's dependants, dependencies and packaged copy, the state, the applies, the audit and the git pushes |
 | `approvals` | everyday | one approval request or assignment; `decide_approval_assignment`; `update_approval_request` (a submitter's recall) |
 | `flows` | everyday | `cancel_flow_run`, a run's steps and signals, `aggregate_flow_runs`, and `create_flow_signal`, which resumes a run waiting for that signal |

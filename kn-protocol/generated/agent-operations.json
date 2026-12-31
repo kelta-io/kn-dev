@@ -5070,7 +5070,7 @@
         },
         "toolset": "records",
         "destructive": true,
-        "about": "Write an old version's values back to a record, as an ordinary update by the user: its rules, flows and history run as for any update, so a later revert can undo it. Fields that no longer exist, or that cannot be written, are left out. When nothing differs nothing is written and newVersion is null. A deleted record is 404. It is refused below the root of the organization."
+        "about": "Write an old version's values back to a record, as an ordinary update by the user: its rules, flows and history run as for any update. It works only in a collection that has a DEFINED_VALUES field. In any other the answer is 404: read the version and send its values with update_record. Fields that no longer exist, or that cannot be written, are left out. When nothing differs, newVersion is null. A deleted record is 404. It is refused below the root of the organization."
       }
     },
     {

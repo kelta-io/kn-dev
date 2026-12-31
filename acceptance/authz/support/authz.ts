@@ -313,8 +313,8 @@ export const CORE_GRANTABLE = [
 export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   // Spec p4/01 C18: from that slice core's package grants MANAGE_MODULES to System Administrator.
   // Core's package also grants it MANAGE_SANDBOXES (spec p6/03), BULK_RECORD_JOBS (spec p6/09),
-  // MANAGE_EGRESS (spec p6/10), GENERATE_DOCUMENTS and DELETE_DOCUMENTS (spec p6/12): seeded
-  // whatever KN_PHASE says, since every stack runs this commit's core.
+  // MANAGE_EGRESS (spec p6/10), GENERATE_DOCUMENTS and DELETE_DOCUMENTS (spec p6/12) and
+  // START_FORM_DOCUMENTS (spec p6/17): seeded whatever KN_PHASE says, since every stack runs this commit's core.
   'System Administrator': [
     ...CORE_GRANTABLE,
     ...(sliceBuilt('p4/01') ? ['MANAGE_MODULES'] : []),
@@ -324,6 +324,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'GENERATE_DOCUMENTS',
     'CREATE_REPORTS',
     'DELETE_DOCUMENTS',
+    'START_FORM_DOCUMENTS',
     // Spec p9/01 C9: MANAGE_ORG_TREE, seeded whatever KN_PHASE says.
     'MANAGE_ORG_TREE',
     // Spec p9/10 (MANAGE_DOMAINS), p9/12 (OFFBOARD_ORG_NODES) and p9/11 R25 (VIEW_NODE_USAGE).
@@ -349,10 +350,18 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   ],
   // Spec p11/01 R45: CREATE_REPORTS is granted with GENERATE_DOCUMENTS.
   // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
-  // internal built-in profile but Minimum Access, whatever KN_PHASE says.
-  'Standard User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
-  'Read Only': ['CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'VIEW_ALL_DATA'],
-  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS'],
+  // internal built-in profile but Minimum Access, whatever KN_PHASE says. START_FORM_DOCUMENTS (spec
+  // p6/17) is granted to the same profiles.
+  'Standard User': [
+    'API_ACCESS',
+    'CREATE_REPORTS',
+    'GENERATE_DOCUMENTS',
+    'MANAGE_LISTVIEWS',
+    'START_FORM_DOCUMENTS',
+    'VIEW_CREDENTIALS',
+  ],
+  'Read Only': ['CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'START_FORM_DOCUMENTS', 'VIEW_ALL_DATA'],
+  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'START_FORM_DOCUMENTS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
   'Contract Manager': [
@@ -361,6 +370,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'CREATE_REPORTS',
     ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']),
     'MANAGE_LISTVIEWS',
+    'START_FORM_DOCUMENTS',
   ],
   // Spec p3/06 C17 (b): from that slice MANAGE_WORKFLOWS is admin-grade, held by the System
   // Administrator only. A Phase 2 stack (the Phase 2 gate, spec p2/39) still seeds it here.
@@ -371,6 +381,7 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'CREATE_REPORTS',
     'MANAGE_LISTVIEWS',
     ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),
+    'START_FORM_DOCUMENTS',
     'VIEW_SETUP',
   ],
   'Minimum Access': [],

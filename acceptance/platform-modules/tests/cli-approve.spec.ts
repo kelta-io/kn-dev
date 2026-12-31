@@ -46,7 +46,7 @@ import {
   planOfDraft,
   readPlan,
   send,
-  userIdOf,
+  storedUserIdOf,
   withdraw,
 } from "../support/plans";
 import { forSlice } from "../support/slices";
@@ -305,7 +305,7 @@ test.describe("P8.06 carrying out an operation plan", forSlice("p8/06"), () => {
   test("the carried-out invitation is audited with the person as actor and the plan id", async ({ request }) => {
     expect(invitation, "the plan of the previous case").not.toBeNull();
     const id = invitation as string;
-    const person = await userIdOf(request, admin);
+    const person = await storedUserIdOf(request, admin);
     const events = await auditUntil(request, (rows) =>
       rows.some((event) => event.attributes.eventType !== "operation-plan.applied" && mentions(event, id)),
     );
