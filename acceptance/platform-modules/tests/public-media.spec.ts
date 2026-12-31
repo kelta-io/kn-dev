@@ -414,11 +414,20 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       });
       expect(made.status, show(made)).toBe(201);
       const id = resourceOf(made).id;
-      expect((await content(request, id)).status()).toBe(404);
-      expect(resourcesOf(await list(request, f))).toHaveLength(0);
-      const forged = await call(request, anonymous, 'POST', PUBLICATIONS, {
-        data: { type: 'public-media-publications', attributes: { collection: f.media, record: id, attachmentId: id } },
+      // The create can invalidate the Edge view. Retry only the explicit pre-admission
+      // refusal, and still require a real 404 with redirects disabled.
+      const denied = await afterGuestConvergence(async () => {
+        const response = await content(request, id);
+        const status = response.status();
+        const headers = response.headers();
+        const body: unknown = status === 503 && headers['retry-after'] === '1' ? await response.json() : {};
+        return { status, headers, body: isRecord(body) ? body : {} };
       });
+      expect(denied.status).toBe(404);
+      expect(resourcesOf(await afterGuestConvergence(() => list(request, f)))).toHaveLength(0);
+      const forged = await afterGuestConvergence(() => call(request, anonymous, 'POST', PUBLICATIONS, {
+        data: { type: 'public-media-publications', attributes: { collection: f.media, record: id, attachmentId: id } },
+      }));
       expect(forged.status).toBe(401);
     } finally {
       await cleanup(request, f);
