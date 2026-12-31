@@ -609,6 +609,18 @@ the other `org_node_id` tables with their reasons (`freeze_trigger_covers_node_t
 `PURGED`, `BLOCKING`, `KEPT` and `RECORD_IDS` classify every table with a node or a typed record
 id for the purge (R46, `purge_covers_every_node_table`).
 
+### Saved reports (migration 0449, kn-dev spec p11/02)
+
+| Table | Holds |
+|---|---|
+| `report_folder` | `report-folders` (kind `config`): `name` (unique per tenant), `display_name`, `parent_id`, `sort_order`. Written at the root |
+| `report` | `reports` (kind `config`): `name` (unique per owner, and among those without one), `display_name`, `description`, `folder_id` (`ON DELETE SET NULL`), `definition` jsonb, `owner_id` (null: the workspace's, and only then configuration) |
+| `report_share` | `report-shares`: `report_id`, exactly one of `user_id`, `profile_id` and `node_id` (`CHECK`), `include_below` (a node's only), `access` (`open`, `edit`), `owner_id` (the report's, copied) |
+| `report_run` | `report-runs`: `report_id`, `user_id`, `mode`, `status`, `parameters`, `started_at`, `duration_ms`, `datasets` (status and row count each), `definition_hash`, `result_until`, `request` (what a background run needs to run as its person; never served) |
+| `report_run_result` | A background run's result (`id` is the run's): `result`, sealed under the tenant's data key of purpose `documents`, `fingerprint` (the access it was built with), `expires_at` |
+
+`org_root_write_*` admits an owned row from a binding below the root, and no other.
+
 ## Export guards (spec p2/20)
 
 `public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are

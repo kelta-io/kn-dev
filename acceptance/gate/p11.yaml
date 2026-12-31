@@ -26,6 +26,14 @@ suites:                                # in run order
   - { id: kn-reports-tree, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p11-01", cases: 2, timeout: 900 }
   # The agent's two tools (p11/01).
   - { id: kn-reports-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-01", cases: 1, timeout: 900 }
+  # Saved reports: who opens, changes and gives away one, its runs and the records behind a figure (p11/02).
+  - { id: kn-reports-saved, dir: acceptance/api, fixture: kn-api, grep: "@p11-02", cases: 24, timeout: 1800 }
+  # A share with an org node, and what a node may write (p11/02).
+  - { id: kn-reports-saved-tree, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p11-02", cases: 2, timeout: 900 }
+  # The agent saves, runs and drills (p11/02).
+  - { id: kn-reports-saved-mcp, dir: acceptance/platform-modules, fixture: kn-platform-modules, grep: "@p11-02", cases: 1, timeout: 900 }
+  # The library, the report page and the share dialog (p11/02).
+  - { id: kn-reports-ui, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "@p11-02", cases: 11, timeout: 1800 }
 exclude: []
 timeouts:                              # seconds, except run
   run: 120                             # minutes

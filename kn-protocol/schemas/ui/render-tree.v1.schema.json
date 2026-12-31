@@ -135,6 +135,26 @@
         },
         "busy": { "type": "boolean", "description": "An action list of this node is running: a second activation does nothing (R29)." },
         "failure": { "$ref": "#/$defs/failure" },
+        "report": {
+          "type": "object",
+          "required": ["lines", "stopped"],
+          "additionalProperties": false,
+          "description": "Kn-dev spec p11/02 R36: what a block of a report says about its data, present only when there is something to say. `lines` stand under the block. `stopped` takes the place of a block whose data did not come (its `status` is `error`): the text, and `action`, the button that sends the event `$background` for it.",
+          "properties": {
+            "lines": { "type": "array", "items": { "type": "string" } },
+            "stopped": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "required": ["text", "action"],
+                  "additionalProperties": false,
+                  "properties": { "text": { "type": "string" }, "action": { "type": ["string", "null"] } }
+                }
+              ]
+            }
+          }
+        },
         "dialog": {
           "type": "object",
           "required": ["title"],

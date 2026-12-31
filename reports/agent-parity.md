@@ -10,14 +10,14 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-411 operations, 122 system collections.
+422 operations, 126 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 107 |
-| never (refused) | 90 |
-| never (platform) | 55 |
-| tool plan | 35 |
+| tool read | 110 |
+| never (refused) | 91 |
+| never (platform) | 60 |
+| tool plan | 37 |
 | never (caller-credential) | 32 |
 | tool write | 23 |
 | config read | 18 |
@@ -524,8 +524,19 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| GET | `/api/admin/report-registrations` | listReportRegistrations | never (refused) |  | Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable. |
 | POST | `/api/report-checks` | checkReport | tool read |  | Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems. |
+| POST | `/api/report-drills` | drillReport | tool read | reports | The records behind one figure of a report, as you. |
+| GET | `/api/report-grantees` | listReportGrantees | tool read | reports | Finds who you can share a report with. |
 | POST | `/api/report-previews` | previewReport | tool read | reports | Runs a report definition as you and answers its tables; stores nothing. |
+| GET | `/api/report-runs` | listReportRuns | never (platform) |  | The generic list of report-runs: list_records reads it. |
+| POST | `/api/report-runs` | runReport | tool read | reports | Runs a saved report as you and answers its tables. |
+| GET | `/api/report-runs/{id}` | getReportRun | never (platform) |  | The generic read of report-runs: get_record reads it. |
+| PATCH | `/api/report-runs/{id}` | cancelReportRun | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, so it has no run to stop. |
+| GET | `/api/report-runs/{id}/result` | getReportRunResult | never (platform) |  | Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result. |
+| GET | `/api/report-shares` | listReportShares | never (platform) |  | The generic list of report-shares: list_records reads it. |
+| POST | `/api/report-shares` | shareReport | tool plan | reports | Drafts sharing one of your reports; you approve it in Kelta. |
+| POST | `/api/report-transfers` | transferReport | tool plan |  | Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta. |
 
 ### core/sandboxes
 
@@ -917,6 +928,10 @@ User collections are not listed: an agent reads and writes them directly, as the
 | reach-relations | config | yes | plan |  | A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1). |
 | record-entries | data | yes | direct |  | Notes and tasks on a record, as the caller: who may update the record. |
 | record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
+| report-folders | config | yes | plan |  |  |
+| report-runs (read-only) | log | yes | never | platform | A run starts with POST /api/report-runs; the platform writes its row. |
+| report-shares | data | yes | plan |  |  |
+| reports | config | yes | direct |  | A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43). |
 | retention-policies | config | yes | plan |  | A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10). |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |

@@ -325,6 +325,7 @@ fn every_code_is_listed() {
         include_str!("../filter.rs"),
         include_str!("../calc.rs"),
         include_str!("../problem.rs"),
+        include_str!("../layout.rs"),
     ];
     let mut used = BTreeSet::new();
     for source in sources {

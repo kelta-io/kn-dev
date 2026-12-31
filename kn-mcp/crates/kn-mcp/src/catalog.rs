@@ -278,7 +278,9 @@ pub fn on_address(name: &str, address: Address) -> bool {
 
 /// The system collections the agent writes as records (kn-dev spec p8/25 R16): tagged
 /// `agent.write: direct` and granted the action by the manifest. A config type is `direct` too,
-/// but the grant holds only its `read`, so the record tools never write one.
+/// but the grant holds only its `read`, so the record tools never write one. `reports` is the one
+/// config type granted more (p11/02 R43): a person's own reports are theirs to write, and core
+/// refuses a workspace one here, which goes through the config tools.
 pub fn agent_writes(name: &str, action: &str) -> bool {
     AGENT_DIRECT.contains(name)
         && GRANT_ACTIONS
@@ -2062,24 +2064,28 @@ pub(crate) mod tests {
         assert_eq!(enum_names(&catalog, DELETE_RECORD), ["notes"]);
     }
 
-    /// Kn-dev spec p8/25 R16: the record tools write `record-entries` and no other system
-    /// collection.
+    /// Kn-dev specs p8/25 R16 and p11/02 R43: the record tools write `record-entries` and `reports`,
+    /// delete neither, and write no other system collection.
     #[test]
-    fn the_agent_writes_entries_and_no_other_system_collection() {
+    fn the_agent_writes_entries_and_reports_and_no_other_system_collection() {
         let all = json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true});
         let catalog = Catalog::of(
             &[
                 definition("record-entries", true, json!({})),
+                definition("reports", true, json!({})),
+                definition("report-shares", true, json!({})),
                 definition("flows", true, json!({})),
                 definition("orders", false, json!({})),
             ],
-            &json!({"objectPermissions": {"record-entries": all, "flows": all, "orders": all}}),
+            &json!({"objectPermissions": {
+                "record-entries": all, "reports": all, "report-shares": all, "flows": all, "orders": all
+            }}),
             500,
         );
         for tool in [CREATE_RECORD, UPDATE_RECORD] {
             assert_eq!(
                 enum_names(&catalog, tool),
-                ["orders", "record-entries"],
+                ["orders", "record-entries", "reports"],
                 "{tool}"
             );
         }
@@ -2088,7 +2094,7 @@ pub(crate) mod tests {
             ["orders"],
             "{DELETE_RECORD}"
         );
-        assert!(!enum_names(&catalog, SEED_RECORDS).contains(&"record-entries".to_owned()));
+        assert_eq!(catalog.enum_of(SEED_RECORDS), ["orders"]);
     }
 
     #[test]

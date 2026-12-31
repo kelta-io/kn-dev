@@ -222,6 +222,10 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
                     problems.push(format!("quota: where names {field}, not a field of {name}"));
                     continue;
                 };
+                // Kn-dev spec p11/02 R32: a reference is only asked to be empty.
+                if spec.reference.is_some() && values.as_slice() == [Value::Null] {
+                    continue;
+                }
                 let kind = match (&spec.reference, scalar_kind(&spec.type_key)) {
                     (None, Some(kind)) => kind,
                     _ => {
@@ -877,6 +881,7 @@ mod tests {
                 "quota.module-installs",
                 "quota.module-versions",
                 "quota.record-entries",
+                "quota.reports",
                 "quota.schedules-per-calendar",
                 "quota.ui-messages",
                 "quota.ui-record-actions",

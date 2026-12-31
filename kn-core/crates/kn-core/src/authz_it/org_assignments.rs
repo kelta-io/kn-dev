@@ -459,7 +459,7 @@ async fn a_non_root_assignment_does_not_count(pool: PgPoolOptions, connect: PgCo
 
 /// The tenant's audit events of `event_types` as the writer stored them, (event type, target,
 /// details), once `expected` arrived (15 s at most).
-async fn audited(
+pub(super) async fn audited(
     h: &Harness,
     tenant: &T,
     event_types: &[&str],

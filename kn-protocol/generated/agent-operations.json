@@ -802,6 +802,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/report-registrations",
+      "operationId": "listReportRegistrations",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/sandboxes",
       "operationId": "listSandboxes",
       "caller": "admin",
@@ -4373,6 +4386,40 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/report-drills",
+      "operationId": "drillReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "The records behind one figure of a report, as you.",
+        "gate": "none",
+        "toolset": "reports",
+        "about": "Lists the records behind one figure of a report, as the user. Name the saved report, or give the definition you ran, with the same parameters. dataset, row and column come from the result you have: copy the entry of rows and columns as it is. value is the key of a value, so its own filter counts too. The list never holds more than the figure counted. more says there are further records."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-grantees",
+      "operationId": "listReportGrantees",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Finds who you can share a report with.",
+        "gate": {
+          "system": "SHARE_REPORTS"
+        },
+        "toolset": "reports",
+        "about": "Finds people, profiles and org nodes a report can be shared with, by a part of their name from two characters. The id of an answer goes in the matching relationship of draft_share_report."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/report-previews",
       "operationId": "previewReport",
       "caller": "member",
@@ -4386,6 +4433,119 @@
         },
         "toolset": "reports",
         "about": "Checks a report definition and runs it as the user: records counted and measured by their own and related fields. Read describe_report_format before you write one. A wrong definition answers every problem with its pointer and a hint: fix them and call again. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Keep the answer short with limit in the definition and with datasets."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs",
+      "operationId": "listReportRuns",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform",
+        "detail": "The generic list of report-runs: list_records reads it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-runs",
+      "operationId": "runReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Runs a saved report as you and answers its tables.",
+        "gate": "none",
+        "toolset": "reports",
+        "about": "Runs a saved report as the user and answers its tables: the figures count only records the user can open, so another person may see other numbers. Find reports with list_records on reports. parameters takes the report's own choices by key. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Ask for few datasets to keep the answer short."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs/{id}",
+      "operationId": "getReportRun",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform",
+        "detail": "The generic read of report-runs: get_record reads it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-runs/{id}",
+      "operationId": "cancelReportRun",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform",
+        "detail": "Kn-dev spec p11/02 R44: an agent runs reports live, so it has no run to stop."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs/{id}/result",
+      "operationId": "getReportRunResult",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform",
+        "detail": "Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-shares",
+      "operationId": "listReportShares",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform",
+        "detail": "The generic list of report-shares: list_records reads it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-shares",
+      "operationId": "shareReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Drafts sharing one of your reports; you approve it in Kelta.",
+        "gate": {
+          "system": "SHARE_REPORTS"
+        },
+        "toolset": "reports",
+        "about": "Drafts sharing one of the user's own reports with one person, one profile or one org node; the user approves it in Kelta. Find who with list_report_grantees. access open lets them read it, edit also change it. It gives away the report, never data: everyone sees it built from the records they can open."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-transfers",
+      "operationId": "transferReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "detail": "Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta.",
+        "gate": "none"
       }
     },
     {

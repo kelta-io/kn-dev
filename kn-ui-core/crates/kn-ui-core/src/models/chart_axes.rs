@@ -172,6 +172,17 @@ fn time_label(time: f64, l: &Local, unit: &str, zone: &str, locale: &dyn Locale)
     ]))
 }
 
+/// A time bucket's start as its label (kn-dev spec p11/02 R41): a tick's of the same unit. The
+/// key itself for one that is no time.
+pub(crate) fn bucket_label(key: &Value, unit: &str, zone: &str, locale: &dyn Locale) -> String {
+    let wall = crate::daterange::time_zone(zone).unwrap_or(jiff::tz::TimeZone::UTC);
+    let time = crate::models::chart::instant_ms(key, &wall);
+    match time.and_then(|time| Some((time, local(time, &wall)?))) {
+        Some((time, at)) => time_label(time, &at, unit, zone, locale),
+        None => crate::json::text_of(Some(key)),
+    }
+}
+
 /// `niceStep`: the span over `count` rounded up to 1, 2 or 5 times a power of ten.
 fn nice_step(span: f64, count: usize) -> f64 {
     let raw = span / count.max(1) as f64;

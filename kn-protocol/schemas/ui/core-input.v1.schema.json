@@ -96,6 +96,22 @@
                   }
                 }
               }
+            },
+            {
+              "type": "object",
+              "required": ["reportPage"],
+              "additionalProperties": false,
+              "description": "A saved report (kn-dev spec p11/02 R34): the core reads `GET /api/reports/{id}` and opens what it serves as `page` as a local definition under the view name `report`: one `kn.report-page` node whose slot `parameters` holds an input per parameter and whose slot `children` holds the report's own layout, the one place the source kind `report` is admitted. Then one `POST /api/report-runs` fills every block. No render read and no watch; `view.name` and `contentHash` stay null. A `404` is the root's `VIEW_NOT_FOUND`; any other failure is a retryable `VIEW_UNAVAILABLE`. `query` is the page's query: the chosen values are its members `p.<key>` (R29), and a target that carries one writes a change back as a `routeQuery` effect.",
+              "properties": {
+                "reportPage": {
+                  "type": "object",
+                  "required": ["id"],
+                  "additionalProperties": false,
+                  "properties": { "id": { "type": "string", "minLength": 1 } }
+                },
+                "params": { "$ref": "#/$defs/params" },
+                "query": { "$ref": "#/$defs/query" }
+              }
             }
           ]
         },
@@ -191,7 +207,7 @@
       "type": "object",
       "required": ["kind", "session", "generation", "node", "name"],
       "additionalProperties": false,
-      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
+      "description": "A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). Kn-dev spec p11/02: a report page's `action {key}`, `notice {key}` (a notice's button), `dismiss {key}`, `sheet {open}` and `clear {key}` (a parameter); its open question's `input {value}`, `choose {value}`, `submit` and `close`; its share dialog's `mode {key}`, `search {text}`, `add {id}`, `access {id, access}`, `remove {id}`, `submit`, `cancel` and `close`; its drawer's `close`. A pivot's `drill {row, column}` (a row's key, a column's index in `columns`) and `toggle {row}`. The runtime event `$background` is the button of a node's `report.stopped.action`. An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.",
       "properties": {
         "kind": { "const": "event" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },

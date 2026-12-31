@@ -633,6 +633,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         bulk_jobs::BULK_JOB_RESULTS,
         Arc::new(bulk_jobs::extension::ResultsExtension),
     )
+    // Kn-dev spec p11/02 R4, R11, R25: a report's visibility, its page and who gets its definition;
+    // whom a share names.
+    .with_extension(
+        reports::rules::REPORTS,
+        Arc::new(reports::extension::Reports::new(engine.clone(), settings.clone())),
+    )
+    .with_extension(reports::rules::SHARES, Arc::new(reports::extension::Shares))
     // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta))
     // Kn-dev spec p10/15 R9: a connected app's `meta.warnings`, its origins the tenant API's CORS refuses.
@@ -1069,6 +1076,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                             documents_emitter.clone(),
                         ),
                     ),
+                    // Kn-dev spec p11/02 R28, R32: old report runs, and results past their time.
+                    (
+                        reports::retention::RETENTION_TYPE,
+                        reports::retention::ReportsRetention::new(records.db().clone(), records.settings().clone()),
+                    ),
                     // Kn-dev spec p10/06 R29: final runs past their retention, and expired inputs.
                     (
                         calculations::retention::RETENTION_TYPE,
@@ -1196,6 +1208,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (
                     calculations::PURGE_KIND,
                     calculations::purge::PurgeHandler::new(calculations_state.clone()),
+                ),
+                // Kn-dev spec p11/02 R27: a report run in the background.
+                (
+                    reports::background::KIND,
+                    reports::background::RunHandler::new(records.clone()),
                 ),
                 // Kn-dev spec p6/03: the sandbox runs.
                 (

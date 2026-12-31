@@ -27,6 +27,8 @@ interface CorpusCase {
   readonly onlyErrors?: boolean;
   /** A rule the client's mirror does not hold (record actions, R12). */
   readonly serverOnly?: boolean;
+  /** Checked as a report's own layout (kn-dev spec p11/02 R41). */
+  readonly report?: boolean;
 }
 
 const catalog = new Map<string, ViewComponentContract>(
@@ -47,9 +49,12 @@ const catalog = new Map<string, ViewComponentContract>(
   ]),
 );
 
-const problems = (definition: unknown, { area = 'app', requiredRenderers = ['web'] }: Partial<CorpusCase>) => [
-  ...structureProblems(definition),
-  ...catalogProblems(definition, (key) => catalog.get(key)),
+const problems = (
+  definition: unknown,
+  { area = 'app', requiredRenderers = ['web'], report = false }: Partial<CorpusCase>,
+) => [
+  ...structureProblems(definition, report),
+  ...catalogProblems(definition, (key) => catalog.get(key), report),
   ...portabilityProblems(definition, (key) => catalog.get(key), { area, requiredRenderers }),
 ];
 

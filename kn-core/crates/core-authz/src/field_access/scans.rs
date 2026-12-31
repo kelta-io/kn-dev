@@ -369,7 +369,18 @@ fn request_caller_is_used_only_by_the_access_stage() {
             // Kn-dev spec p10/11 R39: the re-validation run writes each record as the caller, with
             // the caller's admissions, a savepoint per record.
             "kn-core/src/defined_fields/revalidate.rs",
+            // Kn-dev spec p11/02 R14: a transfer's write, decided by its route.
+            "kn-core/src/reports/transfers.rs",
         ])
+    );
+}
+
+/// Kn-dev spec p11/02 R14: a write that skips the sharing rule is made by the transfer route alone.
+#[test]
+fn only_the_transfer_route_writes_as_a_transfer() {
+    assert_eq!(
+        users_of(&[concat!(".trans", "ferring()")]),
+        set(&["kn-core/src/reports/transfers.rs"])
     );
 }
 
@@ -748,6 +759,22 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/12 C6: the flow versions a record's runs pinned, whose triggers decide
             // which runs its reader may see; it serves no field.
             "core-authz/src/run_scope.rs",
+            // Kn-dev spec p11/02 R4, R10: the grantee rows and the owner of the one report or folder a
+            // write names; it serves no field.
+            "core-authz/src/sharing.rs",
+            // Kn-dev spec p11/02: the statements about reports themselves: a name taken, whom a
+            // share or a transfer may name, a run and its sealed result, who is found by name, the
+            // registrations (R17, no definition) and what retention deletes. A record's figures
+            // are read through the report engine, as the reader.
+            "kn-core/src/reports.rs",
+            "kn-core/src/reports/background.rs",
+            "kn-core/src/reports/extension.rs",
+            "kn-core/src/reports/grantees.rs",
+            "kn-core/src/reports/registrations.rs",
+            "kn-core/src/reports/retention.rs",
+            "kn-core/src/reports/rules.rs",
+            "kn-core/src/reports/runs.rs",
+            "kn-core/src/reports/transfers.rs",
             // Kn-dev spec p6/03: the sandbox routes and runs read the sandbox tenant's first
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",

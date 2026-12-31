@@ -253,6 +253,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/mcp-view-authoring-ui.spec.ts` | `mcp.view-app` |
 | `tests/mcp-operations.spec.ts` › P8.09 kn-mcp metrics toolset | `core.query.metrics`, `mcp.agent-parity` |
 | `tests/mcp-operations.spec.ts` › P11.01 kn-mcp reports toolset | `core.query.reports`, `mcp.agent-parity` |
+| `tests/mcp-operations.spec.ts` › P11.02 kn-mcp saved reports | `core.reports.sharing`, `mcp.agent-parity` |
 | `tests/mcp-config.spec.ts` › P8.09 metrics through the config tools | `core.query.metrics` |
 | `tests/mcp-admin.spec.ts` | `mcp.admin-read`, `identity.delegated-read`, `mcp.operation-plans`, `mcp.agent-parity` |
 | `tests/cli-approve.spec.ts` | `mcp.operation-plans` |

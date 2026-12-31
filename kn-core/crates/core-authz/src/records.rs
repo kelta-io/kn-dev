@@ -530,6 +530,21 @@ impl Gate for RecordGate {
         crate::node_admin::admits(name)
     }
 
+    fn row_writes<'a>(
+        &'a self,
+        caller: &'a RecordCaller,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<core_api::extension::RowWrites, ApiError>> {
+        Box::pin(async move {
+            let RecordCaller::User(principal) = caller else {
+                return Ok(core_api::extension::RowWrites::default());
+            };
+            Ok(crate::sharing::writes(tx, collection, principal, id).await?)
+        })
+    }
+
     /// Kn-dev spec p9/03 R39: a verified user's request binds the user's node; a run, a guest
     /// on a platform host (§5 Q2) and an anonymous request bind the root. Kn-dev spec p9/10 R33:
     /// a guest on a custom host binds the host's node, which [`Gate::caller`] checks.
@@ -992,7 +1007,8 @@ impl Gate for RecordGate {
             )?;
             let scope = match &self.authorization {
                 Some(authorization) => {
-                    crate::read_scope::cedar_access(authorization, caller, collection, operation, at_root)?
+                    let at = crate::read_scope::Bound::of(tx);
+                    crate::read_scope::cedar_access(authorization, caller, collection, operation, at)?
                 }
                 None => crate::read_scope::access(caller, collection, operation)?,
             };
@@ -2335,6 +2351,17 @@ impl AccessHook for CedarPermission {
                     &self.0, &context, tx, principal, assignment, stamp, access, stored, body,
                 )
                 .await;
+            }
+            // Kn-dev spec p11/02 R10, R12: whose row it is decides, not a grant.
+            if let Some(principal) = principal
+                && let Some(judged) = crate::sharing::judge(&context, tx, principal, access, stored, body).await
+            {
+                judged?;
+                let subject = crate::compiler::Subject::User(principal);
+                return match body {
+                    Some(body) => self.check_targets(tx, &context, subject, stamp, stored, body).await,
+                    None => Ok(()),
+                };
             }
             let subject = principal.map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
             // Kn-dev spec p4/13 C2, p6/05 R1: a cascade is no caller's write. On a collection only

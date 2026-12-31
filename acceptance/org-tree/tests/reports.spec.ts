@@ -1,6 +1,7 @@
 /**
- * P11.01 — reports at an org node, and the permission they need (kn-dev spec
- * specs/p11/01-report-engine.md §6, K7, R26, R45). The rest of the report engine is
+ * P11.01 and P11.02 — reports at an org node, and the permission they need (kn-dev specs
+ * specs/p11/01-report-engine.md §6, K7, R26, R45 and specs/p11/02-reports-and-sharing.md R8, R10, R13,
+ * R18, R45). The rest of the report engine is
  * acceptance/api/tests/reports/. Environment: support/org-tree.ts and support/sign-in.ts
  * (OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URI required).
  *
@@ -98,5 +99,79 @@ test.describe('P11.01 reports at a node', forSlice('p11/01'), () => {
       await retire(request, [person.id]);
       await call(request, admin, 'DELETE', `/api/profiles/${profile}`);
     }
+  });
+});
+
+test.describe('P11.02 saved reports at a node', forSlice('p11/02'), () => {
+  test.skip(issuer === null || oidcClient === null, SIGN_IN_WAIT);
+  let world: World | undefined;
+  const made: Array<readonly [Client, string]> = [];
+
+  test.beforeAll(async ({ playwright, request }) => {
+    test.setTimeout(300_000);
+    world = await buildWorld(playwright, request, 'reps');
+    for (const [name, node] of [['a', world.tree.a], ['a1', world.tree.a1]] as const) await recordAt(request, world.nodeCol, name, node);
+  });
+
+  test.afterAll(async ({ request }) => {
+    for (const [client, id] of made) await call(request, client, 'DELETE', `/api/reports/${id}`);
+    await tearDown(request, world);
+  });
+
+  async function save(request: APIRequestContext, client: Client, title: string): Promise<string> {
+    const definition = { schemaVersion: 1, datasets: [{ key: 'd', collection: (world as World).nodeCol.name, values: [{ key: 'n', fn: 'count' }] }] };
+    const reply = await call(request, client, 'POST', '/api/reports', { data: { type: 'reports', attributes: { displayName: `${title} ${RUN}`, definition } } });
+    expectStatus(reply, 201);
+    const { id } = resourceOf(reply);
+    made.push([client, id]);
+    return id;
+  }
+
+  function shareWith(request: APIRequestContext, client: Client, report: string, node: string, includeBelow: boolean) {
+    return call(request, client, 'POST', '/api/report-shares', { data: {
+      type: 'report-shares', attributes: { includeBelow },
+      relationships: { report: { data: { type: 'reports', id: report } }, orgNode: { data: { type: 'org-nodes', id: node } } },
+    } });
+  }
+
+  async function opens(request: APIRequestContext, client: Client, report: string): Promise<number> {
+    return (await call(request, client, 'GET', `/api/reports/${report}`)).status;
+  }
+
+  test('a node share reaches who works there', async ({ request }) => {
+    const { atA, atA1, tree } = world as World;
+    const [only, below, sibling] = [await save(request, admin, 'Only A'), await save(request, admin, 'A and below'), await save(request, admin, 'B')];
+    expectStatus(await shareWith(request, admin, only, tree.a, false), 201);
+    expectStatus(await shareWith(request, admin, below, tree.a, true), 201);
+    expectStatus(await shareWith(request, admin, sibling, tree.b, true), 201);
+    expect([await opens(request, atA, only), await opens(request, atA1, only)]).toEqual([200, 404]);
+    expect([await opens(request, atA, below), await opens(request, atA1, below)]).toEqual([200, 200]);
+    expect([await opens(request, atA, sibling), await opens(request, atA1, sibling)]).toEqual([404, 404]);
+    // Each place has its own figures.
+    const run = async (client: Client): Promise<string> => {
+      const reply = await call(request, client, 'POST', '/api/report-runs', { data: { type: 'report-runs', attributes: {}, relationships: { report: { data: { type: 'reports', id: below } } } } });
+      expectStatus(reply, 201);
+      const [result] = (reply.body.included as Json[]).filter((entry) => entry.type === 'report-results');
+      const [dataset] = (result.attributes as { datasets: Json[] }).datasets;
+      return String((dataset.cells as Json[][][])[0][0][0].value);
+    };
+    expect([await run(admin), await run(atA), await run(atA1)]).toEqual(['2', '2', '1']);
+  });
+
+  test('a node keeps its own reports and no more', async ({ request }) => {
+    const { atA, tree } = world as World;
+    const mine = await save(request, atA, 'Mine at A');
+    expectStatus(await call(request, atA, 'PATCH', `/api/reports/${mine}`, { data: { type: 'reports', id: mine, attributes: { description: 'At A' } } }), 200);
+    expectError(await shareWith(request, atA, mine, tree.b, false), 400, 'reportShareGrantee');
+    expectError(await shareWith(request, admin, await save(request, admin, 'Rooted'), tree.root, true), 400, 'reportShareEveryone');
+    // The person is an administrator, and the workspace's reports are still the root's to write.
+    const publish = await call(request, atA, 'POST', '/api/report-transfers', { data: {
+      type: 'report-transfers', attributes: { to: 'workspace' }, relationships: { report: { data: { type: 'reports', id: mine } } },
+    } });
+    expectError(publish, 403, 'ORG_NODE_READ_ONLY');
+    const found = await call(request, atA, 'GET', '/api/report-grantees?filter[q]=Standard');
+    expectStatus(found, 200);
+    const kinds = (found.body.data as Array<{ attributes: { kind: string } }>).map((entry) => entry.attributes.kind);
+    expect(kinds, 'no profile below the root').not.toContain('profile');
   });
 });

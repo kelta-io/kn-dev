@@ -1155,6 +1155,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         EMITTER.clone(),
     )));
     HookContext {
+        transfer: false,
         admissions: None,
         collection: registry.get(collection).unwrap(),
         actor,

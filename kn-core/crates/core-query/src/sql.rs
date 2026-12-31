@@ -273,6 +273,7 @@ pub(crate) fn condition(condition: &Condition) -> Expr {
             column_of("id").in_subquery(closure(*tenant, *node, "ancestor_id", "descendant_id"))
         }
         Condition::Directory { tenant, node } => directory(*tenant, *node),
+        Condition::Shared(shared) => self::shared(shared),
         Condition::Column { column, id } => column_of(column).eq(*id),
         Condition::Array { field, op, values } => {
             let column = column_of(&field.column);
@@ -364,6 +365,40 @@ fn directory(tenant: Uuid, node: Uuid) -> Expr {
         .and_where(a("user_id").equals((Alias::new(T), Alias::new("id"))))
         .and_where(a("org_node_id").in_subquery(closure(tenant, node, "ancestor_id", "descendant_id")));
     Expr::exists(exists)
+}
+
+/// The row is the caller's, or has no owner, or `EXISTS (SELECT 1 FROM public.<shares> s WHERE
+/// s.tenant_id = $tenant AND s.<item> = "t"."id" AND (s.<user> = $user OR s.<profile> = $profile OR
+/// s.<node> = $node OR (s.<below> AND s.<node> IN (<the ancestors of $node>))))` (kn-dev spec p11/02
+/// R8).
+fn shared(by: &crate::grammar::Shared) -> Expr {
+    let sharing = &by.sharing;
+    let s = |column: &str| Expr::col((Alias::new("s"), Alias::new(column)));
+    let mut names = s(&sharing.user_column).eq(by.user);
+    if let Some(profile) = by.profile {
+        names = names.or(s(&sharing.profile_column).eq(profile));
+    }
+    if let Some(node) = by.node {
+        names = names.or(s(&sharing.node_column).eq(node)).or(s(&sharing.below_column)
+            .eq(true)
+            .and(s(&sharing.node_column).in_subquery(closure(by.tenant, node, "descendant_id", "ancestor_id"))));
+    }
+    let mut exists = Query::select();
+    exists
+        .expr(Expr::val(1))
+        .from_as(
+            (Alias::new("public"), Alias::new(sharing.table.as_str())),
+            Alias::new("s"),
+        )
+        .and_where(s("tenant_id").eq(by.tenant))
+        .and_where(s(&sharing.item_column).equals((Alias::new(T), Alias::new("id"))))
+        .and_where(names);
+    let open = column_of(&sharing.owner_column).eq(by.user).or(Expr::exists(exists));
+    if by.ownerless {
+        open.or(column_of(&sharing.owner_column).is_null())
+    } else {
+        open
+    }
 }
 
 /// `EXISTS (SELECT 1 FROM approval_assignment a WHERE a.tenant_id = $tenant AND a.request_id =

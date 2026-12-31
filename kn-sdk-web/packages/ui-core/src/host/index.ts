@@ -13,8 +13,11 @@ export { type ScanRequest, type ScanResult, scannerAvailable, webScan } from './
 import { type InkRequest, inkAllowed, renderInk } from './ink.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */
-/** How a drawer's `routeQuery` effect changes the address (kn-dev spec p8/28 R13). */
-export type RouteHistory = 'replace' | 'push' | 'pop';
+/**
+ * How a `routeQuery` effect changes the address: a drawer's (kn-dev spec p8/28 R13), or a report
+ * page's `parameters` (kn-dev spec p11/02 R34).
+ */
+export type RouteHistory = 'replace' | 'push' | 'pop' | 'parameters';
 
 export interface Host {
   /** Sends a request to `/{slug}` + `effect.path` on the host's origin; resolves its answer. */
@@ -61,7 +64,8 @@ export interface Host {
    * host with no address bar omits it. With `history` (kn-dev spec p8/28 R13) the effect is a
    * drawer's: `query` holds only `panel` and `panelValue`, which the host changes (every other
    * parameter stays) by `push` (a new entry), `pop` (back when the entry is the drawer's own, else
-   * a replace) or `replace`.
+   * a replace) or `replace`. `parameters` is a report page's: `query` holds its `p.<key>`
+   * parameters, which replace every `p.` parameter of the address in one new entry.
    */
   routeQuery?(session: string, query: Readonly<Record<string, string>>, history?: RouteHistory): void;
   /**

@@ -481,6 +481,16 @@ details! {
     "erasure-rule.changed" => ErasureRuleChanged { collection: String, reference_field: String, change: String }
     /// `retention.applied` (kn-dev spec p10/08 R38): ids, names and counts, never a value.
     "retention.applied" => RetentionApplied { collection: String, policy: String, erased: i64, deleted: i64, anonymized: i64, held: i64 }
+    /// `report.shared` (kn-dev spec p11/02 R20): who and how, never the report's name.
+    "report.shared" => ReportShared { grantee: String, grantee_id: Uuid, include_below: bool, access: String }
+    /// `report.unshared` (kn-dev spec p11/02 R20).
+    "report.unshared" => ReportUnshared { grantee: String, grantee_id: Uuid }
+    /// `report.published` (kn-dev spec p11/02 R14, R20): how many shares went.
+    "report.published" => ReportPublished { removed_shares: i64 }
+    /// `report.transferred` (kn-dev spec p11/02 R14, R20): the owners' ids; `from` is null for the workspace.
+    "report.transferred" => ReportTransferred { from: Option<Uuid>, to: Uuid }
+    /// `report.deleted` (kn-dev spec p11/02 R20): by someone who does not own it.
+    "report.deleted" => ReportDeleted { owned: bool }
     /// `data-snapshot.captured` (kn-dev spec p10/07 R24): the spec, the digest and the item counts by kind; never a value.
     "data-snapshot.captured" => DataSnapshotCaptured { spec: String, digest: String, settings: i64, config: i64, records: i64, subject_collection: Option<String>, subject_id: Option<Uuid> }
     /// `data-snapshot.deleted` (kn-dev spec p10/07 R14, R20): the spec and `retention` or `manual`.

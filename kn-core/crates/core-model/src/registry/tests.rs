@@ -142,6 +142,10 @@ fn built_from_embedded_package_without_db() {
             "document-assets",
             "form-templates",
             "metrics",
+            "reports",
+            "report-folders",
+            "report-shares",
+            "report-runs",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -414,6 +418,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_LLM_MODELS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
+            "MANAGE_REPORTS",
             "MANAGE_SANDBOXES",
             "MANAGE_SHARING",
             "MANAGE_SNAPSHOTS",
@@ -422,8 +427,10 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_WORKFLOWS",
             "OFFBOARD_ORG_NODES",
             "OVERRIDE_SEAL",
+            "PUBLISH_REPORTS",
             "RUN_BULK_ACTIONS",
             "RUN_CALCULATIONS",
+            "SHARE_REPORTS",
             "START_FORM_DOCUMENTS",
             "VIEW_AUDIT",
             "WRITE_AUDIT",
@@ -472,6 +479,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_LLM_MODELS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
+            "MANAGE_REPORTS",
             "MANAGE_SANDBOXES",
             "MANAGE_TENANTS",
             "MANAGE_USERS",

@@ -912,7 +912,7 @@ fn push_config(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
 }
 
 fn personal_column(collection: &Collection) -> Option<&str> {
-    let name = collection.spec.personal_field.as_deref()?;
+    let name = collection.spec.user_field()?;
     collection.field(name).map(|field| field.column.as_str())
 }
 
@@ -1283,17 +1283,22 @@ pub type Matching<'f> = (&'f Field, &'f [Value]);
 
 fn push_matching(qb: &mut QueryBuilder<Postgres>, matching: &[Matching<'_>]) -> Result<(), WriteError> {
     for (field, values) in matching {
-        qb.push(format!(" AND t.{} IN (", quote(&field.column)));
-        for (i, value) in values.iter().enumerate() {
+        let column = quote(&field.column);
+        if values.contains(&Value::Null) {
+            qb.push(format!(" AND (t.{column} IS NULL OR t.{column} IN ("));
+        } else {
+            qb.push(format!(" AND (t.{column} IN ("));
+        }
+        for (i, value) in values.iter().filter(|value| !value.is_null()).enumerate() {
             if i > 0 {
                 qb.push(", ");
             }
             push_value(qb, field, value)?;
         }
-        if values.is_empty() {
+        if values.iter().all(Value::is_null) {
             qb.push("NULL");
         }
-        qb.push(")");
+        qb.push("))");
     }
     Ok(())
 }

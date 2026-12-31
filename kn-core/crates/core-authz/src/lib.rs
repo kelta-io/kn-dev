@@ -79,6 +79,7 @@ pub mod runtime;
 pub mod safe_mode;
 pub mod sandboxes;
 pub mod service_grants;
+mod sharing;
 pub mod slots;
 pub mod snapshot;
 pub mod tenant_edge;

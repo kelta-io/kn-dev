@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-page.v1.schema.json",
+  "title": "Report page v1 (kn-dev spec p11/02 R25)",
+  "description": "What `GET /api/reports/{id}` serves as `page` to everyone who may open the report: what a client needs to draw it, made for this caller, in their language, without anything they may not read. `layout` is a complete `view.v1` definition; its sources are of kind `report` only, one per dataset.",
+  "type": "object",
+  "required": [
+    "title",
+    "parameters",
+    "datasets",
+    "layout",
+    "actions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parameters": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "type",
+          "label",
+          "required",
+          "multiple",
+          "default"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+          },
+          "type": {
+            "enum": [
+              "dateRange",
+              "date",
+              "number",
+              "text",
+              "boolean",
+              "choice",
+              "reference"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "description": "`choice` only.",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "collection": {
+            "type": "string",
+            "description": "`reference` only."
+          },
+          "displayField": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`reference` only: the collection's display field, which a lookup searches and shows; `null` when the caller may not read it."
+          },
+          "default": {
+            "description": "As the definition has it; `null` is none."
+          }
+        }
+      }
+    },
+    "datasets": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "kind",
+          "status",
+          "source",
+          "drill"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "groups",
+              "records",
+              "blend"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "refused",
+              "noAccess"
+            ],
+            "description": "As a run would answer now. A run can still end otherwise."
+          },
+          "source": {
+            "type": "string",
+            "description": "The name of its entry in `layout.sources`."
+          },
+          "drill": {
+            "type": "boolean",
+            "description": "Whether a figure of it opens its records."
+          }
+        }
+      }
+    },
+    "layout": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/view.v1.schema.json"
+    },
+    "actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "What this caller may do with the report (R10, R12, R14, R35); the server checks each again. `edit` changes title, description and definition; `rename` changes `name` too; `move` changes `folder`; `share` opens the share dialog; `publish` and `takeBack` are `report-transfers`; `copy` needs a served `definition`.",
+      "items": {
+        "enum": [
+          "edit",
+          "rename",
+          "move",
+          "share",
+          "publish",
+          "takeBack",
+          "copy",
+          "delete"
+        ]
+      }
+    }
+  }
+}

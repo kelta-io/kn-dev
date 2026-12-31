@@ -82,7 +82,7 @@ interface ViewHostProps {
 }
 
 /** The address's query as one string per parameter, as `URLSearchParams.get` reads it. */
-function useAddressQuery(): Readonly<Record<string, string>> {
+export function useAddressQuery(): Readonly<Record<string, string>> {
   const [search] = useSearchParams();
   return Object.fromEntries([...search.keys()].map((name) => [name, search.get(name) ?? '']));
 }

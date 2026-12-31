@@ -3426,7 +3426,8 @@
                 "type": "string"
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "x-kn-bindable": true
               }
             },
             "required": [
@@ -3446,6 +3447,26 @@
           "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
           "type": "string"
         },
+        "emptyState": {
+          "additionalProperties": false,
+          "properties": {
+            "hint": {
+              "maxLength": 500,
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "hintPermission": {
+              "pattern": "^[A-Z][A-Z0-9_]*$",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "type": "string",
+              "x-kn-bindable": true
+            }
+          },
+          "type": "object"
+        },
         "filters": {
           "items": {
             "additionalProperties": false,
@@ -3454,7 +3475,8 @@
                 "enum": [
                   "select",
                   "text",
-                  "toggle"
+                  "toggle",
+                  "reference"
                 ]
               },
               "field": {
@@ -3462,7 +3484,8 @@
               },
               "filterValue": {},
               "label": {
-                "type": "string"
+                "type": "string",
+                "x-kn-bindable": true
               },
               "op": {
                 "type": "string"
@@ -3473,7 +3496,8 @@
                   "properties": {
                     "filterValue": {},
                     "label": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kn-bindable": true
                     },
                     "value": {
                       "type": "string"
@@ -3580,6 +3604,57 @@
           "default": false,
           "type": "boolean"
         },
+        "servedColumns": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attribute": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                "type": "string"
+              },
+              "label": {
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "options": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              "type": {
+                "default": "text",
+                "enum": [
+                  "text",
+                  "datetime",
+                  "choice"
+                ]
+              }
+            },
+            "required": [
+              "attribute",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "slots": {
           "type": "boolean"
         },
@@ -3614,7 +3689,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   {
     "events": [],
@@ -5013,11 +5088,12 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   {
     "events": [],

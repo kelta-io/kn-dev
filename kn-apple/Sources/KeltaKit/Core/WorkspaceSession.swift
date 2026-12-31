@@ -217,6 +217,27 @@ public final class WorkspaceSession: CoreEffects {
         return workspace.url(path: "/\(workspace.slug)\(path)")
     }
 
+    /// The web address of a route, with no query (kn-dev spec p11/02 R40): what Copy link copies.
+    /// Nil when the manifest has no such route, or a param of its path has no value.
+    public func webURL(route: String, params: [String: String]) -> URL? {
+        guard let pattern = manifest?.routePaths[route] else { return nil }
+        let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        var segments: [String] = []
+        for segment in pattern.split(separator: "/", omittingEmptySubsequences: false) {
+            guard !segment.contains("*") else { return nil }
+            guard segment.hasPrefix(":") else {
+                segments.append(String(segment))
+                continue
+            }
+            guard let value = params[String(segment.dropFirst())], !value.isEmpty,
+                  let escaped = value.addingPercentEncoding(withAllowedCharacters: unreserved)
+            else { return nil }
+            segments.append(escaped)
+        }
+        let path = segments.joined(separator: "/")
+        return WorkspaceURL.hasOddPathSyntax(path) ? nil : workspace.url(path: "/\(workspace.slug)\(path)")
+    }
+
     func writeOwnSetting(_ key: String, _ value: JSONValue) async throws {
         let path = "/api/me/setting-values"
         let create: JSONValue = ["data": ["type": "setting-values", "attributes": ["key": .string(key), "value": value]]]
@@ -331,7 +352,9 @@ public final class WorkspaceSession: CoreEffects {
             pendingLink = url
             return
         }
-        if let route = runtime.match(path: url.path(percentEncoded: true)) {
+        if var route = runtime.match(path: url.path(percentEncoded: true)) {
+            // A report's link carries its parameters (kn-dev spec p11/02 R29).
+            route.query = PageParameters.of(url)
             navigate(route, replace: false)
         } else {
             if let home = manifest?.home { navigate(RouteRef(route: home), replace: true) }

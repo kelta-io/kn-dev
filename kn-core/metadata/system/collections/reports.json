@@ -1,0 +1,91 @@
+{
+  "name": "reports",
+  "displayName": "Reports",
+  "description": "A saved report (kn-dev spec p11/02): a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
+  "table": "report",
+  "idPrefix": "rpt",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "listOmit": [
+    "definition"
+  ],
+  "sharing": {
+    "owner": "ownerId",
+    "shares": "report-shares",
+    "createPermission": "CREATE_REPORTS",
+    "sharePermission": "SHARE_REPORTS",
+    "editable": [
+      "displayName",
+      "description",
+      "definition"
+    ]
+  },
+  "treeScope": "root-write",
+  "writePermission": [
+    "PUBLISH_REPORTS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "description": "Unique among its owner's reports, or among the workspace's. Left out, it is made from the title."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "description": "The title."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "What the report answers."
+    },
+    {
+      "name": "folder",
+      "type": "LOOKUP",
+      "column": "folder_id",
+      "reference": {
+        "collection": "report-folders",
+        "onDelete": "clear"
+      },
+      "description": "The folder it is sorted into. A folder gives no access."
+    },
+    {
+      "name": "definition",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
+      "description": "The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden."
+    },
+    {
+      "name": "ownerId",
+      "type": "LOOKUP",
+      "column": "owner_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it."
+    }
+  ]
+}

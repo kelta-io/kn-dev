@@ -5,15 +5,28 @@
 //!   reads metadata and no record.
 //! - `POST /{slug}/api/report-previews`: checks it and runs it as this caller (R24–R41).
 //!
-//! Neither stores anything. Both need `CREATE_REPORTS`. What a report is, what a caller may see of
+//! Neither stores anything. Both need `CREATE_REPORTS`. The saved reports' routes are kn-dev spec
+//! p11/02's: [`runs`] (a saved report run now or in the background, and a kept result), [`drills`]
+//! (the records behind a figure), [`transfers`] (who owns one), [`grantees`] (whom one may be shared
+//! with) and [`registrations`] (an administrator's list). What a report is, what a caller may see of
 //! it and how its table is made are `core_reporting`'s; the SQL is `core_query::report`'s. This
 //! module is the host: the caller's one `REPEATABLE READ READ ONLY` transaction (R25), one
 //! access-stage decision per collection, the metadata a check asks for ([`facts`]), the run's time
 //! and the runs at once ([`concurrency`]).
 
+pub(crate) mod background;
 pub mod concurrency;
+mod drills;
+pub(crate) mod extension;
 mod facts;
+mod grantees;
+mod registrations;
+pub(crate) mod retention;
+pub(crate) mod rules;
+pub(crate) mod runs;
+mod transfers;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -24,10 +37,10 @@ use bytes::Bytes;
 use core_api::RecordsState;
 use core_api::body::{self, Target};
 use core_api::error::{ApiError, Context};
-use core_api::records::{Gate, context};
+use core_api::records::{API_ACCESS, Gate, context};
 use core_query::EngineError;
 use core_reporting::problem::{Problem, Severity};
-use core_reporting::{Checked, ParameterProblem, RunError};
+use core_reporting::{Checked, Facts, ParameterProblem, RunError};
 use core_settings::api::RequestHead;
 use jiff::tz::TimeZone;
 use kn_jsonapi::{Policy, Source};
@@ -38,7 +51,7 @@ use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::metric_definitions::{Opened, Session, begin};
+use crate::metric_definitions::{Asks, Decides, Opened, Session, begin};
 use concurrency::Runs;
 
 /// The check.
@@ -52,6 +65,8 @@ const CHECKS: &str = "report-checks";
 const PREVIEWS: &str = "report-previews";
 const REQUEST_TIMEOUT_SECONDS: &str = "api.request-timeout-seconds";
 const MAX_LIVE_SECONDS: &str = "reports.max-live-seconds";
+const CELL: &str = "The report has no figure here. Name a dataset of figures, and a row, a column and a value as its \
+                    result has them.";
 /// The span of one run (R49).
 pub const RUN_SPAN: &str = "kn.report.run";
 
@@ -91,6 +106,23 @@ where
             async move { previews(state, id, head, bytes, &runs).await }
         },
     )
+}
+
+/// The records state of the saved reports' routes: their writes and their background runs need the
+/// real gate.
+pub(super) type Records = RecordsState<core_authz::RecordGate>;
+
+/// Adds the routes of the saved reports (kn-dev spec p11/02 → Routes); `runs` as in [`add`].
+pub fn add_saved<S>(routes: Routes<S>, runs: Arc<Runs>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Records: FromRef<S>,
+{
+    let routes = runs::add(routes, runs.clone());
+    let routes = drills::add(routes, runs);
+    let routes = transfers::add(routes);
+    let routes = grantees::add(routes);
+    registrations::add(routes)
 }
 
 /// `POST /{slug}/api/report-checks` (R19).
@@ -196,6 +228,150 @@ fn attributes(bytes: &[u8], kind: &str, allowed: &[&str]) -> Result<(Value, Map<
     Ok((definition, attributes))
 }
 
+/// What a body without a definition says: its attributes, and the ids its relationships name.
+struct Sent {
+    attributes: Map<String, Value>,
+    named: BTreeMap<&'static str, String>,
+}
+
+/// The body for `target`, of which the attributes `allowed` and the to-one relationships `related`
+/// (`(name, type)`) may stand.
+fn sent(
+    bytes: &[u8],
+    target: Target<'_>,
+    allowed: &[&str],
+    related: &[(&'static str, &str)],
+) -> Result<Sent, ApiError> {
+    let unknown = |parent: &str, name: &str| {
+        let name = name.replace('~', "~0").replace('/', "~1");
+        malformed(&format!("{parent}/{name}"), "This member is not part of the resource.")
+    };
+    let object = |value: Option<Value>, pointer: &str| match value {
+        None => Ok(Map::new()),
+        Some(Value::Object(object)) => Ok(object),
+        Some(_) => Err(malformed(pointer, "This is an object.")),
+    };
+    let mut data = body::resource_object(bytes, target)?;
+    let attributes = object(data.remove("attributes"), "/data/attributes")?;
+    let relationships = object(data.remove("relationships"), "/data/relationships")?;
+    if let Some(name) = data.keys().find(|name| !matches!(name.as_str(), "type" | "id")) {
+        return Err(unknown("/data", name));
+    }
+    if let Some(name) = attributes.keys().find(|name| !allowed.contains(&name.as_str())) {
+        return Err(unknown("/data/attributes", name));
+    }
+    let mut named = BTreeMap::new();
+    for (name, relationship) in &relationships {
+        let Some((known, kind)) = related.iter().find(|(known, _)| known == name) else {
+            return Err(unknown("/data/relationships", name));
+        };
+        let id = relationship
+            .pointer("/data/id")
+            .and_then(Value::as_str)
+            .filter(|_| relationship.pointer("/data/type").and_then(Value::as_str) == Some(*kind))
+            .ok_or_else(|| {
+                malformed(
+                    &format!("/data/relationships/{name}/data"),
+                    &format!("This names one resource of type {kind}."),
+                )
+            })?;
+        named.insert(*known, id.to_owned());
+    }
+    Ok(Sent { attributes, named })
+}
+
+/// A saved report the caller cannot open reads like one that does not exist (kn-dev spec p11/02 R9).
+fn no_report() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "There is no report with this id.")
+}
+
+fn internal(error: &sqlx::Error) -> ApiError {
+    ApiError::internal(error)
+}
+
+/// A definition ready to run as the caller of `session`.
+struct Ready<'s, G: Gate> {
+    session: Session<'s, G>,
+    checked: Checked,
+    facts: Facts,
+    /// SHA-256 of the definition, in lower-case hex.
+    hash: String,
+}
+
+/// Which definition a request means.
+enum Definition {
+    /// A saved report, which the caller may open.
+    Saved(Uuid),
+    /// One in the request, which needs `CREATE_REPORTS` (R45).
+    Given(Value),
+}
+
+/// The caller's snapshot with the definition they mean, checked as them (kn-dev spec p11/02 R26,
+/// R30). A saved one needs nothing beyond opening it.
+async fn ready<'s, G: Gate>(
+    state: &'s RecordsState<G>,
+    identity: G::Identity,
+    user: Uuid,
+    view: &View,
+    definition: Definition,
+    zone: Option<(String, TimeZone)>,
+    resource: &str,
+) -> Result<Ready<'s, G>, ApiError> {
+    let mut session = match begin(state, identity, user, view.clone()).await {
+        Opened::Ready(session) => *session,
+        Opened::Refused(error) => return Err(error),
+    };
+    let holds = |permission: &str| state.gate().permission_result(&session.caller, permission);
+    let may = holds(API_ACCESS)? && (matches!(definition, Definition::Saved(_)) || holds(CREATE_REPORTS)?);
+    if !may {
+        return Err(ApiError::forbidden("create", resource));
+    }
+    let definition = match definition {
+        Definition::Given(definition) => definition,
+        Definition::Saved(id) => saved(&mut session, id).await?,
+    };
+    let zone = match zone {
+        Some(zone) => zone,
+        None => own_zone(&mut session.asks()).await?,
+    };
+    let (checked, facts) = facts::check(&mut session.asks(), view, &definition, zone).await?;
+    Ok(Ready {
+        session,
+        checked,
+        facts,
+        hash: core_calculations::hash::of(&definition),
+    })
+}
+
+/// The definition of the saved report `id`, for a caller who may open it.
+async fn saved<G: Gate>(session: &mut Session<'_, G>, id: Uuid) -> Result<Value, ApiError> {
+    let decision = session.asks().decided(rules::REPORTS).await?.ok_or_else(no_report)?;
+    let opens = session
+        .engine
+        .readable(&mut session.tx, &decision.collection, &decision.scope, id)
+        .await?;
+    if !opens {
+        return Err(no_report());
+    }
+    sqlx::query_scalar("SELECT definition FROM report WHERE tenant_id = $1 AND id = $2")
+        .bind(session.tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_optional(session.tx.conn())
+        .await
+        .map_err(|error| internal(&error))?
+        .ok_or_else(no_report)
+}
+
+/// `422 REPORT_INVALID` for a saved report. Its reader may not see its definition, so this names
+/// nothing of it (kn-dev spec p11/02 R25).
+fn broken() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "REPORT_INVALID",
+        "This report no longer works. Whoever keeps it can open it to see why.",
+    )
+}
+
 fn created(ctx: &Context, kind: &str, attributes: &Value) -> Response {
     let document = json!({"data": {"type": kind, "id": Uuid::now_v7().to_string(), "attributes": attributes}});
     ctx.document(StatusCode::CREATED, &document)
@@ -208,18 +384,18 @@ async fn check<G: Gate>(
     bytes: &[u8],
 ) -> Result<Response, ApiError> {
     let (identity, user, view) = member(state, head).await?;
-    let mut session = session(state, identity, user, view, CHECKS).await?;
+    let mut session = session(state, identity, user, view.clone(), CHECKS).await?;
     let (definition, _) = attributes(bytes, CHECKS, &[])?;
-    let zone = own_zone(&mut session).await?;
-    let (checked, _) = facts::check(&mut session, &definition, zone).await?;
+    let zone = own_zone(&mut session.asks()).await?;
+    let (checked, _) = facts::check(&mut session.asks(), &view, &definition, zone).await?;
     let problems: Vec<Value> = checked.problems.iter().map(Problem::json).collect();
     let answer = json!({"valid": checked.valid(), "problems": problems, "datasets": checked.datasets});
     Ok(created(ctx, CHECKS, &answer))
 }
 
 /// The caller's own zone, else `UTC` (R24).
-async fn own_zone<G: Gate>(session: &mut Session<'_, G>) -> Result<(String, TimeZone), ApiError> {
-    let own = session.own("timezone").await?;
+async fn own_zone<R: Decides>(asks: &mut Asks<'_, '_, R>) -> Result<(String, TimeZone), ApiError> {
+    let own = asks.own("timezone").await?;
     Ok(own
         .and_then(|name| zone_of(&name).map(|zone| (name, zone)))
         .unwrap_or_else(|| ("UTC".to_owned(), TimeZone::UTC)))
@@ -326,6 +502,56 @@ fn parameters(problems: Vec<ParameterProblem>) -> ApiError {
     ApiError::all(errors).unwrap_or_else(|| ApiError::internal(&"parameters refused for no reason"))
 }
 
+/// What a run or a drill refuses, as the caller reads it.
+fn refused(error: RunError<ApiError>) -> ApiError {
+    match error {
+        RunError::Parameters(problems) => parameters(problems),
+        RunError::UnknownDataset(place) => malformed(
+            &format!("/data/attributes/datasets/{place}"),
+            "The report has no dataset with this key.",
+        ),
+        RunError::Cell(member) => ApiError::new(StatusCode::BAD_REQUEST, "reportCell", CELL)
+            .with_source(Source::Pointer(format!("/data/attributes/{member}"))),
+        RunError::Failed(error) => error,
+    }
+}
+
+/// `work` in a span, counted by how it ended (R49); it says whether its time ended first.
+async fn measured<T, F>(tenant: kn_db::TenantId, work: F) -> Result<T, ApiError>
+where
+    F: Future<Output = Result<(T, bool), ApiError>>,
+{
+    let span = tracing::info_span!(RUN_SPAN);
+    kn_telemetry::tenant::record(&span, tenant.as_uuid());
+    let started = Instant::now();
+    let done = tracing::Instrument::instrument(work, span).await;
+    let outcome = match &done {
+        Ok((_, true)) => "timed_out",
+        Ok(_) => "ok",
+        Err(error) if error.status() == StatusCode::TOO_MANY_REQUESTS => "busy",
+        Err(error) if error.status().is_client_error() => "refused",
+        Err(_) => "error",
+    };
+    let labels = [KeyValue::new("outcome", outcome)];
+    METRICS.runs.add(1, &labels);
+    METRICS.duration.record(started.elapsed().as_secs_f64(), &labels);
+    done.map(|(done, _)| done)
+}
+
+/// When a live run ends (R40).
+fn live_until(view: &View) -> tokio::time::Instant {
+    tokio::time::Instant::now() + Duration::from_secs(view.u64_or(MAX_LIVE_SECONDS, 20))
+}
+
+/// R40: from here each statement ends when the run does.
+async fn bound<G: Gate>(session: &mut Session<'_, G>, ends: tokio::time::Instant) -> Result<(), ApiError> {
+    session
+        .tx
+        .bound_statements(Some(ends))
+        .await
+        .map_err(|error| ApiError::busy(&error.to_string()))
+}
+
 async fn preview<G: Gate>(
     state: &RecordsState<G>,
     ctx: &Context,
@@ -335,33 +561,24 @@ async fn preview<G: Gate>(
 ) -> Result<Response, ApiError> {
     let (identity, user, view) = member(state, head).await?;
     let tenant = state.gate().scope(&identity).id();
-    let span = tracing::info_span!(RUN_SPAN);
-    kn_telemetry::tenant::record(&span, tenant.as_uuid());
-    let started = Instant::now();
-    let work = async {
+    let result = measured(tenant, async {
         // Before the transaction: a run that waits holds no connection. Dropped with the request,
         // so a cancelled one frees its place (R41).
         let _place = runs.enter(tenant, user, &concurrency::Limits::of(&view)).await?;
-        let seconds = view.u64_or(MAX_LIVE_SECONDS, 20);
-        let ends = tokio::time::Instant::now() + Duration::from_secs(seconds);
-        let mut session = session(state, identity, user, view, PREVIEWS).await?;
+        let ends = live_until(&view);
+        let mut session = session(state, identity, user, view.clone(), PREVIEWS).await?;
         let (definition, rest) = attributes(bytes, PREVIEWS, &["parameters", "timeZone", "datasets"])?;
         let asked = Asked::read(rest)?;
         let zone = match asked.zone {
             Some(zone) => zone,
-            None => own_zone(&mut session).await?,
+            None => own_zone(&mut session.asks()).await?,
         };
-        let (checked, facts) = facts::check(&mut session, &definition, zone).await?;
+        let (checked, facts) = facts::check(&mut session.asks(), &view, &definition, zone).await?;
         let Some(sound) = &checked.sound else {
             return Err(invalid(&checked));
         };
-        // R40: from here each statement ends when the run does.
-        session
-            .tx
-            .bound_statements(Some(ends))
-            .await
-            .map_err(|error| ApiError::busy(&error.to_string()))?;
-        core_reporting::run(
+        bound(&mut session, ends).await?;
+        let ran = core_reporting::run(
             sound,
             &asked.parameters,
             asked.datasets.as_deref(),
@@ -369,25 +586,9 @@ async fn preview<G: Gate>(
             &mut session,
         )
         .await
-        .map_err(|error| match error {
-            RunError::Parameters(problems) => parameters(problems),
-            RunError::UnknownDataset(place) => malformed(
-                &format!("/data/attributes/datasets/{place}"),
-                "The report has no dataset with this key.",
-            ),
-            RunError::Failed(error) => error,
-        })
-    };
-    let ran = tracing::Instrument::instrument(work, span).await;
-    let outcome = match &ran {
-        Ok(ran) if ran.timed_out => "timed_out",
-        Ok(_) => "ok",
-        Err(error) if error.status() == StatusCode::TOO_MANY_REQUESTS => "busy",
-        Err(error) if error.status().is_client_error() => "refused",
-        Err(_) => "error",
-    };
-    let labels = [KeyValue::new("outcome", outcome)];
-    METRICS.runs.add(1, &labels);
-    METRICS.duration.record(started.elapsed().as_secs_f64(), &labels);
-    Ok(created(ctx, PREVIEWS, &ran?.result))
+        .map_err(refused)?;
+        Ok((ran.result, ran.timed_out))
+    })
+    .await?;
+    Ok(created(ctx, PREVIEWS, &result))
 }

@@ -189,6 +189,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         personal_field: None,
         personal_read: None,
         node_field: None,
+        sharing: None,
         grants: false,
         read_through: None,
         flow_access: FlowAccess::None,

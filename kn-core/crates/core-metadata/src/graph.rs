@@ -531,12 +531,12 @@ impl Graph {
         }
     }
 
-    /// The `restrict` edges into `set` from nodes outside it (guard G2's dependants), sorted by
-    /// (`from`, `path`).
+    /// The `restrict` and `clear` edges into `set` from nodes outside it (guard G2's dependants),
+    /// sorted by (`from`, `path`). A delete outside a plan empties the `clear` ones.
     pub fn restricting(&self, set: &BTreeSet<NodeId>) -> Vec<&Edge> {
         self.edges
             .iter()
-            .filter(|e| e.between_nodes() && e.on_delete == OnDelete::Restrict)
+            .filter(|e| e.between_nodes() && e.on_delete != OnDelete::Cascade)
             .filter(|e| set.contains(&e.to) && !set.contains(&e.from))
             .collect()
     }

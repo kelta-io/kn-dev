@@ -156,6 +156,17 @@ struct ListFilter: View {
     }
 }
 
+/// What to do about an empty list, where the block says so (kn-dev spec p11/02 R33).
+struct EmptyHint: View {
+    let model: JSONValue
+
+    var body: some View {
+        if let hint = model["emptyHint"]?.string {
+            Text(hint).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("list-empty-hint")
+        }
+    }
+}
+
 /// The list without views: search, the filters, the table and its pages.
 struct PlainList: View {
     let model: JSONValue
@@ -174,6 +185,7 @@ struct PlainList: View {
             let rows = model["rows"]?.array ?? []
             if rows.isEmpty {
                 Text(model["emptyText"]?.string ?? "").foregroundStyle(.secondary).accessibilityIdentifier("list-empty")
+                EmptyHint(model: model)
             } else {
                 ListTable(
                     title: model["title"]?.string ?? "",
@@ -644,6 +656,7 @@ struct ViewsBody: View {
             Label(shown["text"]?.string ?? "", systemImage: "info.circle").accessibilityIdentifier("mode-empty")
         case "empty":
             Text(shown["text"]?.string ?? "").foregroundStyle(.secondary).accessibilityIdentifier("list-empty")
+            EmptyHint(model: model)
         case "error":
             ModelErrorNotice(error: shown["error"], session: session) { session.dispatch(node, "retryList") }
         case "table":

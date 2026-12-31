@@ -4,7 +4,8 @@
     "route": [
       "kn.record-detail",
       "kn.record-form",
-      "kn.record-list"
+      "kn.record-list",
+      "kn.report-page"
     ],
     "slot": [
       "kn.action-button",
@@ -34,6 +35,7 @@
       "kn.module-route-button",
       "kn.page",
       "kn.page-header",
+      "kn.pivot",
       "kn.property-list",
       "kn.recent-items",
       "kn.record-composer",
@@ -48,6 +50,7 @@
       "kn.record-section",
       "kn.related-list",
       "kn.related-record",
+      "kn.report-page",
       "kn.section",
       "kn.split-view",
       "kn.stack",
@@ -61,6 +64,7 @@
       "kn.table-header-cell",
       "kn.table-row",
       "kn.tabs",
+      "kn.tag-input",
       "kn.text-input",
       "kn.timeline",
       "kn.tree",

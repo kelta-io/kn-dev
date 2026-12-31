@@ -323,6 +323,9 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'MANAGE_EGRESS',
     'GENERATE_DOCUMENTS',
     'CREATE_REPORTS',
+    'SHARE_REPORTS',
+    'PUBLISH_REPORTS',
+    'MANAGE_REPORTS',
     'DELETE_DOCUMENTS',
     // Spec p9/01 C9: MANAGE_ORG_TREE, seeded whatever KN_PHASE says.
     'MANAGE_ORG_TREE',
@@ -347,18 +350,20 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'ERASE_PERSONAL_DATA',
     'MANAGE_LEGAL_HOLDS',
   ],
-  // Spec p11/01 R45: CREATE_REPORTS is granted with GENERATE_DOCUMENTS.
+  // Spec p11/01 R45, p11/02 R21: CREATE_REPORTS and SHARE_REPORTS are granted with GENERATE_DOCUMENTS.
   // Spec p6/12 C34: GENERATE_DOCUMENTS acts on records, so core's package also grants it to every
   // internal built-in profile but Minimum Access, whatever KN_PHASE says.
-  'Standard User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
-  'Read Only': ['CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'VIEW_ALL_DATA'],
-  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS'],
+  'Standard User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'SHARE_REPORTS', 'VIEW_CREDENTIALS'],
+  'Read Only': ['CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'SHARE_REPORTS', 'VIEW_ALL_DATA'],
+  'Marketing User': ['API_ACCESS', 'CREATE_REPORTS', 'GENERATE_DOCUMENTS', 'MANAGE_LISTVIEWS', 'SHARE_REPORTS'],
   // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
   // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
   'Contract Manager': [
     'API_ACCESS',
     'GENERATE_DOCUMENTS',
     'CREATE_REPORTS',
+    'SHARE_REPORTS',
+    'PUBLISH_REPORTS',
     ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']),
     'MANAGE_LISTVIEWS',
   ],
@@ -369,6 +374,8 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
     'CUSTOMIZE_APPLICATION',
     'GENERATE_DOCUMENTS',
     'CREATE_REPORTS',
+    'SHARE_REPORTS',
+    'PUBLISH_REPORTS',
     'MANAGE_LISTVIEWS',
     ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),
     'VIEW_SETUP',

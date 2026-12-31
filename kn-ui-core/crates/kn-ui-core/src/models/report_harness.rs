@@ -1,0 +1,204 @@
+//! A saved report's page (kn-dev spec p11/02): one report with a date range, a choice and a
+//! reference, a tile, a chart and a pivot of one dataset, on the compiled runtime catalog. Its
+//! reads are answered by `METHOD path` on the shared `entry_harness::Page`.
+
+use serde_json::{Value, json};
+
+use crate::UiCore;
+use crate::controller::Env;
+use crate::format::FixtureLocale;
+use crate::models::data_table::CellMemo;
+use crate::models::entry_harness::{Page, Server};
+
+const NOW: &str = "2026-03-31T12:00:00Z";
+const COMPILED: &str =
+    include_str!("../../../../../kn-sdk-web/packages/blocks/src/view-runtime/compiled.json");
+
+/// The components' own English words.
+const MESSAGES: &str =
+    include_str!("../../../../../kn-sdk-web/packages/blocks/src/view-runtime/messages.json");
+
+/// Runs `body` with an environment that has the real words.
+pub(crate) fn with_env(body: impl FnOnce(&Env<'_>)) {
+    let catalog = std::collections::BTreeMap::new();
+    let manifest = manifest();
+    let context = context();
+    let cells = CellMemo::default();
+    body(&Env {
+        currencies: &[],
+        read_only: false,
+        compact: false,
+        catalog: &catalog,
+        manifest: &manifest,
+        messages: None,
+        now: NOW,
+        time_zone: "Europe/Berlin",
+        week_start: 1,
+        slug: "acme",
+        context: &context,
+        locale: &FixtureLocale,
+        cells: &cells,
+    });
+}
+
+pub(crate) fn catalog() -> Value {
+    serde_json::from_str(COMPILED).expect("the compiled catalog")
+}
+
+pub(crate) fn context() -> Value {
+    json!({"capabilities": [], "locale": "x-fixture", "now": NOW, "renderer": "web",
+        "slug": "acme", "timeZone": "Europe/Berlin", "weekStart": 1})
+}
+
+pub(crate) fn manifest() -> Value {
+    let route = |name: &str, path: &str, component: &str| {
+        json!({"name": name, "area": "app", "path": path, "permissions": [],
+            "target": {"kind": "component", "ref": component, "params": {
+                "collection": {"$route": "collection"}, "id": {"$route": "id"}}}})
+    };
+    json!({
+        "messages": serde_json::from_str::<Value>(MESSAGES).expect("the messages"),
+        "routes": [
+            route("core.app.report", "/app/reports/:id", "kn.report-page"),
+            route("core.app.reports", "/app/reports", "x"),
+            route("core.app.records", "/app/o/:collection", "kn.record-list"),
+            route("core.app.record", "/app/o/:collection/:id", "kn.record-detail"),
+        ],
+        "settings": {},
+        "principal": {"id": "u1", "permissions": {"objectPermissions": {}, "systemPermissions": {}}}
+    })
+}
+
+fn node(id: &str, kind: &str, version: &str, props: Value) -> Value {
+    json!({"id": id, "kind": "component", "type": kind, "componentVersion": version,
+        "props": props, "slots": {}, "events": {}})
+}
+
+pub(crate) fn layout() -> Value {
+    json!({"schemaVersion": 1, "state": {}, "actions": {},
+    "sources": {"sales": {"kind": "report", "dataset": "sales"}},
+    "nodes": [
+        node("tile", "kn.stat", "1.0.0", json!({
+            "label": "Amount",
+            "value": {"$source": "sales", "path": ["total", "amount"]},
+            "compare": {"$source": "sales", "path": ["total", "previous", "amount"]},
+            "format": {"kind": "integer"}})),
+        node("trend", "kn.chart", "1.0.0", json!({
+            "title": "Amount by region", "source": "sales", "rows": ["rows"],
+            "x": ["region", "value"], "xLabel": ["region", "label"],
+            "measures": [{"value": ["amount"], "label": "Amount"}]})),
+        node("cross", "kn.pivot", "1.0.0", json!({"source": "sales"})),
+    ]})
+}
+
+pub(crate) fn parameters() -> Value {
+    json!([
+        {"key": "period", "type": "dateRange", "label": "Period", "required": true,
+            "multiple": false, "default": {"preset": "this-month"}},
+        {"key": "stage", "type": "choice", "label": "Stage", "required": false, "multiple": false,
+            "options": [{"value": "open", "label": "Open"}, {"value": "won", "label": "Won"}],
+            "default": null},
+        {"key": "above", "type": "number", "label": "Above", "required": false,
+            "multiple": false, "default": null},
+    ])
+}
+
+pub(crate) fn resource(actions: &[&str]) -> Value {
+    json!({"data": {"type": "reports", "id": "rpt1", "attributes": {
+        "name": "sales", "displayName": "Sales by region", "description": "Every open deal.",
+        "ownerId": "u1", "visibility": "private", "ownerName": "Ada", "definition": {"schemaVersion": 1},
+        "page": {"title": "Sales by region", "parameters": parameters(),
+            "datasets": [{"key": "sales", "title": "Sales", "kind": "groups", "status": "ok",
+                "source": "deals", "drill": true}],
+            "layout": layout(), "actions": actions}},
+        "relationships": {"folder": {"data": null}}}})
+}
+
+pub(crate) const ALL: &[&str] = &[
+    "edit", "rename", "move", "share", "publish", "copy", "delete",
+];
+
+fn key(value: &str) -> Value {
+    json!({"value": value})
+}
+
+/// `sales`: regions and cities down, two stages across, one amount with what it was.
+pub(crate) fn dataset() -> Value {
+    let cell = |value: i64, previous: i64| json!([{"value": value, "previous": previous}]);
+    json!({"key": "sales", "title": "Sales", "kind": "groups", "status": "ok",
+        "rowKeys": [{"key": "region", "label": "Region", "type": "text"},
+            {"key": "city", "label": "City", "type": "text"}],
+        "columnKeys": [{"key": "stage", "label": "Stage", "type": "text"}],
+        "values": [{"key": "amount", "label": "Amount", "type": "number",
+            "format": {"kind": "integer"}}],
+        "rows": [
+            {"kind": "group", "keys": [key("North"), key("Kiel")]},
+            {"kind": "group", "keys": [key("North"), key("Bremen")]},
+            {"kind": "subtotal", "keys": [key("North")]},
+            {"kind": "group", "keys": [key("South"), key("Ulm")]},
+            {"kind": "subtotal", "keys": [key("South")]},
+            {"kind": "total", "keys": []}],
+        "columns": [{"kind": "group", "keys": [{"value": "open", "label": "Open"}]},
+            {"kind": "group", "keys": [{"value": "won", "label": "Won"}]},
+            {"kind": "total", "keys": []}],
+        "cells": [
+            [cell(10, 8), cell(5, 5), cell(15, 13)],
+            [cell(20, 25), null, cell(20, 25)],
+            [cell(30, 33), cell(5, 5), cell(35, 38)],
+            [cell(40, 0), cell(1, 2), cell(41, 2)],
+            [cell(40, 0), cell(1, 2), cell(41, 2)],
+            [cell(70, 33), cell(6, 7), cell(76, 40)]],
+        "hidden": {"rows": 0, "columns": 1, "values": 0}, "notes": ["COMPARISON_LEFT_OUT"]})
+}
+
+pub(crate) fn result(datasets: Vec<Value>) -> Value {
+    json!({"ranAt": NOW, "timeZone": "Europe/Berlin",
+        "parameters": {"period": {"preset": "this-month"}, "stage": null, "above": null},
+        "datasets": datasets})
+}
+
+/// The answer of a live run.
+pub(crate) fn ran(datasets: Vec<Value>) -> (u16, Value) {
+    (
+        201,
+        json!({"data": {"type": "report-runs", "id": "run1",
+            "attributes": {"mode": "live", "status": "completed"},
+            "relationships": {"result": {"data": {"type": "report-results", "id": "run1"}}}},
+            "included": [{"type": "report-results", "id": "run1", "attributes": result(datasets)}]}),
+    )
+}
+
+pub(crate) fn server(actions: &[&str]) -> Server {
+    Server::from([
+        ("GET /api/reports/rpt1".to_owned(), (200, resource(actions))),
+        (
+            "GET /api/report-runs".to_owned(),
+            (200, json!({"data": []})),
+        ),
+        ("POST /api/report-runs".to_owned(), ran(vec![dataset()])),
+    ])
+}
+
+pub(crate) fn open(server: Server, query: Value, size: &str) -> Page {
+    let mut page = Page {
+        core: UiCore::new(&catalog(), manifest(), context()),
+        server,
+        effects: Vec::new(),
+        inputs: Vec::new(),
+    };
+    page.send(json!({"kind": "open", "sizeClass": size,
+        "target": {"reportPage": {"id": "rpt1"}, "query": query}}));
+    page
+}
+
+/// Lets the timer whose delay is `ms` fire.
+pub(crate) fn fire(page: &mut Page, ms: u64) -> Vec<Value> {
+    let id = page
+        .effects
+        .iter()
+        .rev()
+        .find(|effect| effect["kind"] == "timer" && effect["afterMs"] == ms)
+        .unwrap_or_else(|| panic!("no timer of {ms} ms"))["id"]
+        .clone();
+    page.send(json!({"kind": "answer", "id": id, "result": {"fired": true}}))
+}

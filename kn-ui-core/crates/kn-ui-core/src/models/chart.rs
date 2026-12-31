@@ -84,7 +84,7 @@ fn date_key(key: &Value) -> Option<jiff::civil::Date> {
 /// Epoch milliseconds of an x on a time axis: a number as given, an RFC 3339 instant parsed, a
 /// `DATE` key at its midnight in the view's zone (spec p2/43 R16), so its ticks and labels name
 /// that date.
-fn instant_ms(key: &Value, zone: &jiff::tz::TimeZone) -> Option<f64> {
+pub(crate) fn instant_ms(key: &Value, zone: &jiff::tz::TimeZone) -> Option<f64> {
     match key {
         Value::Number(_) => as_f64(key).filter(|ms| ms.is_finite()),
         Value::String(_) => instant_of(key)

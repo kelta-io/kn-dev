@@ -90,6 +90,8 @@ public struct WorkspaceChrome<UserMenu: View>: View {
     @State private var detail: [ChromeRoute] = []
     /// Refresh (⌘R) reopens the screen's session, so its sources are read again.
     @State private var refreshes = 0
+    /// Each open page's parameters (kn-dev spec p11/02 R29).
+    @State private var parameters = PageParametersBook()
 
     public init(session: WorkspaceSession, homeTitle: String, moreTitle: String, @ViewBuilder userMenu: () -> UserMenu) {
         self.session = session
@@ -112,9 +114,11 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         }
         .onContainerSizeClassChange { size = $0 }
         .focusedSceneValue(\.chromeCommands, commands)
+        .onChange(of: held) { _, ids in parameters.keep(ids) }
         .onChange(of: session.navigation?.route) { _, route in
             guard let route else { return }
             let next = ChromeRoute(route: route.route, params: route.params, query: route.query, title: "")
+            parameters.visit(next.id, query: next.query)
             if size == .compact {
                 paths[tab, default: []].append(next)
                 ahead[tab] = []
@@ -136,9 +140,28 @@ public struct WorkspaceChrome<UserMenu: View>: View {
     }
 
     private func screen(_ route: ChromeRoute, _ runtime: CoreRuntime) -> some View {
-        CoreScreen(runtime: runtime, opens: route.opens(session.manifest), copy: copy)
-            .id("\(route.id)#\(refreshes)")
-            .navigationTitle(route.title)
+        CoreScreen(
+            runtime: runtime, opens: route.opens(session.manifest), copy: copy,
+            link: session.webURL(route: route.route, params: route.params),
+            parameters: parameters.page(route.id, query: route.query)
+        )
+        .id("\(route.id)#\(refreshes)")
+        .navigationTitle(route.title)
+    }
+
+    private var home: ChromeRoute? {
+        session.manifest?.home.map { ChromeRoute(route: $0, title: homeTitle) }
+    }
+
+    /// The page in front: the top of the current column.
+    private var front: ChromeRoute? {
+        size == .compact ? paths[tab]?.last ?? (tab == "$home" ? home : nil) : detail.last ?? selection ?? home
+    }
+
+    /// The pages the chrome still holds, Forward's included.
+    private var held: Set<String> {
+        let columns = paths.values.flatMap(\.self) + ahead.values.flatMap(\.self) + detail
+        return Set((columns + [selection, home].compactMap(\.self)).map(\.id))
     }
 
     // MARK: Compact
@@ -227,6 +250,8 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         let column = compact ? tab : "$detail"
         let path = compact ? paths[tab] ?? [] : detail
         let menus = session.manifest?.appMenus ?? []
+        // A report's own choices come first: Back undoes the last one, then leaves the page.
+        let page = front.map { parameters.page($0.id, query: $0.query) }
         return ChromeCommands(
             refresh: { refreshes += 1 },
             home: {
@@ -238,14 +263,14 @@ public struct WorkspaceChrome<UserMenu: View>: View {
                     detail = []
                 }
             },
-            back: path.isEmpty ? nil : {
+            back: page?.canGoBack == true ? { page?.back() } : path.isEmpty ? nil : {
                 if compact {
                     if let last = paths[tab]?.popLast() { ahead[column, default: []].append(last) }
                 } else if let last = detail.popLast() {
                     ahead[column, default: []].append(last)
                 }
             },
-            forward: (ahead[column] ?? []).isEmpty ? nil : {
+            forward: page?.canGoForward == true ? { page?.forward() } : (ahead[column] ?? []).isEmpty ? nil : {
                 guard let next = ahead[column]?.popLast() else { return }
                 if compact { paths[tab, default: []].append(next) } else { detail.append(next) }
             },

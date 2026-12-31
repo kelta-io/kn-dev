@@ -388,6 +388,18 @@ reach-relations delete-guard reference-guard
 record-entries defaults record-entry-rules
 record-entries validator record-entry-rules
 record-entries pre-store record-entry-rules
+report-folders validator report-rules
+report-folders validator reference-guard
+report-folders delete-guard reference-guard
+report-shares defaults report-rules
+report-shares validator report-rules
+report-shares effect report-rules
+report-shares delete-guard report-rules
+reports defaults report-rules
+reports validator report-rules
+reports validator reference-guard
+reports delete-guard reference-guard
+reports delete-guard report-rules
 retention-policies validator erasure
 retention-policies validator reference-guard
 retention-policies effect erasure-audit
@@ -489,6 +501,7 @@ users effect principal-inval
 users effect audit-changes
 users effect pat-revoke
 users effect personal-rows
+users effect report-rules
 users delete-guard node-admin
 users delete-guard no-delete
 validation-rules access ddl-lock-first

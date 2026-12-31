@@ -121,6 +121,9 @@ pub struct HookContext<'a> {
     /// The write is a calculation run's result row (`Request::calculation`, kn-dev spec p10/06
     /// R5): the only write an output collection admits.
     pub calculation: bool,
+    /// The write is a transfer (`Request::transferring`, kn-dev spec p11/02 R14): its route judged
+    /// who may give the row to whom.
+    pub transfer: bool,
     /// Reads other collections' records as the writer would (kn-dev spec p8/16 R12, p8/40 R48);
     /// `None` when no caller's scope applies.
     pub lookups: Option<crate::derive::LookupReader<'a>>,

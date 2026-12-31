@@ -27,6 +27,13 @@ fn shared(slot: &Slot, name: Option<&Name>) -> Slot {
     }
 }
 
+/// For each of the `depth` row keys of member `first`, its place among each member's keys.
+pub(crate) fn places(blend: &Blend, first: usize, depth: usize) -> Vec<&Vec<usize>> {
+    (0..depth)
+        .filter_map(|key| blend.on.iter().find(|on| on.get(first) == Some(&key)))
+        .collect()
+}
+
 /// The blend of finished members.
 pub(crate) fn blend(blend: &Blend, outcomes: &[Option<Outcome>], facts: &Facts) -> Outcome {
     let mut members: Vec<Option<&Table>> = Vec::new();
@@ -46,11 +53,8 @@ pub(crate) fn blend(blend: &Blend, outcomes: &[Option<Outcome>], facts: &Facts) 
     let Some(head) = members[first] else {
         return Outcome::NoAccess;
     };
-    // For each row key of the first member, its place among each member's keys.
     let depth = head.grid.rows.headings.len();
-    let places: Vec<&Vec<usize>> = (0..depth)
-        .filter_map(|key| blend.on.iter().find(|on| on.get(first) == Some(&key)))
-        .collect();
+    let places = places(blend, first, depth);
 
     let mut headings: Vec<Heading> = head
         .grid
@@ -156,6 +160,7 @@ pub(crate) fn blend(blend: &Blend, outcomes: &[Option<Outcome>], facts: &Facts) 
         covers_all: live().any(|table| table.covers_all) && live().all(|table| table.totals.rows),
         compared,
         currencies: BTreeMap::new(),
+        source: None,
     }))
 }
 

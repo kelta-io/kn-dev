@@ -204,6 +204,10 @@ impl Erasure {
             )
             .await?,
         );
+        // Kn-dev spec p11/02 R28.
+        if !(done.is_empty() && instead.is_empty()) {
+            crate::reports::runs::forget_results(&mut tx).await?;
+        }
         self.commit(tx, pending).await?;
         Ok(outcomes)
     }
@@ -293,6 +297,10 @@ impl Erasure {
                 }
             };
             outcomes.push((*user, outcome));
+        }
+        // Kn-dev spec p11/02 R28.
+        if outcomes.iter().any(|(_, outcome)| matches!(outcome, Outcome::Erased)) {
+            crate::reports::runs::forget_results(&mut tx).await?;
         }
         if rows_changed > 0
             && let Some(queue) = pipeline.emitter().audit()

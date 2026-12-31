@@ -23,6 +23,8 @@ describeDescriptors({
       view: "The view that list opens with, the shared core's too.",
       selectable: "The selection column, bar and job panel are the shared core's list (kn-dev spec p8/26 R1).",
       limit: "The home section's first rows and its View all link are the shared core's list (kn-dev spec p8/27 R3).",
+      servedColumns: "Columns of what the server computes are the shared core's list (kn-dev spec p11/02 R33).",
+      emptyState: "The words of a list with no record are the shared core's list (kn-dev spec p11/02 R33).",
     },
     'kn.record-form': {
       summaryFields: "The side column's summary is the shared core's form (kn-dev spec p8/36 R42).",

@@ -29,6 +29,10 @@ public struct NodeRecord: Sendable, Equatable {
     public var failure: [String: JSONValue]? { members["failure"]?.object }
     public var dialog: [String: JSONValue]? { members["dialog"]?.object }
 
+    /// What a report says about the block (kn-dev spec p11/02 R36): `lines` under it, and `stopped` in
+    /// place of it.
+    public var report: [String: JSONValue]? { members["report"]?.object }
+
     /// A page frame the core drew round nodes that have none (spec p8/35 R7).
     public var isImplicitFrame: Bool { id.hasPrefix("$page.") }
 

@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 81 | 45 | 29 | 197 | 4 | 356 |
+| core | 91 | 45 | 29 | 198 | 4 | 367 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **92** | **61** | **45** | **221** | **38** | **457** |
+| **All** | **102** | **61** | **45** | **222** | **38** | **468** |
 
 ## What a non-root binding reaches today
 
-92 `reach` operations (on collections whose `treeScope` is not `root`: 33 of 122 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
+102 `reach` operations (on collections whose `treeScope` is not `root`: 37 of 126 system collections, and every user collection), 61 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -571,8 +571,19 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
+| GET | `/{slug}/api/admin/report-registrations` | listReportRegistrations | root-only |  |
 | POST | `/{slug}/api/report-checks` | checkReport | reach |  |
+| POST | `/{slug}/api/report-drills` | drillReport | reach |  |
+| GET | `/{slug}/api/report-grantees` | listReportGrantees | reach |  |
 | POST | `/{slug}/api/report-previews` | previewReport | reach |  |
+| GET | `/{slug}/api/report-runs` | listReportRuns | reach |  |
+| POST | `/{slug}/api/report-runs` | runReport | reach |  |
+| GET | `/{slug}/api/report-runs/{id}` | getReportRun | reach |  |
+| PATCH | `/{slug}/api/report-runs/{id}` | cancelReportRun | reach |  |
+| GET | `/{slug}/api/report-runs/{id}/result` | getReportRunResult | reach |  |
+| GET | `/{slug}/api/report-shares` | listReportShares | reach |  |
+| POST | `/{slug}/api/report-shares` | shareReport | reach |  |
+| POST | `/{slug}/api/report-transfers` | transferReport | reach |  |
 
 #### `openapi/core/sandboxes.yaml`
 
@@ -1024,6 +1035,10 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | reach-relations | root |  |
 | record-entries | node | down-and-up |
 | record-transitions | node | down |
+| report-folders | root-write |  |
+| report-runs | root-write |  |
+| report-shares | root-write |  |
+| reports | root-write |  |
 | retention-policies | root |  |
 | sandboxes | root |  |
 | scheduled-jobs | root |  |

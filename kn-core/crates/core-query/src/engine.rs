@@ -203,6 +203,10 @@ impl RecordAccess for Scoped<'_> {
     }
 
     fn shows(&self, field_ids: Option<&serde_json::Map<String, Value>>, name: &str) -> bool {
+        // Kn-dev spec p11/02 R23, R25: a version holds the whole value, which is not served.
+        if self.0.reduced(name).is_some() {
+            return false;
+        }
         if name == "id" || !self.0.restricts_identities() {
             return true;
         }
@@ -214,7 +218,7 @@ impl RecordAccess for Scoped<'_> {
     }
 
     fn shows_current(&self, name: &str) -> bool {
-        self.0.admits_field(name)
+        self.0.admits_field(name) && self.0.reduced(name).is_none()
     }
 
     fn restricts(&self) -> bool {
@@ -1355,6 +1359,7 @@ impl Engine {
     ) -> Result<VersionPage, EngineError> {
         let id = record_id(collection, raw)?;
         let Some(identity) = data::identity(collection) else {
+            self.unowned(tx, collection, raw, id).await?;
             let (versions, total) = history::list(&mut Tx::Tenant(tx), collection, id, window(page), &Scoped(scope))
                 .await
                 .map_err(|e| history_error(collection, raw, None, e))?;
@@ -1370,6 +1375,28 @@ impl Engine {
             scope.omit_denied(&mut version.snapshot);
         }
         Ok(VersionPage { versions, total })
+    }
+
+    /// The history of a `sharing` collection is its shared rows' (kn-dev spec p11/02 R23): while a
+    /// person owns a row, its versions answer as a missing record, to them too. The access stage
+    /// cannot say it, since a history read names no row's owner.
+    async fn unowned(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+        id: Uuid,
+    ) -> Result<(), EngineError> {
+        if collection.sharing.is_none() {
+            return Ok(());
+        }
+        let row = store::find(&mut Tx::Tenant(tx), collection, id, false)
+            .await
+            .map_err(|e| history_error(collection, raw, None, e))?;
+        match row {
+            Some(row) if core_metadata::personal::is_personal(collection, &row) => Err(not_found(collection, raw)),
+            _ => Ok(()),
+        }
     }
 
     /// `GET /api/{collection}/_history` (spec p2/30 C15): one page of a user collection's
@@ -1410,6 +1437,7 @@ impl Engine {
     ) -> Result<Version, EngineError> {
         let id = record_id(collection, raw)?;
         let Some(identity) = data::identity(collection) else {
+            self.unowned(tx, collection, raw, id).await?;
             return history::get(&mut Tx::Tenant(tx), collection, id, version, &Scoped(scope))
                 .await
                 .map_err(|e| history_error(collection, raw, Some(version), e));
@@ -1566,7 +1594,7 @@ impl Engine {
         core_metadata::shared_rows::take_copy(&mut Tx::Tenant(tx), collection, id)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
-        let stored = store::find(&mut Tx::Tenant(tx), collection, id, true)
+        let stored = core_metadata::pipeline::locked(&mut Tx::Tenant(tx), collection, id)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?
             .ok_or_else(|| not_found(collection, raw))?;

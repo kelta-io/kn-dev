@@ -26,6 +26,7 @@ pub mod protocol;
 pub mod registry;
 pub mod schema;
 pub mod search;
+mod sharing;
 pub mod spec;
 pub mod tree;
 pub mod ui_routes;
@@ -44,6 +45,7 @@ pub use registry::{
     Need, Origin, Pattern, RangeKey, RangeKind, RuleEvent, RuleSeverity, SealOperations, SealRule,
     SystemCollectionRegistry, ToMany, Transition, UniqueKey, ValidationRule, to_many_of,
 };
+pub use sharing::{SHARE_ACCESS_EDIT, Sharing};
 pub use tree::{RangeItem, Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 
 /// The name of the `validation-rules` collection (spec p2/26).
@@ -58,8 +60,8 @@ pub use spec::{
     Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberScope, AutoNumberSpec, Classification,
     CollectionSpec, DeriveLookup, DeriveSpec, ErasureAction, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec,
     Kind, ModuleWrite, MoneyCurrency, MoneySpec, NativeWrite, OnDelete, OwnerScope, OwnerSpec, PackageRows,
-    ReferenceSpec, RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec, SidecarSpec, SystemTreeScope, Tenancy,
-    Within, WritableBy,
+    ReferenceSpec, RollupCondition, RollupFunction, RollupSpec, SchemaFromSpec, SharingSpec, SidecarSpec,
+    SystemTreeScope, Tenancy, Within, WritableBy,
 };
 
 /// Picklist configuration and validation (p2/15).

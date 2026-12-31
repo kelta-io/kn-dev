@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-transfer.v1.schema.json",
+  "title": "Report transfer v1 (kn-dev spec p11/02 R14, R15)",
+  "description": "The one way a report changes its owner.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "attributes",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-transfers"
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "to": {
+              "enum": [
+                "workspace",
+                "self",
+                "user"
+              ],
+              "description": "`workspace`: it belongs to the workspace and its shares are removed. `self`: it becomes the caller's, private when it was a workspace report. `user`: it becomes the named person's."
+            },
+            "dryRun": {
+              "type": "boolean",
+              "default": false,
+              "description": "Checks and answers the same, and changes nothing."
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "A new name for the report, for when its own is taken where it goes: the free one in the `suggestion` of 409 `REPORT_NAME_TAKEN`."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "The saved report."
+            },
+            "user": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "users"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "The new owner, with `to: user` only."
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$defs": {
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-transfers"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A fresh id. Nothing is stored under it."
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "to",
+                "dryRun",
+                "removedShares",
+                "warnings"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "to": {
+                  "enum": [
+                    "workspace",
+                    "self",
+                    "user"
+                  ],
+                  "description": "`workspace`: it belongs to the workspace and its shares are removed. `self`: it becomes the caller's, private when it was a workspace report. `user`: it becomes the named person's."
+                },
+                "dryRun": {
+                  "type": "boolean"
+                },
+                "removedShares": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many shares the transfer removes."
+                },
+                "warnings": {
+                  "type": "array",
+                  "description": "What the new readers would see in it (R15), by the label of the parameter or field.",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "detail",
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": {
+                        "enum": [
+                          "REPORT_NAMES_A_RECORD"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "report": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "links": {
+                      "type": "object"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "links": {
+              "type": "object"
+            },
+            "meta": {
+              "type": "object"
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

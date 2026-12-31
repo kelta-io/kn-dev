@@ -278,6 +278,76 @@ async fn postgres_equals_evaluator(pool: PgPoolOptions, connect: PgConnectOption
     h.stop().await;
 }
 
+/// Kn-dev spec p11/02 R30: the records behind the cells of random reports are the same from Postgres
+/// and from the evaluator, which `core_reporting::drill::tests` proves to be what each figure counted.
+#[sqlx::test(migrations = false)]
+async fn drills_equal_the_evaluator(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_reporting::drill::{Asked, drill};
+
+    let h = Harness::new(pool, connect).await;
+    let mut base: Value = serde_json::from_str(testing::SALES).unwrap();
+    let collections = define_world(&h, &base).await;
+    let mut random = property::Random::new(77);
+    testing::merge(&mut base, &property::rows(&mut random));
+    load_world(&h, &World::over(&base, collections.clone())).await;
+    let (mut opened, mut full) = (0, 0);
+    for _ in 0..60 {
+        let mut json = base.clone();
+        testing::merge(&mut json, &property::reader(&mut random));
+        let mut definition = property::definition(&mut random);
+        if definition["datasets"][0]["kind"] == "records" {
+            continue;
+        }
+        let values = definition["datasets"][0]["values"].as_array_mut().unwrap();
+        values.push(json!({ "key": "every", "fn": "count" }));
+        let world = World::over(&json, collections.clone());
+        let Ok(result) = world.run(&definition, &json!({})) else {
+            continue;
+        };
+        let result = &result["datasets"][0];
+        if result["status"] != "ok" {
+            continue;
+        }
+        let dataset = result["key"].as_str().unwrap();
+        let (checked, facts) = world.check(&definition);
+        let sound = checked.sound.unwrap();
+        for row in result["rows"].as_array().unwrap().iter().take(3) {
+            let asked = Asked {
+                dataset,
+                row,
+                column: None,
+                value: Some("every"),
+            };
+            let expected = drill(&sound, &serde_json::Map::new(), asked, &facts, &mut world.memory())
+                .await
+                .unwrap();
+            let mut tx =
+                h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::root("test"))
+                    .await
+                    .unwrap();
+            let found = drill(
+                &sound,
+                &serde_json::Map::new(),
+                asked,
+                &facts,
+                &mut Stored { tx: &mut tx },
+            )
+            .await
+            .unwrap();
+            let at = format!("{row} of {}", definition["datasets"][0]);
+            assert_eq!(difference("", &found.records, &expected.records), None, "{at}");
+            assert_eq!(difference("", &found.figure, &expected.figure), None, "{at}");
+            opened += 1;
+            full += u32::from(found.records["rows"].as_array().is_some_and(|rows| !rows.is_empty()));
+        }
+    }
+    assert!(
+        opened > 60 && full > 40,
+        "only {opened} cells opened, {full} with records"
+    );
+    h.stop().await;
+}
+
 /// The sales world of the conformance set, in the database.
 async fn stored_sales(h: &Harness, changes: &Value) -> World {
     let mut json: Value = serde_json::from_str(testing::SALES).unwrap();

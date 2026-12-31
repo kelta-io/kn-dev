@@ -7,7 +7,8 @@
 //!   references).
 //! - **Delete guard** (the first of each type, after p1/03's `403`): G2 (`409 IN_USE` when an
 //!   item outside the cascade set has a `restrict` reference into it), and its `prepare`, G3
-//!   (the cascade set's other items deleted through the pipeline, dependants first).
+//!   (the cascade set's other items deleted through the pipeline, dependants first, once the
+//!   `clear` references into the set are emptied).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -366,7 +367,7 @@ impl<'r> DeclaredTypes<'r> {
         for (kind, attribute, reference) in self.item_references() {
             if set.contains(&reference.target) {
                 match reference.on_delete {
-                    OnDelete::Cascade => {
+                    OnDelete::Cascade | OnDelete::Clear => {
                         stored.insert((kind.to_owned(), attribute.to_owned()));
                     }
                     OnDelete::Restrict => stored.extend(self.dependant(kind, attribute)),
@@ -805,7 +806,8 @@ impl DeleteGuard for ReferenceGuard {
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
                 return Ok(());
             };
-            let restricting = snapshot.graph.restricting(&set);
+            let mut restricting = snapshot.graph.restricting(&set);
+            restricting.retain(|edge| edge.on_delete != OnDelete::Clear);
             if restricting.is_empty() {
                 Ok(())
             } else {
@@ -852,6 +854,17 @@ impl DeleteGuard for ReferenceGuard {
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
                 return Ok(Vec::new());
             };
+            // Kn-dev spec p11/02 R5: what only pointed at the item stays, without it.
+            for edge in snapshot.graph.restricting(&set) {
+                let (Some(item), Some(collection)) =
+                    (snapshot.items.get(&edge.from), context.registry.get(&edge.from.kind))
+                else {
+                    continue;
+                };
+                let body = Record::from_iter([(edge.path.trim_start_matches('/').to_owned(), Value::Null)]);
+                let written = context.pipeline.update(tx, &request, collection, item.id, body).await?;
+                pending.extend(written.pending);
+            }
             // Dependants first: the reverse of the graph's order.
             let order: Vec<NodeId> = snapshot.graph.order();
             for other in order.iter().rev().filter(|n| set.contains(n) && **n != node) {

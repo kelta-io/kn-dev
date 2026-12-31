@@ -1792,3 +1792,25 @@ metrics on AnyUpdate: metrics.measure
 metrics on AnyUpdate: metrics.synonyms
 metrics on AnyUpdate: metrics.timeField
 metrics on Delete: metrics.name
+reports on write name: reports.name
+reports on AnyCreate: reports.name
+reports on AnyCreate: reports.ownerId
+reports on AnyUpdate: reports.definition
+reports on AnyUpdate: reports.name
+reports on AnyUpdate: reports.ownerId
+reports on Delete: reports.name
+reports on Delete: reports.ownerId
+report-folders on write name: report-folders.name
+report-folders on write parent: report-folders.parent
+report-folders on Delete: report-folders.name
+report-folders on Delete: report-folders.parent
+report-folders on Delete: reports.folder
+report-shares on AnyCreate: report-shares.orgNode
+report-shares on AnyCreate: report-shares.profile
+report-shares on AnyCreate: report-shares.report
+report-shares on AnyCreate: report-shares.user
+report-shares on AnyCreate: reports.ownerId
+report-shares on Delete: report-shares.orgNode
+report-shares on Delete: report-shares.profile
+report-shares on Delete: report-shares.report
+report-shares on Delete: report-shares.user

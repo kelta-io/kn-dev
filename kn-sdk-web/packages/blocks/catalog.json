@@ -5191,6 +5191,121 @@
   },
   {
     "a11y": {
+      "keyboard": [
+        {
+          "action": "Moves one cell.",
+          "keys": "ArrowUp, ArrowDown, ArrowLeft, ArrowRight"
+        },
+        {
+          "action": "The first or last figure of the row; with Control, of the grid.",
+          "keys": "Home, End"
+        },
+        {
+          "action": "Moves one screen of rows.",
+          "keys": "PageUp, PageDown"
+        },
+        {
+          "action": "Opens the figure's records, when the dataset allows it.",
+          "keys": "Enter"
+        }
+      ],
+      "notes": "One tab stop. A cell is named by its row and column headers; a change is text with a sign, and a shade only repeats the figure.",
+      "pattern": "grid"
+    },
+    "category": "data",
+    "codeExport": {
+      "module": "@kn/blocks",
+      "name": "Pivot"
+    },
+    "description": "A report's grouped dataset as a cross-tab: up to four row keys and two column keys, subtotals, totals, each figure's change, and an optional shade. A figure opens its records. In a narrow page it is a list whose rows open. Only for the layout of a report.",
+    "displayName": "Pivot",
+    "events": [],
+    "icon": "table-properties",
+    "key": "kn.pivot",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "shading": {
+          "default": "none",
+          "description": "`size`: a darker cell is a larger figure. `change`: two colors by the change against the comparison. The figure is always written too.",
+          "enum": [
+            "none",
+            "size",
+            "change"
+          ],
+          "title": "Shading",
+          "type": "string",
+          "x-kn-order": 2
+        },
+        "source": {
+          "description": "A `report` source: one dataset of the report, of kind `groups` or `blend`.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "title": "Source",
+          "type": "string",
+          "x-kn-order": 0,
+          "x-kn-source": true
+        },
+        "title": {
+          "description": "Shown above the grid, and its accessible name. Default: the dataset's title names it, unshown.",
+          "maxLength": 200,
+          "title": "Title",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 1
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "testIds": {
+      "parts": [
+        {
+          "description": "One figure: data-row its row, data-column its column.",
+          "id": "kn-pivot-cell"
+        },
+        {
+          "description": "The words in place of a grid with no group.",
+          "id": "kn-pivot-empty"
+        },
+        {
+          "description": "What is shown when its data could not be read.",
+          "id": "kn-pivot-error"
+        },
+        {
+          "description": "The grid.",
+          "id": "kn-pivot-grid"
+        },
+        {
+          "description": "The placeholder before the first answer.",
+          "id": "kn-pivot-loading"
+        },
+        {
+          "description": "The list of a narrow page.",
+          "id": "kn-pivot-outline"
+        },
+        {
+          "description": "Opens or closes a row of the list: data-row its row.",
+          "id": "kn-pivot-toggle"
+        }
+      ],
+      "root": "kn-pivot"
+    },
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "keyboard": [],
       "notes": "progressbar or meter with aria-valuemin, max, now (absent when indeterminate) and valuetext; a warning or danger tone is also text.",
       "pattern": "progressbar"
@@ -7873,7 +7988,8 @@
               },
               "label": {
                 "title": "Heading",
-                "type": "string"
+                "type": "string",
+                "x-kn-bindable": true
               }
             },
             "required": [
@@ -7908,15 +8024,43 @@
           "type": "string",
           "x-kn-order": 5
         },
+        "emptyState": {
+          "additionalProperties": false,
+          "description": "The words of a list with no records and no search or filter: a title, and a hint, which can be kept to holders of one system permission.",
+          "properties": {
+            "hint": {
+              "maxLength": 500,
+              "title": "Hint",
+              "type": "string",
+              "x-kn-bindable": true
+            },
+            "hintPermission": {
+              "pattern": "^[A-Z][A-Z0-9_]*$",
+              "title": "Hint permission",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 200,
+              "title": "Title",
+              "type": "string",
+              "x-kn-bindable": true
+            }
+          },
+          "title": "Empty state",
+          "type": "object",
+          "x-kn-order": 10
+        },
         "filters": {
           "items": {
             "additionalProperties": false,
             "properties": {
               "control": {
+                "description": "Select offers the options below; Reference, on a field that references one collection, offers them and then that collection's first 200 records by label.",
                 "enum": [
                   "select",
                   "text",
-                  "toggle"
+                  "toggle",
+                  "reference"
                 ]
               },
               "field": {
@@ -7931,7 +8075,8 @@
                 "description": "The value the filter sends (any JSON value)."
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "x-kn-bindable": true
               },
               "op": {
                 "description": "A query operator the field's type accepts.",
@@ -7946,7 +8091,8 @@
                       "description": "The value this option sends; an option without one adds no filter."
                     },
                     "label": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kn-bindable": true
                     },
                     "value": {
                       "type": "string"
@@ -8111,6 +8257,65 @@
           "title": "Row selection",
           "type": "boolean",
           "x-kn-order": 14
+        },
+        "servedColumns": {
+          "description": "Columns after the others for attributes the server computes, which are no fields of the collection: they never sort or filter. Not in a list with saved views.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attribute": {
+                "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                "title": "Attribute",
+                "type": "string"
+              },
+              "label": {
+                "title": "Heading",
+                "type": "string",
+                "x-kn-bindable": true
+              },
+              "options": {
+                "description": "A choice's values in words; a value without one is shown as served.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 50,
+                "title": "Words",
+                "type": "array"
+              },
+              "type": {
+                "default": "text",
+                "enum": [
+                  "text",
+                  "datetime",
+                  "choice"
+                ],
+                "title": "Type"
+              }
+            },
+            "required": [
+              "attribute",
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10,
+          "title": "Served columns",
+          "type": "array",
+          "x-kn-order": 2
         },
         "slots": {
           "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
@@ -8494,7 +8699,7 @@
       ],
       "root": "record-list"
     },
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   {
     "a11y": {
@@ -9465,6 +9670,220 @@
       "root": "related-record"
     },
     "version": "1.1.0"
+  },
+  {
+    "a11y": {
+      "keyboard": [
+        {
+          "action": "Moves through the actions, the parameters and the blocks.",
+          "keys": "Tab"
+        },
+        {
+          "action": "Closes the open dialog, drawer or sheet.",
+          "keys": "Escape"
+        }
+      ],
+      "notes": "The name is the heading of the page. A run is announced politely when it starts and when its figures are in; a notice is a status, a failure an alert.",
+      "pattern": "region"
+    },
+    "category": "data",
+    "codeExport": {
+      "module": "@kn/blocks",
+      "name": "ReportPage"
+    },
+    "description": "The page of a saved report: its name, who can open it, its parameters, its blocks, and the dialogs to share, rename, move, publish and delete it. Made by the UI core for a report's page; no view may place it.",
+    "displayName": "Report page",
+    "events": [],
+    "icon": "file-chart-column",
+    "key": "kn.report-page",
+    "placements": [
+      "route",
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The report's id; a route fills it from its path.",
+          "title": "Report",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 0
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "description": "The report's own blocks.",
+        "multiple": true,
+        "name": "children"
+      },
+      {
+        "description": "One input per parameter of the report, in order.",
+        "multiple": true,
+        "name": "parameters"
+      }
+    ],
+    "surface": "runtime",
+    "testIds": {
+      "parts": [
+        {
+          "description": "An action of the head or its menu: data-key its key.",
+          "id": "kn-report-action"
+        },
+        {
+          "description": "Who can open it.",
+          "id": "kn-report-audience"
+        },
+        {
+          "description": "The report's blocks.",
+          "id": "kn-report-body"
+        },
+        {
+          "description": "When it was built.",
+          "id": "kn-report-built"
+        },
+        {
+          "description": "One parameter in a narrow page: data-key its key.",
+          "id": "kn-report-chip"
+        },
+        {
+          "description": "Clears a parameter: data-key its key.",
+          "id": "kn-report-clear"
+        },
+        {
+          "description": "The open question: data-kind its kind.",
+          "id": "kn-report-dialog"
+        },
+        {
+          "description": "The choice of a question that has one.",
+          "id": "kn-report-dialog-choice"
+        },
+        {
+          "description": "The text of a question that has one.",
+          "id": "kn-report-dialog-input"
+        },
+        {
+          "description": "Answers the open question.",
+          "id": "kn-report-dialog-submit"
+        },
+        {
+          "description": "The drawer of a figure.",
+          "id": "kn-report-drill"
+        },
+        {
+          "description": "The handle of that drawer in a narrow page.",
+          "id": "kn-report-drill-bar"
+        },
+        {
+          "description": "The figure the drawer explains.",
+          "id": "kn-report-drill-figure"
+        },
+        {
+          "description": "Opens the same records as a list.",
+          "id": "kn-report-drill-list"
+        },
+        {
+          "description": "The placeholder before the records are read.",
+          "id": "kn-report-drill-loading"
+        },
+        {
+          "description": "Says that the figure changed since the run.",
+          "id": "kn-report-drill-moved"
+        },
+        {
+          "description": "One record behind the figure.",
+          "id": "kn-report-drill-row"
+        },
+        {
+          "description": "The placeholder before the report is read.",
+          "id": "kn-report-loading"
+        },
+        {
+          "description": "The menu of further actions.",
+          "id": "kn-report-menu"
+        },
+        {
+          "description": "One entry of that menu.",
+          "id": "kn-report-menu-{key}"
+        },
+        {
+          "description": "Opens the menu of further actions.",
+          "id": "kn-report-more"
+        },
+        {
+          "description": "A notice: data-key its key.",
+          "id": "kn-report-notice"
+        },
+        {
+          "description": "The parameters.",
+          "id": "kn-report-parameters"
+        },
+        {
+          "description": "The share dialog.",
+          "id": "kn-report-share"
+        },
+        {
+          "description": "The question before a wider or a narrower choice.",
+          "id": "kn-report-share-confirm"
+        },
+        {
+          "description": "Answers it.",
+          "id": "kn-report-share-confirm-submit"
+        },
+        {
+          "description": "Copies the page's link.",
+          "id": "kn-report-share-copy"
+        },
+        {
+          "description": "The placeholder before the shares are read.",
+          "id": "kn-report-share-loading"
+        },
+        {
+          "description": "A choice of who can open it: data-key its key.",
+          "id": "kn-report-share-mode"
+        },
+        {
+          "description": "What a person who opens it sees.",
+          "id": "kn-report-share-note"
+        },
+        {
+          "description": "One person, profile or place: data-id its id.",
+          "id": "kn-report-share-person"
+        },
+        {
+          "description": "One match of the search: data-id its id.",
+          "id": "kn-report-share-result"
+        },
+        {
+          "description": "The search field.",
+          "id": "kn-report-share-search"
+        },
+        {
+          "description": "The parameters of a narrow page.",
+          "id": "kn-report-sheet"
+        },
+        {
+          "description": "The handle of that sheet.",
+          "id": "kn-report-sheet-bar"
+        },
+        {
+          "description": "The name of the report.",
+          "id": "kn-report-title"
+        },
+        {
+          "description": "What an answer changes for other people.",
+          "id": "kn-report-warnings"
+        }
+      ],
+      "root": "kn-report-page"
+    },
+    "version": "1.0.0"
   },
   {
     "a11y": {
@@ -11152,7 +11571,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [],
     "surface": "runtime",
@@ -11173,7 +11593,7 @@
       ],
       "root": "kn-tag-input"
     },
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   {
     "a11y": {

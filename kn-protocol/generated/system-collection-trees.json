@@ -491,6 +491,26 @@
       "treeScope": "node"
     },
     {
+      "name": "report-folders",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "report-runs",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "report-shares",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "reports",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "retention-policies",
       "treeReads": null,
       "treeScope": "root"

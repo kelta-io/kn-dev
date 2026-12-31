@@ -40,6 +40,8 @@ pub fn narrowing(tool: &str) -> Vec<&'static str> {
         automation::SEARCH => vec!["size"],
         // Kn-dev spec p11/01 R47.
         reports::PREVIEW_REPORT => vec!["attributes.definition", "attributes.datasets"],
+        // Kn-dev spec p11/02 R44: a saved report is what it is, so fewer of its datasets.
+        reports::RUN_REPORT => vec!["attributes.datasets"],
         _ => operations::generated(tool)
             .map(operations::Operation::narrowing)
             .unwrap_or_default(),
