@@ -196,7 +196,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     }
     expect((await write(request, collection, { subject: 'First', code: 'taken' })).status).toBe(201);
     const control = (field: string) => node(`f-${field}`, 'kn.record-control', { field });
-    const view = await makeView(request, owned, definition([node('form', 'kn.record-form', { collection }, { sections: [
+    const view = await makeView(request, owned, definition([node('form', 'kn.record-form', { collection, id: { $route: 'id' } }, { sections: [
       node('main', 'kn.record-section', { title: 'Main' }, { children: [control('subject')] }),
       node('more', 'kn.record-section', { title: 'More', collapsed: true }, { children: [control('notes'), control('code')] }),
     ] })]));
