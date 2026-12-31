@@ -1,0 +1,34 @@
+---
+source: kn-core/crates/kn-core/src/authz_it/reports/moves.rs
+expression: by_profile
+---
+{
+    "Contract Manager": [
+        "CREATE_REPORTS",
+        "PUBLISH_REPORTS",
+        "SHARE_REPORTS",
+    ],
+    "Marketing User": [
+        "CREATE_REPORTS",
+        "SHARE_REPORTS",
+    ],
+    "Read Only": [
+        "CREATE_REPORTS",
+        "SHARE_REPORTS",
+    ],
+    "Solution Manager": [
+        "CREATE_REPORTS",
+        "PUBLISH_REPORTS",
+        "SHARE_REPORTS",
+    ],
+    "Standard User": [
+        "CREATE_REPORTS",
+        "SHARE_REPORTS",
+    ],
+    "System Administrator": [
+        "CREATE_REPORTS",
+        "MANAGE_REPORTS",
+        "PUBLISH_REPORTS",
+        "SHARE_REPORTS",
+    ],
+}

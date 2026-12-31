@@ -95,6 +95,13 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
         }
         // The request's assignments are no part of its image.
         Condition::Assigned { .. } => None,
+        // Kn-dev spec p11/02 R8: the owner is on the image, a share is not.
+        // `reach` is true where the image came from a statement that carried the condition.
+        Condition::Shared(shared) => match image.get(&shared.sharing.owner) {
+            Some(Value::Null) => Some(shared.ownerless),
+            Some(Value::String(owner)) if Uuid::parse_str(owner).is_ok_and(|owner| owner == shared.user) => Some(true),
+            _ => reach,
+        },
         // A walk reads other records (kn-dev spec p2/42): no image decides it.
         Condition::Hierarchy(_) => None,
         Condition::Array { field, op, values } => {

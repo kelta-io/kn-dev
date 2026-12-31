@@ -44,6 +44,7 @@ fn collection(name: &str, writers: Option<BTreeSet<Uuid>>) -> CollectionInput {
             read_only: false,
             read_permission: None,
             write_permission: None,
+            create_permission: None,
         },
         owner: None,
         config: false,

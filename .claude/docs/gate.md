@@ -69,7 +69,7 @@ p8/05–p8/07 and p8/09 are `notGated:`. It cannot run as a gate above `distribu
 so until the platform reaches Phase 8 `acceptance.yml` validates and counts it, and its cases run on
 a local test stack (`acceptance/gate/README.md` → The Phase 8 list).
 Phase 11's is `acceptance/gate/p11.yaml` (spec p11/01): one ungrouped list with `wholePhase: true`,
-the reports' `@p11-` cases of `acceptance/api`, `org-tree` and `platform-modules`. Until the platform
+the reports' `@p11-` cases of `acceptance/api`, `org-tree`, `platform-modules` and `ui-runtime`. Until the platform
 reaches Phase 11 `acceptance.yml` only validates and counts it.
 Phase 9's is `acceptance/gate/p9.yaml` (spec p9/14): one ungrouped list with `wholePhase: true`, so
 `verdict.mjs counts` lists every suite folder of `acceptance/` for `@p9-` and refuses a case no

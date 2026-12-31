@@ -4,7 +4,7 @@
 //!
 //! The reader knows no collection: names are judged by [`crate::check`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_query::aggregate::buckets::Unit;
 use core_query::report::Function;
@@ -27,6 +27,7 @@ mod most {
     pub(super) const MEMBERS: usize = 4;
     pub(super) const DEPTH: usize = 3;
     pub(super) const CONDITIONS: usize = 50;
+    pub(super) const BLOCKS: usize = 60;
 }
 
 /// A definition as far as it could be read.
@@ -40,6 +41,25 @@ pub struct Definition {
     pub broken_parameters: BTreeSet<String>,
     /// The keys of datasets that could not be read.
     pub broken_datasets: BTreeSet<String>,
+    /// How the page is drawn (kn-dev spec p11/02 R24); `None` when the core decides.
+    pub layout: Option<Vec<Node>>,
+}
+
+/// One block of the layout.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    /// Its pointer.
+    pub pointer: String,
+    /// Its id.
+    pub id: String,
+    /// The block.
+    pub kind: String,
+    /// The block's version.
+    pub version: String,
+    /// Its properties, as written.
+    pub props: Map<String, Value>,
+    /// What it holds.
+    pub slots: BTreeMap<String, Vec<Node>>,
 }
 
 /// A label: text, a `$message` key, or a field's own.
@@ -86,7 +106,7 @@ pub struct Parameter {
     /// It takes a list.
     pub multiple: bool,
     /// A `choice`'s own options.
-    pub options: Vec<String>,
+    pub options: Vec<(String, Option<Label>)>,
     /// A `choice`'s picklist: the collection and the field.
     pub field: Option<(String, String)>,
     /// A `reference`'s collection.
@@ -140,6 +160,8 @@ pub struct Groups {
     pub limit: Option<Limit>,
     /// The totals.
     pub totals: Totals,
+    /// The columns of the records behind a figure (kn-dev spec p11/02 R30), each with its pointer.
+    pub drill: Option<Vec<(String, String)>>,
 }
 
 /// R14.
@@ -464,6 +486,15 @@ fn is_path(text: &str) -> bool {
         })
 }
 
+/// `<major>.<minor>.<patch>`, no leading zero.
+fn is_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) && (*part == "0" || !part.starts_with('0'))
+        })
+}
+
 /// `$message` keys: `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$`.
 fn is_message(text: &str) -> bool {
     let mut parts = text.split('.');
@@ -642,7 +673,7 @@ impl Reader {
         let Some(at) = self.object(
             value,
             "",
-            &["schemaVersion", "parameters", "datasets"],
+            &["schemaVersion", "parameters", "datasets", "layout"],
             &["schemaVersion", "datasets"],
         ) else {
             return out;
@@ -681,7 +712,87 @@ impl Reader {
                 }
             }
         }
+        out.layout = self.layout(&at);
         out
+    }
+
+    fn layout(&mut self, at: &At<'_>) -> Option<Vec<Node>> {
+        let layout = self.object(at.map.get("layout")?, "/layout", &["nodes"], &["nodes"])?;
+        let before = self.problems.len();
+        let mut seen = BTreeSet::new();
+        let nodes = self.nodes(&layout, "nodes", &mut seen);
+        if seen.len() > most::BLOCKS {
+            self.report(
+                layout.to("nodes"),
+                "REPORT_LIMIT_EXCEEDED",
+                &[("limit", &most::BLOCKS.to_string()), ("things", "blocks")],
+            );
+        }
+        (self.problems.len() == before).then_some(nodes)
+    }
+
+    fn nodes(&mut self, at: &At<'_>, name: &str, seen: &mut BTreeSet<String>) -> Vec<Node> {
+        let items = self.list(at, name, 1, most::BLOCKS, "blocks").unwrap_or_default();
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| self.node(item, format!("{}/{i}", at.to(name)), seen))
+            .collect()
+    }
+
+    fn node(&mut self, value: &Value, pointer: String, seen: &mut BTreeSet<String>) -> Option<Node> {
+        let at = self.object(
+            value,
+            &pointer,
+            &["kind", "id", "type", "componentVersion", "props", "slots"],
+            &["kind", "id", "type", "componentVersion", "props"],
+        )?;
+        if at.map.get("kind").and_then(Value::as_str) != Some("component") {
+            self.invalid(at.to("kind"), "component");
+        }
+        let id = self.text(&at, "id", "an id: a small letter, then letters, digits, _ or -", |t| {
+            t.len() <= 64
+                && t.starts_with(|c: char| c.is_ascii_lowercase())
+                && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        });
+        if let Ok(Some(id)) = &id
+            && !seen.insert(id.clone())
+        {
+            self.report(at.to("id"), "REPORT_KEY_DUPLICATE", &[("name", id)]);
+        }
+        let kind = self.text(&at, "type", "the name of a block", |_| true);
+        if let Ok(Some(kind)) = &kind
+            && !crate::layout::allowed(kind)
+        {
+            self.report(at.to("type"), "REPORT_BLOCK_NOT_ALLOWED", &[("name", kind)]);
+        }
+        let version = self.text(&at, "componentVersion", "a version such as 1.0.0", is_version);
+        let props = at.map.get("props").and_then(Value::as_object);
+        if props.is_none() {
+            self.invalid(at.to("props"), "an object");
+        }
+        let mut slots = BTreeMap::new();
+        match at.map.get("slots") {
+            None => {}
+            Some(Value::Object(map)) => {
+                let held = At {
+                    map,
+                    pointer: at.to("slots"),
+                };
+                for name in map.keys() {
+                    slots.insert(name.clone(), self.nodes(&held, name, seen));
+                }
+            }
+            Some(_) => self.invalid(at.to("slots"), "an object"),
+        }
+        Some(Node {
+            id: id.ok()??,
+            kind: kind.ok()??,
+            version: version.ok()??,
+            props: props?.clone(),
+            slots,
+            pointer,
+        })
     }
 
     fn parameter(&mut self, value: &Value, pointer: &str, seen: &mut BTreeSet<String>) -> Option<Parameter> {
@@ -765,7 +876,7 @@ impl Reader {
         (fresh && self.problems.len() == before).then_some(parameter)
     }
 
-    fn options(&mut self, at: &At<'_>) -> Vec<String> {
+    fn options(&mut self, at: &At<'_>) -> Vec<(String, Option<Label>)> {
         let mut out = Vec::new();
         for (i, item) in self
             .list(at, "options", 1, most::OPTIONS, "options")
@@ -777,11 +888,11 @@ impl Reader {
             let Some(option) = self.object(item, &pointer, &["value", "label"], &["value"]) else {
                 continue;
             };
-            let _ = self.label(&option);
+            let label = self.label(&option).ok().flatten();
             if let Ok(Some(value)) = self.text(&option, "value", "a text of at most 255 characters", |t| {
                 (1..=255).contains(&length(t))
             }) {
-                out.push(value);
+                out.push((value, label));
             }
         }
         out
@@ -800,7 +911,7 @@ impl Reader {
     }
 
     fn dataset(&mut self, value: &Value, pointer: &str, seen: &mut BTreeSet<String>) -> Option<Dataset> {
-        const GROUPS: [&str; 12] = [
+        const GROUPS: [&str; 13] = [
             "key",
             "title",
             "kind",
@@ -813,6 +924,7 @@ impl Reader {
             "sort",
             "limit",
             "totals",
+            "drill",
         ];
         const RECORDS: [&str; 8] = [
             "key",
@@ -881,6 +993,7 @@ impl Reader {
             })
         });
         let totals = self.totals(at);
+        let drill = self.drill(at);
         Some(Groups {
             collection: collection?,
             filter,
@@ -891,7 +1004,23 @@ impl Reader {
             sort,
             limit,
             totals,
+            drill,
         })
+    }
+
+    fn drill(&mut self, at: &At<'_>) -> Option<Vec<(String, String)>> {
+        let drill = self.object(at.map.get("drill")?, &at.to("drill"), &["fields"], &["fields"])?;
+        let items = self.list(&drill, "fields", 1, most::FIELDS, "fields")?;
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (i, item) in items.iter().enumerate() {
+            let pointer = format!("{}/{i}", drill.to("fields"));
+            match item.as_str().filter(|text| is_path(text)) {
+                Some(path) if out.iter().any(|(_, known)| known == path) => self.invalid(pointer, "named once"),
+                Some(path) => out.push((pointer, path.to_owned())),
+                None => self.invalid(pointer, "a field, or a path of fields joined by points"),
+            }
+        }
+        Some(out)
     }
 
     fn totals(&mut self, at: &At<'_>) -> Totals {

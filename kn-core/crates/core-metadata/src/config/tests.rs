@@ -68,6 +68,8 @@ fn phase1_types() {
             "profile-system-permissions",
             "profiles",
             "reach-relations",
+            "report-folders",
+            "reports",
             "retention-policies",
             "scheduled-jobs",
             "seal-rules",

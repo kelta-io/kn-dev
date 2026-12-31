@@ -284,6 +284,28 @@ pub struct OwnerSpec {
     pub null_owner_readable: bool,
 }
 
+/// `sharing` (kn-dev spec p11/02 R3, R8): a row whose `owner` is set is that user's, opened by them
+/// and by whoever a row of `shares` names; a row without one is the tenant's, configuration like
+/// any other. The access stage reads the rule from here, so no code names the collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharingSpec {
+    /// The field holding the owner: a `LOOKUP` to `users`, set by the server and never in a body.
+    pub owner: String,
+    /// The collection of the shares: `report`-like rows, each naming one owned row and exactly one
+    /// of a user, a profile and an org node. Its first `LOOKUP` to this collection names the row.
+    pub shares: String,
+    /// The system permission a user needs to create a row of their own, and an owner or an editor
+    /// to change one. A row without an owner needs `writePermission`.
+    #[schemars(regex(pattern = r"^[A-Z][A-Z0-9_]*$"))]
+    pub create_permission: String,
+    /// The system permission an owner needs to add or change a share. Taking one away needs none.
+    #[schemars(regex(pattern = r"^[A-Z][A-Z0-9_]*$"))]
+    pub share_permission: String,
+    /// The fields a person with an `edit` share may change; the owner changes the rest.
+    pub editable: Vec<String>,
+}
+
 /// What deleting a reference's target does to the referencing item (spec p2/08 → Guards).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -292,14 +314,19 @@ pub enum OnDelete {
     Restrict,
     /// The referencing item is deleted with its target (a part-of relation).
     Cascade,
+    /// The reference is emptied: the target only sorts what points at it (kn-dev spec p11/02 R5).
+    /// The attribute is not required. A config plan still refuses it, as `restrict`: its tree says
+    /// what each item is.
+    Clear,
 }
 
 impl OnDelete {
-    /// `restrict` or `cascade`.
+    /// `restrict`, `cascade` or `clear`.
     pub fn as_str(self) -> &'static str {
         match self {
             OnDelete::Restrict => "restrict",
             OnDelete::Cascade => "cascade",
+            OnDelete::Clear => "clear",
         }
     }
 }
@@ -1108,6 +1135,10 @@ pub struct CollectionSpec {
     /// config tree, an export, a plan or the config graph (kn-dev spec p9/08 C14).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_field: Option<String>,
+    /// A row belongs to one user, who may let others open it, or to the tenant (kn-dev spec
+    /// p11/02 R8). Core's package only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharing: Option<SharingSpec>,
     /// Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).
     #[serde(default, skip_serializing_if = "is_false")]
     pub grants: bool,
@@ -1158,13 +1189,32 @@ impl CollectionSpec {
             None => crate::Tree::ROOT,
         }
     }
+
+    /// Whether an agent writes this system collection as the caller, with the caller's own gates:
+    /// `agent.write: direct` on a `kind: data` collection (kn-dev spec p8/25 R16), or on one that
+    /// declares `sharing`, where a person's own rows are theirs to write (p11/02 R43).
+    pub fn agent_writes_directly(&self) -> bool {
+        (self.kind == crate::Kind::Data || self.sharing.is_some())
+            && self
+                .agent
+                .as_ref()
+                .is_some_and(|agent| agent.write == crate::AgentWrite::Direct)
+    }
+
     /// The fields that put a row outside every config tree when set: `personalField` (one user's
-    /// row, spec p2/22) and `nodeField` (one org node's, kn-dev spec p9/08 C14).
+    /// row, spec p2/22), `sharing.owner` (one user's row others may open, kn-dev spec p11/02 R3)
+    /// and `nodeField` (one org node's, kn-dev spec p9/08 C14).
     pub fn row_owner_fields(&self) -> impl Iterator<Item = &str> {
+        self.user_field().into_iter().chain(self.node_field.as_deref())
+    }
+
+    /// The field that, when set, makes a row one user's: `personalField` or `sharing.owner`. *Is
+    /// it owned?* is the one question both ask (kn-dev spec p11/02 R3); who may read the row
+    /// differs, so only `personalField` narrows a read or serves `/api/me/<type>`.
+    pub fn user_field(&self) -> Option<&str> {
         self.personal_field
             .as_deref()
-            .into_iter()
-            .chain(self.node_field.as_deref())
+            .or_else(|| self.sharing.as_ref().map(|sharing| sharing.owner.as_str()))
     }
 
     /// The API path, always `/api/<name>`.

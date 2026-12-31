@@ -37,6 +37,10 @@ use crate::relative;
 const FILTER_DELAY_MS: u64 = 300;
 const LIST_STEP: &str = "list";
 const DELETE_STEP: &str = "delete";
+/// A `reference` filter's options: `options:<field>` (kn-dev spec p11/02 R33).
+const OPTIONS_STEP: &str = "options:";
+/// How many records of its collection a `reference` filter offers.
+const MAX_OPTIONS: &str = "200";
 /// The `meta` member of a reference row whose target's read was refused (`refs_answered`).
 const REFUSED: &str = "refused";
 
@@ -120,7 +124,7 @@ pub(crate) fn start(
         let field = str_of(filter, "field").unwrap_or_default().to_owned();
         let value = match str_of(filter, "control") {
             Some("toggle") => Value::Bool(false),
-            Some("select") => filter["options"][0]
+            Some("select" | "reference") => filter["options"][0]
                 .get("value")
                 .cloned()
                 .unwrap_or_else(|| Value::from("")),
@@ -287,11 +291,116 @@ pub(crate) fn resume(
     controller.set_local(io, node, "fixed", criteria_json(&criteria));
     controller.set_local(io, node, "phase", Value::from("ready"));
     crate::models::list_selection::start(controller, io, env, node, props);
+    read_filter_options(controller, io, node, props, &schema);
     if views_on(env, props) {
         record_list_views::begin(controller, io, env, node, props);
     } else {
         read(controller, io, env, node, props);
     }
+}
+
+/// The records each `reference` filter offers (kn-dev spec p11/02 R33): the filter's field names
+/// the collection, whose display field labels and sorts them.
+fn read_filter_options(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+) {
+    for filter in filters_of(props) {
+        if str_of(filter, "control") != Some("reference") {
+            continue;
+        }
+        let name = str_of(filter, "field").unwrap_or_default();
+        let Some(target) = field_named(schema, name)
+            .and_then(|field| field.get("reference"))
+            .and_then(|reference| str_of(reference, "target"))
+        else {
+            continue;
+        };
+        let query = vec![
+            ("page[number]".to_owned(), "1".to_owned()),
+            ("page[size]".to_owned(), MAX_OPTIONS.to_owned()),
+        ];
+        let path = format!("/api/{}", encode_component(target));
+        let _ = controller.collection_schema(io, node, target);
+        let _ = controller.block_http(
+            io,
+            node,
+            &format!("{OPTIONS_STEP}{name}"),
+            Request::get(path, query, REQUEST_TIMEOUT_MS),
+        );
+    }
+}
+
+/// A filter's options: its own, then a `reference` filter's records by label. A refused or failed
+/// read leaves the filter with its own options.
+fn filter_options(controller: &Controller, node: &str, filter: &Value) -> Vec<Value> {
+    let own = filter["options"].as_array().into_iter().flatten().cloned();
+    if str_of(filter, "control") != Some("reference") {
+        return own.collect();
+    }
+    let read = local_map(controller, node, "filterOptions");
+    let rows = str_of(filter, "field").and_then(|name| read.get(name));
+    let mut records: Vec<(String, Value)> = rows
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let label = display_value(
+                row,
+                str_of(row, "type").and_then(|kind| controller.schema_of(kind)),
+            );
+            let id = row.get("id").cloned().unwrap_or(Value::Null);
+            let option = object([
+                ("value", id.clone()),
+                ("label", Value::from(label.clone())),
+                ("filterValue", id),
+            ]);
+            (label.to_lowercase(), option)
+        })
+        .collect();
+    records.sort_by(|a, b| a.0.cmp(&b.0));
+    own.chain(records.into_iter().map(|(_, option)| option))
+        .collect()
+}
+
+/// The `servedColumns` prop's columns (kn-dev spec p11/02 R33): attributes the server computes,
+/// which are no fields of the collection, so none sorts or filters. Each is shown as the built-in
+/// type its `type` names; a `choice` as its option's label.
+fn served_columns(props: &Map<String, Value>) -> Vec<(String, Value, Option<String>)> {
+    props
+        .get("servedColumns")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|column| {
+            let name = str_of(column, "attribute")?;
+            let kind = match str_of(column, "type") {
+                Some("datetime") => "DATETIME",
+                Some("choice") => "PICKLIST",
+                _ => "STRING",
+            };
+            let field = object([
+                ("name", Value::from(name)),
+                (
+                    "displayName",
+                    column.get("label").cloned().unwrap_or(Value::Null),
+                ),
+                ("type", Value::from(kind)),
+                ("operators", Value::Array(Vec::new())),
+                (
+                    "picklist",
+                    object([(
+                        "values",
+                        column.get("options").cloned().unwrap_or(Value::Null),
+                    )]),
+                ),
+            ]);
+            Some((name.to_owned(), field, None))
+        })
+        .collect()
 }
 
 /// `views: true`: saved views and list modes (spec p2/28), `record_list_views`; never in a
@@ -448,10 +557,8 @@ fn filter_criteria(
                 .and_then(Value::as_str)
                 .filter(|text| !text.is_empty())
                 .map(Value::from),
-            Some("select") => filter["options"]
-                .as_array()
-                .into_iter()
-                .flatten()
+            Some("select" | "reference") => filter_options(controller, node, filter)
+                .iter()
                 .find(|option| option.get("value") == state.get(name))
                 .and_then(|option| option.get("filterValue"))
                 .cloned(),
@@ -700,6 +807,16 @@ pub(crate) fn answered(
             read_references(controller, io, env, node, &props);
         }
         DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
+        _ if step.starts_with(OPTIONS_STEP) => {
+            if let Some(rows) = reply.ok_body().and_then(|body| body["data"].as_array()) {
+                let mut read = local_map(controller, node, "filterOptions");
+                read.insert(
+                    step[OPTIONS_STEP.len()..].to_owned(),
+                    Value::Array(rows.clone()),
+                );
+                controller.set_local(io, node, "filterOptions", Value::Object(read));
+            }
+        }
         _ => refs_answered(controller, io, node, step, reply),
     }
 }
@@ -1203,10 +1320,8 @@ pub(crate) fn model(
                 ) == Some("string-array");
                 let invalid =
                     takes_array && !typed.trim().is_empty() && string_array(typed.trim()).is_none();
-                let options: Vec<Value> = filter["options"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
+                let options: Vec<Value> = filter_options(controller, node, filter)
+                    .iter()
                     .map(|option| {
                         object([
                             ("value", option.get("value").cloned().unwrap_or(Value::Null)),
@@ -1218,7 +1333,10 @@ pub(crate) fn model(
                     ("field", Value::from(name)),
                     (
                         "control",
-                        filter.get("control").cloned().unwrap_or(Value::Null),
+                        match str_of(filter, "control") {
+                            Some("reference") => Value::from("select"),
+                            _ => filter.get("control").cloned().unwrap_or(Value::Null),
+                        },
                     ),
                     ("label", filter.get("label").cloned().unwrap_or(Value::Null)),
                     ("options", Value::Array(options)),
@@ -1305,6 +1423,16 @@ pub(crate) fn model(
         } else {
             "blocks.list.empty"
         });
+        if !filtered && let Some(empty) = props.get("emptyState") {
+            if let Some(title) = str_of(empty, "title") {
+                model["emptyText"] = Value::from(title);
+            }
+            let permitted = str_of(empty, "hintPermission")
+                .is_none_or(|name| crate::display::holds_permission(env, name));
+            if let Some(hint) = str_of(empty, "hint").filter(|_| permitted) {
+                model["emptyHint"] = Value::from(hint);
+            }
+        }
     }
     let columns = column_names(props);
     let headings: BTreeMap<String, String> = props
@@ -1322,7 +1450,7 @@ pub(crate) fn model(
     let direct = list_columns(schema, env, columns.as_deref());
     let related = related_known(controller, env, schema, columns.as_deref());
     // `(name, field, related relationship)` in the columns' order.
-    let shown: Vec<(String, Value, Option<String>)> = match &columns {
+    let mut shown: Vec<(String, Value, Option<String>)> = match &columns {
         Some(columns) if !related.is_empty() => columns
             .iter()
             .flat_map(|name| match related.get(name) {
@@ -1341,6 +1469,7 @@ pub(crate) fn model(
             .map(|field| (name_of(field).to_owned(), (*field).clone(), None))
             .collect(),
     };
+    shown.extend(served_columns(props));
     let sort = controller
         .local(node, "sort")
         .cloned()
@@ -2037,6 +2166,7 @@ mod tests {
     use super::*;
 
     mod limit_tests;
+    mod served_tests;
 
     #[test]
     fn row_params_fill_from_attributes_relationships_and_the_id() {

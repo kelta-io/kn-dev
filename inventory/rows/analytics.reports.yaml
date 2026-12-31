@@ -25,6 +25,10 @@ tests:
   - "kn-acc:api/tests/endpoints/apps-dashboards.spec.ts › Endpoint index: reports › POST /api/reports/{reportId}/execute"
   - "kn-acc:ui/tests/admin/reports/reports.spec.ts"
   - "kn-dev:acceptance/api/tests/reports/engine.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/reports.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/runs.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/reports-library.spec.ts"
+  - "kn-dev:acceptance/ui-runtime/tests/report-page.spec.ts"
 notes: |
-  planned: phase 11. Slice p11/01 built the engine (`core.query.reports`); saved reports, sharing and export are later slices, so the row stays partial.
+  planned: phase 11. Slice p11/01 built the engine (`core.query.reports`); slice p11/02 built saving, sharing (`core.reports.sharing`), running and reading. Export (CSV, PDF) is slice p11/05, so the row stays partial.
   finding: report `accessLevel` / folder sharing is not enforced; `/reports` has no setup-hub entry.

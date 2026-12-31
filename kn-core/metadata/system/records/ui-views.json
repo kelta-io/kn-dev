@@ -4724,6 +4724,551 @@
       "systemView": true
     },
     {
+      "name": "core.reports.library",
+      "displayName": "Reports",
+      "description": "The reports the caller may open, by who they belong to (kn-dev spec p11/02 R33).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.reports.title"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "owners",
+                  "type": "kn.tabs",
+                  "componentVersion": "2.1.0",
+                  "props": {
+                    "label": {
+                      "$message": "core.reports.title"
+                    },
+                    "defaultTab": "all"
+                  },
+                  "slots": {
+                    "tabs": [
+                      {
+                        "kind": "component",
+                        "id": "all",
+                        "type": "kn.tab",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "key": "all",
+                          "label": {
+                            "$message": "core.reports.tab.all"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "all-list",
+                              "type": "kn.record-list",
+                              "componentVersion": "1.16.0",
+                              "props": {
+                                "collection": "reports",
+                                "title": {
+                                  "$message": "core.reports.library.all"
+                                },
+                                "fixedFilters": [],
+                                "columnLayout": [
+                                  {
+                                    "field": "displayName",
+                                    "label": {
+                                      "$message": "core.reports.library.report"
+                                    }
+                                  }
+                                ],
+                                "servedColumns": [
+                                  {
+                                    "attribute": "ownerName",
+                                    "label": {
+                                      "$message": "core.reports.library.owner"
+                                    },
+                                    "type": "text"
+                                  },
+                                  {
+                                    "attribute": "visibility",
+                                    "label": {
+                                      "$message": "core.reports.library.audience"
+                                    },
+                                    "type": "choice",
+                                    "options": [
+                                      {
+                                        "value": "private",
+                                        "label": {
+                                          "$message": "core.reports.library.private"
+                                        }
+                                      },
+                                      {
+                                        "value": "shared",
+                                        "label": {
+                                          "$message": "core.reports.library.shared"
+                                        }
+                                      },
+                                      {
+                                        "value": "workspace",
+                                        "label": {
+                                          "$message": "core.reports.library.workspace"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "attribute": "lastRunAt",
+                                    "label": {
+                                      "$message": "core.reports.library.lastRun"
+                                    },
+                                    "type": "datetime"
+                                  }
+                                ],
+                                "filters": [
+                                  {
+                                    "control": "reference",
+                                    "field": "folder",
+                                    "op": "eq",
+                                    "label": {
+                                      "$message": "core.reports.library.folder"
+                                    },
+                                    "options": [
+                                      {
+                                        "value": "",
+                                        "label": {
+                                          "$message": "core.reports.library.allFolders"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "emptyState": {
+                                  "title": {
+                                    "$message": "core.reports.library.empty"
+                                  },
+                                  "hint": {
+                                    "$message": "core.reports.library.emptyHint"
+                                  },
+                                  "hintPermission": "CREATE_REPORTS"
+                                },
+                                "defaultSort": "displayName",
+                                "rowActions": [],
+                                "routes": {
+                                  "list": "core.app.reports",
+                                  "detail": "core.app.report"
+                                }
+                              },
+                              "slots": {},
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "mine",
+                        "type": "kn.tab",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "key": "mine",
+                          "label": {
+                            "$message": "core.reports.tab.mine"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "mine-list",
+                              "type": "kn.record-list",
+                              "componentVersion": "1.16.0",
+                              "props": {
+                                "collection": "reports",
+                                "title": {
+                                  "$message": "core.reports.library.mine"
+                                },
+                                "fixedFilters": [
+                                  {
+                                    "field": "ownerId",
+                                    "op": "eq",
+                                    "value": {
+                                      "$user": "id"
+                                    }
+                                  }
+                                ],
+                                "columnLayout": [
+                                  {
+                                    "field": "displayName",
+                                    "label": {
+                                      "$message": "core.reports.library.report"
+                                    }
+                                  }
+                                ],
+                                "servedColumns": [
+                                  {
+                                    "attribute": "ownerName",
+                                    "label": {
+                                      "$message": "core.reports.library.owner"
+                                    },
+                                    "type": "text"
+                                  },
+                                  {
+                                    "attribute": "visibility",
+                                    "label": {
+                                      "$message": "core.reports.library.audience"
+                                    },
+                                    "type": "choice",
+                                    "options": [
+                                      {
+                                        "value": "private",
+                                        "label": {
+                                          "$message": "core.reports.library.private"
+                                        }
+                                      },
+                                      {
+                                        "value": "shared",
+                                        "label": {
+                                          "$message": "core.reports.library.shared"
+                                        }
+                                      },
+                                      {
+                                        "value": "workspace",
+                                        "label": {
+                                          "$message": "core.reports.library.workspace"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "attribute": "lastRunAt",
+                                    "label": {
+                                      "$message": "core.reports.library.lastRun"
+                                    },
+                                    "type": "datetime"
+                                  }
+                                ],
+                                "filters": [
+                                  {
+                                    "control": "reference",
+                                    "field": "folder",
+                                    "op": "eq",
+                                    "label": {
+                                      "$message": "core.reports.library.folder"
+                                    },
+                                    "options": [
+                                      {
+                                        "value": "",
+                                        "label": {
+                                          "$message": "core.reports.library.allFolders"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "emptyState": {
+                                  "title": {
+                                    "$message": "core.reports.library.empty"
+                                  },
+                                  "hint": {
+                                    "$message": "core.reports.library.emptyHint"
+                                  },
+                                  "hintPermission": "CREATE_REPORTS"
+                                },
+                                "defaultSort": "displayName",
+                                "rowActions": [],
+                                "routes": {
+                                  "list": "core.app.reports",
+                                  "detail": "core.app.report"
+                                }
+                              },
+                              "slots": {},
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "shared",
+                        "type": "kn.tab",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "key": "shared",
+                          "label": {
+                            "$message": "core.reports.tab.sharedWithMe"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "shared-list",
+                              "type": "kn.record-list",
+                              "componentVersion": "1.16.0",
+                              "props": {
+                                "collection": "reports",
+                                "title": {
+                                  "$message": "core.reports.library.sharedWithMe"
+                                },
+                                "fixedFilters": [
+                                  {
+                                    "field": "ownerId",
+                                    "op": "neq",
+                                    "value": {
+                                      "$user": "id"
+                                    }
+                                  }
+                                ],
+                                "columnLayout": [
+                                  {
+                                    "field": "displayName",
+                                    "label": {
+                                      "$message": "core.reports.library.report"
+                                    }
+                                  }
+                                ],
+                                "servedColumns": [
+                                  {
+                                    "attribute": "ownerName",
+                                    "label": {
+                                      "$message": "core.reports.library.owner"
+                                    },
+                                    "type": "text"
+                                  },
+                                  {
+                                    "attribute": "visibility",
+                                    "label": {
+                                      "$message": "core.reports.library.audience"
+                                    },
+                                    "type": "choice",
+                                    "options": [
+                                      {
+                                        "value": "private",
+                                        "label": {
+                                          "$message": "core.reports.library.private"
+                                        }
+                                      },
+                                      {
+                                        "value": "shared",
+                                        "label": {
+                                          "$message": "core.reports.library.shared"
+                                        }
+                                      },
+                                      {
+                                        "value": "workspace",
+                                        "label": {
+                                          "$message": "core.reports.library.workspace"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "attribute": "lastRunAt",
+                                    "label": {
+                                      "$message": "core.reports.library.lastRun"
+                                    },
+                                    "type": "datetime"
+                                  }
+                                ],
+                                "filters": [
+                                  {
+                                    "control": "reference",
+                                    "field": "folder",
+                                    "op": "eq",
+                                    "label": {
+                                      "$message": "core.reports.library.folder"
+                                    },
+                                    "options": [
+                                      {
+                                        "value": "",
+                                        "label": {
+                                          "$message": "core.reports.library.allFolders"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "emptyState": {
+                                  "title": {
+                                    "$message": "core.reports.library.empty"
+                                  },
+                                  "hint": {
+                                    "$message": "core.reports.library.emptyHint"
+                                  },
+                                  "hintPermission": "CREATE_REPORTS"
+                                },
+                                "defaultSort": "displayName",
+                                "rowActions": [],
+                                "routes": {
+                                  "list": "core.app.reports",
+                                  "detail": "core.app.report"
+                                }
+                              },
+                              "slots": {},
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
+                      },
+                      {
+                        "kind": "component",
+                        "id": "everyone",
+                        "type": "kn.tab",
+                        "componentVersion": "1.2.0",
+                        "props": {
+                          "key": "everyone",
+                          "label": {
+                            "$message": "core.reports.tab.everyone"
+                          }
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "kind": "component",
+                              "id": "everyone-list",
+                              "type": "kn.record-list",
+                              "componentVersion": "1.16.0",
+                              "props": {
+                                "collection": "reports",
+                                "title": {
+                                  "$message": "core.reports.library.everyone"
+                                },
+                                "fixedFilters": [
+                                  {
+                                    "field": "ownerId",
+                                    "op": "isnull",
+                                    "value": true
+                                  }
+                                ],
+                                "columnLayout": [
+                                  {
+                                    "field": "displayName",
+                                    "label": {
+                                      "$message": "core.reports.library.report"
+                                    }
+                                  }
+                                ],
+                                "servedColumns": [
+                                  {
+                                    "attribute": "ownerName",
+                                    "label": {
+                                      "$message": "core.reports.library.owner"
+                                    },
+                                    "type": "text"
+                                  },
+                                  {
+                                    "attribute": "visibility",
+                                    "label": {
+                                      "$message": "core.reports.library.audience"
+                                    },
+                                    "type": "choice",
+                                    "options": [
+                                      {
+                                        "value": "private",
+                                        "label": {
+                                          "$message": "core.reports.library.private"
+                                        }
+                                      },
+                                      {
+                                        "value": "shared",
+                                        "label": {
+                                          "$message": "core.reports.library.shared"
+                                        }
+                                      },
+                                      {
+                                        "value": "workspace",
+                                        "label": {
+                                          "$message": "core.reports.library.workspace"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "attribute": "lastRunAt",
+                                    "label": {
+                                      "$message": "core.reports.library.lastRun"
+                                    },
+                                    "type": "datetime"
+                                  }
+                                ],
+                                "filters": [
+                                  {
+                                    "control": "reference",
+                                    "field": "folder",
+                                    "op": "eq",
+                                    "label": {
+                                      "$message": "core.reports.library.folder"
+                                    },
+                                    "options": [
+                                      {
+                                        "value": "",
+                                        "label": {
+                                          "$message": "core.reports.library.allFolders"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ],
+                                "emptyState": {
+                                  "title": {
+                                    "$message": "core.reports.library.empty"
+                                  },
+                                  "hint": {
+                                    "$message": "core.reports.library.emptyHint"
+                                  },
+                                  "hintPermission": "CREATE_REPORTS"
+                                },
+                                "defaultSort": "displayName",
+                                "rowActions": [],
+                                "routes": {
+                                  "list": "core.app.reports",
+                                  "detail": "core.app.report"
+                                }
+                              },
+                              "slots": {},
+                              "events": {}
+                            }
+                          ]
+                        },
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
       "name": "core.approvals.inbox",
       "displayName": "Approvals",
       "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",

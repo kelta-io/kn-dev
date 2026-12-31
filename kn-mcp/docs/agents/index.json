@@ -124,7 +124,7 @@
   {
     "topic": "reports",
     "title": "Reports",
-    "description": "Tables worked out from records: write a definition (rows, columns, values, calculations, filters, comparison, blends), check it, run it as the person, prefer a metric, and say whose data it is and what was left out.",
+    "description": "Tables worked out from records: write a definition (rows, columns, values, calculations, filters, comparison, blends), check it, run it as the person, save it, share it, see the records behind a figure, prefer a metric, and say whose data it is and what was left out.",
     "file": "reports.md",
     "addresses": [
       "user"

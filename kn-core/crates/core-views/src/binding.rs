@@ -212,11 +212,25 @@ fn reference_id(path: &[Value], source: SourceFacts<'_>, pointer: &str, walk: &m
 }
 
 /// Kn-dev spec p8/11 R1: a source binding's path starts at the source's whole result, whose shape
-/// a `record`, `query`, `aggregate` or `metric` source fixes. A `module-route` source's answer is
+/// a `record`, `query`, `aggregate`, `metric` or `report` source fixes. A `module-route` source's answer is
 /// the module's and stays unchecked. A path that stops early is valid.
 fn result_shape(path: &[Value], source: SourceFacts<'_>, pointer: &str, walk: &mut Walk<'_>) {
     const CODE: &str = "VIEW_SOURCE_PATH_INVALID";
     if reference_id(path, source, pointer, walk) {
+        return;
+    }
+    if source.kind == "report" {
+        // Kn-dev spec p11/02 R41: a dataset in block form is `{rows, total}`.
+        if path
+            .first()
+            .is_some_and(|first| !matches!(first.as_str(), Some("rows" | "total")))
+        {
+            walk.report.error(
+                CODE,
+                format!("{pointer}/path/0"),
+                "A report source's result starts with rows or total: use [\"total\", \"<value>\"]",
+            );
+        }
         return;
     }
     let (start, list) = match source.kind {

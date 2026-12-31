@@ -654,7 +654,7 @@ pub fn revert_fields(collection: &Collection) -> impl Iterator<Item = &core_mode
             && !f.spec.encrypted
             && !f.spec.system_maintained
             && !collection.is_immutable(f.name())
-            && collection.spec.personal_field.as_deref() != Some(f.name())
+            && collection.spec.user_field() != Some(f.name())
     })
 }
 

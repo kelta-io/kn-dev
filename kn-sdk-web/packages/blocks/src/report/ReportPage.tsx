@@ -1,0 +1,346 @@
+/**
+ * `kn.report-page`, the web renderer (kn-dev spec p11/02 R34–R40): a saved report's page from the
+ * core's model (`render-models/kn.report-page.v1`). The core owns the run, the address, what each
+ * caller may do and every text; this draws them and sends the events back. Only the link copy is
+ * the browser's own work.
+ */
+import type { RenderModelReportPage, RenderModelReportPageDrill } from '@kn/protocol';
+import { Button, cn, Dialog, Icon, LiveRegion, Menu, Skeleton, toast, useT } from '@kn/ui';
+import { type ReactNode, useContext } from 'react';
+import { RouteLink } from '../context.tsx';
+import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { ChildNodeContext } from '../view-runtime/runtime.ts';
+import { Change } from './Pivot.tsx';
+import { QuestionDialog, ShareDialog } from './ReportDialogs.tsx';
+
+type Dispatch = ViewComponentProps['dispatch'];
+type Notice = RenderModelReportPage['notices'][number];
+
+const NOTICE_TONE: Readonly<Record<Notice['tone'], string>> = {
+  info: 'border-info bg-[color-mix(in_srgb,var(--kn-color-info)_12%,var(--kn-color-surface))]',
+  success: 'border-success bg-[color-mix(in_srgb,var(--kn-color-success)_12%,var(--kn-color-surface))]',
+  warning: 'border-warning bg-[color-mix(in_srgb,var(--kn-color-warning)_12%,var(--kn-color-surface))]',
+  danger: 'border-danger bg-[color-mix(in_srgb,var(--kn-color-danger)_12%,var(--kn-color-surface))]',
+};
+
+const ACTION_ICON: Readonly<Record<string, string>> = { refresh: 'refresh-cw', share: 'share-2', copy: 'copy' };
+
+function NoticeBar({ notice, dispatch }: { readonly notice: Notice; readonly dispatch: Dispatch }): ReactNode {
+  return (
+    <div
+      role={notice.tone === 'danger' ? 'alert' : 'status'}
+      data-testid="kn-report-notice"
+      data-key={notice.key}
+      data-tone={notice.tone}
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-fg text-sm',
+        NOTICE_TONE[notice.tone],
+      )}
+    >
+      <span className="min-w-0 flex-1">{notice.text}</span>
+      <span className="flex gap-2">
+        {notice.action === null ? null : (
+          <Button variant="secondary" size="sm" onClick={() => dispatch('notice', { key: notice.key })}>
+            {notice.action}
+          </Button>
+        )}
+        {notice.dismissLabel === null ? null : (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={notice.dismissLabel}
+            onClick={() => dispatch('dismiss', { key: notice.key })}
+          >
+            <Icon name="x" />
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function Head({ model, dispatch }: { readonly model: RenderModelReportPage; readonly dispatch: Dispatch }): ReactNode {
+  const bar = model.actions.filter((action) => action.place === 'bar');
+  const menu = model.actions.filter((action) => action.place === 'menu');
+  return (
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h1 data-testid="kn-report-title" className="m-0 break-words font-semibold text-2xl">
+          {model.title}
+        </h1>
+        {model.description === null ? null : <p className="m-0 text-muted-fg text-sm">{model.description}</p>}
+        <p className="m-0 flex flex-wrap gap-x-3 text-muted-fg text-sm">
+          <span data-testid="kn-report-audience">{model.audience}</span>
+          {model.built === null ? null : <span data-testid="kn-report-built">{model.built}</span>}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {bar.map((action) => (
+          <Button
+            key={action.key}
+            testId="kn-report-action"
+            data-key={action.key}
+            variant="secondary"
+            aria-busy={action.key === 'refresh' && model.busy ? true : undefined}
+            onClick={() => dispatch('action', { key: action.key })}
+          >
+            <Icon name={ACTION_ICON[action.key] ?? 'circle'} />
+            {action.label}
+          </Button>
+        ))}
+        {menu.length === 0 ? null : (
+          <Menu
+            testId="kn-report-menu"
+            trigger={
+              <Button variant="ghost" size="icon" aria-label={model.menuLabel} testId="kn-report-more">
+                <Icon name="ellipsis" />
+              </Button>
+            }
+            items={menu.map((action) => ({
+              key: action.key,
+              label: action.label,
+              testId: `kn-report-menu-${action.key}`,
+              ...(action.key === 'delete' ? { tone: 'danger' as const } : {}),
+              onSelect: () => dispatch('action', { key: action.key }),
+            }))}
+          />
+        )}
+      </div>
+    </header>
+  );
+}
+
+function Parameters({
+  model,
+  dispatch,
+}: {
+  readonly model: RenderModelReportPage;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  const Child = useContext(ChildNodeContext);
+  const { label, open, closeLabel, items } = model.parameters;
+  if (items.length === 0) return null;
+  const inputs = (stacked: boolean): ReactNode => (
+    <div className={cn('flex gap-3', stacked ? 'flex-col pb-4' : 'flex-wrap items-end')}>
+      {items.map((item) => (
+        <div key={item.key} data-key={item.key} className="flex min-w-0 items-end gap-1">
+          <div className="min-w-0 flex-1">{Child === null ? null : <Child id={item.node} />}</div>
+          {item.clearLabel === null ? null : (
+            <Button
+              testId="kn-report-clear"
+              data-key={item.key}
+              variant="ghost"
+              size="icon"
+              aria-label={item.clearLabel}
+              onClick={() => dispatch('clear', { key: item.key })}
+            >
+              <Icon name="x" />
+            </Button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  if (!model.compact) {
+    return (
+      <section data-testid="kn-report-parameters" aria-label={label}>
+        {inputs(false)}
+      </section>
+    );
+  }
+  return (
+    <section data-testid="kn-report-parameters" aria-label={label}>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            data-testid="kn-report-chip"
+            data-key={item.key}
+            aria-haspopup="dialog"
+            className="flex min-h-11 shrink-0 items-center gap-1 rounded-full border border-input-border bg-surface px-3 text-sm"
+            onClick={() => dispatch('sheet', { open: true })}
+          >
+            <span className="text-muted-fg">{item.label}</span>
+            <span className="font-medium">{item.text}</span>
+          </button>
+        ))}
+      </div>
+      {open ? (
+        <Dialog
+          open
+          presentation="drawer"
+          sheet
+          testId="kn-report-sheet"
+          title={label}
+          onOpenChange={(next) => {
+            if (!next) dispatch('sheet', { open: false });
+          }}
+          footer={<Button onClick={() => dispatch('sheet', { open: false })}>{closeLabel}</Button>}
+        >
+          {inputs(true)}
+        </Dialog>
+      ) : null}
+    </section>
+  );
+}
+
+function DrillRecords({ drill }: { readonly drill: RenderModelReportPageDrill }): ReactNode {
+  const records = drill.records;
+  if (records === null) return null;
+  if (records.empty !== null) return <p className="m-0 text-muted-fg text-sm">{records.empty}</p>;
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a wide table's scroll region must be keyboard-scrollable
+    <section aria-label={drill.title} tabIndex={0} className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm tabular-nums">
+        <thead>
+          <tr className="border-border border-b">
+            {records.columns.map((column, index) => (
+              <th
+                // biome-ignore lint/suspicious/noArrayIndexKey: a column is its place
+                key={index}
+                scope="col"
+                className={cn(
+                  'whitespace-nowrap p-2 font-medium text-muted-fg text-xs',
+                  column.numeric ? 'text-end' : 'text-start',
+                )}
+              >
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {records.rows.map((row) => (
+            <tr key={row.key} data-testid="kn-report-drill-row" className="border-accent border-b">
+              {row.cells.map((text, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its column's place
+                <td key={index} className={cn('p-2', records.columns[index]?.numeric ? 'text-end' : 'text-start')}>
+                  {index === 0 && row.link !== null ? (
+                    <RouteLink route={row.link.route} params={row.link.params} query={row.link.query}>
+                      {text}
+                    </RouteLink>
+                  ) : (
+                    text
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function DrillDrawer({
+  drill,
+  compact,
+  dispatch,
+}: {
+  readonly drill: RenderModelReportPageDrill;
+  readonly compact: boolean;
+  readonly dispatch: Dispatch;
+}): ReactNode {
+  return (
+    <Dialog
+      open
+      presentation="drawer"
+      size="lg"
+      sheet={compact}
+      testId="kn-report-drill"
+      title={drill.title}
+      onOpenChange={(open) => {
+        if (!open) dispatch('close');
+      }}
+    >
+      <div className="flex flex-col gap-3 pb-4">
+        {drill.figure === null ? null : (
+          <p className="m-0 flex flex-wrap items-baseline gap-2">
+            <span className="text-muted-fg text-sm">{drill.figure.label}</span>
+            <span data-testid="kn-report-drill-figure" className="font-semibold text-2xl tabular-nums">
+              {drill.figure.text}
+            </span>
+            {drill.change === null ? null : <Change change={drill.change} />}
+            {drill.previous === null ? null : <span className="text-muted-fg text-sm">{drill.previous}</span>}
+          </p>
+        )}
+        {drill.moved === null ? null : (
+          <p role="status" data-testid="kn-report-drill-moved" className="m-0 text-sm">
+            {drill.moved}
+          </p>
+        )}
+        {drill.status === 'loading' ? <Skeleton testId="kn-report-drill-loading" className="h-32 w-full" /> : null}
+        {drill.error === null ? null : (
+          <p role="alert" className="m-0 text-danger text-sm">
+            {drill.error}
+          </p>
+        )}
+        <DrillRecords drill={drill} />
+        {drill.more === null ? null : <p className="m-0 text-muted-fg text-sm">{drill.more}</p>}
+        {drill.list === null ? null : (
+          <RouteLink
+            testId="kn-report-drill-list"
+            route={drill.list.link.route}
+            params={drill.list.link.params}
+            query={drill.list.link.query}
+          >
+            {drill.list.label}
+          </RouteLink>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/** The page's own address with no choices in it: whoever opens it starts from the report's. */
+function pageAddress(): string {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+/** `kn.report-page`, the root of a saved report's page. */
+export function ReportPageNode({ model, slots, dispatch }: ViewComponentProps<RenderModelReportPage>): ReactNode {
+  const t = useT();
+  if (model === undefined || model === null) {
+    return <Skeleton testId="kn-report-loading" className="h-48 w-full" />;
+  }
+  const copy = (): void => {
+    const done = navigator.clipboard?.writeText(pageAddress()) ?? Promise.reject(new Error('no clipboard'));
+    done.then(
+      () => toast(t('blocks.report.copied'), 'success'),
+      () => toast(t('blocks.report.copyFailed'), 'danger'),
+    );
+  };
+  return (
+    <section
+      data-testid="kn-report-page"
+      data-busy={model.busy}
+      aria-label={model.title}
+      aria-busy={model.busy}
+      className="flex min-w-0 flex-col gap-4"
+    >
+      <Head model={model} dispatch={dispatch} />
+      <LiveRegion message={model.busy ? t('blocks.report.busy') : (model.built ?? '')} />
+      {model.notices.map((notice) => (
+        <NoticeBar key={notice.key} notice={notice} dispatch={dispatch} />
+      ))}
+      <Parameters model={model} dispatch={dispatch} />
+      <div
+        data-testid="kn-report-body"
+        className={cn(
+          // Stats stand side by side, two across in a narrow page; every other block has the whole width.
+          'grid gap-4 [&>*:not([data-component="kn.stat"])>*]:col-span-full [&>*>*]:min-w-0',
+          model.compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(14rem,1fr))]',
+        )}
+      >
+        {slots.children}
+      </div>
+      {model.dialog === null ? null : <QuestionDialog dialog={model.dialog} dispatch={dispatch} />}
+      {model.share === null ? null : <ShareDialog share={model.share} dispatch={dispatch} onCopy={copy} />}
+      {model.drill === null ? null : <DrillDrawer drill={model.drill} compact={model.compact} dispatch={dispatch} />}
+    </section>
+  );
+}

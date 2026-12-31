@@ -19,6 +19,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::error::ApiError;
+use crate::records::ReadDecision;
 
 /// The computed attributes of some records, by id.
 pub type Computed = BTreeMap<Uuid, Map<String, Value>>;
@@ -49,6 +50,86 @@ pub trait RecordExtension: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Computed, ApiError>> {
         self.computed(tx, ids)
     }
+
+    /// Checks a create or an update as `writer`, before it is stored, and answers what the
+    /// answer's `meta` says (kn-dev spec p11/02 R11). A refusal counts only once every rule of the
+    /// write itself passed, so who may not write learns nothing here.
+    fn check_save<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _saving: Saving<'a>,
+        _writer: &'a dyn Reader,
+    ) -> BoxFuture<'a, Result<Map<String, Value>, ApiError>> {
+        Box::pin(async { Ok(Map::new()) })
+    }
+
+    /// What a single-record read, and the answer to a write, say of record `id` beside
+    /// [`Self::computed_for`] (kn-dev spec p11/02 R25).
+    fn detail_for<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _id: Uuid,
+        _reader: &'a dyn Reader,
+    ) -> BoxFuture<'a, Result<Option<Detail>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// A write as its body asks for it.
+#[derive(Clone, Copy, Debug)]
+pub struct Saving<'a> {
+    /// The record; `None` for a create.
+    pub id: Option<Uuid>,
+    /// `data.attributes`.
+    pub attributes: &'a Map<String, Value>,
+}
+
+/// More of one record: attributes in place of the stored ones, and members of its `meta`.
+#[derive(Clone, Debug, Default)]
+pub struct Detail {
+    /// By attribute name.
+    pub attributes: Map<String, Value>,
+    /// By member name.
+    pub meta: Map<String, Value>,
+}
+
+impl Detail {
+    /// Writes it into `resource`.
+    pub fn into_resource(self, resource: &mut Value) {
+        for (member, values) in [("attributes", self.attributes), ("meta", self.meta)] {
+            if values.is_empty() {
+                continue;
+            }
+            let Some(resource) = resource.as_object_mut() else {
+                return;
+            };
+            let held = resource.entry(member).or_insert_with(|| Value::Object(Map::new()));
+            if let Value::Object(held) = held {
+                held.extend(values);
+            }
+        }
+    }
+}
+
+/// `data.attributes` of a body the write itself judges: empty when there is none.
+pub fn attributes_of(bytes: &Bytes) -> Map<String, Value> {
+    let body = serde_json::from_slice::<Value>(bytes).unwrap_or_default();
+    match body.pointer("/data/attributes") {
+        Some(Value::Object(attributes)) => attributes.clone(),
+        _ => Map::new(),
+    }
+}
+
+/// What a caller may do with one row of a collection that declares `sharing` (kn-dev spec p11/02
+/// R10), as the write judge would answer it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowWrites {
+    /// Change the fields an editor changes.
+    pub edit: bool,
+    /// Change every field.
+    pub change: bool,
+    /// Delete it.
+    pub delete: bool,
 }
 
 /// Who reads, as a computed attribute may ask it (kn-dev spec p6/09 C22): the record entry's
@@ -86,6 +167,26 @@ pub trait Reader: Send + Sync {
         id: Uuid,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         Box::pin(async move { Ok(id.to_string()) })
+    }
+
+    /// The access stage's read decision for `collection`: the collection resolved, and the
+    /// reader's scope of it; `None` when they may not read it or it does not exist.
+    fn decision<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadDecision>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// What the reader may do with row `id` of `collection`, one that declares `sharing`.
+    fn row_writes<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a str,
+        _id: Uuid,
+    ) -> BoxFuture<'a, Result<RowWrites, ApiError>> {
+        Box::pin(async { Ok(RowWrites::default()) })
     }
 }
 

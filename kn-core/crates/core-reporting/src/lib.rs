@@ -8,9 +8,12 @@ mod blend;
 mod calc;
 pub mod check;
 mod datum;
+pub mod drill;
 mod filter;
 mod format;
+mod layout;
 pub mod model;
+pub mod page;
 mod params;
 mod plan;
 pub mod problem;
@@ -20,8 +23,10 @@ mod sound;
 
 pub use access::{Clock, Facts, Limits, Needs};
 pub use check::{Checked, check};
+pub use drill::{Asked, Drilled, drill};
+pub use page::{Paged, page};
 pub use params::ParameterProblem;
-pub use run::{Labels, Ran, Reads, RunError, Stopped, run};
+pub use run::{Labels, Ran, Reads, RunError, Stopped, admits, run};
 pub use sound::Sound;
 
 #[cfg(any(test, feature = "testing"))]

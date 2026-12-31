@@ -68,6 +68,8 @@ pub enum RunError<E> {
     Parameters(Vec<ParameterProblem>),
     /// A dataset asked for by place that the report does not have.
     UnknownDataset(usize),
+    /// The member of a drill request that names no cell of the report (kn-dev spec p11/02 R30).
+    Cell(&'static str),
     /// The host failed.
     Failed(E),
 }
@@ -110,57 +112,8 @@ pub async fn run<R: Reads>(
     reads: &mut R,
 ) -> Result<Ran, RunError<R::Error>> {
     let values = params::chosen(&sound.parameters, given).map_err(RunError::Parameters)?;
-    let mut printed = BTreeSet::new();
-    match asked {
-        None => printed.extend(0..sound.datasets.len()),
-        Some(keys) => {
-            for (i, key) in keys.iter().enumerate() {
-                let place = sound
-                    .datasets
-                    .iter()
-                    .position(|d| d.key == *key)
-                    .ok_or(RunError::UnknownDataset(i))?;
-                printed.insert(place);
-            }
-        }
-    }
-    let mut needed = printed.clone();
-    for place in &printed {
-        if let Body::Blend(blend) = &sound.datasets[*place].body {
-            needed.extend(blend.of.iter().copied());
-        }
-    }
-    let problems = unfit(sound, &needed, &values, facts);
-    if !problems.is_empty() {
-        return Err(RunError::Parameters(problems));
-    }
-
-    let mut outcomes: Vec<Option<Outcome>> = sound.datasets.iter().map(|_| None).collect();
-    let mut timed_out = false;
-    for place in &needed {
-        let answer = match &sound.datasets[*place].body {
-            Body::Blend(_) => continue,
-            Body::Groups(Err(stop)) | Body::Records(Err(stop)) => Ok((*stop).into()),
-            // The transaction is gone with the statement that ran out of time.
-            _ if timed_out => Ok(Outcome::TimedOut),
-            Body::Groups(Ok(groups)) => plan::groups(groups, &values, facts, reads).await,
-            Body::Records(Ok(records)) => plan::records(records, &values, facts, reads).await,
-        };
-        outcomes[*place] = Some(match answer {
-            Ok(outcome) => outcome,
-            Err(Stopped::TimedOut) => {
-                timed_out = true;
-                Outcome::TimedOut
-            }
-            Err(Stopped::Failed(error)) => return Err(RunError::Failed(error)),
-        });
-    }
-    for place in &printed {
-        if let Body::Blend(blended) = &sound.datasets[*place].body {
-            outcomes[*place] = Some(blend::blend(blended, &outcomes, facts));
-        }
-    }
-
+    let printed = printed(sound, asked)?;
+    let (outcomes, timed_out) = outcomes(sound, &printed, &values, facts, reads).await?;
     let datasets: Vec<Value> = printed
         .iter()
         .filter_map(|place| Some(written(&sound.datasets[*place], outcomes[*place].as_ref()?)))
@@ -174,6 +127,91 @@ pub async fn run<R: Reads>(
         }),
         timed_out,
     })
+}
+
+/// What [`run`] refuses before its first statement (kn-dev spec p11/02 R27): a run that waits in a
+/// queue answers it at once.
+pub fn admits<E>(
+    sound: &Sound,
+    given: &Map<String, Value>,
+    asked: Option<&[String]>,
+    facts: &Facts,
+) -> Result<(), RunError<E>> {
+    let values = params::chosen(&sound.parameters, given).map_err(RunError::Parameters)?;
+    let needed = needed(sound, &printed(sound, asked)?);
+    let problems = unfit(sound, &needed, &values, facts);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(RunError::Parameters(problems))
+    }
+}
+
+/// The places of the datasets `asked` names, every one for `None`.
+fn printed<E>(sound: &Sound, asked: Option<&[String]>) -> Result<BTreeSet<usize>, RunError<E>> {
+    let Some(keys) = asked else {
+        return Ok((0..sound.datasets.len()).collect());
+    };
+    keys.iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let place = sound.datasets.iter().position(|dataset| dataset.key == *key);
+            place.ok_or(RunError::UnknownDataset(i))
+        })
+        .collect()
+}
+
+/// `printed` and the datasets they blend.
+fn needed(sound: &Sound, printed: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let mut needed = printed.clone();
+    for place in printed {
+        if let Body::Blend(blend) = &sound.datasets[*place].body {
+            needed.extend(blend.of.iter().copied());
+        }
+    }
+    needed
+}
+
+/// What the datasets `printed` and those they blend became, and whether the time ended.
+pub(crate) async fn outcomes<R: Reads>(
+    sound: &Sound,
+    printed: &BTreeSet<usize>,
+    values: &Values,
+    facts: &Facts,
+    reads: &mut R,
+) -> Result<(Vec<Option<Outcome>>, bool), RunError<R::Error>> {
+    let needed = needed(sound, printed);
+    let problems = unfit(sound, &needed, values, facts);
+    if !problems.is_empty() {
+        return Err(RunError::Parameters(problems));
+    }
+
+    let mut outcomes: Vec<Option<Outcome>> = sound.datasets.iter().map(|_| None).collect();
+    let mut timed_out = false;
+    for place in &needed {
+        let answer = match &sound.datasets[*place].body {
+            Body::Blend(_) => continue,
+            Body::Groups(Err(stop)) | Body::Records(Err(stop)) => Ok((*stop).into()),
+            // The transaction is gone with the statement that ran out of time.
+            _ if timed_out => Ok(Outcome::TimedOut),
+            Body::Groups(Ok(groups)) => plan::groups(groups, values, facts, reads).await,
+            Body::Records(Ok(records)) => plan::records(records, values, facts, reads).await,
+        };
+        outcomes[*place] = Some(match answer {
+            Ok(outcome) => outcome,
+            Err(Stopped::TimedOut) => {
+                timed_out = true;
+                Outcome::TimedOut
+            }
+            Err(Stopped::Failed(error)) => return Err(RunError::Failed(error)),
+        });
+    }
+    for place in printed {
+        if let Body::Blend(blended) = &sound.datasets[*place].body {
+            outcomes[*place] = Some(blend::blend(blended, &outcomes, facts));
+        }
+    }
+    Ok((outcomes, timed_out))
 }
 
 /// The parameters whose value a condition cannot take: judged before anything runs, so an answer
@@ -227,16 +265,21 @@ pub(crate) fn hidden(hidden: Hidden) -> Value {
 
 /// A dataset of `report-result.v1`.
 fn written(dataset: &Dataset, outcome: &Outcome) -> Value {
-    let mut out = Map::new();
-    out.insert("key".into(), json!(dataset.key));
-    if let Some(title) = &dataset.title {
-        out.insert("title".into(), json!(title));
-    }
     let kind = match dataset.body {
         Body::Groups(_) => "groups",
         Body::Records(_) => "records",
         Body::Blend(_) => "blend",
     };
+    written_as(dataset, kind, outcome)
+}
+
+/// [`written`] as a dataset of kind `kind`.
+pub(crate) fn written_as(dataset: &Dataset, kind: &str, outcome: &Outcome) -> Value {
+    let mut out = Map::new();
+    out.insert("key".into(), json!(dataset.key));
+    if let Some(title) = &dataset.title {
+        out.insert("title".into(), json!(title));
+    }
     out.insert("kind".into(), json!(kind));
     let mut stopped = |status: &str| out.insert("status".into(), json!(status));
     match outcome {

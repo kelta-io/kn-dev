@@ -1412,6 +1412,55 @@
     },
     {
       "agent": {
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "report-folders",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/report-folders.json"
+    },
+    {
+      "agent": {
+        "detail": "A run starts with POST /api/report-runs; the platform writes its row.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "report-runs",
+      "readOnly": true,
+      "readPermission": [
+        "API_ACCESS"
+      ],
+      "source": "collections/report-runs.json"
+    },
+    {
+      "agent": {
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "report-shares",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/report-shares.json"
+    },
+    {
+      "agent": {
+        "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "reports",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/reports.json"
+    },
+    {
+      "agent": {
         "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10).",
         "read": true,
         "write": "plan"

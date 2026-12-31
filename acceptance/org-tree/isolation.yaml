@@ -597,8 +597,8 @@ notClaimed:
     reason: A form and its reviews sit at their record's node under the same tree policies as a generated document (spec p6/17 R9, R28), and kn-core's `authz_it::form_documents::a_sibling_node_finds_no_form` calls every route from a sibling node; the signed PDF is a document, which the documents claim states. An org-tree case is open work of that slice.
     operations: [openapi/core/form-documents.yaml]
   - id: reports
-    statement: A report's totals, groups and lists are not proven by a sibling-blind case in the org-tree gate.
-    reason: A report reads each collection through the same read scope and tree policies as a list (spec p11/01 R26). kn-core's `authz_it::report_access::matrix_matches_the_list` compares every report with the caller's own list at two bindings, and the suite's `reports.spec.ts` counts at three nodes, in Phase 11's list, not this one.
+    statement: A report's totals, groups, lists and shares are not proven by a sibling-blind case in the org-tree gate.
+    reason: A report reads each collection through the same read scope and tree policies as a list (spec p11/01 R26). kn-core's `authz_it::report_access::matrix_matches_the_list` compares every report with the caller's own list at two bindings, and the suite's `reports.spec.ts` counts at three nodes and shares with one of them, in Phase 11's list, not this one; `authz_it::reports::sharing_matrix` compares who opens a report at each node (spec p11/02 R8).
     operations: [openapi/core/reports.yaml]
   - id: provider-configuration
     statement: The gate proves the mechanism on fixture data, not a provider's own configuration.

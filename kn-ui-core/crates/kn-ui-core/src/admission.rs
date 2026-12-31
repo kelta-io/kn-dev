@@ -170,6 +170,7 @@ pub(crate) fn refusals(
     area: &str,
     catalog: &ServedCatalog,
     limits: &Limits,
+    report: bool,
 ) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     if definition.to_string().len() as u64 > limits.max_bytes {
@@ -199,6 +200,7 @@ pub(crate) fn refusals(
         },
         required_renderers: &required,
         existing: true,
+        report_layout: report,
     });
     out.extend(
         report
@@ -245,10 +247,10 @@ mod tests {
             serde_json::json!({"kind": "metric", "metric": "closed-tickets",
             "groupBy": ["region"], "filter": {"owner": {"eq": "me"}}, "timeBucket": "week"}),
         );
-        assert_eq!(refusals(&admitted, "app", &catalog, &limits), []);
+        assert_eq!(refusals(&admitted, "app", &catalog, &limits, false), []);
         let malformed = view(serde_json::json!({"kind": "metric", "metric": "Closed Tickets"}));
         assert_eq!(
-            refusals(&malformed, "app", &catalog, &limits),
+            refusals(&malformed, "app", &catalog, &limits, false),
             [("VIEW_SOURCE_INVALID", "/sources/m/metric".to_owned())]
         );
     }
@@ -273,7 +275,13 @@ mod tests {
                 continue;
             }
             seen += 1;
-            let found = refusals(&case["definition"], "app", &catalog, &limits);
+            let found = refusals(
+                &case["definition"],
+                "app",
+                &catalog,
+                &limits,
+                case["report"] == true,
+            );
             let expected: Vec<(&str, String)> = case["errors"]
                 .as_array()
                 .unwrap()
@@ -308,7 +316,13 @@ mod tests {
         for case in corpus["cases"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let area = case["area"].as_str().unwrap_or("app");
-            let found = refusals(&case["definition"], area, &catalog, &limits);
+            let found = refusals(
+                &case["definition"],
+                area,
+                &catalog,
+                &limits,
+                case["report"] == true,
+            );
             if case["valid"] == Value::Bool(true) {
                 assert!(found.is_empty(), "{name}: refused {found:?}");
             }

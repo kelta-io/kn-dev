@@ -1343,7 +1343,7 @@ fn user_collections_widens() {
 }
 
 /// Kn-dev spec p5/15 C1, p8/05 C10: kn-mcp's delegated system grants are exactly its three setup
-/// grants, each setup-grade, and `GENERATE_DOCUMENTS` and `CREATE_REPORTS` (p11/01 R46), which are not, with p8/06 R2's generated
+/// grants, each setup-grade, and `GENERATE_DOCUMENTS`, `CREATE_REPORTS` (p11/01 R46) and `SHARE_REPORTS` (p11/02 R45), which are not, with p8/06 R2's generated
 /// ones (p8/05 C9's `KN_FILES__USE` and p8/06 R7's `KN_OBSERVABILITY__READ` among them); every one is
 /// delegation-grantable in core's seeded catalog, and the consenting admin must hold every one.
 #[test]
@@ -1376,6 +1376,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             "MANAGE_WORKFLOWS",
             "GENERATE_DOCUMENTS",
             "CREATE_REPORTS",
+            "SHARE_REPORTS",
             "VIEW_ANALYTICS",
             "RUN_CALCULATIONS",
             "VIEW_CONNECTOR_LOG",
@@ -1396,6 +1397,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
     let not_setup_grade = [
         "GENERATE_DOCUMENTS",
         "CREATE_REPORTS",
+        "SHARE_REPORTS",
         "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_NODE_USAGE",

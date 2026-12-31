@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
   "title": "Report definition v1",
-  "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `layout`, `summary` and `paper` are not members yet.",
+  "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `summary` and `paper` are not members yet.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -30,6 +30,9 @@
       "items": {
         "$ref": "#/$defs/dataset"
       }
+    },
+    "layout": {
+      "$ref": "#/$defs/layout"
     }
   },
   "$defs": {
@@ -838,6 +841,9 @@
             ]
           },
           "uniqueItems": true
+        },
+        "drill": {
+          "$ref": "#/$defs/drill"
         }
       }
     },
@@ -1017,6 +1023,97 @@
           }
         }
       }
+    },
+    "drill": {
+      "type": "object",
+      "required": [
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        }
+      },
+      "description": "The columns shown when a reader opens the records behind a figure (kn-dev spec p11/02 R30). Default: the collection's display field, its key fields and the measured fields."
+    },
+    "layout": {
+      "type": "object",
+      "required": [
+        "nodes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "$ref": "#/$defs/layoutNodes"
+        }
+      },
+      "description": "How the page is drawn (kn-dev spec p11/02 R24). Left out: the core makes one block per dataset, a stat for a dataset with no keys, a chart for one time bucket, a pivot or a table for the rest."
+    },
+    "layoutNodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": {
+        "$ref": "#/$defs/layoutNode"
+      }
+    },
+    "layoutNode": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "type",
+        "componentVersion",
+        "props"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "component"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9_-]*$",
+          "description": "Unique in the layout."
+        },
+        "type": {
+          "enum": [
+            "kn.stat",
+            "kn.chart",
+            "kn.data-table",
+            "kn.pivot",
+            "kn.card",
+            "kn.grid",
+            "kn.section",
+            "kn.tabs",
+            "kn.tab"
+          ]
+        },
+        "componentVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "props": {
+          "type": "object",
+          "description": "The block's own properties. A value read from a dataset is `{\"$source\": \"<dataset key>\", \"path\": [...]}`: `[\"rows\"]` is one entry per group, `{<key>: {value, label}, <value>: number, previous: {<value>: number}}`; `[\"total\", \"<value>\"]` is the whole dataset's; `kn.pivot` takes the dataset itself, `[]`. Texts may be `{\"$message\": <key>}`. No other binding."
+        },
+        "slots": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/layoutNodes"
+          }
+        }
+      },
+      "description": "A node of `view.v1` that draws data or text. No event, action, input, form or module block, and every node is always visible."
     }
   },
   "examples": [

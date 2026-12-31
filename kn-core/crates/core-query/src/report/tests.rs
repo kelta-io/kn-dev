@@ -108,6 +108,18 @@ fn statements(filter: Option<&Filter>) -> Vec<(&'static str, SelectStatement)> {
         outer,
         limit: 11,
     };
+    let records = |within: Vec<(Key, Outer)>| Records {
+        relation: relation.clone(),
+        within,
+        fields: vec![Listed {
+            column: column(&gadgets, 0, "owner"),
+            follows: Some(0),
+            currency: None,
+            options: Vec::new(),
+        }],
+        order: vec![(0, false)],
+        limit: 21,
+    };
     let sources = sources();
     vec![
         (
@@ -141,19 +153,16 @@ fn statements(filter: Option<&Filter>) -> Vec<(&'static str, SelectStatement)> {
             "groups, the rest",
             groups(Outer::Except(vec![Pick::Raw("RED".to_owned()), Pick::NoAccess])).select(&sources),
         ),
+        ("records", records(Vec::new()).select(&sources)),
         (
-            "records",
-            Records {
-                relation,
-                fields: vec![Listed {
-                    column: column(&gadgets, 0, "owner"),
-                    follows: Some(0),
-                    currency: None,
-                    options: Vec::new(),
-                }],
-                order: vec![(0, false)],
-                limit: 21,
-            }
+            "records of some cells",
+            records(vec![
+                (closed.clone(), Outer::Except(vec![Pick::NoAccess])),
+                (
+                    key(column(&gadgets, 0, "colour"), None),
+                    Outer::Only(vec![Pick::Raw("RED".to_owned()), Pick::Empty]),
+                ),
+            ])
             .select(&sources),
         ),
     ]

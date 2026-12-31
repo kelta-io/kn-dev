@@ -162,7 +162,7 @@ impl Place {
     }
 }
 
-fn busy() -> ApiError {
+pub(super) fn busy() -> ApiError {
     ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
         "REPORT_BUSY",

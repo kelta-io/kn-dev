@@ -385,6 +385,7 @@ where
             read_only: resolved.spec.read_only,
             read_permission: resolved.spec.read_permission.clone(),
             write_permission: resolved.spec.write_permission.clone(),
+            create_permission: resolved.spec.sharing.as_ref().map(|s| s.create_permission.clone()),
         };
         // A stored owner the definition could not resolve closes this collection alone (spec
         // p2/25 C17); the rest of the tenant keeps working.

@@ -489,4 +489,4 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/gate-modules.spec.ts` | `core.authz.org-reach` | `@p9-14` |
 | `tests/gate-escalation.spec.ts` | `core.authz.delegated-node-admin`, `core.authz.org-reach` | `@p9-14` |
 | `tests/gate-sessions.spec.ts` | `core.authz.org-assignments` | `@p9-14` |
-| `tests/reports.spec.ts` | `core.query.reports` | `@p11-01` (`acceptance/gate/p11.yaml`'s, not `p9.yaml`'s) |
+| `tests/reports.spec.ts` | `core.query.reports`, `core.reports.sharing` | `@p11-01`, `@p11-02` (`acceptance/gate/p11.yaml`'s, not `p9.yaml`'s) |

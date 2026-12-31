@@ -1282,7 +1282,8 @@ expression: to_canonical_pretty(schema)
             "onDelete": {
               "enum": [
                 "restrict",
-                "cascade"
+                "cascade",
+                "clear"
               ]
             },
             "scope": {

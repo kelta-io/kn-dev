@@ -131,6 +131,10 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`document-assets`](#document-assets) | `document_asset` | core package | `config` |
 | [`form-templates`](#form-templates) | `form_template` | core package | `config` |
 | [`metrics`](#metrics) | `metric` | core package | `config` |
+| [`reports`](#reports) | `report` | core package | `config` |
+| [`report-folders`](#report-folders) | `report_folder` | core package | `config` |
+| [`report-shares`](#report-shares) | `report_share` | core package | `data` |
+| [`report-runs`](#report-runs) | `report_run` | core package | `log` |
 
 ## `tenants`
 
@@ -3297,6 +3301,89 @@ Immutable: `name`.
 | `goodDirection` | `STRING` | `good_direction` | required, default `"up"`, one of up, down, none | Which way of change is good, as kn.stat's goodDirection. |
 | `defaultRange` | `STRING` | `default_range` | required, default `"30d"`, ≤ 32 chars | A key of kn-protocol ui/date-range-presets.json: the range of a query that names none. Ignored without a timeField. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive metric is not listed and answers 404 METRIC_NOT_FOUND; a view naming it still saves. |
+
+## `reports`
+
+A saved report (kn-dev spec p11/02): a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.
+
+Reports · table `report` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | Unique among its owner's reports, or among the workspace's. Left out, it is made from the title. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 255 chars | The title. |
+| `description` | `STRING` | `description` | ≤ 2000 chars | What the report answers. |
+| `folder` | `LOOKUP` → `report-folders` | `folder_id` |  | The folder it is sorted into. A folder gives no access. |
+| `definition` | `JSON` | `definition` | required | The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden. |
+| `ownerId` | `LOOKUP` → `users` | `owner_id` |  | Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it. |
+
+## `report-folders`
+
+A folder reports are sorted into (kn-dev spec p11/02 R5), at most three levels deep. It gives and takes no access.
+
+Report folders · table `report_folder` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` | The natural key. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The folder's name on screen. |
+| `parent` | `LOOKUP` → `report-folders` | `parent_id` |  | The folder it is in. A folder with folders in it cannot be deleted. |
+| `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | Its place among its siblings. |
+
+## `report-shares`
+
+One person, profile or org node a report's owner lets open or edit it (kn-dev spec p11/02 R6). Only the owner reads and writes them. A share gives the report, never a record or a field.
+
+Report shares · table `report_share` · core package · kind `data` · tenancy `tenant` · natural key `report`, `user`, `profile`, `orgNode`
+
+Immutable: `report`, `user`, `profile`, `orgNode`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `report` | `MASTER_DETAIL` → `reports` | `report_id` | required | The report. Deleting it deletes its shares. |
+| `user` | `LOOKUP` → `users` | `user_id` |  | The person who gets it. |
+| `profile` | `LOOKUP` → `profiles` | `profile_id` |  | Everyone working in an assignment with this profile gets it. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `node_id` |  | Everyone but portal users working at this node gets it. |
+| `includeBelow` | `BOOLEAN` | `include_below` | required, default `false` | With orgNode: also everyone working below it. |
+| `access` | `STRING` | `access` | required, default `"open"`, one of open, edit | open, or edit: the title, the description and the definition. |
+| `ownerId` | `LOOKUP` → `users` | `owner_id` | required | The report's owner. The server sets it, and a transfer changes it. |
+
+## `report-runs`
+
+One run of a saved report (kn-dev spec p11/02 R7): who, when, with which values and how it ended, never a figure. A person reads their own.
+
+Report runs · table `report_run` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `report` | `MASTER_DETAIL` → `reports` | `report_id` | required, system-maintained | The report. Deleting it deletes its runs. |
+| `user` | `LOOKUP` → `users` | `user_id` | required, system-maintained | Who ran it. |
+| `mode` | `STRING` | `mode` | required, system-maintained, one of live, background | live, or background. |
+| `status` | `STRING` | `status` | required, system-maintained, one of queued, running, completed, timedOut, failed, cancelled | How far it is, or how it ended. |
+| `parameters` | `JSON` | `parameters` | required, system-maintained | The values it ran with, by parameter key. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When it began. |
+| `durationMs` | `INTEGER` | `duration_ms` | system-maintained | How long it took. |
+| `datasets` | `JSON` | `datasets` | required, system-maintained | Each data set's key and how it ended. |
+| `definitionHash` | `STRING` | `definition_hash` | required, system-maintained, ≤ 64 chars | The SHA-256 of the definition it ran. |
+| `resultUntil` | `DATETIME` | `result_until` | system-maintained | A background run: until when its result is kept. |
 
 # Platform resources
 

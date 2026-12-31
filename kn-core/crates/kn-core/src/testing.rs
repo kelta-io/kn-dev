@@ -840,7 +840,12 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 13] = [
+    let groups: [(&str, &[&str]); 14] = [
+        (
+            "a report run's sealed result: one person's, reached only through their run (kn-dev spec \
+             p11/02 R28)",
+            &["report_run_result"],
+        ),
         (
             "internal page receipts keyed by job and record; the coordinator must collect or clear \
              them even after a record's node moves or is suspended (spec p10/11 R39)",

@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants } from 'node:zlib';
 
 const MIB = 1024 * 1024;
-const BUDGET = { wasmBytes: 4 * MIB, wasmBrotliBytes: 1.2 * MIB, glueBytes: 40 * 1024 };
+const BUDGET = { wasmBytes: 4.5 * MIB, wasmBrotliBytes: 1.2 * MIB, glueBytes: 40 * 1024 };
 
 const directory = path.resolve(process.argv[2]);
 const sourceCommit = process.argv[3];

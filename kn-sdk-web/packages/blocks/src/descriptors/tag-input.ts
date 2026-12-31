@@ -9,10 +9,10 @@ export const tagInputDescriptor: ComponentDescriptor = {
     'A multi-select that shows the chosen values as removable chips and writes them, in the order chosen, to a string-array view state entry or a multi-picklist or array field inside a record form.',
   category: 'data',
   icon: 'tags',
-  version: '1.0.1',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'TagInput' },
   propsSchema: {
     type: 'object',

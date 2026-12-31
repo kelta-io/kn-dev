@@ -360,6 +360,11 @@ pub struct Collection {
     /// collection's from the kernel and the package; the query engine adds a user collection's
     /// from the tenant's user-collection registry when it resolves one.
     pub to_many: Vec<ToMany>,
+    /// Who may open a row beside its owner (kn-dev spec p11/02 R8), of a system collection that
+    /// declares `sharing`, resolved with its shares' columns.
+    pub sharing: Option<std::sync::Arc<crate::Sharing>>,
+    /// The collection whose shares this one holds (its `sharing.shares` names this one).
+    pub shares_of: Option<String>,
     /// The rollups of other collections that read this one's rows, in parent and field order
     /// (spec p2/27). Added like [`Self::to_many`], from the user-collection registry.
     pub rollups: Vec<ChildRollup>,
@@ -798,6 +803,13 @@ impl Collection {
         self.spec.tenancy
     }
 
+    /// Whether a binding below the root may write a row of this `root-write` collection (kn-dev
+    /// spec p11/02 R10): one a person owns, or a share of one. The write judge refuses the rows
+    /// that have no owner.
+    pub fn owned_below_root(&self) -> bool {
+        self.sharing.is_some() || self.shares_of.is_some()
+    }
+
     /// The field named `name`, or the companion attribute named `name`.
     pub fn field(&self, name: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.spec.name == name)
@@ -1084,6 +1096,7 @@ impl SystemCollectionRegistry {
                 personal_field: None,
                 personal_read: None,
                 node_field: None,
+                sharing: None,
                 grants: false,
                 read_through: None,
                 flow_access: crate::FlowAccess::None,
@@ -1110,6 +1123,9 @@ impl SystemCollectionRegistry {
         for (collection, to_many) in collections.iter_mut().zip(derived) {
             collection.to_many = to_many;
         }
+
+        // Kn-dev spec p11/02 R8: each `sharing` with its shares.
+        crate::sharing::resolve(&mut collections, &mut problems);
 
         // Kn-dev spec p10/09 R10: the system collections' prefixes, carried by each.
         // The register's resources (record versions, tokens, …) join them (R11).
@@ -1775,6 +1791,8 @@ fn resolve(
             }
         },
         to_many: Vec::new(),
+        sharing: None,
+        shares_of: None,
         rollups: Vec::new(),
         rules: Vec::new(),
         seals: Vec::new(),
@@ -2078,6 +2096,19 @@ fn check_permissions(specs: &[(&CollectionSpec, Origin)], package: &Package, pro
         .filter_map(|record| record.get("name").and_then(Value::as_str))
         .collect();
     for (spec, _) in specs {
+        if let Some(sharing) = &spec.sharing {
+            for (attribute, name) in [
+                ("createPermission", &sharing.create_permission),
+                ("sharePermission", &sharing.share_permission),
+            ] {
+                if !known.contains(name) {
+                    problems.push(format!(
+                        "collection {}: sharing.{attribute} {name} is not a known system permission",
+                        spec.name
+                    ));
+                }
+            }
+        }
         for (attribute, names) in [
             ("readPermission", &spec.read_permission),
             ("writePermission", &spec.write_permission),

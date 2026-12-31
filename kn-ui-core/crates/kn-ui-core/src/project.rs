@@ -545,6 +545,7 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         || state_refs_broken(node, entry, &controller.state_map())
         || source_refs_broken(node, entry, sources);
     let id = str_of(node, "id").unwrap_or_default().to_owned();
+    let mut said = None;
     if !broken {
         let mut held = controller.sources_of(node);
         for name in source_refs(node, entry, sources) {
@@ -561,8 +562,20 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
             held.push(name.to_owned());
         }
         if !held.is_empty() {
+            // Kn-dev spec p11/02 R36: what a report's block has to say about its data.
+            said = crate::report::said(controller, context.env, &held);
             context.holds.insert(id.clone(), held);
         }
+    }
+    if let Some(said) = said.as_ref().filter(|said| said["stopped"].is_object()) {
+        let mut out = bare(
+            node,
+            "error",
+            Some(error("VIEW_SOURCE_FAILED", false)),
+            &role_of(entry),
+        );
+        out["report"] = said.clone();
+        return out;
     }
     let outcome = if broken {
         Outcome::Invalid
@@ -665,6 +678,9 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
         if let Some(failure) = controller.action_failure(&id) {
             map.insert("failure".to_owned(), failure_of(failure, context.env));
         }
+        if let Some(said) = said {
+            map.insert("report".to_owned(), said);
+        }
     }
     out
 }
@@ -712,6 +728,9 @@ fn draw_model(
 ) {
     let controller = context.controller;
     let id = id.to_owned();
+    // Kn-dev spec p11/02 R41: a report's columns say how its figures read.
+    let dressed = crate::report::with_columns(controller, node, key, props);
+    let props = dressed.as_ref().unwrap_or(props);
     if STATE_INPUTS.contains(&key)
         && let Some(state) = props.get("state").and_then(Value::as_str)
     {
@@ -772,7 +791,8 @@ fn draw_model(
             SourceData::Ready(result) => result
                 .pointer("/data/attributes/timeBucket")
                 .and_then(Value::as_str)
-                .map(str::to_owned),
+                .map(str::to_owned)
+                .or_else(|| crate::report::bucket_of(controller, props)),
             _ => None,
         };
         let defaulted = crate::display::with_currency_default(props, context.env);

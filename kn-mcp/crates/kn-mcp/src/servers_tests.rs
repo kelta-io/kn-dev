@@ -84,9 +84,20 @@ fn every_tool_is_on_an_address() {
         let name = toolset["name"].as_str().unwrap();
         assert!(TOOLSETS.contains_key(name), "{name}");
     }
-    // The drafts are the admin address's.
+    // The drafts are the admin address's, but for a share: its toolset is everyday work, and the
+    // person approves it as any draft (kn-dev spec p11/02 R44).
     for draft in operations::DRAFTS.iter() {
-        assert_eq!(addresses(&draft.draft_name), ADMIN, "{}", draft.draft_name);
+        let expected = if draft.draft_name == "draft_share_report" {
+            USER
+        } else {
+            ADMIN
+        };
+        assert_eq!(
+            addresses(&draft.draft_name),
+            expected,
+            "{}",
+            draft.draft_name
+        );
     }
 }
 

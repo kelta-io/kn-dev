@@ -440,6 +440,12 @@ both work as the caller. The format, the problems and the result are kn-protocol
   `reports.concurrency.*` bounds the runs at once per person and per tenant, in each process.
 - **The routes** are `kn-core/src/reports.rs`: one `begin_tenant_read` snapshot for the whole run,
   one access decision per collection, then `core_reporting::run` over the statements (`Reads`).
+- **Saved reports** (kn-dev spec p11/02) run through the same `run`: `reports::runs` for
+  `POST /api/report-runs`, live or as the queue kind `core.report.run`. `core_reporting::page` makes what
+  a reader sees of a definition, `layout` checks its blocks (or makes them), and `drill` turns a cell
+  into a `records` data set: the data set's filter, the cell's keys and the value's own filter, so the
+  list holds exactly what the figure counted (`drill::tests`, and `records_it::reports` against
+  Postgres). `list` in its answer is the same condition in the list grammar, when that can say it.
 - **Tests.** `authz_it::report_access::matrix_matches_the_list` compares every group with the records
   the same caller lists; run it after any change to a scope or to `report.rs`.
   `records_it::reports::postgres_equals_evaluator` compares random reports with a second reading in

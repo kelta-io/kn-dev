@@ -798,6 +798,24 @@ expression: to_canonical_pretty(schema)
           ],
           "type": "object"
         },
+        "reportSource": {
+          "additionalProperties": false,
+          "description": "One dataset of a report (kn-dev spec p11/02 R41). It stands only in a report's own layout (`report-page.v1` `layout`); anywhere else the validator refuses it with `VIEW_SOURCE_INVALID`. The runtime reads nothing for it: the page's one run fills every one. Its result is the dataset in block form, `{rows, total}`: `rows` has one entry per group, totals and subtotals left out, `{<key>: {value, label, state?}, <value>: number, previous: {<value>: number}}` (a `records` dataset has one entry per record, `{<field>: {value, label, state?}}`), and `total` has the same values for the whole. `kn.pivot` reads the dataset itself.",
+          "properties": {
+            "dataset": {
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+              "type": "string"
+            },
+            "kind": {
+              "const": "report"
+            }
+          },
+          "required": [
+            "kind",
+            "dataset"
+          ],
+          "type": "object"
+        },
         "routeBinding": {
           "additionalProperties": false,
           "description": "A path parameter or a literal target parameter: string or missing.",
@@ -835,6 +853,9 @@ expression: to_canonical_pretty(schema)
             },
             {
               "$ref": "#/$defs/metricSource"
+            },
+            {
+              "$ref": "#/$defs/reportSource"
             }
           ]
         },
@@ -846,7 +867,7 @@ expression: to_canonical_pretty(schema)
               "$ref": "#/$defs/name"
             },
             "path": {
-              "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `[\"data\", \"relationships\", <field>, \"data\", \"id\"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `module-route` source's answer is the module's and stays unchecked.",
+              "description": "Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `[\"data\", \"relationships\", <field>, \"data\", \"id\"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `report` source's result starts at `rows` or `total` (kn-dev spec p11/02 R41); a `module-route` source's answer is the module's and stays unchecked.",
               "items": {
                 "oneOf": [
                   {

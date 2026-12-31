@@ -74,6 +74,9 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(crate::data_snapshots::DATA_SNAPSHOTS.to_owned());
     // `/api/calculation-runs` and its sub-routes (kn-dev spec p10/06 R6, R15-R21): the runs' own routes.
     kernel.insert(crate::calculations::CALCULATION_RUNS.to_owned());
+    // `POST /api/report-runs` and `/api/report-runs/{id}/result` (kn-dev spec p11/02 R26-R28): the runs'
+    // own routes; their reads stay the generic record routes.
+    kernel.insert(crate::reports::rules::RUNS.to_owned());
     // `/api/field-definition-sets/{id}/_publish` (`POST`, kn-dev spec p10/11 R6): that collection's own
     // route; its reads and writes stay the generic record routes.
     kernel.insert(core_metadata::defined_sets::SETS.to_owned());
@@ -358,6 +361,8 @@ fn bind_authorization(
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     // Kn-dev spec p8/09 R2–R5: a metric's format default and write check.
     let builder = core_authz::metrics::Rules::bind(builder, settings);
+    // Kn-dev spec p11/02: a report's name, a folder's place, a share's owner and grantee.
+    let builder = crate::reports::rules::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);
     // Kn-dev spec p6/10: approved hosts, then APIs and the flow tools derived from their
     // operations, and the audit of a host's approval and removal (C17).

@@ -1,0 +1,22 @@
+id: core.reports.sharing
+name: "Saved reports: kept by their owner, shared with people, profiles and org nodes, or the workspace's"
+area: core
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: the reference's `accessLevel` and folder sharing were never enforced. An owner chooses who opens a report, and every reader sees it built from the records they can open (Craig, 2026-12-30; specs/p11/README.md)"
+target: { repo: kn-core, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-core/docs/authorization.md"
+  - "kn-dev:kn-core/docs/runbooks/reports.md"
+tests:
+  - "kn-dev:acceptance/api/tests/reports/reports.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/sharing.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/runs.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/drill.spec.ts"
+  - "kn-dev:acceptance/org-tree/tests/reports.spec.ts"
+  - "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.02 kn-mcp saved reports"
+  - "kn-dev:acceptance/ui-runtime/tests/report-share.spec.ts"
+notes: |
+  built: slice p11/02 (security slice): the collection attribute `sharing` (core-model, core-authz `sharing`), the collections `reports`, `report-folders`, `report-shares` and `report-runs`, kn-core `reports` (runs live and in the background, drills, hand-overs, the grantee search, the administrators' list, retention), the permissions `SHARE_REPORTS`, `PUBLISH_REPORTS` and `MANAGE_REPORTS`.

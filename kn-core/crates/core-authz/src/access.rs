@@ -137,6 +137,9 @@ pub struct CollectionAccess {
     pub read_permission: Option<Vec<String>>,
     /// `writePermission`.
     pub write_permission: Option<Vec<String>>,
+    /// `sharing.createPermission` (kn-dev spec p11/02 R8): it opens the collection's writes too, for
+    /// the rows a person owns; [`crate::sharing::judge`] decides which row.
+    pub create_permission: Option<String>,
 }
 
 /// A field's visibility for a profile (spec p2/04 R10).
@@ -216,6 +219,14 @@ pub fn allowed(grants: &Grants, catalog: &[CatalogEntry], collection: &Collectio
             Action::Read => collection.read_permission.as_deref(),
             _ => collection.write_permission.as_deref(),
         };
+        if action != Action::Read
+            && collection
+                .create_permission
+                .as_ref()
+                .is_some_and(|p| grants.held.contains(p))
+        {
+            return true;
+        }
         list.is_none_or(|names| {
             names
                 .iter()
@@ -345,6 +356,7 @@ pub async fn load(
             read_only: c.spec.read_only,
             read_permission: c.spec.read_permission.clone(),
             write_permission: c.spec.write_permission.clone(),
+            create_permission: c.spec.sharing.as_ref().map(|s| s.create_permission.clone()),
         })
         .collect();
     let data: Vec<String> = sqlx::query_scalar(DATA_COLLECTIONS)
@@ -357,6 +369,7 @@ pub async fn load(
         read_only: false,
         read_permission: None,
         write_permission: None,
+        create_permission: None,
     }));
     let mut grants = Grants {
         held: principal.granted().map(str::to_owned).collect(),
@@ -558,6 +571,7 @@ mod tests {
             read_only: false,
             read_permission: list(read),
             write_permission: list(write),
+            create_permission: None,
         }
     }
 
@@ -568,6 +582,7 @@ mod tests {
             read_only: false,
             read_permission: None,
             write_permission: None,
+            create_permission: None,
         }
     }
 

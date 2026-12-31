@@ -54,6 +54,7 @@ fn inputs(fields: BTreeMap<String, BTreeMap<String, Visibility>>, read: bool) ->
             read_only: false,
             read_permission: Some(vec!["NOT_HELD".to_owned()]),
             write_permission: None,
+            create_permission: None,
         }],
         grants: Grants {
             held: BTreeSet::new(),

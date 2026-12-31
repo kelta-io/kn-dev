@@ -359,6 +359,21 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
   (`frame.css`), and a control's `scroll-margin` keeps it clear, so the bar never covers the focused input. Both props work in views only: the standalone
   `RecordForm` has no summary.
 
+## Reports (kn-dev spec p11/02)
+
+- `kn.report-page` 1.0.0 (`src/report/ReportPage.tsx`, its dialogs, Share and drill drawer in `ReportDialogs.tsx`)
+  and `kn.pivot` 1.0.0 (`src/report/Pivot.tsx`): both draw a core model only, with no standalone form. `kn.pivot`
+  is a `role="grid"` with a roving tab stop (arrows, Home, End; Enter opens the drill), or an outline at compact;
+  a shade never carries a meaning alone, since the figure stays in the cell. Both are allowed only in a report's
+  layout or page (`view-runtime/check.ts`, core-views `REPORT_NODES`), and the MCP view app leaves them out.
+- Any block that reads a dataset may carry `node.report` (`lines`, `stopped`): `CoreView.tsx` draws both
+  (`view-node-<id>-line`, `-stopped`) in the block's place, not the block.
+- Copy link is the renderer's: the address with no parameter.
+- `kn.record-list` 1.16.0: `servedColumns`, a `reference` filter and `emptyState`; filter, option and
+  `columnLayout` labels take a message.
+- Tests and stories draw the core's recorded fixtures (`src/testing/reportFixture.ts`, through the symlink
+  `src/report/conformance`); `ReportPage.core.test.tsx` runs the committed WASM.
+
 ## Draft lines in a create form (kn-dev spec p8/32)
 
 - `kn.record-form` (1.7.0) has, since 1.6.0, the slot `lines` (only `kn.related-list`, 1.3.0 with `minRows`); the core opens the create page with grids only when the served catalog declares that slot. `view-runtime/check.ts` admits a related list under a form as well as under a detail.
