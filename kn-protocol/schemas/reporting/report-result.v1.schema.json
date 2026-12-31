@@ -1,0 +1,485 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json",
+  "title": "Report result v1 (kn-dev spec p11/01 R34)",
+  "description": "What a run answers: one entry per dataset asked for. Decimals are text and amounts `{amount, currency}` (K6). A dataset that could not run says so in `status` and does not fail the others. `cells[row][column][value]` follows `rows`, `columns` and `values`. No columns is one column of kind `total`; no rows is one row of kind `total`.",
+  "type": "object",
+  "required": [
+    "ranAt",
+    "timeZone",
+    "parameters",
+    "datasets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ranAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "timeZone": {
+      "type": "string"
+    },
+    "parameters": {
+      "type": "object",
+      "description": "The values used, by key, defaults included; `null` is no value. A date range also has its resolved `from` and `to`."
+    },
+    "datasets": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/table"
+          },
+          {
+            "$ref": "#/$defs/list"
+          },
+          {
+            "$ref": "#/$defs/stopped"
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "column": {
+      "type": "object",
+      "description": "One key, value or field, as a client prints it.",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "label": {
+          "type": "string",
+          "description": "In the caller's language."
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "boolean",
+            "date",
+            "datetime",
+            "picklist",
+            "reference",
+            "other"
+          ]
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "bucket": {
+          "description": "The unit used, never `auto`, or the edges.",
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "edges"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edges": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "description": "`reference` only: the collection of the record."
+        }
+      }
+    },
+    "hidden": {
+      "type": "object",
+      "description": "How many keys and values the caller may not read, and were left out (R30). Never which.",
+      "required": [
+        "rows",
+        "columns",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "values": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "note": {
+      "enum": [
+        "RELATED_RECORDS_NOT_ALL_READABLE",
+        "COMPARISON_LEFT_OUT",
+        "CURRENCIES_MIXED"
+      ],
+      "description": "`RELATED_RECORDS_NOT_ALL_READABLE`: a filter reads related records of which the caller sees only a part (R29). `COMPARISON_LEFT_OUT`: the comparison's range has no value, so there is none. `CURRENCIES_MIXED`: a total spans currencies and is left empty."
+    },
+    "datum": {
+      "description": "Text, a decimal as text, an amount, a boolean, or `null`.",
+      "oneOf": [
+        {
+          "type": [
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+            },
+            "currency": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "keyValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/datum"
+            },
+            "label": {
+              "type": "string"
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A number range's exclusive end; `value` is its start, `null` below the first edge."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The related records the caller cannot open, all in one group (R28).",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "noAccess"
+            }
+          }
+        }
+      ]
+    },
+    "member": {
+      "type": "object",
+      "required": [
+        "kind",
+        "keys"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "group",
+            "subtotal",
+            "other",
+            "total"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "description": "One per key; a subtotal, an `other` or a total has only those it stands for.",
+          "items": {
+            "$ref": "#/$defs/keyValue"
+          }
+        }
+      }
+    },
+    "cell": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/datum"
+            },
+            "previous": {
+              "$ref": "#/$defs/datum"
+            }
+          }
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status",
+        "rowKeys",
+        "columnKeys",
+        "values",
+        "rows",
+        "columns",
+        "cells",
+        "hidden",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "blend"
+          ]
+        },
+        "status": {
+          "const": "ok"
+        },
+        "rowKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "columnKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/member"
+          }
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/member"
+          }
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/cell"
+              }
+            }
+          }
+        },
+        "hidden": {
+          "$ref": "#/$defs/hidden"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/note"
+          },
+          "uniqueItems": true
+        },
+        "totalsCoverAll": {
+          "type": "boolean",
+          "description": "`true`: a limit left groups out, and the totals count them all the same (R17)."
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status",
+        "fields",
+        "rows",
+        "more",
+        "hidden",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "records"
+        },
+        "status": {
+          "const": "ok"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "cells"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/keyValue"
+                }
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean",
+          "description": "There are more records than these (R39)."
+        },
+        "hidden": {
+          "$ref": "#/$defs/hidden"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/note"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "stopped": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "records",
+            "blend"
+          ]
+        },
+        "status": {
+          "enum": [
+            "refused",
+            "noAccess",
+            "tooLarge",
+            "timedOut"
+          ],
+          "description": "`refused`: a field the caller cannot read decides what the table holds (`reason`). `noAccess`: the collection is not theirs to read. `tooLarge`: more groups than `reports.max-groups`. `timedOut`: the run's time ended first."
+        },
+        "reason": {
+          "enum": [
+            "HIDDEN_FIELD_DECIDES"
+          ]
+        },
+        "hint": {
+          "type": "string"
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  }
+}

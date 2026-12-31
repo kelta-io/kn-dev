@@ -7805,6 +7805,8 @@
                   "last-month",
                   "this-quarter",
                   "last-quarter",
+                  "this-half",
+                  "last-half",
                   "this-year",
                   "last-year"
                 ],
@@ -7881,12 +7883,14 @@
                     "last-month",
                     "this-quarter",
                     "last-quarter",
+                    "this-half",
+                    "last-half",
                     "this-year",
                     "last-year"
                   ],
                   "type": "string"
                 },
-                "maxItems": 16,
+                "maxItems": 18,
                 "title": "Presets",
                 "type": "array",
                 "uniqueItems": true,
@@ -7974,7 +7978,7 @@
             ],
             "root": "kn-date-range"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -45818,6 +45822,7 @@
         "org-tree",
         "pat",
         "platform",
+        "reports",
         "query",
         "quota",
         "quotas",
@@ -46866,6 +46871,18 @@
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
+          "description": "Write a report definition, check it and run it as yourself (kn-dev spec p11/01 R45). Every number counts only the records you can list.",
+          "displayName": "Create Reports",
+          "name": "CREATE_REPORTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 48
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
           "description": "Generate PDF documents of records you can read, from the active document templates (kn-dev spec p6/12 C34)",
           "displayName": "Generate Documents",
           "name": "GENERATE_DOCUMENTS",
@@ -47295,6 +47312,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "CREATE_REPORTS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "System Administrator"
         },
@@ -47391,6 +47412,10 @@
           "profileId": "Standard User"
         },
         {
+          "permissionName": "CREATE_REPORTS",
+          "profileId": "Standard User"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Standard User"
         },
@@ -47400,6 +47425,10 @@
         },
         {
           "permissionName": "VIEW_ALL_DATA",
+          "profileId": "Read Only"
+        },
+        {
+          "permissionName": "CREATE_REPORTS",
           "profileId": "Read Only"
         },
         {
@@ -47416,6 +47445,10 @@
         },
         {
           "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Marketing User"
+        },
+        {
+          "permissionName": "CREATE_REPORTS",
           "profileId": "Marketing User"
         },
         {
@@ -47432,6 +47465,10 @@
         },
         {
           "permissionName": "MANAGE_LISTVIEWS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "CREATE_REPORTS",
           "profileId": "Contract Manager"
         },
         {
@@ -47456,6 +47493,10 @@
         },
         {
           "permissionName": "VIEW_SETUP",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "CREATE_REPORTS",
           "profileId": "Solution Manager"
         },
         {
@@ -61522,6 +61563,12 @@
         },
         {
           "area": "app",
+          "key": "kn.date-range.preset.last-half",
+          "locale": "en",
+          "text": "Last half-year"
+        },
+        {
+          "area": "app",
           "key": "kn.date-range.preset.last-month",
           "locale": "en",
           "text": "Last month"
@@ -61543,6 +61590,12 @@
           "key": "kn.date-range.preset.last-year",
           "locale": "en",
           "text": "Last year"
+        },
+        {
+          "area": "app",
+          "key": "kn.date-range.preset.this-half",
+          "locale": "en",
+          "text": "This half-year"
         },
         {
           "area": "app",
@@ -94211,6 +94264,158 @@
             "maximum": 20,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 5000,
+          "description": "The most row-by-column groups one dataset of a report may answer (kn-dev spec p11/01 R38). Past it the dataset is `tooLarge`, never cut. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-groups",
+          "label": "Most groups in a report table",
+          "schema": {
+            "maximum": 50000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 2000,
+          "description": "The most rows a `records` dataset of a report serves; more of them is said with `more: true` (kn-dev spec p11/01 R39). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-records",
+          "label": "Most records in a report list",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 20,
+          "description": "The seconds one report run may take (kn-dev spec p11/01 R40). When they end, finished datasets are served and the rest are `timedOut`. It must stay below `api.request-timeout-seconds`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-live-seconds",
+          "label": "Longest live report run",
+          "schema": {
+            "maximum": 25,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 2,
+          "description": "The most references one field path of a report may go through (kn-dev spec p11/01 R4). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-path-depth",
+          "label": "Related records a report follows",
+          "schema": {
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 262144,
+          "description": "The most bytes of one report definition (kn-dev spec p11/01 R42). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-definition-bytes",
+          "label": "Largest report definition",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 2,
+          "description": "The report runs one person may have going at once, per core process (kn-dev spec p11/01 R41). One more waits, then answers `429 REPORT_BUSY`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.concurrency.per-user",
+          "label": "Reports one person runs at once",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 4,
+          "description": "The report runs one tenant may have going at once, per core process (kn-dev spec p11/01 R41). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.concurrency.per-tenant",
+          "label": "Reports a tenant runs at once",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 2000,
+          "description": "How long a report run waits for a free place before `429 REPORT_BUSY`, in milliseconds (kn-dev spec p11/01 R41). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.concurrency.wait-ms",
+          "label": "Wait for a free report place",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {

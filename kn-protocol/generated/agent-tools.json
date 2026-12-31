@@ -6975,6 +6975,64 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "check_report",
+      "operationId": "checkReport",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-checks",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        }
+      },
+      "summary": "Check a report definition (kn-dev spec p11/01 R19-R23).",
+      "description": "Needs `CREATE_REPORTS`. Answers `201` with every problem at its JSON pointer into the\ndefinition; `valid` is false when one is an `error`. The format is `report.v1`; read\n`kn://docs/reports` before writing one. A field or a collection the caller may not read is\nreported with the same words as one that does not exist. Nothing about the number of\nrecords is in the answer. A broken envelope is 400. Cache-Control is no-store.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/reporting/report-check.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "preview_report",
+      "operationId": "previewReport",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-previews",
+      "file": "openapi/core/reports.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Runs a report definition as you and answers its tables; stores nothing.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        },
+        "toolset": "reports",
+        "about": "Checks a report definition and runs it as the user: records counted and measured by their own and related fields. Read describe_report_format before you write one. A wrong definition answers every problem with its pointer and a hint: fix them and call again. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Keep the answer short with limit in the definition and with datasets."
+      },
+      "summary": "Check and run a report definition as the caller (kn-dev spec p11/01 R24-R41).",
+      "description": "Needs `CREATE_REPORTS`. Read `describe_report_format` before writing a definition. The whole\nrun reads one snapshot. A definition with an error is 422 `REPORT_INVALID`, one error per\nproblem, pointers under `/data/attributes/definition`, the fix in `meta.hint`. A\nrequired parameter with no value is 400 `REPORT_PARAMETER_REQUIRED` at\n`/data/attributes/parameters/<key>`. Each dataset answers for itself: one the caller may not\nread, one a hidden field decides, one with too many groups and one that ran out of time say\nso in `status`, and the others are served. `hidden` counts the keys and values left out\nbecause the caller may not read them. Past the runs allowed at once, 429 `REPORT_BUSY` with\n`Retry-After`. Cache-Control is no-store.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/reporting/report-preview.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_tenant_module_applies",
       "operationId": "listTenantModuleApplies",
       "server": "/{tenantSlug}",
@@ -21687,6 +21745,1532 @@
         "id": {
           "type": "string",
           "format": "uuid"
+        }
+      }
+    },
+    "schemas/reporting/report-check.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-check.v1.schema.json",
+      "title": "Report check v1 (kn-dev spec p11/01 R19)",
+      "description": "A creation resource that is not stored: is this definition sound, for the caller? It reads no records and says nothing about how many there are (R22).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-checks"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "definition"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "definition": {
+                  "type": "object",
+                  "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      },
+      "$defs": {
+        "response": {
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ],
+          "type": "object",
+          "required": [
+            "jsonapi",
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              },
+              "required": [
+                "version"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "report-checks"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "A fresh id. Nothing is stored under it."
+                },
+                "attributes": {
+                  "type": "object",
+                  "required": [
+                    "valid",
+                    "problems",
+                    "datasets"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "valid": {
+                      "type": "boolean",
+                      "description": "False when a problem is an `error`."
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/problem"
+                      }
+                    },
+                    "datasets": {
+                      "type": "array",
+                      "description": "The datasets that could be read, in the definition's order.",
+                      "items": {
+                        "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/datasetShape"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "problem": {
+          "type": "object",
+          "required": [
+            "pointer",
+            "code",
+            "severity",
+            "detail"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "pointer": {
+              "type": "string",
+              "description": "A JSON pointer into the definition; `` is the definition itself."
+            },
+            "code": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$",
+              "description": "A code of `report-problems.json`."
+            },
+            "severity": {
+              "enum": [
+                "error",
+                "warning",
+                "notice"
+              ]
+            },
+            "detail": {
+              "type": "string"
+            },
+            "hint": {
+              "type": "string"
+            }
+          }
+        },
+        "column": {
+          "type": "object",
+          "description": "One key, value or field, as a client prints it.",
+          "required": [
+            "key",
+            "label",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "label": {
+              "type": "string",
+              "description": "In the caller's language."
+            },
+            "type": {
+              "enum": [
+                "text",
+                "number",
+                "money",
+                "boolean",
+                "date",
+                "datetime",
+                "picklist",
+                "reference",
+                "other"
+              ]
+            },
+            "format": {
+              "$ref": "schemas/ui/value-format.v1.schema.json#"
+            },
+            "bucket": {
+              "description": "The unit used, never `auto`, or the edges.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "edges"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "edges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "collection": {
+              "type": "string",
+              "description": "`reference` only: the collection of the record."
+            }
+          }
+        },
+        "datasetShape": {
+          "type": "object",
+          "required": [
+            "key",
+            "kind",
+            "rowKeys",
+            "columnKeys",
+            "values"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "kind": {
+              "enum": [
+                "groups",
+                "records",
+                "blend"
+              ]
+            },
+            "rowKeys": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+              }
+            },
+            "columnKeys": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+              }
+            },
+            "values": {
+              "type": "array",
+              "description": "The values; a `records` dataset's fields.",
+              "items": {
+                "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-check.v1.schema.json#/$defs/column": {
+      "type": "object",
+      "description": "One key, value or field, as a client prints it.",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "label": {
+          "type": "string",
+          "description": "In the caller's language."
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "boolean",
+            "date",
+            "datetime",
+            "picklist",
+            "reference",
+            "other"
+          ]
+        },
+        "format": {
+          "$ref": "schemas/ui/value-format.v1.schema.json#"
+        },
+        "bucket": {
+          "description": "The unit used, never `auto`, or the edges.",
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "edges"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edges": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "description": "`reference` only: the collection of the record."
+        }
+      }
+    },
+    "schemas/reporting/report-check.v1.schema.json#/$defs/datasetShape": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "rowKeys",
+        "columnKeys",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "records",
+            "blend"
+          ]
+        },
+        "rowKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+          }
+        },
+        "columnKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+          }
+        },
+        "values": {
+          "type": "array",
+          "description": "The values; a `records` dataset's fields.",
+          "items": {
+            "$ref": "schemas/reporting/report-check.v1.schema.json#/$defs/column"
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-check.v1.schema.json#/$defs/problem": {
+      "type": "object",
+      "required": [
+        "pointer",
+        "code",
+        "severity",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "description": "A JSON pointer into the definition; `` is the definition itself."
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "A code of `report-problems.json`."
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "notice"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas/reporting/report-preview.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-preview.v1.schema.json",
+      "title": "Report preview v1 (kn-dev spec p11/01 R24)",
+      "description": "A creation resource that is not stored: checks a definition and runs it as the caller. The answer's attributes are a `report-result.v1`.",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-previews"
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "definition"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "definition": {
+                  "type": "object",
+                  "description": "A `report.v1` document; the tool `describe_report_format` gives the format. One that breaks it is answered with its problems."
+                },
+                "parameters": {
+                  "type": "object",
+                  "maxProperties": 20,
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                  },
+                  "description": "The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none.",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "items": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "minProperties": 1,
+                        "additionalProperties": false,
+                        "description": "A date range: `preset`, or `from` and `to`, `to` exclusive.",
+                        "properties": {
+                          "preset": {
+                            "type": "string",
+                            "maxLength": 32
+                          },
+                          "from": {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          "to": {
+                            "type": "string",
+                            "maxLength": 40
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "An IANA zone. Default: the caller's own, then `UTC`."
+                },
+                "datasets": {
+                  "type": "array",
+                  "description": "Runs only these, and what they blend.",
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      },
+      "$defs": {
+        "response": {
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ],
+          "type": "object",
+          "required": [
+            "jsonapi",
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              },
+              "required": [
+                "version"
+              ]
+            },
+            "data": {
+              "type": "object",
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "report-previews"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "description": "A fresh id. Nothing is stored under it."
+                },
+                "attributes": {
+                  "$ref": "schemas/reporting/report-result.v1.schema.json#"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json",
+      "title": "Report result v1 (kn-dev spec p11/01 R34)",
+      "description": "What a run answers: one entry per dataset asked for. Decimals are text and amounts `{amount, currency}` (K6). A dataset that could not run says so in `status` and does not fail the others. `cells[row][column][value]` follows `rows`, `columns` and `values`. No columns is one column of kind `total`; no rows is one row of kind `total`.",
+      "type": "object",
+      "required": [
+        "ranAt",
+        "timeZone",
+        "parameters",
+        "datasets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ranAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "object",
+          "description": "The values used, by key, defaults included; `null` is no value. A date range also has its resolved `from` and `to`."
+        },
+        "datasets": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/table"
+              },
+              {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/list"
+              },
+              {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/stopped"
+              }
+            ]
+          }
+        }
+      },
+      "$defs": {
+        "column": {
+          "type": "object",
+          "description": "One key, value or field, as a client prints it.",
+          "required": [
+            "key",
+            "label",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "label": {
+              "type": "string",
+              "description": "In the caller's language."
+            },
+            "type": {
+              "enum": [
+                "text",
+                "number",
+                "money",
+                "boolean",
+                "date",
+                "datetime",
+                "picklist",
+                "reference",
+                "other"
+              ]
+            },
+            "format": {
+              "$ref": "schemas/ui/value-format.v1.schema.json#"
+            },
+            "bucket": {
+              "description": "The unit used, never `auto`, or the edges.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "minute",
+                    "hour",
+                    "day",
+                    "week",
+                    "month",
+                    "quarter",
+                    "year"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "edges"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "edges": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "collection": {
+              "type": "string",
+              "description": "`reference` only: the collection of the record."
+            }
+          }
+        },
+        "hidden": {
+          "type": "object",
+          "description": "How many keys and values the caller may not read, and were left out (R30). Never which.",
+          "required": [
+            "rows",
+            "columns",
+            "values"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "values": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "note": {
+          "enum": [
+            "RELATED_RECORDS_NOT_ALL_READABLE",
+            "COMPARISON_LEFT_OUT",
+            "CURRENCIES_MIXED"
+          ],
+          "description": "`RELATED_RECORDS_NOT_ALL_READABLE`: a filter reads related records of which the caller sees only a part (R29). `COMPARISON_LEFT_OUT`: the comparison's range has no value, so there is none. `CURRENCIES_MIXED`: a total spans currencies and is left empty."
+        },
+        "datum": {
+          "description": "Text, a decimal as text, an amount, a boolean, or `null`.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "amount",
+                "currency"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "amount": {
+                  "type": "string",
+                  "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+                },
+                "currency": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "keyValue": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A number range's exclusive end; `value` is its start, `null` below the first edge."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "description": "The related records the caller cannot open, all in one group (R28).",
+              "required": [
+                "state"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "noAccess"
+                }
+              }
+            }
+          ]
+        },
+        "member": {
+          "type": "object",
+          "required": [
+            "kind",
+            "keys"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "group",
+                "subtotal",
+                "other",
+                "total"
+              ]
+            },
+            "keys": {
+              "type": "array",
+              "description": "One per key; a subtotal, an `other` or a total has only those it stands for.",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+              }
+            }
+          }
+        },
+        "cell": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "value": {
+                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                },
+                "previous": {
+                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+                }
+              }
+            }
+          ]
+        },
+        "table": {
+          "type": "object",
+          "required": [
+            "key",
+            "kind",
+            "status",
+            "rowKeys",
+            "columnKeys",
+            "values",
+            "rows",
+            "columns",
+            "cells",
+            "hidden",
+            "notes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "groups",
+                "blend"
+              ]
+            },
+            "status": {
+              "const": "ok"
+            },
+            "rowKeys": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+              }
+            },
+            "columnKeys": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+              }
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/member"
+              }
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/member"
+              }
+            },
+            "cells": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/cell"
+                  }
+                }
+              }
+            },
+            "hidden": {
+              "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/hidden"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/note"
+              },
+              "uniqueItems": true
+            },
+            "totalsCoverAll": {
+              "type": "boolean",
+              "description": "`true`: a limit left groups out, and the totals count them all the same (R17)."
+            }
+          }
+        },
+        "list": {
+          "type": "object",
+          "required": [
+            "key",
+            "kind",
+            "status",
+            "fields",
+            "rows",
+            "more",
+            "hidden",
+            "notes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "records"
+            },
+            "status": {
+              "const": "ok"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "cells"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "cells": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+                    }
+                  }
+                }
+              }
+            },
+            "more": {
+              "type": "boolean",
+              "description": "There are more records than these (R39)."
+            },
+            "hidden": {
+              "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/hidden"
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/note"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        "stopped": {
+          "type": "object",
+          "required": [
+            "key",
+            "kind",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "groups",
+                "records",
+                "blend"
+              ]
+            },
+            "status": {
+              "enum": [
+                "refused",
+                "noAccess",
+                "tooLarge",
+                "timedOut"
+              ],
+              "description": "`refused`: a field the caller cannot read decides what the table holds (`reason`). `noAccess`: the collection is not theirs to read. `tooLarge`: more groups than `reports.max-groups`. `timedOut`: the run's time ended first."
+            },
+            "reason": {
+              "enum": [
+                "HIDDEN_FIELD_DECIDES"
+              ]
+            },
+            "hint": {
+              "type": "string"
+            },
+            "meta": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "limit": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/cell": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+            },
+            "previous": {
+              "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+            }
+          }
+        }
+      ]
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/column": {
+      "type": "object",
+      "description": "One key, value or field, as a client prints it.",
+      "required": [
+        "key",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "label": {
+          "type": "string",
+          "description": "In the caller's language."
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "boolean",
+            "date",
+            "datetime",
+            "picklist",
+            "reference",
+            "other"
+          ]
+        },
+        "format": {
+          "$ref": "schemas/ui/value-format.v1.schema.json#"
+        },
+        "bucket": {
+          "description": "The unit used, never `auto`, or the edges.",
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "edges"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edges": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "description": "`reference` only: the collection of the record."
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/datum": {
+      "description": "Text, a decimal as text, an amount, a boolean, or `null`.",
+      "oneOf": [
+        {
+          "type": [
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "string",
+              "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+            },
+            "currency": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/hidden": {
+      "type": "object",
+      "description": "How many keys and values the caller may not read, and were left out (R30). Never which.",
+      "required": [
+        "rows",
+        "columns",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "values": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "value": {
+              "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/datum"
+            },
+            "label": {
+              "type": "string"
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "A number range's exclusive end; `value` is its start, `null` below the first edge."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The related records the caller cannot open, all in one group (R28).",
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "noAccess"
+            }
+          }
+        }
+      ]
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/list": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status",
+        "fields",
+        "rows",
+        "more",
+        "hidden",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "records"
+        },
+        "status": {
+          "const": "ok"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "cells"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+                }
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean",
+          "description": "There are more records than these (R39)."
+        },
+        "hidden": {
+          "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/hidden"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/note"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/member": {
+      "type": "object",
+      "required": [
+        "kind",
+        "keys"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "group",
+            "subtotal",
+            "other",
+            "total"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "description": "One per key; a subtotal, an `other` or a total has only those it stands for.",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/keyValue"
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/note": {
+      "enum": [
+        "RELATED_RECORDS_NOT_ALL_READABLE",
+        "COMPARISON_LEFT_OUT",
+        "CURRENCIES_MIXED"
+      ],
+      "description": "`RELATED_RECORDS_NOT_ALL_READABLE`: a filter reads related records of which the caller sees only a part (R29). `COMPARISON_LEFT_OUT`: the comparison's range has no value, so there is none. `CURRENCIES_MIXED`: a total spans currencies and is left empty."
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/stopped": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "records",
+            "blend"
+          ]
+        },
+        "status": {
+          "enum": [
+            "refused",
+            "noAccess",
+            "tooLarge",
+            "timedOut"
+          ],
+          "description": "`refused`: a field the caller cannot read decides what the table holds (`reason`). `noAccess`: the collection is not theirs to read. `tooLarge`: more groups than `reports.max-groups`. `timedOut`: the run's time ended first."
+        },
+        "reason": {
+          "enum": [
+            "HIDDEN_FIELD_DECIDES"
+          ]
+        },
+        "hint": {
+          "type": "string"
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "schemas/reporting/report-result.v1.schema.json#/$defs/table": {
+      "type": "object",
+      "required": [
+        "key",
+        "kind",
+        "status",
+        "rowKeys",
+        "columnKeys",
+        "values",
+        "rows",
+        "columns",
+        "cells",
+        "hidden",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groups",
+            "blend"
+          ]
+        },
+        "status": {
+          "const": "ok"
+        },
+        "rowKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+          }
+        },
+        "columnKeys": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/column"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/member"
+          }
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/member"
+          }
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/cell"
+              }
+            }
+          }
+        },
+        "hidden": {
+          "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/hidden"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "schemas/reporting/report-result.v1.schema.json#/$defs/note"
+          },
+          "uniqueItems": true
+        },
+        "totalsCoverAll": {
+          "type": "boolean",
+          "description": "`true`: a limit left groups out, and the totals count them all the same (R17)."
         }
       }
     },

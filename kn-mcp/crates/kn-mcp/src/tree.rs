@@ -155,6 +155,10 @@ pub fn operations_of(tool: &str) -> Option<Vec<String>> {
     if tool == crate::view::VIEW_REQUEST || tool == crate::open::VIEW_OPEN {
         return Some(owned(&[CATALOG_READ]));
     }
+    // Kn-dev spec p11/01 R47: it describes that operation's definition and calls nothing.
+    if tool == crate::reports::DESCRIBE_REPORT_FORMAT {
+        return Some(owned(&[crate::reports::PREVIEW]));
+    }
     if let Some(operation) = crate::operations::generated(tool) {
         return Some(vec![operation.operation_id.clone()]);
     }

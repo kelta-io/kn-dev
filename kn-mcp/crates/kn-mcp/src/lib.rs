@@ -22,6 +22,7 @@ pub mod operations;
 pub mod package;
 pub mod parts;
 pub mod platform;
+pub mod reports;
 pub mod resources;
 pub mod results;
 pub mod schema_deref;
@@ -223,6 +224,7 @@ mod tests {
                 "CUSTOMIZE_APPLICATION",
                 "MANAGE_WORKFLOWS",
                 "GENERATE_DOCUMENTS",
+                "CREATE_REPORTS",
                 "VIEW_ANALYTICS",
                 "RUN_CALCULATIONS",
                 "VIEW_CONNECTOR_LOG",
@@ -474,7 +476,7 @@ mod tests {
             toolsets.schema["maxItems"],
             serde_json::json!(crate::operations::TOOLSET_NAMES.len())
         );
-        assert_eq!(toolsets.schema["maxItems"], 10);
+        assert_eq!(toolsets.schema["maxItems"], 11);
         assert!(toolsets_valid(serde_json::json!(
             *crate::operations::TOOLSET_NAMES
         )));

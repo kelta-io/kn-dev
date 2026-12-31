@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-409 operations, 122 system collections.
+411 operations, 122 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 105 |
+| tool read | 107 |
 | never (refused) | 90 |
 | never (platform) | 55 |
 | tool plan | 35 |
@@ -519,6 +519,13 @@ tool serves it.
 | GET | `/api/{collection}/{id}/_history` | listRecordVersions | records read | records |  |
 | GET | `/api/{collection}/{id}/_history/{version}` | getRecordVersion | records read | records |  |
 | POST | `/api/{collection}/{id}/_revert` | revertRecord | records write | records |  |
+
+### core/reports
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/report-checks` | checkReport | tool read |  | Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems. |
+| POST | `/api/report-previews` | previewReport | tool read | reports | Runs a report definition as you and answers its tables; stores nothing. |
 
 ### core/sandboxes
 

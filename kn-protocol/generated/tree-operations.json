@@ -3669,6 +3669,30 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/report-checks",
+      "method": "POST",
+      "operationId": "checkReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/report-previews",
+      "method": "POST",
+      "operationId": "previewReport",
+      "file": "openapi/core/reports.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/setting-choices",
       "method": "GET",
       "operationId": "listSettingChoices",

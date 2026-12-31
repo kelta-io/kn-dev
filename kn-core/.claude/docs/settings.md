@@ -347,6 +347,22 @@ one `RICH_TEXT` value's document, serialized. Seeded in `core_settings::seed` an
 default when no reader is bound; more answers `400 maxLength` at the field. A protected field's
 value is not measured (it is sealed).
 
+## The `reports.*` settings (kn-dev spec p11/01 R42)
+
+Scopes platform, tier and tenant; `x-kn-check: at-most-inherited`, so a tenant or tier only lowers
+the inherited value. Read from the caller's view at each request.
+
+| Key | Default | Range | Bounds |
+|---|---|---|---|
+| `reports.max-groups` | 5000 | 1–50000 | row-by-column groups of a dataset; more is `tooLarge`, never a cut table |
+| `reports.max-records` | 2000 | 1–10000 | rows of a `records` dataset; more is `more: true` |
+| `reports.max-live-seconds` | 20 | 1–25 | one run; `core_settings::hooks` keeps it below `api.request-timeout-seconds` |
+| `reports.max-path-depth` | 2 | 1–3 | references a path follows |
+| `reports.max-definition-bytes` | 262144 | 1024–1048576 | the definition |
+| `reports.concurrency.per-user` | 2 | 1–20 | one person's runs at once, per process |
+| `reports.concurrency.per-tenant` | 4 | 1–100 | a tenant's runs at once, per process |
+| `reports.concurrency.wait-ms` | 2000 | 0–10000 | the wait for a place before `429 REPORT_BUSY` |
+
 ## The `ui.layout.collapsed` user setting (kn-dev spec ops/ui-portability R20)
 
 Seeded in `core_settings::seed` and `metadata/system/platform/setting-definitions.json`: scope

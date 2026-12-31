@@ -289,6 +289,7 @@ pub(crate) fn rows() -> Rows {
                 "VIEW_ALL_DATA",
                 "VIEW_ANALYTICS",
                 "GENERATE_DOCUMENTS",
+                "CREATE_REPORTS",
                 "MANAGE_USERS",
             ],
             &[
@@ -364,6 +365,7 @@ pub(crate) fn every_tool() -> Vec<String> {
         .chain([
             crate::components::DESCRIBE_VIEW_COMPONENTS,
             crate::describe::DESCRIBE_TOOL,
+            crate::reports::DESCRIBE_REPORT_FORMAT,
             "acme.refund",
         ])
         .map(str::to_owned)

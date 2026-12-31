@@ -95,6 +95,8 @@ describe('presets', () => {
       'last-month',
       'this-quarter',
       'last-quarter',
+      'this-half',
+      'last-half',
       'this-year',
       'last-year',
     ]);

@@ -1,0 +1,1125 @@
+{
+  "cases": [
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "stage",
+                "key": "stage"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              },
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "4"
+                  },
+                  {
+                    "value": {
+                      "amount": "290.25",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  },
+                  {
+                    "value": {
+                      "amount": "80.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  },
+                  {
+                    "value": {
+                      "amount": "10.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "6"
+                  },
+                  {
+                    "value": {
+                      "amount": "380.25",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "stage",
+                "label": "stage",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[won]",
+                    "value": "won"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[lost]",
+                    "value": "lost"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              },
+              {
+                "key": "sum",
+                "label": "amount",
+                "type": "money"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "the reader's own records only",
+      "world": {
+        "scopes": {
+          "deals": {
+            "rows": {
+              "ownedBy": {
+                "eq": "usr_000000001VgEh72lXvTXn7"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "account.region",
+                "key": "region"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "4"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "11"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "account: region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "state": "noAccess"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "records of an account the reader cannot open",
+      "world": {
+        "scopes": {
+          "accounts": {
+            "rows": {
+              "ownedBy": {
+                "eq": "usr_000000001VgEh72lXvTXn7"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "filter": {
+              "any": [
+                {
+                  "field": "account.region",
+                  "op": "neq",
+                  "value": "north"
+                },
+                {
+                  "field": "account.region",
+                  "op": "isnull",
+                  "value": true
+                }
+              ]
+            },
+            "key": "d",
+            "rows": [
+              {
+                "field": "account",
+                "key": "account"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "3"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [
+              "RELATED_RECORDS_NOT_ALL_READABLE"
+            ],
+            "rowKeys": [
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmt]",
+                    "value": "acc_000000001VgEh72lXvTXmt"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a condition on an account the reader cannot open never holds",
+      "world": {
+        "scopes": {
+          "accounts": {
+            "rows": {
+              "ownedBy": {
+                "eq": "usr_000000001VgEh72lXvTXn7"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "fields": [
+              {
+                "field": "name",
+                "key": "name"
+              },
+              {
+                "field": "account",
+                "key": "account"
+              },
+              {
+                "field": "account.grade",
+                "key": "grade"
+              }
+            ],
+            "key": "d",
+            "kind": "records",
+            "limit": {
+              "rows": 5
+            }
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "fields": [
+              {
+                "key": "name",
+                "label": "name",
+                "type": "text"
+              },
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              },
+              {
+                "key": "grade",
+                "label": "account: grade",
+                "type": "text"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "records",
+            "more": true,
+            "notes": [],
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "value": "Deal 11"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmt]",
+                    "value": "acc_000000001VgEh72lXvTXmt"
+                  },
+                  {
+                    "value": "a"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXof"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 10"
+                  },
+                  {
+                    "state": "noAccess"
+                  },
+                  {
+                    "state": "noAccess"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoe"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 9"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmr]",
+                    "value": "acc_000000001VgEh72lXvTXmr"
+                  },
+                  {
+                    "value": "a"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoX"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 8"
+                  },
+                  {
+                    "label": "[acc_000000001VgEh72lXvTXmt]",
+                    "value": "acc_000000001VgEh72lXvTXmt"
+                  },
+                  {
+                    "value": "a"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoW"
+              },
+              {
+                "cells": [
+                  {
+                    "value": "Deal 7"
+                  },
+                  {
+                    "state": "noAccess"
+                  },
+                  {
+                    "state": "noAccess"
+                  }
+                ],
+                "id": "dea_000000001VgEh72lXvTXoV"
+              }
+            ],
+            "status": "ok"
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a list names no account the reader cannot open",
+      "world": {
+        "scopes": {
+          "accounts": {
+            "rows": {
+              "ownedBy": {
+                "eq": "usr_000000001VgEh72lXvTXn7"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "stage",
+                "key": "stage"
+              },
+              {
+                "field": "ownedBy",
+                "key": "owner"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              },
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "sum"
+              },
+              {
+                "calc": {
+                  "expression": "sum / 2"
+                },
+                "key": "half"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "7"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "2"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 1,
+              "values": 2
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "stage",
+                "label": "stage",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[open]",
+                    "value": "open"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[won]",
+                    "value": "won"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[lost]",
+                    "value": "lost"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a hidden value and a hidden key are left out",
+      "world": {
+        "scopes": {
+          "deals": {
+            "hidden": [
+              "amount",
+              "ownedBy"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "filter": {
+              "all": [
+                {
+                  "field": "score",
+                  "op": "gte",
+                  "value": 10
+                }
+              ]
+            },
+            "key": "d",
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          },
+          {
+            "collection": "accounts",
+            "key": "other",
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "key": "d",
+            "kind": "groups",
+            "reason": "HIDDEN_FIELD_DECIDES",
+            "status": "refused"
+          },
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "4"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "other",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [],
+            "rows": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a filter on a hidden field stops the dataset",
+      "world": {
+        "scopes": {
+          "deals": {
+            "hidden": [
+              "score"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          },
+          {
+            "collection": "accounts",
+            "key": "mine",
+            "rows": [
+              {
+                "field": "region",
+                "key": "region"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "key": "d",
+            "kind": "groups",
+            "status": "noAccess"
+          },
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "mine",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a collection the reader cannot open",
+      "world": {
+        "scopes": {
+          "deals": "none"
+        }
+      }
+    },
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "deals",
+            "key": "d",
+            "rows": [
+              {
+                "field": "account",
+                "key": "account"
+              }
+            ],
+            "values": [
+              {
+                "fn": "count",
+                "key": "n"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": "10"
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": "1"
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "d",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "collection": "accounts",
+                "key": "account",
+                "label": "account",
+                "type": "reference"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "state": "noAccess"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "n",
+                "label": "n",
+                "type": "number"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "a path into a collection the reader cannot open",
+      "world": {
+        "scopes": {
+          "accounts": "none"
+        }
+      }
+    }
+  ],
+  "world": "sales"
+}

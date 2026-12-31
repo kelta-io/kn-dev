@@ -1,0 +1,1136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
+  "title": "Report definition v1",
+  "description": "A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `layout`, `summary` and `paper` are not members yet.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "datasets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "parameters": {
+      "type": "array",
+      "description": "What a reader may choose (R10). `key` is unique.",
+      "minItems": 0,
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/parameter"
+      }
+    },
+    "datasets": {
+      "type": "array",
+      "description": "The tables. `key` is unique; the result keeps this order.",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/dataset"
+      }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9_]{0,39}$",
+      "description": "A name inside the definition. It is what `sort`, `calc`, `blend` and the result use."
+    },
+    "label": {
+      "description": "Text, or a `$message` key of `core.ui-messages`. Absent: the field's own label.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        {
+          "type": "object",
+          "required": [
+            "$message"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "$message": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$"
+            }
+          }
+        }
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$",
+      "description": "A field of the dataset's collection (`stage`, `amount.currency`, `details.taxId`), or one reached through at most `reports.max-path-depth` to-one references (`account.region`) (R4). A path to child records is refused: start the dataset from the child."
+    },
+    "literal": {
+      "type": [
+        "string",
+        "number",
+        "boolean"
+      ],
+      "description": "A literal: text, a number (a decimal may be text), or a boolean. A date is `YYYY-MM-DD`, an instant RFC 3339, a reference a record id."
+    },
+    "dateRange": {
+      "description": "A range of dates or instants, `to` exclusive.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "preset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "preset": {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "description": "A key of `ui/date-range-presets.json`."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/moment"
+            },
+            "to": {
+              "$ref": "#/$defs/moment"
+            }
+          }
+        }
+      ]
+    },
+    "moment": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40,
+      "description": "`YYYY-MM-DD`, or an RFC 3339 instant."
+    },
+    "param": {
+      "type": "object",
+      "description": "The value of a parameter. A condition whose parameter has no value is left out.",
+      "required": [
+        "param"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "param": {
+          "$ref": "#/$defs/key"
+        }
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "required": [
+        "key",
+        "type",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "type": {
+          "enum": [
+            "dateRange",
+            "date",
+            "number",
+            "text",
+            "boolean",
+            "choice",
+            "reference"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false,
+          "description": "Without a value and without a default, a run answers `400 REPORT_PARAMETER_REQUIRED`."
+        },
+        "multiple": {
+          "type": "boolean",
+          "default": false,
+          "description": "Takes a list of values, for an `in` condition. Not for `dateRange` or `boolean`."
+        },
+        "options": {
+          "type": "array",
+          "description": "`choice` only: the values to choose from.",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "label": {
+                "$ref": "#/$defs/label"
+              }
+            }
+          }
+        },
+        "field": {
+          "type": "object",
+          "description": "`choice` only, instead of `options`: a picklist's own options.",
+          "required": [
+            "collection",
+            "field"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "field": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "`reference` only: the collection the chosen record is in."
+        },
+        "default": {
+          "description": "The value used when the reader gives none: a literal, a list of them with `multiple`, or a date range.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/literal"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/literal"
+              }
+            },
+            {
+              "$ref": "#/$defs/dateRange"
+            }
+          ]
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "neq",
+            "gt",
+            "gte",
+            "lt",
+            "lte",
+            "isnull",
+            "in",
+            "contains",
+            "starts",
+            "ends",
+            "icontains",
+            "istarts",
+            "iends",
+            "ieq",
+            "containsAny",
+            "containsAll",
+            "ancestorsOf",
+            "descendantOf",
+            "within"
+          ],
+          "description": "A list operator the field's type admits (`docs/query.md`), or `within`: inside a date range."
+        },
+        "value": {
+          "description": "`in`, `containsAny` and `containsAll` take a list; `isnull` a boolean; `within` a date range. A relative value stands where a list view's may (`ui/relative-value.v1`).",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/literal"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "$ref": "#/$defs/literal"
+              }
+            },
+            {
+              "$ref": "#/$defs/dateRange"
+            },
+            {
+              "$ref": "#/$defs/param"
+            },
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/relative-value.v1.schema.json"
+            }
+          ]
+        }
+      }
+    },
+    "filter": {
+      "description": "`all` or `any` of its parts, nested at most 3 deep, at most 50 conditions (R9).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/filterPart"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "any": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "$ref": "#/$defs/filterPart"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "filterPart": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/condition"
+        },
+        {
+          "$ref": "#/$defs/filter"
+        }
+      ]
+    },
+    "reportKey": {
+      "type": "object",
+      "description": "One key: what the rows or columns are split by (R5). It takes what `_aggregate`'s `groupBy` takes.",
+      "required": [
+        "key",
+        "field"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "bucket": {
+          "description": "A date: a calendar unit in the run's time zone, or `auto`. A number: rising edges, which give one group below the first, one between each pair and one from the last up.",
+          "oneOf": [
+            {
+              "enum": [
+                "minute",
+                "hour",
+                "day",
+                "week",
+                "month",
+                "quarter",
+                "year",
+                "auto"
+              ]
+            },
+            {
+              "type": "object",
+              "required": [
+                "edges"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "edges": {
+                  "type": "array",
+                  "description": "Rising numbers; a decimal may be text.",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "value": {
+      "description": "One number per group (R6): a function, a metric or a calculation.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/functionValue"
+        },
+        {
+          "$ref": "#/$defs/metricValue"
+        },
+        {
+          "$ref": "#/$defs/calcValue"
+        }
+      ]
+    },
+    "functionValue": {
+      "type": "object",
+      "required": [
+        "key",
+        "fn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "fn": {
+          "enum": [
+            "count",
+            "countDistinct",
+            "sum",
+            "avg",
+            "min",
+            "max",
+            "median",
+            "percentile"
+          ]
+        },
+        "field": {
+          "$ref": "#/$defs/path"
+        },
+        "p": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99,
+          "description": "`percentile` only: the nearest-rank percentile, always a value that occurs."
+        },
+        "filter": {
+          "$ref": "#/$defs/filter",
+          "description": "Narrows this value alone."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "fn": {
+                "const": "count"
+              }
+            },
+            "required": [
+              "fn"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "field"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "field"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "fn": {
+                "const": "percentile"
+              }
+            },
+            "required": [
+              "fn"
+            ]
+          },
+          "then": {
+            "required": [
+              "p"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "p"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "metricValue": {
+      "type": "object",
+      "required": [
+        "key",
+        "metric"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "metric": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "A metric over the dataset's collection: its measure and its filter (R8)."
+        }
+      }
+    },
+    "calcValue": {
+      "type": "object",
+      "required": [
+        "key",
+        "calc"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "format": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+        },
+        "calc": {
+          "$ref": "#/$defs/calc"
+        }
+      }
+    },
+    "calc": {
+      "description": "Worked out from the dataset's other values after they are totalled (R12). An empty operand, a division by zero or mixed currencies give an empty cell (R13).",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "expression"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "expression": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "A formula whose names are the keys of other values: `won / decided`."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The cell's part of its row, of its column, or of the whole table.",
+          "required": [
+            "fn",
+            "value",
+            "of"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "shareOf"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            },
+            "of": {
+              "enum": [
+                "row",
+                "column",
+                "total"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The sum so far: along the columns when there are any, else down the rows, starting again for each outer row key.",
+          "required": [
+            "fn",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "runningTotal"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The value less its comparison value. Needs `compare`.",
+          "required": [
+            "fn",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "change"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The change as a part of the comparison value. Needs `compare`.",
+          "required": [
+            "fn",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "changeRatio"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The place of the row among its siblings, 1 for the largest; equal values share a place.",
+          "required": [
+            "fn",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "rank"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The average of this and the cells before it, in the direction `runningTotal` runs; the first cells average the ones there are. An empty cell stays empty.",
+          "required": [
+            "fn",
+            "value",
+            "window"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fn": {
+              "const": "movingAverage"
+            },
+            "value": {
+              "$ref": "#/$defs/key"
+            },
+            "window": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 24
+            }
+          }
+        }
+      ]
+    },
+    "sort": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": [
+          "by"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "$ref": "#/$defs/key",
+            "description": "A row key, or a value: its total over the columns."
+          },
+          "dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "default": "asc"
+          }
+        }
+      }
+    },
+    "dataset": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/groups"
+        },
+        {
+          "$ref": "#/$defs/records"
+        },
+        {
+          "$ref": "#/$defs/blend"
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "groups": {
+      "type": "object",
+      "description": "Records counted and measured per group (R3). Without rows and columns it answers one total.",
+      "required": [
+        "key",
+        "collection",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "kind": {
+          "const": "groups"
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "The root: the user collection whose records are counted."
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/reportKey"
+          }
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/reportKey"
+          }
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        "compare": {
+          "enum": [
+            "previous",
+            "previous-year"
+          ],
+          "description": "Runs the dataset again over the range before, or a year before (R11). It needs exactly one `within` condition, at the top level of the filter's `all`."
+        },
+        "sort": {
+          "$ref": "#/$defs/sort",
+          "description": "Default: a bucket by time, a picklist by option order, else the first value, largest first."
+        },
+        "limit": {
+          "type": "object",
+          "description": "The first groups of the outermost row key (R16).",
+          "required": [
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "other": {
+              "type": "boolean",
+              "default": false,
+              "description": "Adds one row for the groups left out."
+            }
+          }
+        },
+        "totals": {
+          "type": "array",
+          "description": "`rows` adds a last row that totals the rows, `columns` a last column that totals the columns, `subtotals` a row after each group of an outer row key. Each is computed from the records (R17).",
+          "minItems": 0,
+          "maxItems": 3,
+          "items": {
+            "enum": [
+              "rows",
+              "columns",
+              "subtotals"
+            ]
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "records": {
+      "type": "object",
+      "description": "Rows of one collection (R14), each with its record's id.",
+      "required": [
+        "key",
+        "kind",
+        "collection",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "kind": {
+          "const": "records"
+        },
+        "collection": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "field"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/key"
+              },
+              "field": {
+                "$ref": "#/$defs/path"
+              },
+              "label": {
+                "$ref": "#/$defs/label"
+              },
+              "format": {
+                "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+              }
+            }
+          }
+        },
+        "sort": {
+          "$ref": "#/$defs/sort",
+          "description": "`by` is the key of one of `fields`. Default: newest first."
+        },
+        "limit": {
+          "type": "object",
+          "description": "At most `reports.max-records` in any case.",
+          "required": [
+            "rows"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        }
+      }
+    },
+    "blend": {
+      "type": "object",
+      "description": "Datasets joined after each is totalled (R15): no record of one is joined to a record of another.",
+      "required": [
+        "key",
+        "kind",
+        "of",
+        "on",
+        "values"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "title": {
+          "$ref": "#/$defs/title"
+        },
+        "kind": {
+          "const": "blend"
+        },
+        "of": {
+          "type": "array",
+          "description": "The `groups` datasets put side by side. Each has rows and no columns.",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "uniqueItems": true
+        },
+        "on": {
+          "type": "array",
+          "description": "The rows that belong together: each entry names one row key of every dataset of `of`, in that order. Every row key is matched once.",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/$defs/key"
+            }
+          }
+        },
+        "join": {
+          "enum": [
+            "all",
+            "first"
+          ],
+          "default": "all",
+          "description": "`first` keeps only the rows of the first dataset."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "key",
+                  "from"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "$ref": "#/$defs/key"
+                  },
+                  "label": {
+                    "$ref": "#/$defs/label"
+                  },
+                  "format": {
+                    "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/value-format.v1.schema.json"
+                  },
+                  "from": {
+                    "type": "object",
+                    "required": [
+                      "dataset",
+                      "value"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "dataset": {
+                        "$ref": "#/$defs/key"
+                      },
+                      "value": {
+                        "$ref": "#/$defs/key"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "$ref": "#/$defs/calcValue"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schemaVersion": 1,
+      "datasets": [
+        {
+          "key": "open",
+          "collection": "tickets",
+          "filter": {
+            "all": [
+              {
+                "field": "status",
+                "op": "neq",
+                "value": "CLOSED"
+              }
+            ]
+          },
+          "values": [
+            {
+              "key": "tickets",
+              "fn": "count"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "parameters": [
+        {
+          "key": "period",
+          "type": "dateRange",
+          "label": "Period",
+          "default": {
+            "preset": "this-year"
+          }
+        }
+      ],
+      "datasets": [
+        {
+          "key": "bookings",
+          "title": "Bookings by region",
+          "collection": "opportunities",
+          "filter": {
+            "all": [
+              {
+                "field": "stage",
+                "op": "eq",
+                "value": "WON"
+              },
+              {
+                "field": "closedOn",
+                "op": "within",
+                "value": {
+                  "param": "period"
+                }
+              },
+              {
+                "field": "amount.currency",
+                "op": "eq",
+                "value": "EUR"
+              }
+            ]
+          },
+          "rows": [
+            {
+              "key": "region",
+              "field": "account.region"
+            }
+          ],
+          "columns": [
+            {
+              "key": "month",
+              "field": "closedOn",
+              "bucket": "month"
+            }
+          ],
+          "values": [
+            {
+              "key": "won",
+              "fn": "sum",
+              "field": "amount.amount"
+            },
+            {
+              "key": "share",
+              "calc": {
+                "fn": "shareOf",
+                "value": "won",
+                "of": "column"
+              },
+              "format": {
+                "kind": "percent",
+                "digits": 1
+              }
+            }
+          ],
+          "compare": "previous-year",
+          "sort": [
+            {
+              "by": "won",
+              "dir": "desc"
+            }
+          ],
+          "limit": {
+            "rows": 10,
+            "other": true
+          },
+          "totals": [
+            "rows",
+            "columns"
+          ]
+        }
+      ]
+    }
+  ]
+}

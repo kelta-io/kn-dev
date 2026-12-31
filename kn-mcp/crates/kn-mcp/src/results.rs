@@ -7,7 +7,7 @@ use http::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::tools::{RESULT_TOO_LARGE, ToolResult};
-use crate::{automation, catalog, components, describe, open, operations, tree, view};
+use crate::{automation, catalog, components, describe, open, operations, reports, tree, view};
 
 /// The default of the module setting `max-model-result-bytes` (R18).
 pub const DEFAULT_MAX_MODEL_RESULT_BYTES: usize = 49_152;
@@ -38,6 +38,8 @@ pub fn narrowing(tool: &str) -> Vec<&'static str> {
         automation::LIST_FLOW_RUNS => vec!["page.size", "status"],
         automation::LIST_APPROVALS => vec!["page.size", "status"],
         automation::SEARCH => vec!["size"],
+        // Kn-dev spec p11/01 R47.
+        reports::PREVIEW_REPORT => vec!["attributes.definition", "attributes.datasets"],
         _ => operations::generated(tool)
             .map(operations::Operation::narrowing)
             .unwrap_or_default(),
@@ -166,6 +168,8 @@ fn hint(arguments: &[&str]) -> String {
             "size" => "ask for a smaller size",
             "status" => "choose one status",
             "argument" => "read one part of it with argument",
+            "attributes.definition" => "set a limit in attributes.definition",
+            "attributes.datasets" => "name the datasets you need in attributes.datasets",
             _ => "ask for less",
         })
         .collect();

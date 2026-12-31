@@ -8,7 +8,7 @@ use core_query::Fresh;
 const SETS: &str = "field-definition-sets";
 const ITEMS: &str = "field-definitions";
 
-async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
+pub(super) async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
     let mut tx =
         h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
             .await
@@ -23,7 +23,13 @@ async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
 }
 
 /// A set of `details` with `items` ((key, type, required)), published; its id.
-async fn publish(h: &Harness, field: Uuid, selector: Value, from: &str, items: &[(&str, &str, bool)]) -> Uuid {
+pub(super) async fn publish(
+    h: &Harness,
+    field: Uuid,
+    selector: Value,
+    from: &str,
+    items: &[(&str, &str, bool)],
+) -> Uuid {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let sets = h.pipeline.registry().get(SETS).unwrap();
@@ -75,7 +81,7 @@ async fn publish(h: &Harness, field: Uuid, selector: Value, from: &str, items: &
     id
 }
 
-async fn workers(h: &Harness, extra: Value) -> Uuid {
+pub(super) async fn workers(h: &Harness, extra: Value) -> Uuid {
     let mut config = json!({"select": {"country": "country"}, "fallback": "default"});
     config
         .as_object_mut()

@@ -981,6 +981,20 @@ fn read_only_never_passes_a_post_outside_the_compute_only_list() {
     }
 }
 
+/// Kn-dev spec p11/01 R46: checking and running a report keeps nothing, so both are on the list,
+/// and nothing below them or beside them is.
+#[test]
+fn compute_only_paths() {
+    use axum::http::Method;
+    for path in ["/api/report-checks", "/api/report-previews"] {
+        assert!(COMPUTE_ONLY.contains(&path), "{path}");
+        assert!(read_intent(&Method::POST, path), "{path}");
+        assert!(!read_intent(&Method::PATCH, path), "{path}");
+        assert!(!read_intent(&Method::POST, &format!("{path}/x")), "{path}/x");
+    }
+    assert!(!read_intent(&Method::POST, "/api/reports"));
+}
+
 /// Kn-dev spec p8/06 R4: a record list's `readPermission` is a read: the read-only grant opens the
 /// list of a system collection and no other action on it.
 #[test]

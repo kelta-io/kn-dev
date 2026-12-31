@@ -814,3 +814,17 @@ the result field (platform writers and packages are trusted).
 - `POST /api/bulk-jobs` with `{action, source}`: `400 bulkSourceOrFile` (a source beside a file, `operation`, `collection`, `matchField` or `delimiter`, or a missing half), `400 bulkSourceEmpty` (no ids, or a query that matches nothing), `403 FORBIDDEN` (no `RUN_BULK_ACTIONS`, no update on the collection, a flow the caller may not launch), `400 reference` (an unknown or not-selection action), `422 BULK_TOO_MANY_ROWS` (`meta.limit` = `list.selection.max`, `meta.count`).
 - A selection row that changed since create fails alone with `STALE_WRITE`; one the caller cannot read or write fails as the record entry answers. A launched run is the result's `runId`, action `launched`.
 - `GET /{slug}/api/{collection}/_export`: `403 FORBIDDEN` (no `EXPORT_RECORDS` or read), `400 INVALID_QUERY` at `exportColumns` (unknown, hidden or secret), `406 NOT_ACCEPTABLE`, `422 DATA_EXPORT_TOO_LARGE` (`meta.count`, `meta.limit` = `data-export.max-rows`) before any byte. A page that fails mid-stream, or the deadline, cuts the connection.
+
+## Reports (kn-dev spec p11/01, `crates/kn-core/src/reports.rs`)
+
+- `POST /api/report-checks` answers `201` for a broken definition too: `valid: false` and the problems.
+  Their codes are the closed list in kn-protocol's `schemas/reporting/report-problems.json`, not error
+  codes. Only a broken envelope is `400`.
+- `POST /api/report-previews`: `422 REPORT_INVALID`, one error per problem of severity `error`, its
+  pointer under `/data/attributes/definition`, the problem's own code in `meta.problem` and its hint in
+  `meta.hint`;
+  `400 REPORT_PARAMETER_REQUIRED` at `/data/attributes/parameters/<key>`; `429 REPORT_BUSY` with
+  `Retry-After` when `reports.concurrency.*` is full past its wait.
+- A dataset that is `refused`, `noAccess`, `tooLarge` or `timedOut` is not an error: the answer is
+  `201` and the other datasets stand.
+- Both: `403 FORBIDDEN` without `CREATE_REPORTS`, `401` for a guest.

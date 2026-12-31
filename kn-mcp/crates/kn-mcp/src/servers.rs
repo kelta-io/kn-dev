@@ -16,7 +16,7 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
-use crate::{automation, catalog, components, describe, open, operations, view};
+use crate::{automation, catalog, components, describe, open, operations, reports, view};
 
 /// An address of the module.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -62,6 +62,7 @@ pub const ADDRESSES: &[(&str, &[Address])] = &[
     (automation::SUBMIT_FOR_APPROVAL, USER),
     (automation::LIST_APPROVALS, USER),
     (automation::SEARCH, BOTH),
+    (reports::DESCRIBE_REPORT_FORMAT, USER),
     ("get_me", BOTH),
     ("get_my_permissions", BOTH),
 ];

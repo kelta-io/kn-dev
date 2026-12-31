@@ -57,11 +57,12 @@ fn catalog_with(permissions: Value) -> Catalog {
 }
 
 /// Every system permission a gate names: a caller who holds every gate.
-const EVERY_GATE: [&str; 15] = [
+const EVERY_GATE: [&str; 16] = [
     "VIEW_SETUP",
     "CUSTOMIZE_APPLICATION",
     MANAGE_WORKFLOWS,
     "GENERATE_DOCUMENTS",
+    "CREATE_REPORTS",
     "KN_FILES__USE",
     "MANAGE_APPROVALS",
     "VIEW_CREDENTIALS",
@@ -1719,4 +1720,43 @@ fn claims_cover_hand_written_tools() {
             "{tool} is not a hand-written tool"
         );
     }
+}
+
+/// Kn-dev spec p11/01 R47, R47a: the two report tools and no third, for the holders of
+/// `CREATE_REPORTS`; listed as `tools/list` sends them, each at most 4 KB and the set at most 20 KB.
+#[test]
+fn report_tools_are_small() {
+    let tools_of = |catalog: &Catalog, limits: &Limits| -> Vec<Value> {
+        let operations = Operations::of(catalog, limits);
+        let mut tools: Vec<Value> = operations
+            .definitions()
+            .filter(|tool| {
+                generated(tool.name()).is_some_and(|op| op.toolset.as_deref() == Some("reports"))
+            })
+            .map(|tool| tool.listed(crate::describe::DEFAULT_MAX_LISTED_TOOL_BYTES, |tool| tool))
+            .collect();
+        if crate::reports::listed(&operations) {
+            tools.push(crate::reports::tool());
+        }
+        tools
+    };
+    let holder = catalog_with(json!({"systemPermissions": {"CREATE_REPORTS": true}}));
+    let tools = tools_of(&holder, &Limits::default());
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(names, ["preview_report", "describe_report_format"]);
+    let sizes: Vec<usize> = tools.iter().map(|t| t.to_string().len()).collect();
+    assert!(sizes.iter().all(|size| *size <= 4096), "{sizes:?}");
+    assert!(sizes.iter().sum::<usize>() <= 20 * 1024, "{sizes:?}");
+    let definition =
+        &tools[0]["inputSchema"]["properties"]["attributes"]["properties"]["definition"];
+    assert_eq!(definition["type"], "object");
+    assert!(definition.get("properties").is_none(), "{definition}");
+
+    let other = catalog_with(json!({"systemPermissions": {}}));
+    assert!(tools_of(&other, &Limits::default()).is_empty());
+    let off = Limits {
+        toolsets: vec!["me".into()],
+        ..Limits::default()
+    };
+    assert!(tools_of(&holder, &off).is_empty());
 }

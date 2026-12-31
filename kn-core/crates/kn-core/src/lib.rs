@@ -70,6 +70,7 @@ pub mod quota;
 pub mod realtime;
 pub mod record_entries;
 pub mod record_tools;
+pub mod reports;
 pub mod routes;
 pub mod schema;
 pub mod settings;

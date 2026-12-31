@@ -48,10 +48,16 @@ const CORE_PACKAGE = join(root, 'schemas/metadata/package.v1.schema.json')
 
 /**
  * The system grants kn-mcp's hand-written tools need, which no tag names: the config tools
- * (spec p5/15 C1), the flow tools (p5/16) and document generation (p8/05 C10). A new one is named
- * in its spec first.
+ * (spec p5/15 C1), the flow tools (p5/16) and document generation (p8/05 C10), and the report tools'
+ * gate (p11/01 R45). A new one is named in its spec first.
  */
-export const HAND_GRANTS = ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS', 'GENERATE_DOCUMENTS']
+export const HAND_GRANTS = [
+  'VIEW_SETUP',
+  'CUSTOMIZE_APPLICATION',
+  'MANAGE_WORKFLOWS',
+  'GENERATE_DOCUMENTS',
+  'CREATE_REPORTS',
+]
 
 /** The toolset whose operations the grant covers (spec p8/06 §1). */
 export const TOOLSET = 'admin'

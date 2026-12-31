@@ -1068,7 +1068,7 @@ pub fn hidden_names(
 
 /// Whether `name` is a declared key of a `DEFINED_VALUES` field that `scope` may not read (kn-dev
 /// spec p10/11 R25, R34): a filter or a sort on it would tell the caller what it holds.
-fn denies_key(scope: &ReadScope, collection: &Collection, name: &str) -> bool {
+pub fn denies_key(scope: &ReadScope, collection: &Collection, name: &str) -> bool {
     defined_member(collection, name)
         .is_some_and(|(base, key, _)| scope.denied_keys(base).is_some_and(|denied| denied.contains(&key.key)))
 }

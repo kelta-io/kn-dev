@@ -309,6 +309,84 @@
       }
     },
     {
+      "name": "this half to date, second half",
+      "preset": {
+        "key": "this-half",
+        "label": "kn.date-range.preset.this-half",
+        "calendar": "half",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-08-31T12:00:00Z",
+      "timeZone": "Europe/Berlin",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2026-06-30T22:00:00Z",
+        "to": "2026-08-31T12:00:00Z",
+        "previousFrom": "2025-12-31T23:00:00Z",
+        "previousTo": "2026-02-28T13:00:00Z"
+      }
+    },
+    {
+      "name": "this half to date, first half, as dates",
+      "preset": {
+        "key": "this-half",
+        "label": "kn.date-range.preset.this-half",
+        "calendar": "half",
+        "offset": 0,
+        "toDate": true
+      },
+      "now": "2026-03-10T12:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "date",
+      "expected": {
+        "from": "2026-01-01",
+        "to": "2026-03-11",
+        "previousFrom": "2025-07-01",
+        "previousTo": "2025-09-11"
+      }
+    },
+    {
+      "name": "last half from the first half is the second half of the year before",
+      "preset": {
+        "key": "last-half",
+        "label": "kn.date-range.preset.last-half",
+        "calendar": "half",
+        "offset": -1
+      },
+      "now": "2026-02-10T00:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "datetime",
+      "expected": {
+        "from": "2025-07-01T00:00:00Z",
+        "to": "2026-01-01T00:00:00Z",
+        "previousFrom": "2025-01-01T00:00:00Z",
+        "previousTo": "2025-07-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "last half from the second half, as dates",
+      "preset": {
+        "key": "last-half",
+        "label": "kn.date-range.preset.last-half",
+        "calendar": "half",
+        "offset": -1
+      },
+      "now": "2026-07-01T00:00:00Z",
+      "timeZone": "UTC",
+      "weekStart": 1,
+      "granularity": "date",
+      "expected": {
+        "from": "2026-01-01",
+        "to": "2026-07-01",
+        "previousFrom": "2025-07-01",
+        "previousTo": "2026-01-01"
+      }
+    },
+    {
       "name": "this year to date on 29 February clamps the previous year",
       "preset": {
         "key": "this-year",

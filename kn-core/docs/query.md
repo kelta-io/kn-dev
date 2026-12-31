@@ -409,6 +409,43 @@ nowhere, and a dimension label it would read is the referenced id.
   serve's startup task `system name collisions` refuse a tenant whose user collection has the name of
   a system collection of the package (`kn-core/src/collections.rs`).
 
+## Reports (kn-dev spec p11/01)
+
+A report is a definition (`report.v1`): one to eight datasets, each a table of groups, a list of
+records or a blend of other datasets. `POST /{slug}/api/report-checks` says whether one is sound and
+`POST /{slug}/api/report-previews` runs it. Neither stores anything, both need `CREATE_REPORTS`, and
+both work as the caller. The format, the problems and the result are kn-protocol's
+(`openapi/core/reports.yaml`, `schemas/reporting/`).
+
+- **`core-reporting`** has no I/O. `model` reads the definition; `check` is the only checker and the
+  only maker of a `Sound` definition, which is all `run` takes; `access::resolve` is the one place a
+  name becomes a field, so a hidden, a closed and a missing name read alike; `plan` lists the
+  statements; `shape`, `calc` and `blend` make the table from grouped rows. No binary float anywhere.
+- **`core_query::report`** is the SQL. A `Relation` is a root and the references followed from it, and
+  each part is a `Scoped` (collection and `ReadScope`): a subselect with its own row conditions,
+  left-joined on `id`. The report's filter stands outside those subselects, so it can only narrow
+  them. There is no way to join a collection without a scope.
+- **A related record out of the caller's scope** keeps the root row and falls in one group, "No
+  access"; a condition on it never holds, `neq` and `isnull` included. A field the caller cannot read
+  is removed and counted in `hidden`; in a filter, sort or limit it stops the dataset (`refused`).
+- **Totals come from the records.** `GROUPING SETS` compute rows, subtotals and totals in one
+  statement, so an average or a median of a total is right. A median is exact: the mean of two
+  `percentile_disc` values, never Postgres's interpolating function, which answers a binary float.
+- **At most six statements per dataset**: the dates' extent, the first n groups, the groups, "Other",
+  and the last two for the comparison. `top n` is picked by the database unless a calculation decides
+  the order.
+- **Limits**: `reports.max-groups` answers `tooLarge` and never a cut table; `reports.max-records`
+  answers `more: true`; `reports.max-live-seconds` gives each statement what is left as its timeout,
+  and the datasets that finished are served beside those that are `timedOut`.
+  `reports.concurrency.*` bounds the runs at once per person and per tenant, in each process.
+- **The routes** are `kn-core/src/reports.rs`: one `begin_tenant_read` snapshot for the whole run,
+  one access decision per collection, then `core_reporting::run` over the statements (`Reads`).
+- **Tests.** `authz_it::report_access::matrix_matches_the_list` compares every group with the records
+  the same caller lists; run it after any change to a scope or to `report.rs`.
+  `records_it::reports::postgres_equals_evaluator` compares random reports with a second reading in
+  memory (`KN_REPORT_SEED` picks others). `records_it::reports::benchmark` (nightly) times five
+  reports over a million records: `reports/p11/engine-benchmark.md`, rewritten with `KN_UPDATE_DOCS=1`.
+
 ## Trees (kn-dev spec p2/42)
 
 A `LOOKUP` field marked `hierarchical: true` that references its own collection (`fields.hierarchical`,

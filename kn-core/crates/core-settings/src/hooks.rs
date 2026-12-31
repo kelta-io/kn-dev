@@ -289,6 +289,37 @@ fn budget_cross_check(view: &kn_settings::View, key: &str, value: &Value) -> Opt
     )
 }
 
+/// `reports.max-live-seconds`: how long one report run may take (kn-dev spec p11/01 R40).
+pub const REPORT_LIVE_SECONDS: &str = "reports.max-live-seconds";
+
+/// Kn-dev spec p11/01 R40: a report run ends before its request does, so what it finished is
+/// served. Checked on a write of either value, at every scope.
+pub(crate) fn report_time_check(
+    view: &kn_settings::View,
+    key: &str,
+    value: &Value,
+) -> Option<crate::schema::Violation> {
+    if ![REPORT_LIVE_SECONDS, REQUEST_TIMEOUT_SECONDS].contains(&key) {
+        return None;
+    }
+    let written = value.as_u64()?;
+    let of = |name: &str, fallback: u64| {
+        if name == key {
+            written
+        } else {
+            view.u64_or(name, fallback)
+        }
+    };
+    let (live, request) = (of(REPORT_LIVE_SECONDS, 20), of(REQUEST_TIMEOUT_SECONDS, 25));
+    (live >= request).then(|| {
+        crate::schema::Violation::new(
+            "",
+            "crossCheck",
+            format!("{REPORT_LIVE_SECONDS} ({live} s) must be below {REQUEST_TIMEOUT_SECONDS} ({request} s)"),
+        )
+    })
+}
+
 struct ValueValidator(Arc<Settings>);
 
 /// The field errors of a refused settings write, as the generic CRUD path reports them.

@@ -40,6 +40,20 @@ filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=setting
 priority = -100
 threads-required = "num-test-threads"
 
+# The report benchmark (nightly, spec p11/01 R53) times queries over a million records.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=records_it::reports::benchmark)'
+priority = -100
+threads-required = "num-test-threads"
+
+# This test compares the slowest read with the create it runs beside (spec p6/09 C6). Beside other
+# tests on a loaded runner a read waits for the CPU, and looks like one that waited for the
+# connection (CI, 2026-12-30: 666 ms of a 1.88 s create, over the limit of a third).
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=authz_it::bulk_jobs::the_parse_holds_no_connection)'
+priority = -100
+threads-required = "num-test-threads"
+
 # This test also checks an absolute one-second read budget during repeated rebuilds.
 [[profile.default.overrides]]
 filter = 'package(kn-core) & test(=authz_it::lifecycle_builds::a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall)'

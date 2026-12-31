@@ -24,8 +24,18 @@ import {
   wallOf,
 } from './zone.ts';
 
-export type CalendarUnit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
-export const CALENDAR_UNITS: readonly CalendarUnit[] = ['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'];
+/** `half` is a preset's unit only, never a bucket's (kn-dev spec p11/01 R18). */
+export type CalendarUnit = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'half' | 'year';
+export const CALENDAR_UNITS: readonly CalendarUnit[] = [
+  'minute',
+  'hour',
+  'day',
+  'week',
+  'month',
+  'quarter',
+  'half',
+  'year',
+];
 
 export interface RollingPreset {
   readonly key: string;
@@ -119,6 +129,9 @@ export function customRangeValid(from: string, to: string, timeZone = 'UTC'): bo
   return start !== null && end !== null && start < end;
 }
 
+/** The months of a calendar unit of months. */
+const MONTHS: Partial<Record<CalendarUnit, number>> = { month: 1, quarter: 3, half: 6, year: 12 };
+
 /** A wall time shifted by `count` calendar units, the day of month clamped. */
 function shiftWall(wall: LocalTime, unit: CalendarUnit, count: number): number {
   switch (unit) {
@@ -130,7 +143,7 @@ function shiftWall(wall: LocalTime, unit: CalendarUnit, count: number): number {
     case 'week':
       return wallMs(wall.year, wall.month, wall.day + 7 * count, wall.hour, wall.minute, wall.second);
     default: {
-      const months = unit === 'month' ? count : unit === 'quarter' ? 3 * count : 12 * count;
+      const months = (MONTHS[unit] ?? 1) * count;
       const index = wall.year * 12 + (wall.month - 1) + months;
       const year = Math.floor(index / 12);
       const month = index - year * 12 + 1;
@@ -155,6 +168,8 @@ function unitStart(local: LocalTime, unit: CalendarUnit, weekStart: number): Loc
       return wallOf(wallMs(local.year, local.month, 1));
     case 'quarter':
       return wallOf(wallMs(local.year, Math.floor((local.month - 1) / 3) * 3 + 1, 1));
+    case 'half':
+      return wallOf(wallMs(local.year, Math.floor((local.month - 1) / 6) * 6 + 1, 1));
     case 'year':
       return wallOf(wallMs(local.year, 1, 1));
   }

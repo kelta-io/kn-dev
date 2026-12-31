@@ -39,6 +39,7 @@ use crate::open::{Opening, Slots, VIEW_OPEN, ViewCores};
 use crate::operations::{self, Operations};
 use crate::parts::{self, Kept, Needs, Read, Source};
 use crate::platform::{Api, ApiError, Observed, Platform};
+use crate::reports::{self, DESCRIBE_REPORT_FORMAT};
 use crate::resources::{self, ReadError};
 use crate::results::{self, Over};
 use crate::servers::Address;
@@ -1337,7 +1338,12 @@ fn definitions(
     tools.extend(crate::components::definition(catalog));
     tools.push(Definition::own(describe::tool()));
     tools.extend(automation.definitions());
-    tools.extend(Operations::of(catalog, &settings.operations).definitions());
+    let operations = Operations::of(catalog, &settings.operations);
+    tools.extend(operations.definitions());
+    // Kn-dev spec p11/01 R47: the definition `preview_report` takes, beside it.
+    if reports::listed(&operations) {
+        tools.push(Definition::own(reports::tool()));
+    }
     // Kn-dev spec p9/06 R54, R67: below the root, only the tools whose operations are `reach` or
     // `self`, and none that needs a refused catalog read. Kn-dev spec p8/41 R16: only the
     // address's.
@@ -1609,7 +1615,14 @@ fn label_of(name: &str) -> Option<&'static str> {
     TOOL_NAMES
         .iter()
         .chain(crate::view::VIEW_TOOL_NAMES.iter())
-        .chain([DESCRIBE_VIEW_COMPONENTS, DESCRIBE_TOOL].iter())
+        .chain(
+            [
+                DESCRIBE_VIEW_COMPONENTS,
+                DESCRIBE_TOOL,
+                DESCRIBE_REPORT_FORMAT,
+            ]
+            .iter(),
+        )
         .chain(AUTOMATION_TOOL_NAMES.iter())
         .copied()
         .find(|t| *t == name)
@@ -1950,6 +1963,14 @@ async fn run(
         }
         let result = crate::components::call(catalog, api, arguments, max_bytes, metrics).await;
         metrics.tool_call(DESCRIBE_VIEW_COMPONENTS, result.outcome, started.elapsed());
+        return Ok(Some(result));
+    }
+    if name == DESCRIBE_REPORT_FORMAT {
+        if !reports::listed(&Operations::of(catalog, &settings.operations)) {
+            return Ok(None);
+        }
+        let result = reports::call(arguments);
+        metrics.tool_call(DESCRIBE_REPORT_FORMAT, result.outcome, started.elapsed());
         return Ok(Some(result));
     }
     if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
@@ -3817,8 +3838,8 @@ pub(crate) mod tests {
         };
         let mut over = Vec::new();
         for (what, address, without, budget) in [
-            ("user", Address::User, &[][..], 110_000),
-            ("member", Address::User, &["*"][..], 96_000),
+            ("user", Address::User, &[][..], 130_000),
+            ("member", Address::User, &["*"][..], 116_000),
             ("admin", Address::Admin, &[][..], 152_000),
         ] {
             let settings = at(address);

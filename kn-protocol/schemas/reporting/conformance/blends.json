@@ -1,0 +1,503 @@
+{
+  "cases": [
+    {
+      "definition": {
+        "datasets": [
+          {
+            "collection": "budgets",
+            "key": "plan",
+            "rows": [
+              {
+                "field": "region",
+                "key": "region"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "field": "planned.amount",
+                "fn": "sum",
+                "key": "planned"
+              }
+            ]
+          },
+          {
+            "collection": "deals",
+            "filter": {
+              "all": [
+                {
+                  "field": "stage",
+                  "op": "eq",
+                  "value": "won"
+                },
+                {
+                  "field": "closedOn",
+                  "op": "within",
+                  "value": {
+                    "from": "2026-01-01",
+                    "to": "2026-07-01"
+                  }
+                }
+              ]
+            },
+            "key": "real",
+            "rows": [
+              {
+                "field": "account.region",
+                "key": "where"
+              }
+            ],
+            "totals": [
+              "rows"
+            ],
+            "values": [
+              {
+                "field": "amount.amount",
+                "fn": "sum",
+                "key": "booked"
+              }
+            ]
+          },
+          {
+            "key": "both",
+            "kind": "blend",
+            "of": [
+              "plan",
+              "real"
+            ],
+            "on": [
+              [
+                "region",
+                "where"
+              ]
+            ],
+            "values": [
+              {
+                "from": {
+                  "dataset": "plan",
+                  "value": "planned"
+                },
+                "key": "planned"
+              },
+              {
+                "from": {
+                  "dataset": "real",
+                  "value": "booked"
+                },
+                "key": "booked"
+              },
+              {
+                "calc": {
+                  "expression": "booked - planned"
+                },
+                "key": "gap"
+              }
+            ]
+          }
+        ],
+        "schemaVersion": 1
+      },
+      "expected": {
+        "datasets": [
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "120.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "250.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "370.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "plan",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "planned",
+                "label": "planned",
+                "type": "money"
+              }
+            ]
+          },
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "100.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "250.50",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "60.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "450.75",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "real",
+            "kind": "groups",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "where",
+                "label": "account: region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "booked",
+                "label": "amount",
+                "type": "money"
+              }
+            ]
+          },
+          {
+            "cells": [
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "120.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "100.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "-20.00",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "250.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "250.50",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "0.50",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ],
+              [
+                [
+                  null,
+                  {
+                    "value": {
+                      "amount": "40.25",
+                      "currency": "USD"
+                    }
+                  },
+                  null
+                ]
+              ],
+              [
+                [
+                  null,
+                  {
+                    "value": {
+                      "amount": "60.00",
+                      "currency": "USD"
+                    }
+                  },
+                  null
+                ]
+              ],
+              [
+                [
+                  {
+                    "value": {
+                      "amount": "370.00",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "450.75",
+                      "currency": "USD"
+                    }
+                  },
+                  {
+                    "value": {
+                      "amount": "80.75",
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              ]
+            ],
+            "columnKeys": [],
+            "columns": [
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "hidden": {
+              "columns": 0,
+              "rows": 0,
+              "values": 0
+            },
+            "key": "both",
+            "kind": "blend",
+            "notes": [],
+            "rowKeys": [
+              {
+                "key": "region",
+                "label": "region",
+                "type": "picklist"
+              }
+            ],
+            "rows": [
+              {
+                "keys": [
+                  {
+                    "label": "[north]",
+                    "value": "north"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[south]",
+                    "value": "south"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "[east]",
+                    "value": "east"
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [
+                  {
+                    "label": "(empty)",
+                    "value": null
+                  }
+                ],
+                "kind": "group"
+              },
+              {
+                "keys": [],
+                "kind": "total"
+              }
+            ],
+            "status": "ok",
+            "values": [
+              {
+                "key": "planned",
+                "label": "planned",
+                "type": "money"
+              },
+              {
+                "key": "booked",
+                "label": "amount",
+                "type": "money"
+              },
+              {
+                "key": "gap",
+                "label": "gap",
+                "type": "money"
+              }
+            ]
+          }
+        ],
+        "parameters": {},
+        "ranAt": "2026-06-15T10:00:00Z",
+        "timeZone": "UTC"
+      },
+      "name": "budget beside actuals"
+    }
+  ],
+  "world": "sales"
+}

@@ -10,6 +10,7 @@
     {"name": "me", "server": "user", "title": "Your own state", "description": "Who you are, your permissions and settings, and your own list views, menus and setting values."},
     {"name": "files", "server": "user", "title": "Attachments", "description": "A record's attachments and their bytes, read only, through kn-files' delegatedCallers routes (kn-dev spec p8/05 C9)."},
     {"name": "metrics", "server": "user", "title": "Metrics", "description": "The tenant's named metrics: find one, read it over a range with a breakdown and a comparison, and see what moved it."},
+    {"name": "reports", "server": "user", "title": "Reports", "description": "Run a report definition as you, and read its format: records counted and measured by their own and related fields, compared, ranked, totalled and blended (kn-dev spec p11/01)."},
     {"name": "admin", "server": "admin", "title": "Security administration", "description": "Read security administration (search indexes, admin settings, credentials, tenant modules, sandboxes, the email log, connected-app grants, delivery work), draft the changes as operation plans for your person to approve, and read or withdraw your plans (kn-dev spec p8/06 R17)."}
   ]
 }

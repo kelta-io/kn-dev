@@ -1,0 +1,30 @@
+id: analytics.reports
+name: "Reports: define, run, export (CSV/PDF)"
+area: analytics
+decision: change
+decisionSource: reviewed
+why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions). Reversed for reports on 2026-12-30: reports are a core feature, a definition run as its reader (specs/p11/README.md)."
+target: { repo: kn-core, phase: 11 }
+status: partial
+owns:
+  - "system-collection:reports"
+  - "system-collection:report-folders"
+  - "table:report"
+  - "table:report_folder"
+  - "endpoint:worker:POST /api/reports/{reportId}/execute"
+  - "endpoint:worker:GET /api/reports/{reportId}/export"
+  - "route:gateway:reports"
+  - "ui-route:/:tenantSlug/reports"
+  - "ui-route:/:tenantSlug/app/reports/:id"
+  - "status-row:reports-dashboards"
+docs: []
+tests:
+  - "e2e:admin/reports/reports.spec.ts › *"
+  - "harness:AnalyticsAuthzScenarioTest#*"
+  - "kn-acc:api/tests/endpoints/apps-dashboards.spec.ts › Endpoint index: reports › GET /api/reports/{reportId}/export"
+  - "kn-acc:api/tests/endpoints/apps-dashboards.spec.ts › Endpoint index: reports › POST /api/reports/{reportId}/execute"
+  - "kn-acc:ui/tests/admin/reports/reports.spec.ts"
+  - "kn-dev:acceptance/api/tests/reports/engine.spec.ts"
+notes: |
+  planned: phase 11. Slice p11/01 built the engine (`core.query.reports`); saved reports, sharing and export are later slices, so the row stays partial.
+  finding: report `accessLevel` / folder sharing is not enforced; `/reports` has no setup-hub entry.

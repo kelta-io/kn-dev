@@ -146,7 +146,7 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
 /// The field's value in the image; `None` when the image does not hold it. A member of a `MONEY`
 /// field (kn-dev spec p10/03 R27, R30) is read from the money object: its amount in minor units
 /// (the digits of the served amount, which has exactly the exponent's), its currency code.
-fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<std::borrow::Cow<'i, Value>> {
+pub fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<std::borrow::Cow<'i, Value>> {
     use std::borrow::Cow;
     if let Some(defined) = &field.defined {
         // R34: a declared key is read from the field's `values`.

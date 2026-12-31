@@ -13,7 +13,7 @@
  *   `sharedCol` treeScope tenant
  */
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
-import { withCollectionPrefix } from '../../support/wire';
+import { storedId, withCollectionPrefix } from '../../support/wire';
 
 import {
   admin,
@@ -142,9 +142,11 @@ export async function clientFor(
   try {
     const { stop, flow } = await signIn(browser, oidcClient as OidcClient, person, { prompt: 'select_account' });
     expect(pickerOf(stop.page), 'prompt=select_account shows the picker').not.toBeNull();
-    const done = await choose(browser, stop.page, oidcClient as OidcClient, assignmentId);
+    // The picker and the claim hold the stored UUID, not the API's wire id (spec p10/09 R40, C8).
+    const stored = storedId(assignmentId.slice(0, 3), assignmentId);
+    const done = await choose(browser, stop.page, oidcClient as OidcClient, stored);
     const token = (await redeem(request, done, flow)).accessToken;
-    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(assignmentId);
+    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(stored);
     return asBearer(token, label);
   } finally {
     await browser.dispose();

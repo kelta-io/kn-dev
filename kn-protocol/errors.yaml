@@ -1542,6 +1542,26 @@ codes:
     detail: "Calendar '<calendar>' has no working day within <n> days of <date>"
     since: p10/20
     description: "An `add-working-days`, `roll` or cutoff search that found no working day within `calendar.max-shift-days` of a step (kn-dev spec p10/20 R11): a calendar of all holidays cannot loop. `meta.calendar` and `meta.date` (where the search started)."
+  - code: REPORT_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "The report definition has a problem"
+    source: pointer
+    since: p11/01
+    description: "`POST /api/report-previews` with a definition that has an error (kn-dev spec p11/01 R24): one error per problem, its pointer under `/data/attributes/definition`, `detail` the problem's own text, `meta.problem` its code in `schemas/reporting/report-problems.json` and `meta.hint` what to do. Nothing ran."
+  - code: REPORT_PARAMETER_REQUIRED
+    status: 400
+    title: Bad Request
+    detail: "Choose a value for '<label>'"
+    source: pointer
+    since: p11/01
+    description: "A run of a report whose required parameter has no value and no default (kn-dev spec p11/01 R10), at `/data/attributes/parameters/<key>`. Nothing ran."
+  - code: REPORT_BUSY
+    status: 429
+    title: Too Many Requests
+    detail: "Too many reports are running; retry shortly"
+    since: p11/01
+    description: "A report run that found no place within `reports.concurrency.wait-ms`: the caller has `reports.concurrency.per-user` runs going, or the tenant `reports.concurrency.per-tenant`, in this process (kn-dev spec p11/01 R41). `Retry-After: 2`. Nothing ran."
   - code: DECISION_TEST_FAILED
     status: 422
     title: Unprocessable Entity

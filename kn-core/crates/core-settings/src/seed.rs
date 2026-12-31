@@ -214,6 +214,15 @@ mod tests {
             false,
         ),
         ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
+        // Kn-dev spec p11/01 R42: the report limits.
+        ("reports.max-groups", r#"5000"#, "P T N", "admin", false),
+        ("reports.max-records", r#"2000"#, "P T N", "admin", false),
+        ("reports.max-live-seconds", r#"20"#, "P T N", "admin", false),
+        ("reports.max-path-depth", r#"2"#, "P T N", "admin", false),
+        ("reports.max-definition-bytes", r#"262144"#, "P T N", "admin", false),
+        ("reports.concurrency.per-user", r#"2"#, "P T N", "admin", false),
+        ("reports.concurrency.per-tenant", r#"4"#, "P T N", "admin", false),
+        ("reports.concurrency.wait-ms", r#"2000"#, "P T N", "admin", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
         // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
         (
@@ -1779,6 +1788,52 @@ mod tests {
             assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
             assert_eq!(d.exposure, Exposure::Platform, "{key}");
         }
+    }
+
+    /// Kn-dev spec p11/01 R40, R42: the report limits are seeded with their ranges; a tenant value
+    /// only lowers the inherited one, and a run's time stays below the request's.
+    #[test]
+    fn report_settings() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("reports.max-groups", 1, 50_000, 5000),
+            ("reports.max-records", 1, 10_000, 2000),
+            ("reports.max-live-seconds", 1, 25, 20),
+            ("reports.max-path-depth", 1, 3, 2),
+            ("reports.max-definition-bytes", 1024, 1_048_576, 262_144),
+            ("reports.concurrency.per-user", 1, 20, 2),
+            ("reports.concurrency.per-tenant", 1, 100, 4),
+            ("reports.concurrency.wait-ms", 0, 10_000, 2000),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key}");
+            assert_eq!(d.schema["x-kn-check"], json!("at-most-inherited"), "{key}");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert_eq!(sorted(d), scopes("P T N"), "{key} scopes");
+        }
+        let live = find(&defs, "reports.max-live-seconds").unwrap();
+        let request = find(&defs, "api.request-timeout-seconds").unwrap();
+        let view = kn_settings::View::new(
+            std::sync::Arc::new(kn_settings::Registry::from_layers(kn_settings::Layers {
+                definitions: embedded(),
+                tiers: Vec::new(),
+                values: Vec::new(),
+                tenant: None,
+            })),
+            None,
+        );
+        let ok =
+            |d: &Definition, value: u64| crate::service::value_ok(d, &json!(value), Scope::Platform, &view).is_ok();
+        assert!(ok(live, 24), "below the request's 25 s");
+        assert!(!ok(live, 25), "not the request's own time");
+        assert!(!ok(request, 20), "nor by lowering the request's");
+        assert!(ok(request, 21));
     }
 
     /// Kn-dev spec p6/12 C23, C27, C35, C38: the documents limits are seeded with their ranges; a

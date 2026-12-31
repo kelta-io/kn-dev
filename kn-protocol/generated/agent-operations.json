@@ -4356,6 +4356,40 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-checks",
+      "operationId": "checkReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Checks a report definition; stores nothing and reads no records. No tool of its own: a preview answers the same problems.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        }
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-previews",
+      "operationId": "previewReport",
+      "caller": "member",
+      "file": "openapi/core/reports.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Runs a report definition as you and answers its tables; stores nothing.",
+        "gate": {
+          "system": "CREATE_REPORTS"
+        },
+        "toolset": "reports",
+        "about": "Checks a report definition and runs it as the user: records counted and measured by their own and related fields. Read describe_report_format before you write one. A wrong definition answers every problem with its pointer and a hint: fix them and call again. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Keep the answer short with limit in the definition and with datasets."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/setting-choices",
       "operationId": "listSettingChoices",

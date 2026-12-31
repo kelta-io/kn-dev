@@ -28,6 +28,11 @@ async fn consumer_delivery_spans_carry_their_tenant(pool: PgPoolOptions, connect
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_report_run_is_stamped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::records_it::telemetry::a_report_run_is_stamped(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn internal_call_naming_a_tenant_is_stamped_after_its_check(pool: PgPoolOptions, connect: PgConnectOptions) {
     crate::authz_it::telemetry::internal_call_naming_a_tenant_is_stamped_after_its_check(pool, connect).await;
 }

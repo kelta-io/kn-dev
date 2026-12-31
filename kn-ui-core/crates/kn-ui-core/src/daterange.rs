@@ -264,6 +264,8 @@ enum Unit {
     Week,
     Month,
     Quarter,
+    /// A preset's unit only (kn-dev spec p11/01 R18).
+    Half,
     Year,
 }
 
@@ -276,6 +278,7 @@ impl Unit {
             "week" => Self::Week,
             "month" => Self::Month,
             "quarter" => Self::Quarter,
+            "half" => Self::Half,
             "year" => Self::Year,
             _ => return None,
         })
@@ -308,10 +311,11 @@ fn shift_wall(wall: Wall, unit: Unit, count: i64) -> i64 {
             wall.minute,
             wall.second,
         ),
-        Unit::Month | Unit::Quarter | Unit::Year => {
+        Unit::Month | Unit::Quarter | Unit::Half | Unit::Year => {
             let months = match unit {
                 Unit::Month => count,
                 Unit::Quarter => 3 * count,
+                Unit::Half => 6 * count,
                 _ => 12 * count,
             };
             let index = wall.year * 12 + (wall.month - 1) + months;
@@ -345,6 +349,7 @@ fn unit_start(local: Wall, unit: Unit, week_start: i64) -> Wall {
         ),
         Unit::Month => wall_ms(local.year, local.month, 1, 0, 0, 0),
         Unit::Quarter => wall_ms(local.year, (local.month - 1) / 3 * 3 + 1, 1, 0, 0, 0),
+        Unit::Half => wall_ms(local.year, (local.month - 1) / 6 * 6 + 1, 1, 0, 0, 0),
         Unit::Year => wall_ms(local.year, 1, 1, 0, 0, 0),
     })
 }

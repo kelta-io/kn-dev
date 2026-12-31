@@ -19,6 +19,7 @@ pub mod include;
 pub mod metrics;
 pub mod operator;
 pub mod pagination;
+pub mod report;
 pub mod running;
 pub mod scope;
 pub mod sql;

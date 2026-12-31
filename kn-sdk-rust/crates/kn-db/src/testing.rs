@@ -394,6 +394,15 @@ impl TestDatabase {
         admin.execute(AssertSqlSafe(sql.to_owned())).await.map(|_| ())
     }
 
+    /// Holds `tables` (quoted, with their schemas) in an open transaction of the superuser until the
+    /// answered connection is dropped: every other read of one waits (kn-dev spec p11/01 R22, R40).
+    pub async fn hold_tables(&self, tables: &[String]) -> PgConnection {
+        let mut admin = self.admin().await;
+        let sql = format!("BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE", tables.join(", "));
+        setup(admin.execute(AssertSqlSafe(sql)).await, "hold the tables");
+        admin
+    }
+
     /// Runs the query `sql` as the `DATABASE_URL` superuser and returns every column of every row
     /// as text (`NULL` is `None`): for a test that reads what the database holds, such as a
     /// published analytics view (kn-dev spec p10/17).

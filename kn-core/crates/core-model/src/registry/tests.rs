@@ -393,6 +393,7 @@ fn service_grantable_defaults_and_seeds() {
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
             "BULK_RECORD_JOBS",
+            "CREATE_REPORTS",
             "CUSTOMIZE_APPLICATION",
             "DELETE_DOCUMENTS",
             "ERASE_PERSONAL_DATA",

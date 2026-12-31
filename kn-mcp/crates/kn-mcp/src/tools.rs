@@ -2108,13 +2108,14 @@ pub(crate) mod tests {
     }
 
     /// One thing's own document, a check's or a preview's answer, or a list without pages.
-    const UNNARROWED: [&str; 46] = [
+    const UNNARROWED: [&str; 47] = [
         "describe_collection",
         "list_config_types",
         "describe_config_type",
         "get_config_item",
         "describe_flow",
         "get_flow_run",
+        "describe_report_format",
         "create_calendar_evaluation",
         "diff_record_versions",
         "get_record_version",

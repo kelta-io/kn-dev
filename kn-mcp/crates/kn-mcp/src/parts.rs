@@ -146,7 +146,9 @@ pub fn needs(tool: &str) -> Option<Needs> {
             definitions: Defined::View,
             ..index
         },
-        view::VIEW_REQUEST | components::DESCRIBE_VIEW_COMPONENTS => index,
+        view::VIEW_REQUEST
+        | components::DESCRIBE_VIEW_COMPONENTS
+        | crate::reports::DESCRIBE_REPORT_FORMAT => index,
         automation::DESCRIBE_FLOW | automation::RUN_FLOW | automation::LIST_FLOW_RUNS => Needs {
             flows: true,
             ..index

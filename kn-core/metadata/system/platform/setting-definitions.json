@@ -493,6 +493,158 @@
       "exposure": "platform"
     },
     {
+      "key": "reports.max-groups",
+      "label": "Most groups in a report table",
+      "description": "The most row-by-column groups one dataset of a report may answer (kn-dev spec p11/01 R38). Past it the dataset is `tooLarge`, never cut. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-records",
+      "label": "Most records in a report list",
+      "description": "The most rows a `records` dataset of a report serves; more of them is said with `more: true` (kn-dev spec p11/01 R39). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-live-seconds",
+      "label": "Longest live report run",
+      "description": "The seconds one report run may take (kn-dev spec p11/01 R40). When they end, finished datasets are served and the rest are `timedOut`. It must stay below `api.request-timeout-seconds`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 25,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-path-depth",
+      "label": "Related records a report follows",
+      "description": "The most references one field path of a report may go through (kn-dev spec p11/01 R4). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.max-definition-bytes",
+      "label": "Largest report definition",
+      "description": "The most bytes of one report definition (kn-dev spec p11/01 R42). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.concurrency.per-user",
+      "label": "Reports one person runs at once",
+      "description": "The report runs one person may have going at once, per core process (kn-dev spec p11/01 R41). One more waits, then answers `429 REPORT_BUSY`. A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.concurrency.per-tenant",
+      "label": "Reports a tenant runs at once",
+      "description": "The report runs one tenant may have going at once, per core process (kn-dev spec p11/01 R41). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "reports.concurrency.wait-ms",
+      "label": "Wait for a free report place",
+      "description": "How long a report run waits for a free place before `429 REPORT_BUSY`, in milliseconds (kn-dev spec p11/01 R41). A tenant or tier value may only lower the inherited one.",
+      "category": "reports",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "calendar.week-start",
       "label": "First day of the week",
       "description": "The ISO weekday a week starts on (1 = Monday, 7 = Sunday): week time buckets of an aggregate and the date range input's weekly presets both start on it.",

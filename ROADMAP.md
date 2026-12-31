@@ -25,6 +25,11 @@ to complete kn-ai or kn-analytics either. not sure i want those features any lon
 module is built in any phase; their inventory rows are `drop`. `VECTOR` stays a core storage
 type. Rows stay in the module tables below for history.
 
+**Decision (Craig, 2026-12-30): reports are built after all, in core.** It reverses the decision
+above for reports only. They are a core feature, not a module, on the record engine's own access
+rules; AI that helps with a report uses the LLM step (spec p10/12). `kn-ai` and `kn-analytics`
+stay not planned. Plan: [`specs/p11/README.md`](specs/p11/README.md) (Phase 11).
+
 **Decisions (2026-10-31):**
 - Identity is written in Rust, gated by the OpenID Foundation conformance suite and SAML
   interop tests. Never auto-merged.
@@ -365,7 +370,7 @@ one of today's tables.
 | `kn-alerting` | tenant | 3.7k | watch targets, watches, availability matcher (ingest), alert dispatch via `notify.send`, wins, SEO pages, portal signup |
 | `kn-support` | tenant | 7.0k / 1.8k | mailboxes, inbound ingest (SES/HMAC), sanitizer, SLA sweep, replies, templates, auto-reply policy |
 | `kn-campaigns` | tenant | 1.6k / 0.7k | mass email via `notify.send`, throttle, governor |
-| `kn-analytics` (**not planned**, Craig 2026-11-17) | tenant | ~4.6k / 1.3k | reports (CSV, Excel, Typst PDF), dashboards + data API, end-user analytics viewer, analytics capture; Superset embed as an optional provider |
+| `kn-analytics` (**not planned**, Craig 2026-11-17; reports are core's, Phase 11) | tenant | ~4.6k / 1.3k | reports (CSV, Excel, Typst PDF), dashboards + data API, end-user analytics viewer, analytics capture; Superset embed as an optional provider |
 | `kn-documents` (**core, no module**: spec p6/12) | core | new (PDF writer today) | config types `document-templates` (a block tree compiled to Typst) and `document-assets`, flow tool `document.generate`, record block `kn.documents` ("Generate PDF"), PDFs stored by core |
 | `kn-scim` | tenant | 1.7k | SCIM 2.0 Users/Groups/Discovery |
 | `kn-environments` | tenant | ~2.5k / 2.3k | sandboxes, cloning, four-eyes promotion |
@@ -1072,6 +1077,12 @@ customer, hand their customers' admins their own users, or prove isolation to th
 - **Slices:** [`specs/p9/README.md`](specs/p9/README.md) (draft, 2026-12-11), slices 00–14, their
   order, design calls and decisions (Q1–Q3 decided 2026-12-11). Slice 00 is a blocking spike on the cost of
   closure-table RLS.
+
+**Phase 11 — Reporting** (Craig, 2026-12-30): reports in core. A definition is checked and run as
+the person who reads it, over the record engine's own scopes; saved reports, sharing, a builder,
+documents and deliveries follow.
+- Slices: [`specs/p11/README.md`](specs/p11/README.md); each slice's status is in its spec.
+- Gate: [`acceptance/gate/p11.yaml`](acceptance/gate/p11.yaml).
 
 ## Risks
 

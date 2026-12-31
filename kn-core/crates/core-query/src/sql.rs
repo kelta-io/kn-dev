@@ -156,7 +156,7 @@ fn text_of(typed: &Typed) -> &str {
 /// The expression a field's value is read from: its column, or, for a declared key of a
 /// `DEFINED_VALUES` field, the key's expression, written as its expression index writes it (kn-dev
 /// spec p10/11 R34). The key and the column come from the definition, never from the request text.
-fn field_expr(field: &QueryField) -> Expr {
+pub(crate) fn field_expr(field: &QueryField) -> Expr {
     match &field.defined {
         None => column_of(&field.column),
         Some(defined) => {
@@ -251,7 +251,7 @@ fn lower(expr: Expr) -> Expr {
 }
 
 /// The `WHERE` term of one condition.
-fn condition(condition: &Condition) -> Expr {
+pub(crate) fn condition(condition: &Condition) -> Expr {
     match condition {
         Condition::Nothing => Expr::val(false),
         Condition::Any(conditions) => conditions
@@ -408,7 +408,7 @@ pub fn tie_direction(sort: &[SortKey]) -> Order {
 /// options. A value outside them and a null have none, so they come after every option, ascending,
 /// and the value itself, the next order term, puts null last. Descending is the reverse; a related
 /// key keeps null last in both directions, as before.
-fn option_place(value: Expr, options: &[String]) -> Expr {
+pub(crate) fn option_place(value: Expr, options: &[String]) -> Expr {
     Func::cust(Alias::new("array_position"))
         .arg(Expr::val(options.to_vec()).cast_as(Alias::new("text[]")))
         .arg(value.cast_as(Alias::new("text")))
