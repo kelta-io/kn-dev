@@ -18,10 +18,10 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 9 | 0 | 7 | 4 | 20 |
-| module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
+| module:kn-files | 7 | 0 | 0 | 5 | 4 | 16 |
 | module:kn-mcp | 4 | 0 | 0 | 0 | 0 | 4 |
 | module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
-| **All** | **92** | **61** | **45** | **221** | **38** | **457** |
+| **All** | **92** | **61** | **45** | **226** | **42** | **466** |
 
 ## What a non-root binding reaches today
 
@@ -892,6 +892,15 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/modules/kn-files/attachments/{id}/completions` | completeAttachment | reach |  |
 | GET | `/{slug}/modules/kn-files/attachments/{id}/content` | getAttachmentContent | reach |  |
 | POST | `/{slug}/modules/kn-files/attachments/{id}/download-links` | createAttachmentDownloadLink | reach |  |
+| GET | `/{slug}/modules/kn-files/public-media` | listPublicMedia | public |  |
+| POST | `/{slug}/modules/kn-files/public-media-publications` | registerPublicMediaPublication | root-only |  |
+| DELETE | `/{slug}/modules/kn-files/public-media-publications/{publicId}` | revokePublicMediaPublication | root-only |  |
+| GET | `/{slug}/modules/kn-files/public-media-uploads` | listPublicMediaReview | root-only |  |
+| POST | `/{slug}/modules/kn-files/public-media-uploads` | reservePublicMediaUpload | public |  |
+| POST | `/{slug}/modules/kn-files/public-media-uploads/{uploadId}/approvals` | decidePublicMediaReview | root-only |  |
+| POST | `/{slug}/modules/kn-files/public-media-uploads/{uploadId}/completions` | completePublicMediaUpload | public |  |
+| GET | `/{slug}/modules/kn-files/public-media-uploads/{uploadId}/content` | getPublicMediaReviewContent | root-only |  |
+| GET | `/{slug}/modules/kn-files/public-media/{publicId}/content` | getPublicMediaContent | public |  |
 
 ### module:kn-mcp
 

@@ -948,6 +948,16 @@ pub(crate) mod tests {
             "POST /modules/kn-files/routes/attachments/{id}/download-links",
             "POST /modules/kn-files/ports/kn-files.attachments/{op}",
             "POST /modules/kn-files/jobs/sweep",
+            "POST /modules/kn-files/jobs/public-media-proof",
+            "POST /modules/kn-files/routes/public-media-uploads",
+            "GET /modules/kn-files/routes/public-media-uploads",
+            "POST /modules/kn-files/routes/public-media-uploads/{id}/completions",
+            "GET /modules/kn-files/routes/public-media",
+            "GET /modules/kn-files/routes/public-media/{id}/content",
+            "POST /modules/kn-files/routes/public-media-publications",
+            "GET /modules/kn-files/routes/public-media-uploads/{id}/content",
+            "POST /modules/kn-files/routes/public-media-uploads/{id}/approvals",
+            "DELETE /modules/kn-files/routes/public-media-publications/{id}",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
         }

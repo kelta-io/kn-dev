@@ -332,8 +332,9 @@ fn timestamp(at: Timestamp) -> Value {
 /// The served attributes (→ The attachment): never the object key, the store or a link.
 pub fn attributes(row: &Attachment) -> Map<String, Value> {
     let (kind, id) = match row.created_by {
-        Creator::User(id) => ("user", crate::wire::wire(crate::wire::USER, id)),
-        Creator::Module(id) => ("module", crate::wire::wire(crate::wire::MODULE, id)),
+        Creator::User(id) => ("user", Some(crate::wire::wire(crate::wire::USER, id))),
+        Creator::Module(id) => ("module", Some(crate::wire::wire(crate::wire::MODULE, id))),
+        Creator::Guest => ("guest", None),
     };
     let mut map = Map::new();
     map.insert("collection".into(), json!(row.collection));
@@ -363,7 +364,7 @@ fn creator_user(row: &Attachment) -> Option<Relationship> {
             "users",
             crate::wire::wire(crate::wire::USER, id),
         )))),
-        Creator::Module(_) => None,
+        Creator::Module(_) | Creator::Guest => None,
     }
 }
 

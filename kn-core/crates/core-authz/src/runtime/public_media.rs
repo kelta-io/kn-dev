@@ -127,6 +127,11 @@ fn binding(bundle: &Bundle, policy: &Policy) -> Result<Binding, BindingError> {
         if media.fields.iter().any(|other| {
             !other.audit
                 && !other.spec.server_only
+                // P6/15 B2 and R17 allow core record dates. P10/08 adds this
+                // reserved, platform-maintained timestamp to every user collection.
+                && !(other.name() == core_model::tree::ERASED_AT_FIELD
+                    && other.spec.system_maintained
+                    && other.spec.type_key == "DATETIME")
                 && other.name() != field.name()
                 && access.visibility(other.name()) != Visibility::Hidden
         }) || media
@@ -172,11 +177,19 @@ fn binding(bundle: &Bundle, policy: &Policy) -> Result<Binding, BindingError> {
             }
         }
     }
+    let stamp = bundle.metadata.version;
+    let catalog_field = field.name().to_owned();
+    // The ordinary record gate requires the collection to carry the exact usable metadata
+    // version. Stamp the copies from this bundle, just as other runtime record targets do.
+    let mut media = media.clone();
+    let mut catalog = catalog.clone();
+    media.authorization_version = Some(stamp);
+    catalog.authorization_version = Some(stamp);
     Ok(Binding {
-        stamp: bundle.metadata.version,
-        media: media.clone(),
-        catalog: catalog.clone(),
-        catalog_field: field.name().to_owned(),
+        stamp,
+        media,
+        catalog,
+        catalog_field,
     })
 }
 
@@ -604,6 +617,206 @@ mod tests {
         .fetch_one(tx.conn())
         .await
         .unwrap()
+    }
+
+    /// Resolves the actual platform-owned fields with the same Guest object and field bundles
+    /// used by policy validation. A new collection can use core dates without exposing a custom field.
+    fn media_policy_bundle(extra_field: bool) -> (Bundle, Policy) {
+        use crate::access::{CatalogEntry, CollectionAccess, Crud};
+        use crate::compiler::{CollectionInput, Compiled, FieldRow, Input, ProfileInput};
+        use crate::field_access;
+        use crate::snapshot::Generation;
+        use crate::tenant_edge::PolicyDocument;
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let files: Vec<_> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let catalog_id = Uuid::now_v7();
+        let media_id = Uuid::now_v7();
+        let reference_id = Uuid::now_v7();
+        let guest = Uuid::now_v7();
+        let tenant = TenantId::generate();
+        let mut media_spec: core_model::spec::CollectionSpec = serde_json::from_value(json!({
+            "name": "media-items", "displayName": "Media items", "table": "media_items",
+            "kind": "data", "idPrefix": "pmm", "fields": [
+                {"name": "catalog", "type": "LOOKUP", "reference": {"collection": "catalog-items"}}
+            ]
+        }))
+        .unwrap();
+        if extra_field {
+            media_spec
+                .fields
+                .push(core_model::spec::FieldSpec::new("caption", "STRING"));
+        }
+        let catalog_spec: core_model::spec::CollectionSpec = serde_json::from_value(json!({
+            "name": "catalog-items", "displayName": "Catalog items", "table": "catalog_items",
+            "kind": "data", "idPrefix": "pmc", "fields": [{"name": "title", "type": "STRING"}]
+        }))
+        .unwrap();
+        let mut media = registry.resolve_user(&media_spec).unwrap();
+        let mut catalog = registry.resolve_user(&catalog_spec).unwrap();
+        media.id = Some(media_id);
+        catalog.id = Some(catalog_id);
+        media.identity = Some(core_model::registry::CollectionIdentity {
+            id: media_id,
+            track_history: false,
+            fields: BTreeMap::from([("catalog".to_owned(), reference_id)]),
+        });
+        catalog.identity = Some(core_model::registry::CollectionIdentity {
+            id: catalog_id,
+            track_history: false,
+            fields: BTreeMap::new(),
+        });
+        media
+            .fields
+            .iter_mut()
+            .find(|field| field.name() == "catalog")
+            .unwrap()
+            .id = Some(reference_id);
+        let served = BTreeMap::from([(media_id, media), (catalog_id, catalog)]);
+        let collections = served
+            .iter()
+            .map(|(id, collection)| CollectionInput {
+                id: *id,
+                access: CollectionAccess {
+                    name: collection.name().to_owned(),
+                    system: false,
+                    read_only: false,
+                    read_permission: None,
+                    write_permission: None,
+                },
+                owner: None,
+                config: false,
+                closed: false,
+                writers: None,
+            })
+            .collect();
+        let mut input = Input {
+            tenant,
+            generation: Generation::new(1).unwrap(),
+            profiles: BTreeMap::from([(
+                guest,
+                ProfileInput {
+                    permissions: BTreeSet::from(["API_ACCESS".to_owned()]),
+                    objects: BTreeMap::from([
+                        (
+                            catalog_id,
+                            Crud {
+                                read: true,
+                                ..Crud::default()
+                            },
+                        ),
+                        (
+                            media_id,
+                            Crud {
+                                read: true,
+                                create: true,
+                                ..Crud::default()
+                            },
+                        ),
+                    ]),
+                    ..ProfileInput::default()
+                },
+            )]),
+            catalog: vec![CatalogEntry {
+                name: "API_ACCESS".to_owned(),
+                platform_only: false,
+                data_actions: BTreeSet::new(),
+                copies: Vec::new(),
+            }],
+            collections,
+            fields: BTreeMap::new(),
+            field_rows: vec![FieldRow {
+                id: reference_id,
+                collection: media_id,
+                name: "catalog".to_owned(),
+                active: true,
+            }],
+            guest_profile: Some(guest),
+            module_routes: Vec::new(),
+        };
+        let fields = Arc::new(field_access::compile(&mut input, &served, &BTreeMap::new()).unwrap());
+        let compiled = Compiled::compile(&input).unwrap();
+        let version = compiled.metadata();
+        let edge = PolicyDocument::compile(&input, version).unwrap();
+        let bundle = Bundle {
+            compiled,
+            input,
+            metadata: Arc::new(core_query::MetadataSnapshot {
+                version: AuthorizationVersion {
+                    follower_epoch: 1,
+                    generation: version.generation.value(),
+                    input_hash: version.input_hash.0,
+                },
+                collections: BTreeMap::new(),
+            }),
+            edge,
+            served: served
+                .into_iter()
+                .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
+                .collect(),
+            fields,
+        };
+        let policy = Policy {
+            collection_id: media_id,
+            catalog_collection_id: catalog_id,
+            catalog_reference_field_id: reference_id,
+            guest_read_enabled: true,
+            guest_intake_enabled: true,
+            publication_mode: public_media::PublicationMode::Moderated,
+            allow_caption: false,
+            allowed_types: vec!["image/png".to_owned()],
+            max_object_bytes: 4096,
+            max_pending: 4,
+            max_daily_attempts: 20,
+            max_daily_bytes: 65536,
+            moderation_ttl_seconds: 300,
+        };
+        (bundle, policy)
+    }
+
+    #[test]
+    fn public_media_binding_carries_the_current_record_authorization() {
+        let (bundle, policy) = media_policy_bundle(false);
+        let resolved = binding(&bundle, &policy).unwrap();
+        assert_eq!(resolved.stamp, bundle.metadata.version);
+        assert_eq!(resolved.media.authorization_version, Some(resolved.stamp));
+        assert_eq!(resolved.catalog.authorization_version, Some(resolved.stamp));
+    }
+
+    #[test]
+    fn guest_projection_accepts_the_reserved_core_date_but_refuses_a_custom_field() {
+        let (bundle, policy) = media_policy_bundle(false);
+        let guest = bundle.compiled.guest_profile().unwrap();
+        let access = bundle.fields.profile(guest).unwrap().access("media-items");
+        assert_ne!(access.visibility(core_model::tree::ERASED_AT_FIELD), Visibility::Hidden);
+        assert_eq!(access.visibility(core_model::tree::ORG_NODE_FIELD), Visibility::Hidden);
+        let resolved = binding(&bundle, &policy).unwrap();
+        assert_eq!(resolved.catalog_field, "catalog");
+        let (bundle, policy) = media_policy_bundle(true);
+        assert_eq!(
+            binding(&bundle, &policy).unwrap_err(),
+            invalid(
+                "collectionId",
+                "Guest may see only the catalog binding and ordinary audit metadata"
+            )
+        );
     }
 
     #[sqlx::test(migrations = false)]

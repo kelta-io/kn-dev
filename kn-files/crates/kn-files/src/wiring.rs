@@ -46,18 +46,47 @@ pub const COMPLETIONS_PATH: &str = "/modules/kn-files/routes/attachments/{id}/co
 pub const DOWNLOAD_LINKS_PATH: &str = "/modules/kn-files/routes/attachments/{id}/download-links";
 /// `GET /attachments/{id}/content`: the bytes, streamed (kn-dev spec p4/16 C9).
 pub const CONTENT_PATH: &str = "/modules/kn-files/routes/attachments/{id}/content";
+/// The public-media intake and moderator list share the same path with different methods.
+pub const MEDIA_UPLOADS_PATH: &str = "/modules/kn-files/routes/public-media-uploads";
+/// Guest completion.
+pub const MEDIA_COMPLETION_PATH: &str =
+    "/modules/kn-files/routes/public-media-uploads/{id}/completions";
+/// Guest gallery.
+pub const MEDIA_LIST_PATH: &str = "/modules/kn-files/routes/public-media";
+/// Guest derivative stream.
+pub const MEDIA_CONTENT_PATH: &str = "/modules/kn-files/routes/public-media/{id}/content";
+/// Member publication.
+pub const MEDIA_PUBLICATION_PATH: &str = "/modules/kn-files/routes/public-media-publications";
+/// Moderator original stream.
+pub const MEDIA_REVIEW_CONTENT_PATH: &str =
+    "/modules/kn-files/routes/public-media-uploads/{id}/content";
+/// Moderator decision.
+pub const MEDIA_APPROVAL_PATH: &str =
+    "/modules/kn-files/routes/public-media-uploads/{id}/approvals";
+/// Member revocation.
+pub const MEDIA_REVOCATION_PATH: &str = "/modules/kn-files/routes/public-media-publications/{id}";
 /// Every route of the package (`module-routes.json`), as the listener mounts it.
-pub const ROUTE_PATHS: [&str; 5] = [
+pub const ROUTE_PATHS: [&str; 13] = [
     ATTACHMENTS_PATH,
     ATTACHMENT_PATH,
     COMPLETIONS_PATH,
     DOWNLOAD_LINKS_PATH,
     CONTENT_PATH,
+    MEDIA_UPLOADS_PATH,
+    MEDIA_COMPLETION_PATH,
+    MEDIA_LIST_PATH,
+    MEDIA_CONTENT_PATH,
+    MEDIA_PUBLICATION_PATH,
+    MEDIA_REVIEW_CONTENT_PATH,
+    MEDIA_APPROVAL_PATH,
+    MEDIA_REVOCATION_PATH,
 ];
 /// The port's operations (C9).
 pub const PORT_PATH: &str = "/modules/kn-files/ports/kn-files.attachments/{op}";
 /// The sweep job (C12).
 pub const JOB_PATH: &str = "/modules/kn-files/jobs/sweep";
+/// Core's exact private media proof job.
+pub const MEDIA_PROOF_PATH: &str = "/modules/kn-files/jobs/public-media-proof";
 /// The module protocol's health call.
 pub const HEALTH_PATH: &str = "/modules/kn-files/health";
 /// The `ConfigChanged` collection of core's module-call signing keys.
@@ -109,6 +138,16 @@ pub fn routes(parts: Arc<ModuleParts>) -> Routes {
         .post(COMPLETIONS_PATH, forward)
         .post(DOWNLOAD_LINKS_PATH, forward)
         .get(CONTENT_PATH, forward)
+        .post(MEDIA_UPLOADS_PATH, forward)
+        .get(MEDIA_UPLOADS_PATH, forward)
+        .post(MEDIA_COMPLETION_PATH, forward)
+        .get(MEDIA_LIST_PATH, forward)
+        .get(MEDIA_CONTENT_PATH, forward)
+        .post(MEDIA_PUBLICATION_PATH, forward)
+        .get(MEDIA_REVIEW_CONTENT_PATH, forward)
+        .post(MEDIA_APPROVAL_PATH, forward)
+        .delete(MEDIA_REVOCATION_PATH, forward)
+        .post(MEDIA_PROOF_PATH, forward)
         .post(PORT_PATH, forward)
         .post(JOB_PATH, forward)
         .get(HEALTH_PATH, forward)
@@ -586,6 +625,8 @@ pub fn build_module(parts: &ModuleParts) -> Result<(), BuildError> {
     })?;
     let builder = Module::builder(config, crate::package::version_files());
     let builder = Api::new(parts.files.clone()).register(builder);
+    let builder = crate::public_media_api::Api::new(parts.files.clone()).register(builder);
+    let builder = crate::public_media_state::register_proof(parts.files.clone(), builder);
     let builder = crate::ports::register(parts.files.clone(), builder);
     let builder = crate::sweep::register(parts.files.clone(), builder);
     let module = builder

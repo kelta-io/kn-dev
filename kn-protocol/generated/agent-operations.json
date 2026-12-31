@@ -5178,6 +5178,123 @@
       }
     },
     {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media",
+      "operationId": "listPublicMedia",
+      "caller": "public",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "public",
+        "detail": "Guest-only native gallery."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-publications",
+      "operationId": "registerPublicMediaPublication",
+      "caller": "member",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "human-approval",
+        "detail": "Explicit publication consent from the record editor."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "DELETE",
+      "path": "/public-media-publications/{publicId}",
+      "operationId": "revokePublicMediaPublication",
+      "caller": "member",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "human-approval",
+        "detail": "Explicit publication take-down decision."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media-uploads",
+      "operationId": "listPublicMediaReview",
+      "caller": "member",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Private native moderation surface requires independent human review."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads",
+      "operationId": "reservePublicMediaUpload",
+      "caller": "public",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret",
+        "detail": "Once-issued upload link and completion capability."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads/{uploadId}/approvals",
+      "operationId": "decidePublicMediaReview",
+      "caller": "member",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "human-approval",
+        "detail": "Individual moderator decision."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads/{uploadId}/completions",
+      "operationId": "completePublicMediaUpload",
+      "caller": "public",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "secret",
+        "detail": "Single-use completion capability."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media-uploads/{uploadId}/content",
+      "operationId": "getPublicMediaReviewContent",
+      "caller": "member",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "transport",
+        "detail": "Private verified image bytes streamed to the signed moderator."
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media/{publicId}/content",
+      "operationId": "getPublicMediaContent",
+      "caller": "public",
+      "file": "openapi/modules/kn-files.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "public",
+        "detail": "Guest-only passive image stream."
+      }
+    },
+    {
       "server": "/{tenantSlug}/modules/kn-mcp",
       "method": "GET",
       "path": "/",

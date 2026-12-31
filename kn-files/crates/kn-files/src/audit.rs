@@ -64,6 +64,7 @@ pub fn queue(capacity: std::sync::Arc<kn_audit::CapacityView>) -> AuditQueue {
 pub fn actor(caller: Option<Creator>) -> Actor {
     match caller {
         Some(Creator::User(id) | Creator::Module(id)) => Actor::user(id),
+        Some(Creator::Guest) => Actor::anonymous(),
         None => Actor::system(),
     }
 }
@@ -145,7 +146,17 @@ impl Staged {
         row: &Attachment,
         actor: Actor,
     ) -> kn_audit::Result<()> {
-        let event = event(change, row, actor)?;
+        self.enqueue_event(queue, tx, event(change, row, actor)?)
+            .await
+    }
+
+    /// Stage a catalog-validated event in the same transaction as its decision.
+    pub(crate) async fn enqueue_event(
+        &mut self,
+        queue: &AuditQueue,
+        tx: &mut TenantTx<'_>,
+        event: AuditEvent,
+    ) -> kn_audit::Result<()> {
         let line = event.security_line();
         self.pending
             .push(kn_audit::enqueue(queue, tx, event).await?);

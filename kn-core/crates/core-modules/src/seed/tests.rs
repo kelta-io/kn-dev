@@ -269,6 +269,33 @@ fn public_or_streaming_platform_routes_are_refused() {
     }
 }
 
+/// P6/15: only the precise native Files declaration can compile public media admission.
+#[test]
+fn native_public_media_seed_is_exact_and_closed() {
+    let (bytes, _) = version("platform", json!({"id":"kn-files","publicMedia":true}), None);
+    let manifest = manifest::check(&bytes, Source::Seed).unwrap();
+    let file = |route: Value| {
+        kn_routes::module::check(&serde_json::to_vec(&json!({"formatVersion":1,"routes":[route]})).unwrap()).unwrap()
+    };
+    let content = json!({"key":"public-media-content","path":"/public-media/*/content","methods":["GET"],"auth":"public","kind":"http","responseMode":"stream","maxBodyBytes":1024,"timeoutMs":15000});
+    let valid = file(content.clone());
+    assert!(route_problems(&manifest, Some(&valid)).is_empty());
+    let compiled = compile_platform_routes(&manifest, &valid);
+    assert_eq!(
+        kn_routes::guest_media_operation(&compiled[0]),
+        Some(kn_jose::guest_media::GuestMediaAdmission::Content)
+    );
+    let mut wrong = content.clone();
+    wrong["path"] = json!("/public-media/*/wrong");
+    assert!(refused(&route_problems(&manifest, Some(&file(wrong)))));
+    let mut wrong = content.clone();
+    wrong["responseMode"] = json!("buffered");
+    assert!(refused(&route_problems(&manifest, Some(&file(wrong)))));
+    let (bytes, _) = version("platform", json!({"id":"kn-files"}), None);
+    let unmarked = manifest::check(&bytes, Source::Seed).unwrap();
+    assert!(refused(&route_problems(&unmarked, Some(&valid))));
+}
+
 /// Kn-dev spec p4/16 C2 (c): the distribution seed refuses a version whose manifest has a `ui`,
 /// every tier, with C1's error naming the module, so `kn migrate` fails before anything is
 /// written; a seeder's extra file is refused too, and a stored version with a `ui` is retired.

@@ -5336,6 +5336,114 @@
       }
     },
     {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media",
+      "method": "GET",
+      "operationId": "listPublicMedia",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-publications",
+      "method": "POST",
+      "operationId": "registerPublicMediaPublication",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-publications/{publicId}",
+      "method": "DELETE",
+      "operationId": "revokePublicMediaPublication",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads",
+      "method": "GET",
+      "operationId": "listPublicMediaReview",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads",
+      "method": "POST",
+      "operationId": "reservePublicMediaUpload",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/approvals",
+      "method": "POST",
+      "operationId": "decidePublicMediaReview",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/completions",
+      "method": "POST",
+      "operationId": "completePublicMediaUpload",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media-uploads/{uploadId}/content",
+      "method": "GET",
+      "operationId": "getPublicMediaReviewContent",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-files",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/modules/kn-files/public-media/{publicId}/content",
+      "method": "GET",
+      "operationId": "getPublicMediaContent",
+      "file": "openapi/modules/kn-files.yaml",
+      "tree": {
+        "scope": "public"
+      }
+    },
+    {
       "owner": "module:kn-mcp",
       "base": "root",
       "tenant": true,

@@ -378,7 +378,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_package_definitions_compile_with_their_defaults() {
-        assert_eq!(definitions().len(), 16);
+        assert_eq!(definitions().len(), 17);
         let values = Values::of_registry(fallback_registry());
         assert!(values.store().is_none());
         assert_eq!(values.effective_limit(), 26_214_400);

@@ -5,10 +5,11 @@ decision: change
 decisionSource: reviewed
 why: "Craig, 2026-12-30: implement the generic visitor photo capability and moderator review; SpotOpened currently permits anonymous upload and display"
 target: { repo: kn-files, phase: 6 }
-status: planned
+status: built
 owns: []
 docs:
   - "kn-dev:specs/p6/15-privacy-projections-public-media.md"
-tests: []
+tests:
+  - "kn-dev:acceptance/platform-modules/tests/public-media.spec.ts"
 notes: |
-  planned: slice p6/15 B1-B9; the native public-media gate joins after the implementation and current release evidence. The ordinary signed attachment contract stays in files.attachments. New photos are moderated by default, with explicit automatic publication after validation; imported photos wait privately for approval. The fixed opt-in public summary module uses existing platform primitives. Converter intake and production photo rehearsal join Phase 7.
+  Slice p6/15 B1–B9 native intake, derivative, moderation and publication routes have checked gate cases. Phase 6 certification is pending the sealed paired evidence. The ordinary signed attachment contract stays in files.attachments. New photos are moderated by default, with explicit automatic publication after validation; imported photos wait privately for approval. The fixed opt-in public summary module uses existing platform primitives. Converter intake and production photo rehearsal join Phase 7.

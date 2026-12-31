@@ -11289,6 +11289,107 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Move through collection, statuses, image selections, decisions and pagination.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Decisions and access failures remain visible as text; images are labeled and selection uses checkboxes.",
+        "pattern": "region"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "MediaReview"
+      },
+      "description": "Review private visitor and member images, approve or reject individually or in bounded batches, and withdraw published images.",
+      "displayName": "Public media review",
+      "events": [],
+      "icon": "image",
+      "key": "kn.media-review",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Approve one image.",
+            "id": "kn-media-review-approve"
+          },
+          {
+            "description": "Approve ticked images.",
+            "id": "kn-media-review-approve-selected"
+          },
+          {
+            "description": "Caption of an image.",
+            "id": "kn-media-review-caption"
+          },
+          {
+            "description": "Configured collection choice.",
+            "id": "kn-media-review-collection"
+          },
+          {
+            "description": "No pending or published images.",
+            "id": "kn-media-review-empty"
+          },
+          {
+            "description": "Individual decision failures.",
+            "id": "kn-media-review-failures"
+          },
+          {
+            "description": "Authorized image preview.",
+            "id": "kn-media-review-image"
+          },
+          {
+            "description": "One private or published image.",
+            "id": "kn-media-review-item"
+          },
+          {
+            "description": "Image origin.",
+            "id": "kn-media-review-origin"
+          },
+          {
+            "description": "Pending tab.",
+            "id": "kn-media-review-pending"
+          },
+          {
+            "description": "Published tab.",
+            "id": "kn-media-review-published"
+          },
+          {
+            "description": "Reject one image.",
+            "id": "kn-media-review-reject"
+          },
+          {
+            "description": "Reject ticked images.",
+            "id": "kn-media-review-reject-selected"
+          },
+          {
+            "description": "Take down a publication.",
+            "id": "kn-media-review-revoke"
+          },
+          {
+            "description": "Select one pending image.",
+            "id": "kn-media-review-select"
+          }
+        ],
+        "root": "kn-media-review"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "On the trigger, opens the menu.",
             "keys": "Enter, Space, Down"
           },

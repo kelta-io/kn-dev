@@ -50,9 +50,9 @@ export function uiPath(route: string): string {
 }
 
 /** Signs tenant A's admin in through the shell, as acceptance/ui-runtime's signIn does. */
-export async function signIn(page: Page): Promise<void> {
-  const username = adminLogin();
-  const password = registerSecret(required('UI_PASSWORD'));
+export async function signIn(page: Page, as: 'admin' | 'member' = 'admin'): Promise<void> {
+  const username = as === 'admin' ? adminLogin() : required('UI_MEMBER_USERNAME');
+  const password = registerSecret(required(as === 'admin' ? 'UI_PASSWORD' : 'UI_MEMBER_PASSWORD'));
   // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
   // sign-in starts again, as a person would, backing off 1, 2, then 4 s for five more tries (about
   // 15 s): kn-identity stayed busy for 8 s in gate 43122099218 (all-in-one). Any other answer goes on.
