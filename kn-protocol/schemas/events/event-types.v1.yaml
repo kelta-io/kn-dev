@@ -1673,7 +1673,7 @@ eventTypes:
     audit: true
     severity: info
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["grantee", "granteeId", "includeBelow", "access"], "properties": {"grantee": {"enum": ["user", "profile", "org-node"]}, "granteeId": {"type": "string", "format": "uuid"}, "includeBelow": {"type": "boolean"}, "access": {"enum": ["open", "edit"]}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["grantee", "granteeId", "includeBelow", "access"], "properties": {"grantee": {"enum": ["user", "profile", "org-node"]}, "granteeId": {"type": "string", "format": "uuid", "x-kn-internal-id": true}, "includeBelow": {"type": "boolean"}, "access": {"enum": ["open", "edit"]}}}
     since: p11/02
     examples: [examples/audit.report.shared.json]
   - eventType: report.unshared
@@ -1688,7 +1688,7 @@ eventTypes:
     audit: true
     severity: info
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["grantee", "granteeId"], "properties": {"grantee": {"enum": ["user", "profile", "org-node"]}, "granteeId": {"type": "string", "format": "uuid"}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["grantee", "granteeId"], "properties": {"grantee": {"enum": ["user", "profile", "org-node"]}, "granteeId": {"type": "string", "format": "uuid", "x-kn-internal-id": true}}}
     since: p11/02
     examples: [examples/audit.report.unshared.json]
   - eventType: report.published
@@ -1718,7 +1718,7 @@ eventTypes:
     audit: true
     severity: warning
     lane: ordinary
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": ["string", "null"], "format": "uuid"}, "to": {"type": "string", "format": "uuid"}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {"from": {"type": ["string", "null"], "format": "uuid", "x-kn-internal-id": true}, "to": {"type": "string", "format": "uuid", "x-kn-internal-id": true}}}
     since: p11/02
     examples: [examples/audit.report.transferred.json]
   - eventType: report.deleted

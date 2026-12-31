@@ -44792,7 +44792,8 @@
               },
               "granteeId": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-internal-id": true
               },
               "includeBelow": {
                 "type": "boolean"
@@ -44835,7 +44836,8 @@
               },
               "granteeId": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-internal-id": true
               }
             },
             "required": [
@@ -44899,11 +44901,13 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-kn-internal-id": true
               },
               "to": {
                 "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "x-kn-internal-id": true
               }
             },
             "required": [
