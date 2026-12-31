@@ -9,7 +9,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { signIn, test, uiPath } from '../support/browser';
 import { withCollectionPrefix } from '../../support/wire';
 import {
-  admin, anonymous, call, isRecord, member, resourceOf, resourcesOf, tenantB, until,
+  admin, anonymous, call, isRecord, member, resourceOf, resourcesOf, show, tenantB, until, whileBusy,
   type ApiResult, type Client,
 } from '../support/api';
 import {
@@ -121,12 +121,17 @@ async function policy(request: APIRequestContext, f: Fixture, changes: Partial<P
 }
 
 async function objectGrant(request: APIRequestContext, profileId: string, collectionId: string, create: boolean): Promise<string> {
-  const response = await call(request, admin, 'POST', '/api/profile-object-permissions', {
-    data: { type: 'profile-object-permissions', attributes: {
-      profileId, collectionId, canRead: true, canCreate: create, canEdit: false, canDelete: false,
-    } },
-  });
-  expect(response.status).toBe(201);
+  const response = await whileBusy(() => call(request, admin, 'POST', '/api/profile-object-permissions', {
+    data: {
+      type: 'profile-object-permissions',
+      attributes: { canRead: true, canCreate: create, canEdit: false, canDelete: false },
+      relationships: {
+        profileId: { data: { type: 'profiles', id: profileId } },
+        collectionId: { data: { type: 'collections', id: collectionId } },
+      },
+    },
+  }));
+  expect(response.status, show(response)).toBe(201);
   return resourceOf(response).id;
 }
 
@@ -357,9 +362,9 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true });
       await readyForPublicRead(request, f);
       const made = await call(request, anonymous, 'POST', `/api/${f.media}`, {
-        data: { type: f.media, attributes: { catalog: f.catalog.record } },
+        data: { type: f.media, attributes: {}, relationships: { catalog: { data: { type: f.catalog.collection, id: f.catalog.record } } } },
       });
-      expect(made.status).toBe(201);
+      expect(made.status, show(made)).toBe(201);
       const id = resourceOf(made).id;
       expect((await content(request, id)).status()).toBe(404);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
@@ -537,9 +542,9 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true });
       await readyForPublicRead(request, f);
       const made = await call(request, admin, 'POST', `/api/${f.media}`, {
-        data: { type: f.media, attributes: { catalog: f.catalog.record } },
+        data: { type: f.media, attributes: {}, relationships: { catalog: { data: { type: f.catalog.collection, id: f.catalog.record } } } },
       });
-      expect(made.status).toBe(201);
+      expect(made.status, show(made)).toBe(201);
       const record = resourceOf(made).id;
       const parent: Parent = { collectionId: f.policy.collectionId, collection: f.media, record, grants: [] };
       const attachment = await stored(request, admin, parent, PNG_WITH_METADATA);
