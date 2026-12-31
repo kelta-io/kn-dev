@@ -34,6 +34,7 @@ describe('the view registry', () => {
         'kn.inbox',
         'kn.interval-tree',
         'kn.map',
+        'kn.media-review',
         'kn.menu-tree',
         'kn.module-route-button',
         'kn.org-node-usage',

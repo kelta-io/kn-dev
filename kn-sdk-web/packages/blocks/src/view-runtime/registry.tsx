@@ -44,8 +44,7 @@ import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
 import { AlertNode } from '../layout/Alert.tsx';
 import { CardNode } from '../layout/Card.tsx';
 import { TabNode, TabsNode } from '../layout/Tabs.tsx';
-import { MediaReview } from '../MediaReview.tsx';
-import { MenuTreeNode } from '../MenuTree.tsx';
+import { MediaReview } from '../MediaReviewBlock.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
 import { OrgNodeUsageNode } from '../org-usage/OrgNodeUsage.tsx';
 import { ProgressNode } from '../progress/Progress.tsx';
@@ -78,6 +77,8 @@ import type { ViewComponentContract } from './check.ts';
 import compiled from './compiled.json' with { type: 'json' };
 import type { ValueSchema } from './values.ts';
 
+// The setup menu editor also loads only when its view is opened.
+const LazyMenuTree = lazy(async () => ({ default: (await import('../MenuTree.tsx')).MenuTreeNode }));
 // `kn.tree` loads with the first view that places it: it stays out of the first page's graph.
 const LazyTree = lazy(async () => ({ default: (await import('../Tree.tsx')).TreeNode }));
 // `kn.signature-input` is a lazy chunk too (kn-dev spec p2/45 R45).
@@ -239,7 +240,13 @@ const IMPLEMENTATIONS: Readonly<
     ),
   },
   'kn.favorite-toggle': { Component: FavoriteToggleNode as never },
-  'kn.menu-tree': { Component: MenuTreeNode as never },
+  'kn.menu-tree': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-8 w-full" data-testid={`${node.testId}-menu-loading`} />}>
+        <LazyMenuTree {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
   'kn.record-list': { Component: RecordListNode as never },
   'kn.record-detail': { Component: RecordDetailNode as never },
   'kn.record-form': { Component: RecordFormNode as never },

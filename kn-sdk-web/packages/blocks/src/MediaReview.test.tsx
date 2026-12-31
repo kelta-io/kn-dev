@@ -6,7 +6,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MediaReview } from './MediaReview.tsx';
+import { MediaReview as AuthorizedMediaReview } from './MediaReviewBlock.tsx';
 import { blocksMessages } from './messages.ts';
+import { FakeBlocks, sampleServer } from './testing/harness.tsx';
 
 const choices = [{ id: 'col_media', attributes: { name: 'photos', displayName: 'Photos' } }];
 const policy = [{ attributes: { key: 'files.public-media-policies', value: [{ collectionId: 'col_media' }] } }];
@@ -20,7 +22,10 @@ function answer(status: number, data: unknown) {
   };
 }
 
-function setup(route: (request: ModuleRouteRequest) => Promise<ReturnType<typeof answer>>) {
+function setup(
+  route: (request: ModuleRouteRequest) => Promise<ReturnType<typeof answer>>,
+  overrides: Record<string, string> = {},
+) {
   const client = {
     slug: 'acme',
     get: vi.fn(async (path: string) => {
@@ -34,7 +39,7 @@ function setup(route: (request: ModuleRouteRequest) => Promise<ReturnType<typeof
   render(
     <QueryClientProvider client={queries}>
       <ApiProvider client={client}>
-        <I18nProvider locale="en" messages={{ ...uiMessages, ...blocksMessages }}>
+        <I18nProvider locale="en" messages={{ ...uiMessages, ...blocksMessages, ...overrides }}>
           <MediaReview />
         </I18nProvider>
       </ApiProvider>
@@ -59,6 +64,21 @@ function item(index: number) {
 }
 
 describe('kn.media-review', () => {
+  it.each([
+    { API_ACCESS: true, CUSTOMIZE_APPLICATION: true },
+    { API_ACCESS: true, KN_FILES__USE: true },
+    { CUSTOMIZE_APPLICATION: true, KN_FILES__USE: true },
+  ])('requires every moderator permission: %j', (systemPermissions) => {
+    const permissions = { systemPermissions, objectPermissions: {}, fieldPermissions: {} };
+    render(
+      <FakeBlocks server={sampleServer()} permissions={permissions}>
+        <AuthorizedMediaReview />
+      </FakeBlocks>,
+    );
+    expect(screen.getByTestId('fallback-forbidden')).toBeVisible();
+    expect(screen.queryByTestId('kn-media-review')).toBeNull();
+  });
+
   it('limits concurrent independent decisions to four and reports individual refusal', async () => {
     let items = Array.from({ length: 6 }, (_value, i) => item(i + 1));
     const refused = items[2]?.id;
@@ -93,6 +113,12 @@ describe('kn.media-review', () => {
     expect(new Set(decisions).size).toBe(6);
     expect(peak).toBe(4);
     expect(screen.getByTestId('kn-media-review-failures')).toHaveTextContent(refused ?? '');
+  });
+
+  it('honors host translations while loading its own default messages', async () => {
+    setup(async () => answer(200, { data: [] }), { 'blocks.mediaReview.title': 'Media moderation' });
+    expect(await screen.findByRole('region', { name: 'Media moderation' })).toBeVisible();
+    expect(await screen.findByText('No images to review in this collection.')).toBeVisible();
   });
 
   it('does not display decisions when the private list is refused', async () => {

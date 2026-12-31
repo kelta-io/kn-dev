@@ -14,9 +14,7 @@
       "description": "Review pending photos and manage publications",
       "icon": "image",
       "permissions": [
-        "VIEW_SETUP",
-        "CUSTOMIZE_APPLICATION",
-        "KN_FILES__USE"
+        "CUSTOMIZE_APPLICATION"
       ],
       "setupCategory": "administration",
       "sortOrder": 61,

@@ -1,9 +1,10 @@
 import type { ApiClient, JsonApiResource } from '@kn/sdk';
 import { collectionSchemaQuery, useApi, useRecord } from '@kn/sdk/react';
-import { Button, useLocale, useT } from '@kn/ui';
+import { Button, createTranslate, type Translate, useLocale, useMessages, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { displayValue } from './fields.ts';
+import { mediaReviewMessages } from './MediaReview.messages.ts';
 
 type ReviewTab = 'pending' | 'published';
 type Decision = 'approve' | 'reject' | 'revoke';
@@ -100,9 +101,17 @@ function asDataImage(bytes: ArrayBuffer, type: string): Promise<string> {
   });
 }
 
+function useMediaReviewT(): Translate {
+  const translate = useT();
+  const messages = useMessages();
+  const locale = useLocale();
+  const fallback = useMemo(() => createTranslate(mediaReviewMessages, locale), [locale]);
+  return (key, vars) => (Object.hasOwn(messages, key) ? translate(key, vars) : fallback(key, vars));
+}
+
 /** The preview is requested only while its card is visible and is released when it leaves the viewport. */
 function ReviewImage({ id }: { readonly id: string }) {
-  const t = useT();
+  const t = useMediaReviewT();
   const api = useApi();
   const frame = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -193,7 +202,7 @@ async function decide(api: ApiClient, item: ReviewItem, decision: Decision): Pro
 /** Setup-only native Files moderation. The API retains each decision's independent authority. */
 export function MediaReview() {
   const api = useApi();
-  const t = useT();
+  const t = useMediaReviewT();
   const locale = useLocale();
   const choices = useQuery({
     queryKey: ['media-review', api.slug, 'collections'],

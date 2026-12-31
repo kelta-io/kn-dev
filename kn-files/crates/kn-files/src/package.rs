@@ -131,6 +131,15 @@ mod tests {
         assert!(types.get("kn-files-s3-access-key").is_some());
     }
 
+    /// A real distribution registry applies the merged setup-route and component checks.
+    #[test]
+    fn moderation_view_passes_the_distribution_registry() {
+        let mut packages = core_modules::seed::metadata_packages().unwrap();
+        packages.push(seed_module().unwrap().metadata().clone());
+        kn_core::wiring::registry_of(packages, 1_000_000_usize)
+            .unwrap_or_else(|problems| panic!("{problems:?}"));
+    }
+
     #[test]
     fn the_version_files_pack_to_the_registered_package() {
         let packed = kn_module::pack::pack(&version_files(), None).unwrap();
