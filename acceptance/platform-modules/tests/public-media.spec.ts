@@ -9,7 +9,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { signIn, test, uiPath } from '../support/browser';
 import { withCollectionPrefix } from '../../support/wire';
 import {
-  admin, anonymous, call, isRecord, member, resourceOf, resourcesOf, show, tenantB, until, whileBusy,
+  admin, anonymous, call, errorsOf, isRecord, member, resourceOf, resourcesOf, show, tenantB, until, whileBusy,
   type ApiResult, type Client,
 } from '../support/api';
 import {
@@ -269,6 +269,24 @@ function content(request: APIRequestContext, id: string, client = anonymous) {
   });
 }
 
+/** A policy write closes the edge until the new generation arrives. Only the documented
+ * pre-admission 503 is retried, and an unexpected upload is still an immediate test failure. */
+async function expectClosedAfterChange(send: () => Promise<ApiResult>): Promise<void> {
+  const settled = await until(async () => {
+    const response = await send();
+    if (response.status === 201) {
+      pending(response); // register any unexpectedly issued capability before failing
+      throw new Error('Closed public media admitted an upload');
+    }
+    return response;
+  }, response => {
+    const errors = errorsOf(response);
+    return !(response.status === 503 && response.headers['retry-after'] === '1' && errors.length === 1
+      && ['SERVICE_UNAVAILABLE', 'RATE_LIMIT_UNAVAILABLE'].includes(errors[0].code ?? ''));
+  }, 30_000);
+  expect(settled.status, `closed media response: ${settled.status}, ${errorsOf(settled).map(error => error.code).join(', ')}`).toBe(404);
+}
+
 async function readyForPublicRead(request: APIRequestContext, f: Fixture): Promise<void> {
   const ready = await until(() => list(request, f), r => r.status === 200, 30_000);
   expect(ready.status).toBe(200);
@@ -289,11 +307,11 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R7 defaults closed, even with ordinary Guest read and create grants', async ({ request }) => {
     const f = await fixture(request);
     try {
-      expect((await intake(request, f)).status).toBe(404);
-      expect((await list(request, f)).status).toBe(404);
+      await expectClosedAfterChange(() => intake(request, f));
+      await expectClosedAfterChange(() => list(request, f));
       expect(await mediaCount(request, f)).toBe(0);
       await policy(request, f, { guestReadEnabled: true });
-      expect((await intake(request, f)).status).toBe(404);
+      await expectClosedAfterChange(() => intake(request, f));
       const visible = await until(() => list(request, f), r => r.status === 200, 30_000);
       expect(resourcesOf(visible)).toHaveLength(0);
     } finally {
@@ -381,6 +399,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
     const f = await fixture(request);
     try {
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
       const other = await parentRecord(request, otherTenant());
       try {
         expect((await intake(request, f, PNG, { catalogKey: other.record })).status).toBe(404);
@@ -496,7 +515,8 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
     try {
       const id = await automatic(request, f);
       await policy(request, f, { guestIntakeEnabled: false });
-      expect((await intake(request, f)).status).toBe(404);
+      await expectClosedAfterChange(() => intake(request, f));
+      await readyForPublicRead(request, f);
       expect((await content(request, id)).status()).toBe(200);
       // Drop the exact Guest catalog read grant. A closed generation may return 503, but never bytes.
       await call(request, admin, 'DELETE', `/api/profile-object-permissions/${f.grants[0]}`);
