@@ -272,10 +272,7 @@ mod tests {
             committed_row_revision: None,
         };
         let tenant_scope = scope(tenant);
-        let mut tx = db
-            .begin_tenant(&tenant_scope, NodeBinding::root("test: reserve media"))
-            .await
-            .unwrap();
+        let mut tx = db.begin_tenant(&tenant_scope, NodeBinding::root("test")).await.unwrap();
         insert(&mut tx, &receipt).await.unwrap();
         assert_eq!(pending(&mut tx, receipt.collection_id).await.unwrap(), 1);
         assert_eq!(
@@ -296,7 +293,7 @@ mod tests {
         tx.commit().await.unwrap();
         let foreign_scope = scope(other);
         let mut foreign = db
-            .begin_tenant_read(&foreign_scope, NodeBinding::root("test: foreign receipt"))
+            .begin_tenant_read(&foreign_scope, NodeBinding::root("test"))
             .await
             .unwrap();
         assert!(upload(&mut foreign, receipt.upload_id, false).await.unwrap().is_none());
@@ -307,10 +304,7 @@ mod tests {
                 .is_none()
         );
         foreign.rollback().await.unwrap();
-        let mut tx = db
-            .begin_tenant(&tenant_scope, NodeBinding::root("test: immutable media"))
-            .await
-            .unwrap();
+        let mut tx = db.begin_tenant(&tenant_scope, NodeBinding::root("test")).await.unwrap();
         assert!(
             sqlx::query("UPDATE public_media_receipt SET verified_etag='changed' WHERE id=$1")
                 .bind(receipt.id)
@@ -319,10 +313,7 @@ mod tests {
                 .is_err()
         );
         tx.rollback().await.unwrap();
-        let mut tx = db
-            .begin_tenant(&tenant_scope, NodeBinding::root("test: terminal media"))
-            .await
-            .unwrap();
+        let mut tx = db.begin_tenant(&tenant_scope, NodeBinding::root("test")).await.unwrap();
         assert!(
             sqlx::query("UPDATE public_media_receipt SET state='RESERVED' WHERE id=$1")
                 .bind(receipt.id)
