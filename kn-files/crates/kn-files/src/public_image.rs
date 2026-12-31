@@ -724,7 +724,7 @@ mod tests {
         webp.extend_from_slice(b"XMP ");
         webp.extend_from_slice(&(secret.len() as u32).to_le_bytes());
         webp.extend_from_slice(secret);
-        if secret.len() % 2 != 0 {
+        if !secret.len().is_multiple_of(2) {
             webp.push(0);
         }
         let size = (webp.len() - 8) as u32;
