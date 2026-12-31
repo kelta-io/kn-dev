@@ -27,6 +27,38 @@ A fast test failed. The usual fixes:
 EOF
 }
 
+# Cargo's options for the test programs that hold fast tests, one word a line. nextest itself says
+# which: it reads the profile's filter against every test program of the workspace, each with a
+# stand-in that lists no tests, so nothing is built. A program that joins the filter is built
+# without a change here; a kind this cannot name to Cargo is an error, never a skip.
+fast_test_programs() {
+  local dir=$1
+  cargo metadata --format-version 1 --locked > "$dir/cargo.json" || return 1
+  jq '.workspace_members as $members
+    | [.packages[] | select(.id | IN($members[])) | . as $package | .targets[] | select(.test)
+      | (.kind[0] | if IN("rlib", "dylib", "cdylib", "staticlib") then "lib" else . end) as $kind
+      | (if $kind == "lib" then $package.name
+         elif $kind == "test" then "\($package.name)::\(.name)"
+         else "\($package.name)::\($kind)/\(.name)" end) as $id
+      | {key: $id, value: {"binary-id": $id, "binary-name": .name, "package-id": $package.id,
+          kind: $kind, "binary-path": "/usr/bin/true", "build-platform": "target"}}]
+    | {"rust-binaries": from_entries,
+       "rust-build-meta": {"target-directory": "", "base-output-directories": [],
+         "non-test-binaries": {}, "build-script-out-dirs": {}, "linked-paths": [],
+         platforms: null, "target-platforms": [], "target-platform": null}}' \
+    "$dir/cargo.json" > "$dir/programs.json" || return 1
+  cargo nextest list --cargo-metadata "$dir/cargo.json" --binaries-metadata "$dir/programs.json" \
+    --profile fast --message-format json > "$dir/fast.json" 2> "$dir/list.log" \
+    || { cat "$dir/list.log" >&2; return 1; }
+  jq -r '[."rust-suites"[] | select(.status != "skipped-default-filter")
+      | if .kind == "lib" or .kind == "proc-macro" then ["--lib"]
+        elif .kind == "test" then ["--test", ."binary-name"]
+        elif .kind == "bin" then ["--bin", ."binary-name"]
+        else error("\(."binary-id"): a \(.kind) in the fast filter, unknown to precheck.sh") end]
+    | if . == [] then error("the fast filter matches no test program") else unique[][] end' \
+    "$dir/fast.json"
+}
+
 step "Format"
 cargo fmt --all --check || failed+=("fmt: run cargo fmt --all")
 
@@ -46,9 +78,20 @@ step "Clippy"
 cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings || failed+=("clippy")
 
 step "Fast tests (nextest profile fast)"
-if ! cargo nextest run --workspace --locked --no-tests=fail --profile fast --build-jobs "$jobs"; then
-  hint
-  failed+=("fast tests")
+# `--workspace` keeps Cargo's features, and so the build cache, those of a full run. Clippy above
+# has type-checked the test programs this step leaves out.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+programs=()
+if fast_test_programs "$work" > "$work/args"; then
+  while IFS= read -r word; do programs+=("$word"); done < "$work/args"
+  printf 'building: %s\n' "${programs[*]}"
+  if ! cargo nextest run --workspace "${programs[@]}" --locked --no-tests=fail --profile fast --build-jobs "$jobs"; then
+    hint
+    failed+=("fast tests")
+  fi
+else
+  failed+=("fast tests: could not tell which test programs hold them")
 fi
 
 if [ "${#failed[@]}" -gt 0 ]; then

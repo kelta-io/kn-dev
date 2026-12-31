@@ -74,17 +74,20 @@ test-group = 'docker-fixtures'
 # in seconds, so a stale schema, snapshot or allow-list fails here, not after the full suite.
 # The full suite runs them again. `wiring::tests::distribution_content_comes_from_the_registry`
 # (kn-dev spec p4/07 C28) needs the database, so only the full suite runs it.
+# precheck.sh builds only the test programs this filter can match, so `kind(lib)` matters: without
+# it, a `package() & test()` term also matches (and links) that package's integration tests.
 [profile.fast]
 fail-fast = true
 default-filter = '''
-  (package(core-authz) & test(field_access::scans::))
-  | (package(core-model) & (test(package::tests::) | test(schema::)))
-  | (package(core-metadata) & (test(schema::tests::) | test(checks::) | test(=tree_scope::tests::root_write_is_system_only)))
-  | (package(kn-core) & ((test(wiring::tests::) & !test(=wiring::tests::distribution_content_comes_from_the_registry))
-      | test(routes::tests::)
-      | test(=tests::published_config_schemas_are_generated)
-      | binary(metadata_docs) | binary(events_doc)))
-  | (package(core-settings) & test(seed::tests::))
+  (kind(lib) & (
+      (package(core-authz) & test(field_access::scans::))
+      | (package(core-model) & (test(package::tests::) | test(schema::)))
+      | (package(core-metadata) & (test(schema::tests::) | test(checks::) | test(=tree_scope::tests::root_write_is_system_only)))
+      | (package(kn-core) & ((test(wiring::tests::) & !test(=wiring::tests::distribution_content_comes_from_the_registry))
+          | test(routes::tests::)
+          | test(=tests::published_config_schemas_are_generated)))
+      | (package(core-settings) & test(seed::tests::))))
+  | (package(kn-core) & (binary(metadata_docs) | binary(events_doc)))
 '''
 
 # --- kn

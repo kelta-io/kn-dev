@@ -234,6 +234,11 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   the crates you changed (`cargo nextest run -p <crate>`). A failed CI run costs about 30 minutes;
   the precheck's failures say which command regenerates the file (`KN_UPDATE_DOCS=1 …`,
   `cargo insta review`, or the owner list to extend).
+  Its last step links only the test programs that the `fast` filter of `.config/nextest.toml` can
+  match. nextest reads them from the filter before anything is built, so a program that joins the
+  filter is built with no change to the script. Keep `kind(lib)` or a `binary(…)` on each term: a
+  bare `package() & test()` also links that package's integration tests. The other test programs
+  are type-checked by the clippy step (`--workspace --all-targets`), not linked.
 - **Before every push** of a change that reaches the UI core's WASM or the MCP view app (kn-ui-core,
   `core-views`, `core-formula`, `kn-rich-text`, the render fixtures, the icon set, `Cargo.lock`, or
   a package `@kn/mcp-view` bundles), run `kn-ui-core/scripts/write-built.sh` and commit what it
