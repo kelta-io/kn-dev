@@ -9,6 +9,7 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  * a relationship (spec p2/40 D6), as the type's schema says (`x-kn-ref` with `by: "id"`).
  */
 import { createHash } from 'node:crypto';
+import { at, formPdf } from '../../automation/support/forms';
 import { registerGeneratedSecret } from '../../support/credential-results';
 import { packagePrefix, packagePrefixes } from '../../support/package-prefix';
 import { withCollectionPrefix } from '../../support/wire';
@@ -1037,6 +1038,26 @@ export const builders: Readonly<Record<string, Builder>> = {
           await dropCollection(request, collectionId);
         },
       };
+    },
+  },
+  // Spec p6/17: an inactive form backed by the same synthetic PDF as the form-document
+  // acceptance suite. Its signer path resolves to a user lookup on an owned collection.
+  'form-templates': {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      const users = await call(request, 'GET', '/api/collections?filter[name][eq]=users');
+      expect(users.status, show(users)).toBe(200);
+      const userCollection = resourcesOf(users)[0];
+      expect(userCollection, 'users collection').toBeDefined();
+      await createField(request, collectionId, { name: 'signerUser', type: 'LOOKUP' },
+        { referenceCollectionId: { data: { type: 'collections', id: userCollection.id } } });
+      return namedPrepared(request, 'form-templates', 'key', dashedName('p208-form'), {
+        label: 'Acceptance form', collection, active: false, keepDays: 0,
+        source: formPdf({ textFields: ['name'], checkboxes: [] }), signer: 'signerUser',
+        fields: [{ name: 'name', label: 'Name', type: 'text', required: true, place: at(100) }],
+        signature: { statement: 'I confirm these answers.', place: at(320) },
+      }, () => dropCollection(request, collectionId));
     },
   },
   // Spec p3/11: an inactive approval process on a collection of its own, one step whose
