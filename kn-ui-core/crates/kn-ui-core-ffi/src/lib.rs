@@ -80,6 +80,7 @@ impl kn_ui_core::Locale for Foreign {
 pub struct UiCore {
     core: Mutex<kn_ui_core::UiCore>,
     driver: Mutex<Option<driver::Attached>>,
+    outbox: driver::Outbox,
 }
 
 #[uniffi::export]
@@ -110,6 +111,7 @@ impl UiCore {
         Ok(Self {
             core: Mutex::new(core),
             driver: Mutex::new(None),
+            outbox: driver::Outbox::default(),
         })
     }
 

@@ -10,9 +10,13 @@
 //! `result`. Every other effect is one-way (`navigate`, `openExternal`, `toast`, `focus`,
 //! `realtime.send`, `theme.apply`, `signedOut`, `inert`): [`Host::send`]. One method per kind
 //! would only repeat the effect schema in the trait; the effect's `kind` names it.
+//!
+//! Inputs come from more than one thread (the host's main thread and `run`'s), so what the core
+//! made waits in one [`Outbox`]: patches and effects leave in the order the core made them.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, ThreadId};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::{AbortHandle, Abortable, BoxFuture};
@@ -35,10 +39,13 @@ pub trait Host: Send + Sync {
     fn now(&self) -> String;
 }
 
-/// Where the core's patches go (`render-patch.v1` JSON, one per session per input).
+/// Where the core's patches go (`render-patch.v1` JSON, one per session per input), one at a time
+/// and in the order the core made them, whichever threads its inputs came from.
 #[uniffi::export(with_foreign)]
 pub trait PatchSink: Send + Sync {
-    /// Applies one patch to the host's node store.
+    /// Applies one patch to the host's node store. It may call the core: the patches of such an
+    /// input follow once this call returns. It must not wait for another thread that calls the
+    /// core, because that thread waits for this patch.
     fn apply(&self, patch: String);
 }
 
@@ -52,6 +59,116 @@ pub(crate) struct Attached {
 
 /// The host, the sink and the effect queue's sender, as `attached` answers them.
 type Wiring = (Arc<dyn Host>, Arc<dyn PatchSink>, UnboundedSender<Value>);
+
+/// One input's output on its way to the host.
+struct Delivery {
+    sink: Arc<dyn PatchSink>,
+    patches: Vec<Value>,
+    effects: Vec<Value>,
+    queue: UnboundedSender<Value>,
+}
+
+impl Delivery {
+    /// The patches, then the effects: a `focus` follows the insert it names.
+    fn hand_over(self) {
+        for patch in &self.patches {
+            self.sink.apply(patch.to_string());
+        }
+        for effect in self.effects {
+            // The receiver is gone only after `stop`: the effect has no one to run it.
+            let _ = self.queue.unbounded_send(effect);
+        }
+    }
+}
+
+/// The core's output in the order the core made it. An input adds its output while it still holds
+/// the core, then hands over what waits without holding it. One thread hands over at a time.
+#[derive(Default)]
+pub(crate) struct Outbox {
+    state: Mutex<Waiting>,
+    /// Told after each delivery, and when no thread is handing over any more.
+    moved: Condvar,
+}
+
+#[derive(Default)]
+struct Waiting {
+    deliveries: VecDeque<Delivery>,
+    /// How many deliveries were ever added, and how many of them are done.
+    added: u64,
+    done: u64,
+    /// The thread that is handing over now.
+    carrier: Option<ThreadId>,
+}
+
+/// The carrier's turn: it ends on a panic of the sink too, so no other thread waits for ever.
+struct Turn<'a>(&'a Outbox);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.0.lock().carrier = None;
+        self.0.moved.notify_all();
+    }
+}
+
+/// One delivery under way: done when it ends, a panic of the sink included.
+struct Underway<'a>(&'a Outbox);
+
+impl Drop for Underway<'_> {
+    fn drop(&mut self) {
+        self.0.lock().done += 1;
+        self.0.moved.notify_all();
+    }
+}
+
+impl Outbox {
+    /// Nothing foreign runs under this lock, so a poisoned one still holds a whole state.
+    fn lock(&self) -> MutexGuard<'_, Waiting> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds one output and answers its place. The caller holds the core, which makes this order
+    /// the core's.
+    fn add(&self, delivery: Delivery) -> u64 {
+        let mut waiting = self.lock();
+        waiting.deliveries.push_back(delivery);
+        waiting.added += 1;
+        waiting.added
+    }
+
+    /// Returns once the delivery at `place` is done: this thread hands over what waits, or waits
+    /// for the thread that does. An input the sink itself sends returns at once instead, since the
+    /// call below it on this same thread is the one handing over, and goes on to it next.
+    fn deliver(&self, place: u64) {
+        let me = thread::current().id();
+        let mut waiting = self.lock();
+        while waiting.done < place {
+            match waiting.carrier {
+                Some(carrier) if carrier == me => return,
+                Some(_) => {
+                    waiting = self
+                        .moved
+                        .wait(waiting)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                None => {
+                    waiting.carrier = Some(me);
+                    drop(waiting);
+                    let turn = Turn(self);
+                    while let Some(delivery) = self.next() {
+                        let _underway = Underway(self);
+                        delivery.hand_over();
+                    }
+                    drop(turn);
+                    waiting = self.lock();
+                }
+            }
+        }
+    }
+
+    fn next(&self) -> Option<Delivery> {
+        self.lock().deliveries.pop_front()
+    }
+}
 
 type Pending = FuturesUnordered<BoxFuture<'static, (String, Option<String>)>>;
 
@@ -71,31 +188,33 @@ impl UiCore {
     }
 
     /// One input through the core at the host's `now`: its patches to the sink, its effects to the
-    /// queue. Answers the patches' sessions.
+    /// queue, after those of every input the core handled before it ([`Outbox`]). Answers the
+    /// patches' sessions.
     pub(crate) fn input(&self, input: &Value) -> Result<Vec<String>, CoreError> {
-        let (host, sink, effects) = self.attached()?;
+        let (host, sink, queue) = self.attached()?;
         let now = host.now();
-        let output = {
+        let (sessions, place) = {
             let mut core = self.core.lock().map_err(|_| CoreError::Poisoned)?;
-            core.handle(input, Some(&now))
+            let output = core.handle(input, Some(&now));
+            let sessions = output
+                .patches
+                .iter()
+                .filter_map(|patch| {
+                    patch
+                        .get("session")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect();
+            let place = self.outbox.add(Delivery {
+                sink,
+                patches: output.patches,
+                effects: output.effects,
+                queue,
+            });
+            (sessions, place)
         };
-        let sessions = output
-            .patches
-            .iter()
-            .filter_map(|patch| {
-                patch
-                    .get("session")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .collect();
-        for patch in &output.patches {
-            sink.apply(patch.to_string());
-        }
-        for effect in output.effects {
-            // The receiver is gone only after `stop`: the effect has no one to run it.
-            let _ = effects.unbounded_send(effect);
-        }
+        self.outbox.deliver(place);
         Ok(sessions)
     }
 
@@ -204,7 +323,7 @@ impl UiCore {
     }
 
     /// Opens a view (`{target, sizeClass, area?, preview?}`: an `open` input without its kind);
-    /// its first patch is on the sink.
+    /// its first patch is on the sink, or follows the patch whose [`PatchSink::apply`] opened it.
     pub fn open(self: Arc<Self>, open: String) -> Result<Arc<ViewSession>, CoreError> {
         let mut input = match parse(&open, "the open input")? {
             Value::Object(input) => input,
@@ -278,8 +397,9 @@ impl ViewSession {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{OnceLock, mpsc};
+    use std::time::Duration;
 
     use futures::channel::oneshot;
     use futures::executor::LocalPool;
@@ -460,6 +580,185 @@ mod tests {
         session.close().expect("closed");
         core.stop().expect("stopped");
         pool.run_until_stalled();
+    }
+
+    fn open_input() -> String {
+        let fixture: Value = serde_json::from_str(FIXTURE).expect("fixture");
+        json!({"target": fixture["steps"][0]["input"]["target"], "sizeClass": "regular"})
+            .to_string()
+    }
+
+    /// Everything `core` queued for its effect loop, oldest first.
+    fn queued(core: &UiCore) -> Vec<Value> {
+        let mut driver = core.driver.lock().expect("lock");
+        let queue = driver.as_mut().and_then(|attached| attached.queue.as_mut());
+        let queue = queue.expect("the loop is not running");
+        std::iter::from_fn(|| queue.next().now_or_never().flatten()).collect()
+    }
+
+    /// The patches and effects of two opens on one thread: the order the core makes them in.
+    fn two_opens() -> (Vec<Value>, Vec<Value>) {
+        let (core, _host, sink) = core();
+        for _ in 0..2 {
+            Arc::clone(&core).open(open_input()).expect("opened");
+        }
+        let patches = sink.0.lock().expect("lock").clone();
+        assert_eq!(patches.len(), 2);
+        (patches, queued(&core))
+    }
+
+    /// A sink that does `first` once, before it takes its first patch.
+    struct Slow<F> {
+        first: Mutex<Option<F>>,
+        taken: Patches,
+    }
+
+    impl<F: FnOnce() + Send> PatchSink for Slow<F> {
+        fn apply(&self, patch: String) {
+            let first = self.first.lock().expect("lock").take();
+            if let Some(first) = first {
+                first();
+            }
+            self.taken.apply(patch);
+        }
+    }
+
+    fn slow<F: FnOnce() + Send + 'static>(core: &UiCore, first: F) -> Arc<Slow<F>> {
+        let sink = Arc::new(Slow {
+            first: Mutex::new(Some(first)),
+            taken: Patches::default(),
+        });
+        core.attach(Arc::new(Hand::default()), sink.clone())
+            .expect("attached");
+        sink
+    }
+
+    #[test]
+    fn two_threads_outputs_leave_in_the_cores_order() {
+        let (core, ..) = core();
+        let (entered, first_is_in) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let sink = slow(&core, move || {
+            entered.send(()).expect("the test waits");
+            released.recv().expect("released");
+        });
+        let open = || {
+            let core = Arc::clone(&core);
+            move || core.open(open_input()).expect("opened").id()
+        };
+        let first = thread::spawn(open());
+        first_is_in.recv().expect("the first patch is on its way");
+        // The core has made the first input's patch; the second input's comes after it.
+        let (done, second_is_done) = mpsc::channel();
+        let second = thread::spawn({
+            let (open, sink) = (open(), sink.clone());
+            move || {
+                let id = open();
+                let shown = sink.taken.0.lock().expect("lock").clone();
+                let _ = done.send(());
+                (id, shown)
+            }
+        });
+        // Time for the second to overtake the first, if it can.
+        let overtook = second_is_done.recv_timeout(Duration::from_millis(300));
+        release.send(()).expect("the first waits");
+        assert_eq!(first.join().expect("no panic"), "s1");
+        let (id, shown) = second.join().expect("no panic");
+        assert_eq!(id, "s2");
+
+        let (patches, effects) = two_opens();
+        let taken = sink.taken.0.lock().expect("lock").clone();
+        assert_eq!(taken, patches);
+        assert_eq!(queued(&core), effects);
+        assert_eq!(
+            shown, patches,
+            "an input returns with its own patch applied"
+        );
+        assert!(overtook.is_err());
+    }
+
+    /// Runs `work` on its own thread and fails, rather than hangs, when it deadlocks.
+    fn finishes(work: impl FnOnce() + Send + 'static) {
+        let (done, is_done) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            work();
+            let _ = done.send(());
+        });
+        let waited = is_done.recv_timeout(Duration::from_secs(20));
+        assert!(
+            !matches!(waited, Err(mpsc::RecvTimeoutError::Timeout)),
+            "a deadlock"
+        );
+        worker.join().expect("no panic");
+    }
+
+    #[test]
+    fn a_sink_may_call_the_core() {
+        finishes(|| {
+            let (core, ..) = core();
+            let itself = Arc::downgrade(&core);
+            let inner = Arc::new(OnceLock::new());
+            let sink = slow(&core, {
+                let inner = Arc::clone(&inner);
+                move || {
+                    let core = itself.upgrade().expect("open");
+                    assert!(core.tree("s1".into()).expect("a tree").is_some());
+                    let id = core.open(open_input()).expect("opened").id();
+                    inner.set(id).expect("once");
+                }
+            });
+            let outer = Arc::clone(&core).open(open_input()).expect("opened");
+            assert_eq!(outer.id(), "s1");
+            assert_eq!(inner.get().map(String::as_str), Some("s2"));
+            // The inner input's patch follows the one the sink had in hand.
+            let (patches, effects) = two_opens();
+            assert_eq!(*sink.taken.0.lock().expect("lock"), patches);
+            assert_eq!(queued(&core), effects);
+        });
+    }
+
+    #[test]
+    fn a_sink_that_panics_holds_up_no_later_input() {
+        finishes(|| {
+            let (core, ..) = core();
+            let sink = slow(&core, || panic!("the sink's own failure"));
+            let failed = thread::spawn({
+                let core = Arc::clone(&core);
+                move || core.open(open_input()).map(drop)
+            });
+            assert!(failed.join().is_err());
+            // The sink works again, and the thread that panicked no longer hands over.
+            let session = Arc::clone(&core).open(open_input()).expect("opened");
+            assert_eq!(session.id(), "s2");
+            assert_eq!(sink.taken.0.lock().expect("lock").len(), 1);
+        });
+    }
+
+    #[test]
+    fn many_threads_inputs_all_arrive_in_order() {
+        finishes(|| {
+            let (core, _host, sink) = core();
+            let openers: Vec<_> = (0..4)
+                .map(|_| {
+                    let core = Arc::clone(&core);
+                    let sink = Arc::clone(&sink);
+                    thread::spawn(move || {
+                        for _ in 0..50 {
+                            let id = Arc::clone(&core).open(open_input()).expect("opened").id();
+                            let taken = sink.0.lock().expect("lock");
+                            assert!(taken.iter().any(|patch| patch["session"] == id.as_str()));
+                        }
+                    })
+                })
+                .collect();
+            for opener in openers {
+                opener.join().expect("no panic");
+            }
+            let taken = sink.0.lock().expect("lock");
+            let sessions: Vec<_> = taken.iter().map(|patch| patch["session"].clone()).collect();
+            let made: Vec<_> = (1..=200).map(|n| json!(format!("s{n}"))).collect();
+            assert_eq!(sessions, made);
+        });
     }
 
     #[test]
