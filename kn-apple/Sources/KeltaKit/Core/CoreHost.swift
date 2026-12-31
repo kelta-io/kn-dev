@@ -5,6 +5,7 @@
 // `mailto` or `tel`. Credentials are the HTTP port's (R20, R21): no effect carries one.
 import Foundation
 import KeltaCore
+import Synchronization
 
 /// What the core hands the main actor, in the order it made them: a patch, or a one-way effect.
 public enum CoreDelivery: Sendable {
@@ -12,26 +13,52 @@ public enum CoreDelivery: Sendable {
     case effect(JSONValue)
 }
 
+/// The core's deliveries in the order they came, from any thread. The runtime takes them on the main
+/// actor: its delivery loop when `arrivals` says there are some, and a renderer's event at once.
+final class DeliveryQueue: Sendable {
+    /// One element, at least, after each `push`.
+    let arrivals: AsyncStream<Void>
+    private let signal: AsyncStream<Void>.Continuation
+    private let waiting = Mutex<[CoreDelivery]>([])
+
+    init() {
+        (arrivals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    func push(_ delivery: CoreDelivery) {
+        waiting.withLock { $0.append(delivery) }
+        signal.yield()
+    }
+
+    /// Everything waiting, oldest first.
+    func take() -> [CoreDelivery] {
+        waiting.withLock { waiting in
+            defer { waiting.removeAll() }
+            return waiting
+        }
+    }
+}
+
 /// The FFI driver's `Host` and `PatchSink`. Answered effects run here, on the driver's task;
-/// patches and one-way effects go, in order, to one stream the runtime reads on the main actor.
+/// patches and one-way effects go, in order, to one queue the runtime takes on the main actor.
 public final class CoreHost: KeltaCore.Host, KeltaCore.PatchSink {
     private let http: any HttpPort
     private let workspace: WorkspaceURL
     private let clock: any ClockPort
     private let confirm: @Sendable (ConfirmPrompt) async -> Bool
-    private let deliveries: AsyncStream<CoreDelivery>.Continuation
+    private let deliveries: DeliveryQueue
 
     /// The headers an `http` effect may carry (core-effect.v1's closed set).
     static let requestHeaders: Set<String> = ["If-Match", "Content-Type", "Accept", "Idempotency-Key"]
     /// The answer headers the core reads (core-input.v1).
     static let answerHeaders = ["ETag", "Location", "Content-Type"]
 
-    public init(
+    init(
         http: any HttpPort,
         workspace: WorkspaceURL,
         clock: any ClockPort = SystemClock(),
         confirm: @escaping @Sendable (ConfirmPrompt) async -> Bool,
-        deliveries: AsyncStream<CoreDelivery>.Continuation
+        deliveries: DeliveryQueue
     ) {
         self.http = http
         self.workspace = workspace
@@ -44,7 +71,7 @@ public final class CoreHost: KeltaCore.Host, KeltaCore.PatchSink {
 
     public func apply(patch: String) {
         guard let patch = try? JSONValue.parse(patch) else { return }
-        deliveries.yield(.patch(patch))
+        deliveries.push(.patch(patch))
     }
 
     // MARK: Host
@@ -55,7 +82,7 @@ public final class CoreHost: KeltaCore.Host, KeltaCore.PatchSink {
 
     public func send(effect: String) {
         guard let effect = try? JSONValue.parse(effect) else { return }
-        deliveries.yield(.effect(effect))
+        deliveries.push(.effect(effect))
     }
 
     public func answer(effect: String) async -> String {

@@ -1,8 +1,9 @@
 // One signed-in workspace's UI core (kn-dev spec p8/02 R9–R13, p2/46 R15): the core, its FFI
 // driver's effect loop on its own task, and one `TreeStore` per open view on the main actor.
 // Every patch and one-way effect reaches the main actor in the order the core made them, so a
-// `focus` follows the insert it names. The runtime decides nothing: it carries the core's output
-// to the stores and the ports.
+// `focus` follows the insert it names. A renderer's event returns with its patch applied, as the
+// web's driver does (p2/46 R16), so no redraw shows a text field the value before the last
+// keystroke. The runtime decides nothing: it carries the core's output to the stores and the ports.
 import Foundation
 import KeltaCore
 import Observation
@@ -32,14 +33,20 @@ public enum CoreRuntimeError: Error, Equatable {
 public struct OpenView {
     public let session: ViewSession
     public let store: TreeStore
+    /// Hands over what the core has answered so far.
+    let deliver: @MainActor () -> Void
 
     public var id: String { store.session }
 
-    /// A renderer event (`{generation, node, name, payload?}`) at the store's generation.
+    /// A renderer event (`{generation, node, name, payload?}`) at the store's generation. The core
+    /// handles it before `session.dispatch` returns, and its patch is in the store before this does:
+    /// a patch left for the delivery loop would come after a redraw, which would put the older text
+    /// back into a field and lose what was typed.
     public func dispatch(node: String, name: String, payload: JSONValue? = nil) throws {
         var event: [String: JSONValue] = ["generation": .string(store.generation), "node": .string(node), "name": .string(name)]
         if let payload { event["payload"] = payload }
         try session.dispatch(event: JSONValue.object(event).text)
+        deliver()
     }
 }
 
@@ -47,7 +54,8 @@ public struct OpenView {
 public final class CoreRuntime {
     public let core: UiCore
     @ObservationIgnored private let host: CoreHost
-    @ObservationIgnored private let deliveries: AsyncStream<CoreDelivery>
+    @ObservationIgnored private let deliveries = DeliveryQueue()
+    @ObservationIgnored private var delivering = false
     @ObservationIgnored private weak var effects: (any CoreEffects)?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var stores: [String: TreeStore] = [:]
@@ -69,13 +77,11 @@ public final class CoreRuntime {
         effects: any CoreEffects
     ) throws {
         core = try UiCore(catalog: catalog, manifest: manifest, context: context, locale: locale)
-        let (stream, continuation) = AsyncStream.makeStream(of: CoreDelivery.self)
-        deliveries = stream
         self.effects = effects
         host = CoreHost(
             http: http, workspace: workspace, clock: clock,
             confirm: { [weak effects] prompt in await effects?.confirm(prompt) ?? false },
-            deliveries: continuation
+            deliveries: deliveries
         )
     }
 
@@ -86,10 +92,10 @@ public final class CoreRuntime {
         started = true
         let core = core
         tasks.append(Task.detached { try? await core.run() })
-        let deliveries = deliveries
+        let arrivals = deliveries.arrivals
         tasks.append(Task { [weak self] in
-            for await delivery in deliveries {
-                self?.deliver(delivery)
+            for await _ in arrivals {
+                self?.deliverWaiting()
             }
         })
     }
@@ -111,7 +117,7 @@ public final class CoreRuntime {
         if let area { input["area"] = .string(area) }
         if page { input["page"] = .bool(true) }
         let session = try core.open(open: JSONValue.object(input).text)
-        return OpenView(session: session, store: store(session.id()))
+        return OpenView(session: session, store: store(session.id()), deliver: { [weak self] in self?.deliverWaiting() })
     }
 
     /// Closes a view: its reads are cancelled, its watch ends, and its store is let go.
@@ -132,6 +138,17 @@ public final class CoreRuntime {
         let store = TreeStore(session: session)
         stores[session] = store
         return store
+    }
+
+    /// Hands over every waiting delivery, in order. A delivery that itself sends an event leaves the
+    /// answer to this same loop, so nothing overtakes what came before it.
+    private func deliverWaiting() {
+        guard started, !delivering else { return }
+        delivering = true
+        defer { delivering = false }
+        while case let waiting = deliveries.take(), !waiting.isEmpty {
+            for delivery in waiting { deliver(delivery) }
+        }
     }
 
     private func deliver(_ delivery: CoreDelivery) {
