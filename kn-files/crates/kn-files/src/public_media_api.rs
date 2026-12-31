@@ -733,16 +733,15 @@ impl Api {
         let mut after = cursor
             .map(|cursor| self.decode_cursor(tenant, &binding, cursor))
             .transpose()?;
-        if let Some(cursor) = after {
-            if !self
+        if let Some(cursor) = after
+            && !self
                 .decisions(call, &[cursor])
                 .await?
                 .records
                 .iter()
                 .any(|entry| entry.public_id == cursor && entry.allowed)
-            {
-                return Err(absent());
-            }
+        {
+            return Err(absent());
         }
         let mut items = Vec::new();
         let mut next = None;
