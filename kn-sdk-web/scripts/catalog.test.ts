@@ -24,7 +24,9 @@ describe('the components’ messages', () => {
 
   it('hold every key of both packages, a plural as its forms', () => {
     const messages = JSON.parse(messagesJson()) as Record<string, unknown>;
-    expect(Object.keys(messages).sort()).toEqual(Object.keys({ ...uiMessages, ...blocksMessages, ...mediaReviewMessages }).sort());
+    expect(Object.keys(messages).sort()).toEqual(
+      Object.keys({ ...uiMessages, ...blocksMessages, ...mediaReviewMessages }).sort(),
+    );
     expect(messages['blocks.detail.edit']).toBe(blocksMessages['blocks.detail.edit']);
     expect(messages['blocks.list.groupCount']).toEqual({ one: '{count} record', other: '{count} records' });
   });
