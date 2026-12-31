@@ -2,12 +2,13 @@
 //! principal, with the call's token (or a task's, C12).
 //!
 //! A [`PlatformClient`] borrows the call it came from, so the token is never kept past the call
-//! (spec p4/02 M13). It sends the token only to `api_base`'s origin, below `{tenant_slug}/`
-//! (`/api/…`, with [`PlatformClient::request_path`] the issuer base, kn-dev spec p8/06 R18, and
-//! with [`PlatformClient::module_get`] and [`PlatformClient::module_bytes`] another module's
-//! route, `GET` only, kn-dev spec p8/05 C9),
-//! follows no redirect, reads at most [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of
-//! `api_timeout` and the call's remaining time (a task's client: the task's `expiresAt`).
+//! (spec p4/02 M13). It connects, and so sends the token, only to `api_base`'s origin: below
+//! `{tenant_slug}/` (`/api/…`; with [`PlatformClient::module_get`] and
+//! [`PlatformClient::module_bytes`] another module's route, `GET` only, kn-dev spec p8/05 C9), and
+//! with [`PlatformClient::issuer_request`] the tenant's issuer, which that origin serves under the
+//! issuer base's path or `Host` (kn-dev spec p8/06 R18). It follows no redirect, reads at most
+//! [`MAX_ANSWER_BYTES`] of an answer, and gives up at the least of `api_timeout` and the call's
+//! remaining time (a task's client: the task's `expiresAt`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,7 +26,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::call::CallContext;
-use crate::config::ModuleConfig;
+use crate::config::{IssuerBase, ModuleConfig};
 
 /// The most bytes of an answer the client reads (C24).
 pub const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
@@ -179,6 +180,7 @@ fn transport_error(error: reqwest::Error) -> ClientError {
 /// that follows no redirect.
 pub struct Api {
     base: String,
+    issuer: Option<IssuerBase>,
     timeout: Duration,
     transport: Arc<dyn Transport>,
 }
@@ -198,10 +200,14 @@ impl Api {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
+            // An issuer request may name its `Host` (kn-dev spec p8/06 R18); HTTP/2 would send
+            // the connection's authority beside it.
+            .http1_only()
             .build()
             .map_err(|_| ClientError::Request("the HTTP client cannot be built".into()))?;
         Ok(Self {
             base: config.api_base.trim_end_matches('/').to_owned(),
+            issuer: config.issuer_base.clone(),
             timeout: config.api_timeout,
             transport: Arc::new(Http(client)),
         })
@@ -212,6 +218,7 @@ impl Api {
     pub(crate) fn with_transport(base: &str, timeout: Duration, transport: Arc<dyn Transport>) -> Self {
         Self {
             base: base.trim_end_matches('/').to_owned(),
+            issuer: None,
             timeout,
             transport,
         }
@@ -418,11 +425,12 @@ impl PlatformClient<'_> {
         accept: &'static str,
         max_body: usize,
     ) -> Result<Inbound, ClientError> {
-        self.exchange_full(method, url, body, if_match, accept, max_body, JSON_API, None)
+        self.exchange_full(method, url, body, if_match, accept, max_body, JSON_API, None, None)
             .await
     }
 
-    /// [`Self::exchange_with`] with the body's `Content-Type` and an `Idempotency-Key`.
+    /// [`Self::exchange_with`] with the body's `Content-Type`, an `Idempotency-Key` and the
+    /// issuer's `Host` (from [`IssuerBase`] only: no caller names a host).
     #[allow(clippy::too_many_arguments)]
     async fn exchange_full(
         &self,
@@ -434,6 +442,7 @@ impl PlatformClient<'_> {
         max_body: usize,
         content_type: &'static str,
         key: Option<&str>,
+        host: Option<&HeaderValue>,
     ) -> Result<Inbound, ClientError> {
         let timeout = self.timeout();
         if timeout.is_zero() {
@@ -445,6 +454,9 @@ impl PlatformClient<'_> {
         authorization.set_sensitive(true);
         headers.insert(http::header::AUTHORIZATION, authorization);
         headers.insert(http::header::ACCEPT, HeaderValue::from_static(accept));
+        if let Some(host) = host {
+            headers.insert(http::header::HOST, host.clone());
+        }
         if body.is_some() {
             headers.insert(http::header::CONTENT_TYPE, HeaderValue::from_static(content_type));
         }
@@ -476,10 +488,7 @@ impl PlatformClient<'_> {
 
     async fn document(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> Result<Value, ClientError> {
         let inbound = self.send(method, url, body).await?;
-        if inbound.body.is_empty() {
-            return Ok(Value::Null);
-        }
-        serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))
+        document_of(&inbound)
     }
 
     /// `method` of `/api/{segments…}` with `query` (pairs appended in order) and an optional
@@ -506,29 +515,38 @@ impl PlatformClient<'_> {
         self.document(method, url, body).await
     }
 
-    /// `method` of `{api_base}/{tenant_slug}{path}` with `query` and an optional JSON:API `body`:
-    /// the answer's document, [`Value::Null`] for an empty `2xx` (kn-dev spec p8/06 R18). Unlike
-    /// [`Self::request`] it reaches the whole tenant base, not only `/api/`: kn-identity's
-    /// JSON:API routes live on the issuer base (`/{slug}/connected-app-grants`).
+    /// `method` of `{issuer base}/{tenant_slug}{path}` with `query` and an optional JSON:API
+    /// `body`: the answer's document, [`Value::Null`] for an empty `2xx` (kn-dev spec p8/06 R18).
+    /// kn-identity's JSON:API routes live there (`/connected-app-grants`), not below `/api/`.
     ///
-    /// `path` is the part after the slug, already percent-encoded (`/connected-app-grants`,
-    /// `/api/contacts/c-1`). It is refused before any request ([`ClientError::Request`]) unless it
-    /// is absolute (one leading `/`), every segment is non-empty and none is `.` or `..` (also
-    /// percent-encoded, `%2e`), no segment holds an encoded `/` or `\` (`%2F`, `%5C`), it has no
-    /// `\`, `?`, `#` or control character, and it does not begin with `/modules/` (no module route
-    /// is open to delegated use, p8/06 R7). The token goes only to `api_base`'s origin, and no
-    /// redirect is followed (C24).
+    /// The request goes to `api_base`'s origin, as every other one: the token has no second
+    /// destination. That origin (the edge) serves the issuer under the issuer base's path,
+    /// `{api_base}/auth/{tenant_slug}{path}`, or, when the base is an origin of its own, at
+    /// `{api_base}/{tenant_slug}{path}` with that origin's `Host`. Both come from
+    /// [`ModuleConfig::issuer_base`]; without one the request is refused. No redirect is followed
+    /// (C24).
+    ///
+    /// `path` is the part after the slug, already percent-encoded. It is refused before any
+    /// request ([`ClientError::Request`]) unless it is absolute (one leading `/`), every segment
+    /// is non-empty and none is `.` or `..` (also percent-encoded, `%2e`), no segment holds an
+    /// encoded `/` or `\` (`%2F`, `%5C`), it has no `\`, `?`, `#` or control character, and it
+    /// does not begin with `/modules/`.
     ///
     /// # Errors
     /// [`ClientError`].
-    pub async fn request_path(
+    pub async fn issuer_request(
         &self,
         method: Method,
         path: &str,
         query: &[(String, String)],
         body: Option<&Value>,
     ) -> Result<Value, ClientError> {
-        let mut url = self.slug_url(path)?;
+        let issuer = self
+            .api
+            .issuer
+            .as_ref()
+            .ok_or_else(|| ClientError::Request("no issuer base is configured".into()))?;
+        let mut url = self.issuer_url(issuer, path)?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
@@ -536,7 +554,23 @@ impl PlatformClient<'_> {
             .map(serde_json::to_vec)
             .transpose()
             .map_err(|_| ClientError::Request("the body is not JSON".into()))?;
-        self.document(method, url, body).await
+        let inbound = self
+            .exchange_full(
+                method,
+                url,
+                body,
+                None,
+                JSON_API,
+                MAX_ANSWER_BYTES,
+                JSON_API,
+                None,
+                issuer.host(),
+            )
+            .await?;
+        if !inbound.status.is_success() {
+            return Err(api_error(&inbound));
+        }
+        document_of(&inbound)
     }
 
     /// `GET {api_base}/{tenant_slug}/modules/{module}{path}` with `query`: the answer's JSON:API
@@ -544,7 +578,7 @@ impl PlatformClient<'_> {
     /// module's route with the call's token, and only with `GET`: the platform admits a delegated
     /// token on the `GET` of a `delegatedCallers` route its install consented to, and never
     /// forwards it. `module` is a module id; `path` is below the module's prefix, already
-    /// percent-encoded, and meets [`Self::request_path`]'s rules (`""` or absolute, no dot
+    /// percent-encoded, and meets [`Self::issuer_request`]'s rules (`""` or absolute, no dot
     /// segment, no encoded separator, no `\`, `?`, `#` or control character). Anything else is
     /// refused before any request ([`ClientError::Request`]). Which modules and routes a caller
     /// may name is the caller's to decide (kn-mcp names only the operations its contract lists).
@@ -616,11 +650,13 @@ impl PlatformClient<'_> {
         Ok(url)
     }
 
-    /// `{api_base}/{tenant_slug}{path}` for a `path` that [`check_slug_path`] accepts, on
-    /// `api_base`'s origin and below the slug.
-    fn slug_url(&self, path: &str) -> Result<Url, ClientError> {
-        check_slug_path(path)?;
+    /// `{api_base}{issuer path}/{tenant_slug}{path}` for a `path` that [`check_issuer_path`]
+    /// accepts, on `api_base`'s origin and below the slug.
+    fn issuer_url(&self, issuer: &IssuerBase, path: &str) -> Result<Url, ClientError> {
+        check_issuer_path(path)?;
         let mut url = Url::parse(&self.api.base).map_err(|_| ClientError::Request("api_base is not a URL".into()))?;
+        let base = format!("{}{}", url.path().trim_end_matches('/'), issuer.path());
+        url.set_path(&base);
         url.path_segments_mut()
             .map_err(|()| ClientError::Request("api_base cannot have a path".into()))?
             .pop_if_empty()
@@ -628,7 +664,7 @@ impl PlatformClient<'_> {
         let prefix = format!("{}/", url.path());
         url.set_path(&format!("{}{path}", url.path()));
         if url.origin() != self.origin()? || !url.path().starts_with(&prefix) {
-            return Err(ClientError::Request("the path leaves the tenant base".into()));
+            return Err(ClientError::Request("the path leaves the tenant's issuer".into()));
         }
         Ok(url)
     }
@@ -966,6 +1002,7 @@ impl PlatformClient<'_> {
                 MAX_ANSWER_BYTES,
                 ATOMIC_MEDIA,
                 self.idempotency_key,
+                None,
             )
             .await?;
         if !inbound.status.is_success() {
@@ -1123,10 +1160,18 @@ pub(crate) fn object<T: Serialize + ?Sized>(value: &T, what: &str) -> Result<Map
     }
 }
 
-/// The rules a [`PlatformClient::request_path`] path meets before any request (kn-dev spec p8/06
+/// An answer's JSON document, [`Value::Null`] for an empty body.
+fn document_of(inbound: &Inbound) -> Result<Value, ClientError> {
+    if inbound.body.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&inbound.body).map_err(|_| ClientError::Answer("the answer is not JSON".into()))
+}
+
+/// The rules a [`PlatformClient::issuer_request`] path meets before any request (kn-dev spec p8/06
 /// R18): [`check_segments`], and no module route (only [`PlatformClient::module_get`] and
 /// [`PlatformClient::module_bytes`] reach one, `GET` only, kn-dev spec p8/05 C9).
-fn check_slug_path(path: &str) -> Result<(), ClientError> {
+fn check_issuer_path(path: &str) -> Result<(), ClientError> {
     check_segments(path)?;
     if path.strip_prefix('/').and_then(|rest| rest.split('/').next()) == Some("modules") {
         return Err(ClientError::Request("the path is refused: a module route".into()));
@@ -1817,6 +1862,18 @@ mod tests {
         Arc::new(Api::new(&config).unwrap())
     }
 
+    /// [`api`] with the platform's issuer base (kn-dev spec p8/06 R18).
+    fn api_with_issuer(base: &str, issuer: &str) -> Arc<Api> {
+        let mut config = ModuleConfig::new(format!("{base}/api/modules"), Audience::Native("kn-reader".into()));
+        config.api_timeout = Duration::from_secs(5);
+        config.issuer_base = Some(IssuerBase::parse(issuer).unwrap());
+        Arc::new(Api::new(&config).unwrap())
+    }
+
+    /// The two ways the edge serves the issuer: under a path of the app origin (all-in-one) and
+    /// as an origin of its own (split).
+    const ISSUERS: [&str; 2] = ["https://app.example.test/auth", "https://auth.example.test"];
+
     fn jsonapi(status: u16, body: Value) -> axum::response::Response {
         (
             StatusCode::from_u16(status).unwrap(),
@@ -2430,141 +2487,204 @@ mod tests {
         matches!(result, Err(ClientError::Request(_)))
     }
 
-    /// p8/06 R18: the delegated token goes only to `api_base`'s origin; a path that names
-    /// another host (absolute URL, scheme-relative, backslash) is refused before any request.
+    /// p8/06 R18: the delegated token goes only to `api_base`'s origin, however the edge serves
+    /// the issuer; a path that names another host (absolute URL, scheme-relative, backslash) is
+    /// refused before any request, and the answer's redirect is an answer, never followed (C24).
     #[tokio::test]
     async fn token_only_to_the_api_base_origin() {
-        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
-        let ctx = test_context(api(&base), Some("t-delegated"), Some("acme"), None);
-        let client = ctx_client(&ctx);
-        for path in [
-            "https://evil.example/acme/connected-app-grants",
-            "evil.example/connected-app-grants",
-            "//evil.example/connected-app-grants",
-            "/\\evil.example/connected-app-grants",
-            "\\\\evil.example/x",
-            "/connected-app-grants?x=1",
-            "/connected-app-grants#x",
-            "",
-        ] {
-            assert!(
-                refused(client.request_path(Method::GET, path, &[], None).await),
-                "{path}"
+        for issuer in ISSUERS {
+            let (elsewhere, leaked) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+            let (base, requests) = serve(Arc::new(move |request| {
+                if request.uri.contains("moved") {
+                    (StatusCode::FOUND, [(http::header::LOCATION, elsewhere.clone())]).into_response()
+                } else {
+                    jsonapi(200, json!({"data": []}))
+                }
+            }))
+            .await;
+            let ctx = test_context(api_with_issuer(&base, issuer), Some("t-delegated"), Some("acme"), None);
+            let client = ctx_client(&ctx);
+            for path in [
+                "https://evil.example/acme/connected-app-grants",
+                "evil.example/connected-app-grants",
+                "//evil.example/connected-app-grants",
+                "/\\evil.example/connected-app-grants",
+                "\\\\evil.example/x",
+                "/connected-app-grants?x=1",
+                "/connected-app-grants#x",
+                "",
+            ] {
+                assert!(
+                    refused(client.issuer_request(Method::GET, path, &[], None).await),
+                    "{path}"
+                );
+            }
+            assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+            // The issuer's own name is never resolved: `*.example.test` answers nowhere, and the
+            // request arrives at the API base.
+            client
+                .issuer_request(Method::GET, "/connected-app-grants", &[], None)
+                .await
+                .unwrap();
+            let moved = client
+                .issuer_request(Method::GET, "/moved", &[], None)
+                .await
+                .unwrap_err();
+            assert!(matches!(moved, ClientError::Api { status, .. } if status == StatusCode::FOUND));
+            assert!(leaked.lock().unwrap().is_empty(), "no redirect is followed");
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(
+                requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
+                "Bearer t-delegated"
             );
         }
-        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
-        client
-            .request_path(Method::GET, "/connected-app-grants", &[], None)
-            .await
-            .unwrap();
-        let requests = requests.lock().unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(
-            requests[0].headers.get(http::header::AUTHORIZATION).unwrap(),
-            "Bearer t-delegated"
-        );
-        let host = base.strip_prefix("http://").unwrap();
-        assert_eq!(requests[0].headers.get(http::header::HOST).unwrap(), host);
     }
 
     /// p8/06 R18: a `.` or `..` segment, plain or percent-encoded, and an encoded `/` or `\` are
     /// refused before any request.
     #[tokio::test]
     async fn no_dot_segments() {
-        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
-        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
-        let client = ctx_client(&ctx);
-        for path in [
-            "/../other/api/contacts",
-            "/api/../../other",
-            "/./connected-app-grants",
-            "/api/contacts/..",
-            "/%2e%2e/other",
-            "/%2E%2E/other",
-            "/.%2e/other",
-            "/%2e/connected-app-grants",
-            "/api/contacts%2F..%2F..%2Fother",
-            "/api/contacts%2f1",
-            "/api/contacts%5C1",
-            "/api/contacts%5c1",
-            "/api//contacts",
-            "/",
-            "/api/contacts/",
-            "/api/contacts\n",
-            "/api/contacts%00",
-        ] {
-            assert!(
-                refused(client.request_path(Method::GET, path, &[], None).await),
-                "{path}"
-            );
+        for issuer in ISSUERS {
+            let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+            let ctx = test_context(api_with_issuer(&base, issuer), Some("t"), Some("acme"), None);
+            let client = ctx_client(&ctx);
+            for path in [
+                "/../other/connected-app-grants",
+                "/connected-app-grants/../../other",
+                "/./connected-app-grants",
+                "/connected-app-grants/..",
+                "/%2e%2e/other",
+                "/%2E%2E/other",
+                "/.%2e/other",
+                "/%2e/connected-app-grants",
+                "/connected-app-grants%2F..%2F..%2Fother",
+                "/connected-app-grants%2f1",
+                "/connected-app-grants%5C1",
+                "/connected-app-grants%5c1",
+                "/connected-app-grants//1",
+                "/",
+                "/connected-app-grants/",
+                "/connected-app-grants\n",
+                "/connected-app-grants%00",
+            ] {
+                assert!(
+                    refused(client.issuer_request(Method::GET, path, &[], None).await),
+                    "{path}"
+                );
+            }
+            assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
         }
-        assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
     }
 
-    /// p8/06 R18: a path under `/{slug}/` reaches the issuer base as well as `/api/`, with its
-    /// query; the platform's redirect is an answer, never followed (C24).
+    /// p8/06 R18, all-in-one: the issuer is a path of the app origin, so the request goes below
+    /// it, with the API base's own `Host`.
     #[tokio::test]
-    async fn issuer_paths_reach_the_slug() {
-        let (base, requests) = serve(Arc::new(|request| {
-            if request.uri.contains("moved") {
-                (StatusCode::FOUND, [(http::header::LOCATION, "https://evil.example/")]).into_response()
-            } else {
-                jsonapi(200, json!({"data": []}))
-            }
-        }))
-        .await;
-        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+    async fn issuer_paths_use_the_issuer_path() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(
+            api_with_issuer(&base, "https://app.example.test/auth"),
+            Some("t"),
+            Some("acme"),
+            None,
+        );
         let client = ctx_client(&ctx);
         client
-            .request_path(
+            .issuer_request(
                 Method::GET,
                 "/connected-app-grants",
-                &[("filter[clientId]".into(), "c 1".into())],
+                &[("filter[connectedApp]".into(), "c 1".into())],
                 None,
             )
             .await
             .unwrap();
         client
-            .request_path(Method::GET, "/user-delivery-work/op-1", &[], None)
+            .issuer_request(Method::GET, "/user-delivery-work/op%201", &[], None)
             .await
             .unwrap();
-        client
-            .request_path(Method::GET, "/api/contacts/c%201", &[], None)
-            .await
-            .unwrap();
-        let moved = client.request_path(Method::GET, "/moved", &[], None).await.unwrap_err();
-        assert!(matches!(moved, ClientError::Api { status, .. } if status == StatusCode::FOUND));
-        let uris: Vec<String> = requests.lock().unwrap().iter().map(|r| r.uri.clone()).collect();
+        // The rest of the API is where it was.
+        client.request(Method::GET, &["contacts"], &[], None).await.unwrap();
+        let requests = requests.lock().unwrap();
+        let uris: Vec<&str> = requests.iter().map(|r| r.uri.as_str()).collect();
         assert_eq!(
             uris,
             [
-                "/acme/connected-app-grants?filter%5BclientId%5D=c+1",
-                "/acme/user-delivery-work/op-1",
-                "/acme/api/contacts/c%201",
-                "/acme/moved",
+                "/auth/acme/connected-app-grants?filter%5BconnectedApp%5D=c+1",
+                "/auth/acme/user-delivery-work/op%201",
+                "/acme/api/contacts",
+            ]
+        );
+        let own = base.strip_prefix("http://").unwrap();
+        for request in requests.iter() {
+            assert_eq!(request.headers.get_all(http::header::HOST).iter().count(), 1);
+            assert_eq!(request.headers.get(http::header::HOST).unwrap(), own);
+        }
+    }
+
+    /// p8/06 R18, split: the issuer is an origin of its own, so the request keeps the API base's
+    /// address and names the issuer's `Host`, once; an API request does not.
+    #[tokio::test]
+    async fn issuer_host_on_its_own_origin() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
+        let ctx = test_context(
+            api_with_issuer(&base, "http://auth.app.localhost:8080"),
+            Some("t"),
+            Some("acme"),
+            None,
+        );
+        let client = ctx_client(&ctx);
+        client
+            .issuer_request(Method::GET, "/connected-app-grants", &[], None)
+            .await
+            .unwrap();
+        client.request(Method::GET, &["contacts"], &[], None).await.unwrap();
+        let requests = requests.lock().unwrap();
+        let seen: Vec<(&str, Vec<&str>)> = requests
+            .iter()
+            .map(|r| {
+                let hosts = r.headers.get_all(http::header::HOST).iter();
+                (r.uri.as_str(), hosts.map(|h| h.to_str().unwrap()).collect())
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("/acme/connected-app-grants", vec!["auth.app.localhost:8080"]),
+                ("/acme/api/contacts", vec![base.strip_prefix("http://").unwrap()]),
             ]
         );
     }
 
-    /// p8/06 R18: `request_path` never reaches a module route; only `module_get` and
-    /// `module_bytes` do, `GET` only (R7, p8/05 C9). Every `/{slug}/modules/…` path is refused
-    /// before any request.
+    /// p8/06 R18: a module that configures no issuer base sends nothing.
     #[tokio::test]
-    async fn unlisted_module_path_refused() {
-        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+    async fn no_issuer_base_is_refused() {
+        let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": []})))).await;
         let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
         let client = ctx_client(&ctx);
-        for path in ["/modules/acc-crm/routes/x", "/modules", "/modules/"] {
-            assert!(
-                refused(client.request_path(Method::POST, path, &[], None).await),
-                "{path}"
-            );
-        }
+        assert!(refused(
+            client
+                .issuer_request(Method::GET, "/connected-app-grants", &[], None)
+                .await
+        ));
         assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
-        client
-            .request_path(Method::GET, "/api/modules-catalog", &[], None)
-            .await
-            .unwrap();
+    }
+
+    /// p8/06 R18: `issuer_request` never reaches a module route; only `module_get` and
+    /// `module_bytes` do, `GET` only (R7, p8/05 C9).
+    #[tokio::test]
+    async fn unlisted_module_path_refused() {
+        for issuer in ISSUERS {
+            let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
+            let ctx = test_context(api_with_issuer(&base, issuer), Some("t"), Some("acme"), None);
+            let client = ctx_client(&ctx);
+            for path in ["/modules/acc-crm/routes/x", "/modules", "/modules/"] {
+                assert!(
+                    refused(client.issuer_request(Method::POST, path, &[], None).await),
+                    "{path}"
+                );
+            }
+            assert!(requests.lock().unwrap().is_empty(), "nothing was sent");
+        }
     }
 
     /// p8/05 C9, p8/06 R7: `module_get` sends `GET` with the call's token to
@@ -2601,13 +2721,13 @@ mod tests {
     #[tokio::test]
     async fn module_route_refuses_other_methods() {
         let (base, requests) = serve(Arc::new(|_| jsonapi(200, json!({"data": null})))).await;
-        let ctx = test_context(api(&base), Some("t"), Some("acme"), None);
+        let ctx = test_context(api_with_issuer(&base, ISSUERS[0]), Some("t"), Some("acme"), None);
         let client = ctx_client(&ctx);
         for method in [Method::POST, Method::PATCH, Method::PUT, Method::DELETE] {
             assert!(
                 refused(
                     client
-                        .request_path(method.clone(), "/modules/kn-files/attachments", &[], None)
+                        .issuer_request(method.clone(), "/modules/kn-files/attachments", &[], None)
                         .await
                 ),
                 "{method}"

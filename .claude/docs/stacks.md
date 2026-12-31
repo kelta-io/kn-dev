@@ -519,7 +519,8 @@ replicas and `kn-bootstrap` start after them (core reads the distribution versio
 only, spec p4/07 D7). Each serves its module calls on 8080 under `/modules/<id>` and its health on
 the probe listener 8081 (`/actuator/health/readiness`, compose's healthcheck). Both call core at `KN_CORE_INTERNAL_URL=http://kn-core:8080` with the stack's module
 issuer `http://app.localhost:8080/api/modules`; kn-mcp also calls the platform API at
-`KN_MODULE_API_BASE=http://kn-edge:8080` with the caller's delegated token. Both `kn-core` replicas
+`KN_MODULE_API_BASE=http://kn-edge:8080` with the caller's delegated token, kn-identity's routes too:
+for those it sends the `Host` of `KELTA_AUTH_ISSUER_URI`, which its split binary requires (spec p8/06 R18). Both `kn-core` replicas
 get the whole `KN_NATIVE_MODULE_URLS`: Phase 4's kn-notify and kn-identity, then
 `kn-observability=http://kn-observability:8080/modules/kn-observability` and
 `kn-mcp=http://kn-mcp:8080/modules/kn-mcp`, then `kn-files=http://kn-files:8080/modules/kn-files`,

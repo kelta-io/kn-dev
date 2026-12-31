@@ -124,13 +124,12 @@ export function clientIdOf(app: Resource): string {
   return String(app.attributes.clientId);
 }
 
-/** The p5/08 secret endpoint still identifies the app by its stored UUID. */
 export function postSecret(request: APIRequestContext, appId: string, token: string = env.adminToken, attributes: Record<string, unknown> = {}): Promise<Result> {
   return identity(request, token, 'POST', '/connected-app-secrets', {
     data: {
       type: 'connected-app-secrets',
       attributes,
-      relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', appId) } } },
+      relationships: { connectedApp: { data: { type: 'connected-apps', id: appId } } },
     },
   });
 }
@@ -162,11 +161,10 @@ export async function machineToken(request: APIRequestContext, app: Resource, va
   return String(answer.json.access_token);
 }
 
-/** The p5/08 identity endpoint uses stored app UUIDs until its p10/09 R40 conversion.
- * The app's grants, newest first (`filter[active]=true` when `active`). */
+/** The app's grants, newest first (`filter[active]=true` when `active`). */
 export async function grantsOf(request: APIRequestContext, app: Resource, active = false): Promise<Resource[]> {
   const result = await identity(request, env.adminToken, 'GET',
-    `/connected-app-grants?filter[connectedApp]=${storedId('coa', app.id)}${active ? '&filter[active]=true' : ''}`);
+    `/connected-app-grants?filter[connectedApp]=${app.id}${active ? '&filter[active]=true' : ''}`);
   expect(result.status, show(result)).toBe(200);
   return resourcesOf(result);
 }

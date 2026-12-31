@@ -574,11 +574,10 @@ kn-mcp suite: `gate.sh` runs a list's entries one after another, and it is the l
 sign in through the client document host, which `compose/overlays/p8.gate.yaml` runs on both
 topologies with its files by content (`KN_GATE_CLIENT_DOCS_*`, read by `gate.sh`).
 
-Two exclusions are `proposed`. Until Craig approves one, the gate of a dispatch that runs its group
-does not pass (`verdict.mjs merge`); the other groups can pass in a dispatch of their own. The p8/12
-held-install case (`mcp-transport`) always skips, since a stack seeds only its own build's kn-mcp
-version. The p8/06 case that reads kn-identity through kn-mcp (`mcp-admin`) is `fixme` (spec p8/06 §10
-D14).
+One exclusion is `proposed`. Until Craig approves it, the gate of a dispatch that runs its group
+(`mcp-transport`) does not pass (`verdict.mjs merge`); the other groups can pass in a dispatch of
+their own. It is the p8/12 held-install case, which always skips, since a stack seeds only its own
+build's kn-mcp version.
 
 The gate phase may be at or below `distribution.yaml`'s, which is past 8, so the list can be
 dispatched (`gate.yml` with `phase: 8`, `groups` to pick some). A run tests the images of the pinned

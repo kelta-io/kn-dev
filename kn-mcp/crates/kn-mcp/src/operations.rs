@@ -741,7 +741,7 @@ impl Operation {
         let base = if module.is_some() {
             Base::Module
         } else if text("server") == ISSUER_SERVER {
-            Base::Tenant
+            Base::Issuer
         } else {
             Base::Api
         };
@@ -1637,7 +1637,7 @@ fn build(op: &Operation, arguments: &Value) -> Result<ApiCall, ToolResult> {
     let value = |name: &str| arguments.get(name);
     let rest = match op.base {
         Base::Api => op.path.strip_prefix("/api/"),
-        Base::Tenant => op.path.strip_prefix("/{slug}/"),
+        Base::Issuer => op.path.strip_prefix("/{slug}/"),
         Base::Module => op.path.strip_prefix('/'),
     }
     .unwrap_or(&op.path);
@@ -1930,7 +1930,7 @@ fn blob(op: &Operation, arguments: &Value, file: &kn_module::client::ModuleBytes
     let uri = format!(
         "{BLOB_URI_PREFIX}{}{}",
         op.operation_id,
-        crate::platform::tenant_path(&ids)
+        crate::platform::encoded_path(&ids)
     );
     let mut result = ToolResult::ok(json!({"mediaType": media_type, "bytes": file.body.len()}));
     result.content = Some(Box::new(json!([{

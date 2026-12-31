@@ -105,6 +105,9 @@ services:
     environment:
       <<: *module-bootstrap
       KN_MODULE_API_BASE: http://kn-edge:8080
+      # How the edge at KN_MODULE_API_BASE serves kn-identity's routes: this origin's `Host`, never
+      # an address to connect to (kn-dev spec p8/06 R18).
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
     depends_on:
       kn-core:
         condition: service_healthy

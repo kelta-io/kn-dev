@@ -9,8 +9,9 @@ gate does. `../gate/env.sh kn-auth` gives every case its variables (`../gate/REA
 Phase 5 list).
 
 The suite uses collection-typed record IDs for core's record API (spec p10/09). OAuth claims and
-module assertions carry stored UUIDs, as do the currently implemented connected-app secrets/grants,
-app-consent, MFA and federated-identity endpoints on the issuer (p5/05, p5/06, p5/08 and p5/09).
+module assertions carry stored UUIDs, as do the MFA and federated-identity endpoints on the issuer
+(p5/05, p5/06). The connected-app secrets, grants and consents (p5/08, p5/09) have UUID ids of their
+own and name their app by its wire id, `coa_…` (p8/06 R18a).
 Use `wire(prefix, uuid)` and `storedId(prefix, id)` from `../support/wire.ts` at those explicit
 boundaries; the remaining issuer resource-ID conversions are tracked by p10/09 R40.
 

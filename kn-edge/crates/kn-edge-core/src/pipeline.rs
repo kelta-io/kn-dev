@@ -3545,6 +3545,45 @@ mod tests {
         assert_eq!(reply(unknown).stamp.tenant, None);
     }
 
+    /// Kn-dev spec p8/06 R18: a module reads kn-identity at the edge's own address. All-in-one, the
+    /// issuer is a path of any host; split, it is the issuer's `Host` at any address. Without them
+    /// the same path is the shell's, never kn-identity's.
+    #[tokio::test]
+    async fn issuer_reads_at_the_edges_own_address() {
+        const READ: &str = "/connected-app-grants";
+        let split = EdgeBuilder::new();
+        let edge = split.build_loaded().await;
+        let own = [("host", "kn-edge:8080")];
+        let issuer = [("host", "auth.example.test")];
+        let path = format!("/acme{READ}");
+        let served = plan(
+            edge.decide(&testing::authorized(&split, "GET", &path, &issuer), Phase::Ready)
+                .await,
+        );
+        assert!(served.route_id.starts_with("identity."), "{}", served.route_id);
+        let shell = plan(
+            edge.decide(&testing::authorized(&split, "GET", &path, &own), Phase::Ready)
+                .await,
+        );
+        assert!(!shell.route_id.starts_with("identity."), "{}", shell.route_id);
+
+        let all_in_one = EdgeBuilder::new().issuer("https://app.example.test/auth");
+        let edge = all_in_one.build_loaded().await;
+        let served = plan(
+            edge.decide(
+                &testing::authorized(&all_in_one, "GET", &format!("/auth{path}"), &own),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert!(served.route_id.starts_with("identity."), "{}", served.route_id);
+        let shell = plan(
+            edge.decide(&testing::authorized(&all_in_one, "GET", &path, &own), Phase::Ready)
+                .await,
+        );
+        assert!(!shell.route_id.starts_with("identity."), "{}", shell.route_id);
+    }
+
     /// C2: a token of another tenant is refused and names no user on the entry span.
     #[tokio::test]
     async fn foreign_token_adds_no_user() {

@@ -40,10 +40,15 @@ fn basic(id: &str, secret: &str) -> (&'static str, String) {
     )
 }
 
+/// An app's wire id, the form these routes take and serve (kn-dev spec p8/06 R18a).
+fn coa(app: Uuid) -> String {
+    crate::wire::wire(crate::wire::CONNECTED_APP, app)
+}
+
 impl Stack {
     async fn post_secret(&self, caller: Uuid, app: Uuid, attributes: Value) -> Answer {
         let body = json!({"data": {"type": "connected-app-secrets", "attributes": attributes,
-            "relationships": {"connectedApp": {"data": {"type": "connected-apps", "id": app}}}}});
+            "relationships": {"connectedApp": {"data": {"type": "connected-apps", "id": coa(app)}}}}});
         self.send(
             "POST",
             &format!("/{SLUG}/connected-app-secrets"),
@@ -157,7 +162,7 @@ async fn secrets_mint_once_list_without_the_secret_and_refuse_past_the_limit(
     let listed = s
         .api_get(
             admin.user_id,
-            &format!("/connected-app-secrets?filter[connectedApp]={}", app.app_id),
+            &format!("/connected-app-secrets?filter[connectedApp]={}", coa(app.app_id)),
         )
         .await;
     assert_eq!(listed.status, 200, "{}", listed.body);
@@ -167,6 +172,16 @@ async fn secrets_mint_once_list_without_the_secret_and_refuse_past_the_limit(
         assert!(!answer.body.contains(&value), "{}", answer.body);
         assert!(!answer.body.contains("\"secret\""), "{}", answer.body);
     }
+    for served in [&listed.json()["data"][0], &one.json()["data"]] {
+        assert_eq!(
+            served["relationships"]["connectedApp"]["data"]["id"],
+            coa(app.app_id),
+            "the app's wire id"
+        );
+    }
+    // A bare UUID names no app.
+    let bare = format!("/connected-app-secrets?filter[connectedApp]={}", app.app_id);
+    assert_eq!(s.api_get(admin.user_id, &bare).await.status, 404);
     let required = s.api_get(admin.user_id, "/connected-app-secrets").await;
     assert_eq!(required.status, 400, "{}", required.body);
 
@@ -257,7 +272,7 @@ async fn machine_token_claims_and_one_grant_per_issue(pool: PgPoolOptions, conne
     let listed = s
         .api_get(
             admin.user_id,
-            &format!("/connected-app-grants?filter[connectedApp]={}", app.app_id),
+            &format!("/connected-app-grants?filter[connectedApp]={}", coa(app.app_id)),
         )
         .await;
     assert_eq!(listed.status, 200, "{}", listed.body);
@@ -392,7 +407,7 @@ async fn grants_list_paging_filters_and_idempotent_revoke(pool: PgPoolOptions, c
     for _ in 0..3 {
         assert_eq!(s.machine_token(&app.client_id, &value, None).await.status, 200);
     }
-    let base = format!("/connected-app-grants?filter[connectedApp]={}", app.app_id);
+    let base = format!("/connected-app-grants?filter[connectedApp]={}", coa(app.app_id));
     let page = s.api_get(admin.user_id, &format!("{base}&page[size]=2")).await;
     assert_eq!(page.status, 200, "{}", page.body);
     let doc = page.json();
@@ -662,11 +677,11 @@ async fn other_tenant_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
         ("DELETE", format!("/beta/connected-app-secrets/{secret}")),
         (
             "GET",
-            format!("/beta/connected-app-secrets?filter[connectedApp]={}", app.app_id),
+            format!("/beta/connected-app-secrets?filter[connectedApp]={}", coa(app.app_id)),
         ),
         (
             "GET",
-            format!("/beta/connected-app-grants?filter[connectedApp]={}", app.app_id),
+            format!("/beta/connected-app-grants?filter[connectedApp]={}", coa(app.app_id)),
         ),
         ("GET", format!("/beta/connected-app-grants/{grant}")),
         ("DELETE", format!("/beta/connected-app-grants/{grant}")),
@@ -733,7 +748,7 @@ async fn mint_needs_an_oidc_session(pool: PgPoolOptions, connect: PgConnectOptio
     let app = machine_app(&s, &client_id(0)).await;
     let path = format!("/{SLUG}/connected-app-secrets");
     let body = json!({"data": {"type": "connected-app-secrets",
-        "relationships": {"connectedApp": {"data": {"type": "connected-apps", "id": app.app_id}}}}})
+        "relationships": {"connectedApp": {"data": {"type": "connected-apps", "id": coa(app.app_id)}}}}})
     .to_string();
     let post = |assertion: String| {
         let request = s
@@ -785,7 +800,7 @@ async fn secret_is_never_logged(pool: PgPoolOptions, connect: PgConnectOptions) 
     let (id, value) = s.secret_of(admin.user_id, app.app_id).await;
     s.api_get(
         admin.user_id,
-        &format!("/connected-app-secrets?filter[connectedApp]={}", app.app_id),
+        &format!("/connected-app-secrets?filter[connectedApp]={}", coa(app.app_id)),
     )
     .await;
     s.api_get(admin.user_id, &format!("/connected-app-secrets/{id}")).await;
@@ -1054,7 +1069,7 @@ async fn non_app_grants_are_404(pool: PgPoolOptions, connect: PgConnectOptions) 
     let listed = s
         .api_get(
             admin.user_id,
-            &format!("/connected-app-grants?filter[connectedApp]={}", Uuid::now_v7()),
+            &format!("/connected-app-grants?filter[connectedApp]={}", coa(Uuid::now_v7())),
         )
         .await;
     assert_eq!(listed.status, 404, "{}", listed.body);

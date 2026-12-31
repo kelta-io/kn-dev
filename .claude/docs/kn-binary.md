@@ -65,7 +65,8 @@ spec p1/10) runs the edge in front of core and identity:
   `SERVICE_NAMES`, its route `mcp` (`GET`/`POST /routes` and `/routes/`) and `GET /health` under
   `/modules/kn-mcp`, the entry `kn-mcp=http://127.0.0.1:<port>/modules/kn-mcp`; its
   `KN_MODULE_API_BASE` is the edge's own public listener on loopback
-  (`http://127.0.0.1:<SERVER_PORT's bound port>`) unless that is set, and it opens no database
+  (`http://127.0.0.1:<SERVER_PORT's bound port>`) unless that is set, where it reads kn-identity as
+  `KELTA_AUTH_ISSUER_URI` says the edge serves it (spec p8/06 R18), and it opens no database
   (`kn::tests::kn_mcp_is_composed`, `kn::serve::tests::kn_mcp_reaches_core_and_the_edge_on_loopback`,
   `kn/tests/modules.rs › mcp_initialize_through_the_edge`). kn-files (kn-dev spec p6/04 C1)
   joins the same way: `kn_files::service`, its `config::VARS`, its `SERVICE_NAMES`, its four

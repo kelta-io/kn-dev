@@ -6,7 +6,7 @@
  * as each token reaches it. One worker runs the file in order (playwright.config.ts). Each case
  * creates its own apps and deletes them.
  */
-import { storedId, wire } from '../../support/wire';
+import { wire } from '../../support/wire';
 import { expect, test } from '@playwright/test';
 import {
   api,
@@ -241,7 +241,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     expect(value).toMatch(SECRET);
     expect(resource.attributes.hint).toBe(value.slice(-4));
     expect(Date.parse(String(resource.attributes.expiresAt))).toBeGreaterThan(Date.now());
-    const list = await identity(request, env.adminToken, 'GET', `/connected-app-secrets?filter[connectedApp]=${storedId('coa', created.id)}`);
+    const list = await identity(request, env.adminToken, 'GET', `/connected-app-secrets?filter[connectedApp]=${created.id}`);
     expect(list.status, show(list)).toBe(200);
     expect(resourcesOf(list).map((r) => r.id)).toContain(resource.id);
     const one = await identity(request, env.adminToken, 'GET', `/connected-app-secrets/${resource.id}`);
@@ -513,12 +513,12 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     const [grant] = await grantsOf(request, created);
     const at = (path: string) => reach(`${otherIssuer as string}${path}`, otherIssuer as string);
     const body = {
-      data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: storedId('coa', created.id) } } } },
+      data: { type: 'connected-app-secrets', attributes: {}, relationships: { connectedApp: { data: { type: 'connected-apps', id: created.id } } } },
     };
     expect((await jsonApi(request, at('/connected-app-secrets'), otherToken, 'POST', body)).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-secrets/${secretId}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-secrets/${secretId}`), otherToken, 'DELETE')).status).toBe(404);
-    expect((await jsonApi(request, at(`/connected-app-grants?filter[connectedApp]=${storedId('coa', created.id)}`), otherToken, 'GET')).status).toBe(404);
+    expect((await jsonApi(request, at(`/connected-app-grants?filter[connectedApp]=${created.id}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-grants/${grant.id}`), otherToken, 'GET')).status).toBe(404);
     expect((await jsonApi(request, at(`/connected-app-grants/${grant.id}`), otherToken, 'DELETE')).status).toBe(404);
     expect((await grantsOf(request, created, true)).map((g) => g.id), 'the grant is still live').toContain(grant.id);

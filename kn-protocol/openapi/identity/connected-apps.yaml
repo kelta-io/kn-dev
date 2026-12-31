@@ -388,11 +388,11 @@ components:
       name: filter[connectedApp]
       in: query
       required: true
-      description: The app's id (the `connected-apps` item's).
+      description: The app's id (the `connected-apps` item's wire id, as core serves it).
       schema:
         type: string
-        format: uuid
-        x-kn-internal-id: true
+        pattern: ^coa_[0-9A-Za-z]{22}$
+        x-kn-id-prefix: coa
   responses:
     Error:
       description: The JSON:API error document (codes in `errors.yaml`).
@@ -416,8 +416,8 @@ components:
               const: connected-apps
             id:
               type: string
-              format: uuid
-              x-kn-internal-id: true
+              pattern: ^coa_[0-9A-Za-z]{22}$
+              x-kn-id-prefix: coa
     SecretAttributes:
       type: object
       required:

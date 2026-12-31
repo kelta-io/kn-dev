@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use http::HeaderValue;
 use kn_config::Secret;
 
 /// `KN_MODULE_ISSUER`: the platform's module issuer (required).
@@ -106,6 +107,74 @@ pub enum Jwks {
     },
 }
 
+/// The platform's issuer base, each tenant's issuer without its slug (kn-dev spec p8/06 R18). The
+/// edge serves it in one of two ways (spec p1/10, Matching 1), and this is how a request on the
+/// edge's own address asks for it: under the base's path, or, when the base is an origin of its
+/// own, with that origin's `Host`. It is never an address to connect to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssuerBase {
+    path: String,
+    host: Option<HeaderValue>,
+}
+
+impl IssuerBase {
+    /// Checks spec p1/09a's rules, as the edge and kn-identity do for the same value: absolute;
+    /// `https`, or `http` only on a loopback host (`localhost`, `*.localhost`, `127.0.0.0/8`,
+    /// `[::1]`); no userinfo, query, fragment or trailing slash. A path is allowed.
+    ///
+    /// # Errors
+    /// What is wrong, never the value.
+    pub fn parse(value: &str) -> Result<Self, &'static str> {
+        let url = url::Url::parse(value).map_err(|_| "must be an absolute http:// or https:// URL")?;
+        let Some(host) = url.host() else {
+            return Err("must name a host");
+        };
+        let loopback = match &host {
+            url::Host::Domain(name) => *name == "localhost" || name.ends_with(".localhost"),
+            url::Host::Ipv4(ip) => ip.is_loopback(),
+            url::Host::Ipv6(ip) => ip.is_loopback(),
+        };
+        match url.scheme() {
+            "https" => {}
+            "http" if loopback => {}
+            "http" => return Err("must be https; http is allowed only on a loopback host"),
+            _ => return Err("must be an absolute http:// or https:// URL"),
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("must not carry userinfo");
+        }
+        if value.contains('?') || value.contains('#') {
+            return Err("must not carry a query or a fragment");
+        }
+        if value.ends_with('/') {
+            return Err("must not end with a slash");
+        }
+        let path = url.path().trim_end_matches('/').to_owned();
+        let host = if path.is_empty() {
+            // `Url` lowercases a host and drops the scheme's default port.
+            let name = host.to_string();
+            let name = name.trim_end_matches('.');
+            let text = url
+                .port()
+                .map_or_else(|| name.to_owned(), |port| format!("{name}:{port}"));
+            Some(HeaderValue::from_str(&text).map_err(|_| "must name a host")?)
+        } else {
+            None
+        };
+        Ok(Self { path, host })
+    }
+
+    /// The base's path, `/auth`; `""` when the base is an origin of its own.
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The `Host` that selects the base; `None` when its path does.
+    pub(crate) fn host(&self) -> Option<&HeaderValue> {
+        self.host.as_ref()
+    }
+}
+
 /// The module's configuration, validated once (C4).
 #[derive(Clone, Debug)]
 pub struct ModuleConfig {
@@ -124,6 +193,10 @@ pub struct ModuleConfig {
     /// unless the issuer is `http`; a native module's may also be `http` on `localhost` or a
     /// loopback or private IP literal (kn-dev spec p5/14 C3).
     pub api_base: String,
+    /// The platform's issuer base (kn-dev spec p8/06 R18): how `api_base` serves kn-identity's
+    /// routes. No `KN_MODULE_*` variable sets it: a native module that reads those routes sets it
+    /// from its own bootstrap value. `None`, the default: every issuer request is refused.
+    pub issuer_base: Option<IssuerBase>,
     /// `KN_MODULE_SKEW_SECONDS`: 0–30, default 30.
     pub skew_seconds: i64,
     /// `KN_MODULE_API_TIMEOUT_MS`: 100–60000, default 10000.
@@ -194,6 +267,7 @@ impl ModuleConfig {
             audience,
             jwks: Jwks::Public,
             api_base,
+            issuer_base: None,
             skew_seconds: DEFAULT_SKEW_SECONDS,
             api_timeout: DEFAULT_API_TIMEOUT,
             max_replay_entries: DEFAULT_MAX_REPLAY_ENTRIES,
@@ -331,6 +405,7 @@ impl ModuleConfig {
             audience,
             jwks,
             api_base,
+            issuer_base: None,
             skew_seconds: i64::try_from(number(SKEW_SECONDS_VAR, 0, 30, DEFAULT_SKEW_SECONDS as u64)?)
                 .map_err(|_| ConfigError::new(SKEW_SECONDS_VAR, "is too large"))?,
             api_timeout: Duration::from_millis(number(API_TIMEOUT_MS_VAR, 100, 60_000, 10_000)?),
@@ -423,6 +498,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Kn-dev spec p8/06 R18: the issuer base is spec p1/09a's value; a path selects it, or its
+    /// own `Host` as the edge compares it (lower case, no trailing dot, no default port).
+    #[test]
+    fn issuer_base_is_a_path_or_a_host() {
+        let of = |value: &str| {
+            let base = IssuerBase::parse(value).unwrap();
+            let host = base.host().map(|host| host.to_str().unwrap().to_owned());
+            (base.path().to_owned(), host)
+        };
+        for (value, path, host) in [
+            ("https://app.example.test/auth", "/auth", None),
+            ("http://localhost:8080/auth", "/auth", None),
+            ("https://auth.example.test", "", Some("auth.example.test")),
+            ("https://Auth.Example.Test.:443", "", Some("auth.example.test")),
+            ("https://auth.example.test:8443", "", Some("auth.example.test:8443")),
+            ("http://auth.app.localhost:8080", "", Some("auth.app.localhost:8080")),
+            ("http://[::1]:8080", "", Some("[::1]:8080")),
+        ] {
+            assert_eq!(of(value), (path.to_owned(), host.map(str::to_owned)), "{value}");
+        }
+        for bad in [
+            "",
+            "auth.example.test",
+            "http://auth.example.test",
+            "ftp://localhost",
+            "https://user:pw@auth.example.test",
+            "https://auth.example.test/",
+            "https://auth.example.test?x=1",
+            "https://auth.example.test#x",
+        ] {
+            let error = IssuerBase::parse(bad).unwrap_err();
+            assert!(!error.contains("pw"), "{error}");
+        }
+    }
 
     const ISSUER: &str = "https://kelta.example/api/modules";
     const BASE: &str = "https://module.example/acc";
