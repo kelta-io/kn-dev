@@ -19,7 +19,7 @@ import {
   expectStatus,
   member,
   moveNode,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   RUN,
   shapeTypeNames,
@@ -59,7 +59,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R1, R5: a value at reseller A reaches A's customer and department, never reseller B's customer
     const types = shapeTypes('ns1');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const resellerA = await createNode(request, admin, `reseller ns1a ${RUN}`, types.reseller, root);
     const customerA = await createNode(request, admin, `customer ns1a ${RUN}`, types.customer, resellerA);
     const departmentA = await createNode(request, admin, `department ns1a ${RUN}`, types.department, customerA);
@@ -88,7 +88,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R1: a customer's own value beats its reseller's; removing it brings the reseller's back
     const types = shapeTypes('ns2');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns2 ${RUN}`, types.reseller, root);
     const customer = await createNode(request, admin, `customer ns2 ${RUN}`, types.customer, reseller);
     const department = await createNode(request, admin, `department ns2 ${RUN}`, types.department, customer);
@@ -112,7 +112,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R1, C3 (§5 Q1): user → profile → org-node → tenant; the profile value is previewed with ?profileId
     const types = shapeTypes('ns3');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns3 ${RUN}`, types.reseller, root);
     const values: string[] = [];
     let profileValue: string | null = null;
@@ -152,7 +152,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R5: one org-node entry per node of the path, nearest first, between profile and tenant; the root shows none
     const types = shapeTypes('ns4');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns4 ${RUN}`, types.reseller, root);
     const customer = await createNode(request, admin, `customer ns4 ${RUN}`, types.customer, reseller);
     const values: string[] = [];
@@ -176,7 +176,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
 
   test('the root takes tenant values, not node values', async ({ request }) => {
     // R2, C2: the root's id is the tenant's, and its values are tenant values
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     expectError(await postNodeValue(request, admin, BRAND_NAME, root, `Root ${RUN}`), 400, 'orgNodeIsRoot', '/data/relationships/orgNodeId');
   });
 
@@ -184,7 +184,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R3: required for the scope, refused for another, an unknown node, one value per (key, node)
     const types = shapeTypes('ns5');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns5 ${RUN}`, types.reseller, root);
     const values: string[] = [];
     try {
@@ -209,7 +209,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R3, R9: only definitions that list org-node take it
     const types = shapeTypes('ns6');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns6 ${RUN}`, types.reseller, root);
     try {
       expectError(await postNodeValue(request, admin, NOT_A_NODE_KEY, reseller, 'dark'), 400, 'SCOPE_NOT_ALLOWED');
@@ -222,7 +222,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R4: nothing is copied; the moved customer inherits its new reseller's value at once
     const types = shapeTypes('ns7');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const resellerA = await createNode(request, admin, `reseller ns7a ${RUN}`, types.reseller, root);
     const resellerB = await createNode(request, admin, `reseller ns7b ${RUN}`, types.reseller, root);
     const customer = await createNode(request, admin, `customer ns7 ${RUN}`, types.customer, resellerA);
@@ -245,7 +245,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R4: 409 IN_USE naming the value; once the value is gone, the node goes
     const types = shapeTypes('ns8');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns8 ${RUN}`, types.reseller, root);
     const values: string[] = [];
     try {
@@ -266,7 +266,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     // R3, R7, C14: G2's restrict sees node values, each its own row: two nodes' values hold one theme
     const types = shapeTypes('ns11');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const resellerA = await createNode(request, admin, `reseller ns11a ${RUN}`, types.reseller, root);
     const resellerB = await createNode(request, admin, `reseller ns11b ${RUN}`, types.reseller, root);
     const themeName = `p908-ns11-${RUN}`;
@@ -294,7 +294,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     test.skip(member === null, 'needs MEMBER_TOKEN');
     const types = shapeTypes('ns9');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller ns9 ${RUN}`, types.reseller, root);
     try {
       const result = await postNodeValue(request, member!, BRAND_NAME, reseller, `Member ${RUN}`);
@@ -310,7 +310,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const types = shapeTypes('ns10');
     await createShapeTypes(request, tenantB!, types);
-    const rootB = await ownTenantId(request, tenantB!);
+    const rootB = await ownRootNodeId(request, tenantB!);
     const resellerB = await createNode(request, tenantB!, `reseller ns10 ${RUN}`, types.reseller, rootB);
     try {
       expectError(await postNodeValue(request, admin, BRAND_NAME, resellerB, `Foreign ${RUN}`), 400, 'enum', '/data/relationships/orgNodeId');

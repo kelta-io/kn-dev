@@ -108,9 +108,11 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
     const target = await recordAt(request, w().nodeCol, `a2-target ${RUN}`, w().tree.a2);
     const created = await postRecord(request, w().atA1, w().nodeCol, `a1-ref ${RUN}`, toRecord(w().nodeCol, target));
     const error = expectError(created, 400, 'reference', '/data/relationships/ref');
-    const missing = await postRecord(request, w().atA1, w().nodeCol, `a1-ref2 ${RUN}`, toRecord(w().nodeCol, wire('org', '01900000-0000-7000-8000-000000000001')));
+    // an unknown record of the same collection: another prefix is 400 INVALID_ID before the lookup
+    const unknown = wire(target.slice(0, 3), '01900000-0000-7000-8000-000000000001');
+    const missing = await postRecord(request, w().atA1, w().nodeCol, `a1-ref2 ${RUN}`, toRecord(w().nodeCol, unknown));
     const missingError = expectError(missing, 400, 'reference', '/data/relationships/ref');
-    expect(error.detail?.replace(target, '<id>')).toBe(missingError.detail?.replace(wire('org', '01900000-0000-7000-8000-000000000001'), '<id>'));
+    expect(error.detail?.replace(target, '<id>')).toBe(missingError.detail?.replace(unknown, '<id>'));
   });
 
   test('a reference the record\'s node cannot see is refused', async ({ request }) => {

@@ -63,7 +63,7 @@ paths:
           description: One page of `metric-definitions` resources.
           headers:
             Cache-Control:
-              schema: { type: string, const: 'private, no-cache' }
+              schema: { type: string, const: no-store }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
@@ -92,7 +92,7 @@ paths:
           description: The `metric-definitions` resource.
           headers:
             Cache-Control:
-              schema: { type: string, const: 'private, no-cache' }
+              schema: { type: string, const: no-store }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
@@ -156,7 +156,7 @@ paths:
           description: One `metric-results` resource.
           headers:
             Cache-Control:
-              schema: { type: string, const: 'private, no-store' }
+              schema: { type: string, const: no-store }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
@@ -201,7 +201,7 @@ paths:
           description: One `metric-drivers` resource.
           headers:
             Cache-Control:
-              schema: { type: string, const: 'private, no-store' }
+              schema: { type: string, const: no-store }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:

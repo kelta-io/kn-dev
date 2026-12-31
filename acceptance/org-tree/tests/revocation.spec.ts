@@ -19,7 +19,7 @@ import {
   expectStatus,
   isRecord,
   sleep,
-  ownTenantId,
+  ownRootNodeId,
   patchNode,
   RUN,
   shapeTypeNames,
@@ -32,6 +32,7 @@ import {
   asBearer,
   Browser,
   choose,
+  claimId,
   claimsOf,
   deleteAssignment,
   issuer,
@@ -70,7 +71,7 @@ async function tokenFor(playwright: PlaywrightWorkerArgs['playwright'], request:
     expect(pickerOf(stop.page), 'prompt=select_account shows the picker').not.toBeNull();
     const done = await choose(browser, stop.page, client(), assignmentId);
     const token = (await redeem(request, done, flow)).accessToken;
-    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(assignmentId);
+    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(claimId(assignmentId));
     return token;
   } finally {
     await browser.dispose();
@@ -99,7 +100,7 @@ test.describe('P9.02 ending access', forSlice('p9/02'), () => {
     // untouched; a new assignment at the same node (a new id, C5) does not revive the old token
     const types = shapeTypes('rv1');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller rv1 ${RUN}`, types.reseller, root);
     const person = await newPerson(playwright, request, 'Standard User');
     try {
@@ -140,7 +141,7 @@ test.describe('P9.02 ending access', forSlice('p9/02'), () => {
     // R30, R34, C7: an assignment at a customer under a suspended reseller; a sibling's stays
     const types = shapeTypes('rv2');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller rv2 ${RUN}`, types.reseller, root);
     const customer = await createNode(request, admin, `customer rv2 ${RUN}`, types.customer, reseller);
     const sibling = await createNode(request, admin, `reseller rv2b ${RUN}`, types.reseller, root);

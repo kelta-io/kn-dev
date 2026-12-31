@@ -21,7 +21,7 @@ import {
   type AdminWorld,
 } from '../support/node-admin';
 import { clientFor } from '../support/reach';
-import { assign, assignmentsOf, issuer, issuerCall, newPerson, oidcClient, profileIdOf, SIGN_IN_WAIT } from '../support/sign-in';
+import { assign, assignmentsOf, claimId, issuer, issuerCall, newPerson, oidcClient, profileIdOf, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
 const ORG_NODE_NOT_ENFORCED = 'ORG_NODE_NOT_ENFORCED';
@@ -129,7 +129,7 @@ test.describe('P9.07 invitations and account actions', forSlice('p9/07'), () => 
     const token = w().atA.token;
     const reinvite = await command(w().atA, '/user-invitations', 'user-invitations', w().owned.id)(request);
     expect(reinvite.status, `owned: re-invited (${reinvite.code ?? ''})`).toBe(202);
-    expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${w().owned.id}`, token)).status).toBe(200);
+    expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${claimId(w().owned.id)}`, token)).status).toBe(200);
     // Reviewer bot N9: the owned user's other actions are admitted (a reset may still answer a
     // state refusal such as 400 or 409, never a refused or missing target)
     const ownedReset = await command(w().atA, '/admin-password-resets', 'admin-password-resets', w().owned.id)(request);
@@ -155,16 +155,16 @@ test.describe('P9.07 invitations and account actions', forSlice('p9/07'), () => 
       expect((await issuerCall(request, 'GET', `/device-sessions?filter%5Buser%5D=${user}`, token)).status, `${label}: sessions`).toBe(404);
       // R25: a list answers as for an unknown user, an empty list. That a refused user's real
       // factors and links stay out is kn-identity's test (a seeded factor and link, reviewer bot B5)
-      const factors = await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${user}`, token);
+      const factors = await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${claimId(user)}`, token);
       expect(factors.status, `${label}: factors`).toBe(200);
       expect(factors.data, `${label}: no factor is listed`).toEqual([]);
-      const links = await issuerCall(request, 'GET', `/federated-identities?filter%5Buser%5D=${user}`, token);
+      const links = await issuerCall(request, 'GET', `/federated-identities?filter%5Buser%5D=${claimId(user)}`, token);
       expect(links.status, `${label}: federated identities`).toBe(200);
       expect(links.data, `${label}: no link is listed`).toEqual([]);
     }
     // The caller's own branch is unchanged (04 R2's `self`), its own email verification included
     // (R24 keeps the `own` branch first, reviewer bot S3)
-    expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${w().admin.id}`, token)).status).toBe(200);
+    expect((await issuerCall(request, 'GET', `/mfa-factors?filter%5Buser%5D=${claimId(w().admin.id)}`, token)).status).toBe(200);
     expect((await issuerCall(request, 'GET', '/device-sessions', token)).status).toBe(200);
     const own = await command(w().atA, '/email-verifications', 'email-verifications', w().admin.id)(request);
     expect([403, 404], `own verification admitted (${own.status} ${own.code ?? ''})`).not.toContain(own.status);

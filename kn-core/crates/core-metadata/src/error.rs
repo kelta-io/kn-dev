@@ -92,7 +92,8 @@ pub enum WriteError {
         errors: Vec<FieldError>,
     },
     /// `422`, one error object per failed rule of stage 8a (spec p2/26): `VALIDATION_RULE_FAILED`
-    /// or `VALIDATION_RULE_ERROR`, in rule name order.
+    /// or `VALIDATION_RULE_ERROR`, in rule name order. A validator that owns a `422` code answers
+    /// with it too (`METRIC_INVALID`, kn-dev spec p8/09 R5).
     #[error("{} validation rule(s) failed", .0.len())]
     Rule(Vec<FieldError>),
     /// `422 ROLLUP_OVERFLOW`: a child write would take the named rollup past `numeric(28,10)`

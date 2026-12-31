@@ -14,6 +14,7 @@ import {
   asBearer,
   Browser,
   choose,
+  claimId,
   claimsOf,
   deleteAssignment,
   issuer,
@@ -90,7 +91,7 @@ test.describe('P9.14 gate sessions', forSlice('p9/14'), () => {
       const { stop, flow } = await signIn(browser, client, t().people.pDual, { prompt: 'select_account' });
       expect(pickerOf(stop.page), 'two assignments: the picker').not.toBeNull();
       const tokens = await redeem(request, await choose(browser, stop.page, client, atA1), flow);
-      expect(claimsOf(tokens.accessToken).org_assignment).toBe(atA1);
+      expect(claimsOf(tokens.accessToken).org_assignment).toBe(claimId(atA1));
       expect(tokens.refreshToken, 'the switch client issues a refresh token').not.toBeNull();
       const first = asBearer(tokens.accessToken, 'pDual at A1 (switch client)');
       await reads(request, first, 'A1');
@@ -100,7 +101,7 @@ test.describe('P9.14 gate sessions', forSlice('p9/14'), () => {
       const toB1 = await switchTo(request, client, tokens.refreshToken as string, atB1);
       expect(toB1.status, JSON.stringify(toB1.json)).toBe(200);
       const b1Access = String(toB1.json.access_token);
-      expect(claimsOf(b1Access).org_assignment).toBe(atB1);
+      expect(claimsOf(b1Access).org_assignment).toBe(claimId(atB1));
       await reads(request, asBearer(b1Access, 'pDual at B1 (switched)'), 'B1');
       expect(await within(async () => (await statusOf(request, tokens.accessToken, '/api/me')) === 401), 'the A1 token ends').toBe(true);
       expect(await socket.closeCode('the A1 socket', CLOSE_BOUND_MS), 'the A1 socket closes').toBeGreaterThan(0);
@@ -109,7 +110,7 @@ test.describe('P9.14 gate sessions', forSlice('p9/14'), () => {
       expect(back.status, JSON.stringify(back.json)).toBe(200);
       a1Access = String(back.json.access_token);
       refreshToken = String(back.json.refresh_token);
-      expect(claimsOf(a1Access).org_assignment).toBe(atA1);
+      expect(claimsOf(a1Access).org_assignment).toBe(claimId(atA1));
       await reads(request, asBearer(a1Access, 'pDual back at A1'), 'A1');
     } finally {
       await browser.dispose();
@@ -135,7 +136,7 @@ test.describe('P9.14 gate sessions', forSlice('p9/14'), () => {
       const { stop, flow } = await signIn(browser, oidcClient as OidcClient, t().people.pDual);
       expect(pickerOf(stop.page), 'one live assignment: no picker').toBeNull();
       const tokens = await redeem(request, stop, flow);
-      expect(claimsOf(tokens.accessToken).org_assignment).toBe(atA1);
+      expect(claimsOf(tokens.accessToken).org_assignment).toBe(claimId(atA1));
     } finally {
       await browser.dispose();
     }

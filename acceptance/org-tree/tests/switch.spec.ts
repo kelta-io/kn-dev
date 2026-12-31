@@ -19,7 +19,7 @@ import {
   expectError,
   expectStatus,
   isRecord,
-  ownTenantId,
+  ownRootNodeId,
   RUN,
   shapeTypeNames,
   shapeTypes,
@@ -31,6 +31,7 @@ import {
   asBearer,
   Browser,
   choose,
+  claimId,
   claimsOf,
   discovery,
   issuer,
@@ -77,7 +78,7 @@ async function setUp(
 ): Promise<{ setup: Setup; tokens: Tokens; refreshToken: string; browser: Browser }> {
   const types = shapeTypes(tag);
   await createShapeTypes(request, admin, types);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const reseller = await createNode(request, admin, `reseller ${tag} ${RUN}`, types.reseller, root);
   const person = await newPerson(playwright, request, 'Standard User');
   const [rootRow] = await assignmentsOf(request, person.id);
@@ -124,8 +125,8 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(typeof answer.json.refresh_token, 'the family rotates').toBe('string');
       expect(answer.json.refresh_token).not.toBe(refreshToken);
       const claims = claimsOf(String(answer.json.access_token));
-      expect(claims.org_assignment).toBe(setup.atReseller);
-      expect(claims.org_node).toBe(setup.reseller);
+      expect(claims.org_assignment).toBe(claimId(setup.atReseller));
+      expect(claims.org_node).toBe(claimId(setup.reseller));
       expect(claims.profile_name).toBe(OTHER_PROFILE);
       const discovered = await discovery(request);
       expect(discovered.claims_supported).toEqual(expect.arrayContaining(['org_node', 'org_assignment']));
@@ -145,7 +146,7 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(await statusOf(request, tokens.accessToken, '/api/me'), 'the access token still works').toBe(200);
       const plain = await refresh(request, refreshClient!, refreshToken);
       expect(plain.status, 'the refresh token was not spent').toBe(200);
-      expect(claimsOf(String(plain.json.access_token)).org_assignment).toBe(setup.atRoot);
+      expect(claimsOf(String(plain.json.access_token)).org_assignment).toBe(claimId(setup.atRoot));
     } finally {
       await tearDown(request, setup, browser);
     }
@@ -170,7 +171,7 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(new Set(answers.map((answer) => answer.json.error_description)).size, 'one description for all').toBe(1);
       const plain = await refresh(request, client(), refreshToken);
       expect(plain.status, 'nothing was spent').toBe(200);
-      expect(claimsOf(String(plain.json.access_token)).org_assignment).toBe(setup.atRoot);
+      expect(claimsOf(String(plain.json.access_token)).org_assignment).toBe(claimId(setup.atRoot));
     } finally {
       await retire(request, [other.id]);
       await tearDown(request, setup, browser);
@@ -201,7 +202,7 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(answer.status, JSON.stringify(answer.json)).toBe(200);
       const refreshed = await refresh(request, client(), String(answer.json.refresh_token));
       expect(refreshed.status, JSON.stringify(refreshed.json)).toBe(200);
-      expect(claimsOf(String(refreshed.json.access_token)).org_assignment).toBe(setup.atReseller);
+      expect(claimsOf(String(refreshed.json.access_token)).org_assignment).toBe(claimId(setup.atReseller));
       const spent = await refresh(request, client(), refreshToken);
       expect(spent.status, 'the switch spent the old refresh token').toBe(400);
       expect(spent.json.error).toBe('invalid_grant');
@@ -247,8 +248,8 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       expect(messages.status, 'the message catalog is not guarded').not.toBe(403);
       const userinfo = String((await discovery(request)).userinfo_endpoint);
       expect(await userinfoStatus(request, userinfo, token)).toBe(200);
-      // `I/mfa-factors` lists one user's factors: `filter[user]` is required, here the caller's own
-      for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${setup.person.id}`]) {
+      // `I/mfa-factors` lists one user's factors: `filter[user]` is required, here the caller's own, a UUID (mfa-factors.yaml)
+      for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${claimId(setup.person.id)}`]) {
         expect((await issuerCall(request, 'GET', path, token)).status, `${path} is the caller's own`).toBe(200);
       }
       // slice p9/04 opens the caller's own permissions (its §5 Q1, `self`)

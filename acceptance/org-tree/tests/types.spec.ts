@@ -16,7 +16,7 @@ import {
   createType,
   expectError,
   findType,
-  ownTenantId,
+  ownRootNodeId,
   resourcesOf,
   shapeTypeNames,
   shapeTypes,
@@ -35,9 +35,9 @@ test.describe('P9.01 org node types', forSlice('p9/01'), () => {
     const root = await findType(request, admin, ROOT_TYPE);
     expect(root, 'the packaged root type').not.toBeNull();
     expect(root?.attributes.allowedParents).toEqual([]);
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     const nodes = resourcesOf(await call(request, admin, 'GET', `/api/org-nodes?filter[nodeType][eq]=${ROOT_TYPE}`));
-    expect(nodes.map((node) => node.id)).toEqual([tenant]);
+    expect(nodes.map((node) => node.id)).toEqual([rootId]);
   });
 
   test('allowed parents are checked', async ({ request }) => {
@@ -78,7 +78,7 @@ test.describe('P9.01 org node types', forSlice('p9/01'), () => {
     const nodes: string[] = [];
     try {
       await createShapeTypes(request, admin, types);
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       nodes.push(await createNode(request, admin, `reseller ${RUN}`, types.reseller, root));
       const reseller = await findType(request, admin, types.reseller);
       const listed = await call(request, admin, 'DELETE', `/api/${TYPES}/${reseller?.id}`);

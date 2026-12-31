@@ -10,7 +10,8 @@
 //! `query.metrics.max-dimensions` of them; `timeField` is a `DATE` or `DATETIME`; every filter
 //! (the base one and each ratio side's) holds literals only and parses through the list grammar;
 //! `defaultRange` is a preset key when there is a `timeField`. Every problem is one
-//! `422 METRIC_INVALID` at its pointer into the item.
+//! `422 METRIC_INVALID` at its pointer into the item ([`refusal`]); a `format` member that does not
+//! fit its kind is `400 formatMismatch`, as wherever a value format is stored (p8/14 R16).
 //!
 //! The same rules run in a config plan ([`plan_problems`], called by `config_plan`'s
 //! computation) against the plan's end state, so `plan_config` shows them before any apply. A missing `format` is filled at
@@ -399,6 +400,17 @@ pub fn problems(collection: Option<&Collection>, row: &Map<String, Value>, limit
     errors
 }
 
+/// A direct write's answer to `problems` (R5): `422` with every `METRIC_INVALID`. Without one, the
+/// rest (`formatMismatch`, p8/14 R16) stay the pipeline's field errors, `400`.
+fn refusal(problems: Vec<FieldError>) -> Result<Vec<FieldError>, WriteError> {
+    let (invalid, rest): (Vec<_>, Vec<_>) = problems.into_iter().partition(|e| e.code() == METRIC_INVALID);
+    if invalid.is_empty() {
+        Ok(rest)
+    } else {
+        Err(WriteError::Rule(invalid))
+    }
+}
+
 /// The served definition of the tenant's user collection `name`; `None` when no user collection
 /// has the name (a system collection included).
 async fn user_collection(
@@ -569,7 +581,7 @@ impl ValidatorHook for Rules {
                 .tenant(tenant)
                 .await
                 .map_err(|e| WriteError::Internal(e.to_string()))?;
-            check(context.registry, tx, after, &Limits::of(&view)).await
+            refusal(check(context.registry, tx, after, &Limits::of(&view)).await?)
         }
         .boxed()
     }

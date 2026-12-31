@@ -20,7 +20,7 @@ import {
   createShapeTypes,
   expectStatus,
   isRecord,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   RUN,
   SETTLE_MS,
@@ -55,6 +55,7 @@ import {
   assignmentsOf,
   Browser,
   choose,
+  claimId,
   claimsOf,
   follow,
   issuer,
@@ -167,7 +168,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
   test('a pending host is not a custom host', async ({ request }) => {
     // R19, C14: a PENDING row changes nothing at the edge; host.json is 404 for it, as on any platform host
     test.skip(edgeUrl === null, 'needs API_BASE_URL or EDGE_URL');
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const host = testHost('h1');
@@ -189,7 +190,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('an active host serves its tenant without the slug', async ({ request }) => {
       // R20, R21, R25, C9, C10, C19: /api/me on the host is tenant A's, with a token minted on the platform host,
       // with or without the holder's slug
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -218,7 +219,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
 
     test("the shell's files and host.json are shared", async ({ request }) => {
       // R21, R24: host.json names the slug, no-store; the shell's config.json answers on the host
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -243,7 +244,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('only the refresh path of the issuer answers on the host', async ({ request }) => {
       // R21, C8: /oauth2/token reaches kn-identity (an OAuth error, not the edge's 404); authorize, discovery
       // and kn-identity's pages never reach kn-identity: like any unknown path they reach the shell's page
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -279,7 +280,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
       // R20, R35: tenant B's token on tenant A's host is 401, as on tenant A's slug
       test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
       const other = tenantB as NonNullable<typeof tenantB>;
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -296,7 +297,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
 
     test('a removed host stops routing', async ({ request }) => {
       // R6, R19, R22: after the delete, the host is a platform host (plain) or has no certificate (TLS)
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -320,7 +321,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('the host gets a certificate from the CA', async ({ request }) => {
       // R15, R22, C5, C6: the TLS listener presents a certificate for exactly the host, chained to the test CA
       test.skip(edgeTlsUrl === null, TLS_WAIT);
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -340,7 +341,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
     test('SNI must match Host', async ({ request }) => {
       // R22: Host ≠ SNI is 421; the plain listener misdirects a custom host; an unknown SNI fails the handshake
       test.skip(edgeTlsUrl === null, TLS_WAIT);
-      const root = await ownTenantId(request, admin);
+      const root = await ownRootNodeId(request, admin);
       const owned: string[] = [];
       const proofs: string[] = [];
       try {
@@ -364,7 +365,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
 
       test('the SPA accepts its callback on an active host only', async ({ playwright, request }) => {
         // R27: https://<active host>/auth/callback reaches the sign-in page; a pending host, http and another path do not
-        const root = await ownTenantId(request, admin);
+        const root = await ownRootNodeId(request, admin);
         const owned: string[] = [];
         const proofs: string[] = [];
         try {
@@ -400,7 +401,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         test.skip(!sliceBuilt('p9/08'), 'needs p9/08 (node branding) built');
         const types = shapeTypes('h10');
         await createShapeTypes(request, admin, types);
-        const root = await ownTenantId(request, admin);
+        const root = await ownRootNodeId(request, admin);
         const resellerA = await createNode(request, admin, `reseller h10a ${RUN}`, types.reseller, root);
         const customerA = await createNode(request, admin, `customer h10a ${RUN}`, types.customer, resellerA);
         const resellerB = await createNode(request, admin, `reseller h10b ${RUN}`, types.reseller, root);
@@ -432,7 +433,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
         // R31: last used at the root, signing in through the customer's host binds the customer assignment, with no picker
         const types = shapeTypes('h11');
         await createShapeTypes(request, admin, types);
-        const root = await ownTenantId(request, admin);
+        const root = await ownRootNodeId(request, admin);
         const reseller = await createNode(request, admin, `reseller h11 ${RUN}`, types.reseller, root);
         const owned: string[] = [];
         const proofs: string[] = [];
@@ -454,7 +455,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
           const { stop, flow } = await signInOnHost(playwright, request, host, person);
           expect(pickerOf(stop.page), 'no picker: one live assignment at or below the host node').toBeNull();
           const answer = await redeemOnHost(host, stop, flow);
-          expect(claimsOf(String(answer.json.access_token)).org_assignment).toBe(atNode);
+          expect(claimsOf(String(answer.json.access_token)).org_assignment).toBe(claimId(atNode));
         } finally {
           await retire(request, users);
           await dropDomains(request, owned);
@@ -466,7 +467,7 @@ test.describe('P9.10 custom hosts', forSlice('p9/10'), () => {
       test('the refresh cookie lives on the host', async ({ playwright, request }) => {
         // R28, C7, C8: redeemed and refreshed through the host; the cookie's Path is /oauth2/ there,
         // and the tokens' iss is still the tenant's issuer
-        const root = await ownTenantId(request, admin);
+        const root = await ownRootNodeId(request, admin);
         const owned: string[] = [];
         const proofs: string[] = [];
         const users: string[] = [];

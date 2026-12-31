@@ -20,7 +20,7 @@ import {
   expectError,
   getNode,
   moveNode,
-  ownTenantId,
+  ownRootNodeId,
   parentOf,
   patchNode,
   resourceOf,
@@ -41,11 +41,11 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
     // keeps its parent and now lies under B
     const types = shapeTypes('move');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const a = await createNode(request, admin, `reseller A ${RUN}`, types.reseller, tenant);
-      const b = await createNode(request, admin, `reseller B ${RUN}`, types.reseller, tenant);
+      const a = await createNode(request, admin, `reseller A ${RUN}`, types.reseller, rootId);
+      const b = await createNode(request, admin, `reseller B ${RUN}`, types.reseller, rootId);
       const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, a);
       const department = await createNode(request, admin, `department ${RUN}`, types.department, customer);
       nodes.push(department, customer, a, b);
@@ -67,10 +67,10 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
     // R11, C11: under itself or a descendant is 422 HIERARCHY_CYCLE; nothing changes
     const types = shapeTypes('cycle');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, reseller);
       const outer = await createNode(request, admin, `department 1 ${RUN}`, types.department, customer);
       const inner = await createNode(request, admin, `department 2 ${RUN}`, types.department, outer);
@@ -88,13 +88,13 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
     // R11: a customer cannot move directly under the root (its type lists only the reseller type)
     const types = shapeTypes('move-type');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, reseller);
       nodes.push(customer, reseller);
-      expectError(await moveNode(request, admin, customer, tenant), 400, 'parentTypeNotAllowed', '/data/relationships/parent');
+      expectError(await moveNode(request, admin, customer, rootId), 400, 'parentTypeNotAllowed', '/data/relationships/parent');
       expect(parentOf(resourceOf(await getNode(request, admin, customer)))).toBe(reseller);
     } finally {
       await cleanUp(request, admin, nodes, shapeTypeNames(types));
@@ -107,11 +107,11 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
     const types = shapeTypes('retype');
     const flat = `flat-retype-${RUN}`;
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
       await createType(request, admin, flat, ['root']);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, reseller);
       const department = await createNode(request, admin, `department ${RUN}`, types.department, customer);
       nodes.push(department, customer, reseller);
@@ -119,16 +119,16 @@ test.describe('P9.01 node moves', forSlice('p9/01'), () => {
       expectError(await patchNode(request, admin, customer, { nodeType: flat }), 400, 'parentTypeNotAllowed');
       // moved to the root and retyped in one PATCH: the parent passes, but the department's type
       // does not list `flat`
-      const child = expectError(await patchNode(request, admin, customer, { nodeType: flat }, tenant), 400, 'childTypeNotAllowed', '/data/attributes/nodeType');
+      const child = expectError(await patchNode(request, admin, customer, { nodeType: flat }, rootId), 400, 'childTypeNotAllowed', '/data/attributes/nodeType');
       expect(child.meta?.child).toBe(department);
       // without the child, the same PATCH passes
       const gone = await call(request, admin, 'DELETE', `/api/${NODES}/${department}`);
       expect(gone.status, JSON.stringify(gone.body)).toBe(204);
       nodes.shift();
-      const both = await patchNode(request, admin, customer, { nodeType: flat }, tenant);
+      const both = await patchNode(request, admin, customer, { nodeType: flat }, rootId);
       expect(both.status, JSON.stringify(both.body)).toBe(200);
       expect(resourceOf(both).attributes.nodeType).toBe(flat);
-      expect(parentOf(resourceOf(both))).toBe(tenant);
+      expect(parentOf(resourceOf(both))).toBe(rootId);
     } finally {
       await cleanUp(request, admin, nodes, [flat, ...shapeTypeNames(types)]);
     }

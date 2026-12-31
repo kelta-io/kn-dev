@@ -27,7 +27,7 @@ import {
   deleteNode,
   expectError,
   expectStatus,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   RUN,
   shapeTypeNames,
@@ -81,6 +81,7 @@ import {
   authorizeUrl,
   Browser,
   choose,
+  claimId,
   claimsOf,
   follow,
   formWith,
@@ -134,7 +135,7 @@ interface Nodes {
 async function buildNodes(request: APIRequestContext, tag: string): Promise<Nodes> {
   const types = shapeTypes(tag);
   await createShapeTypes(request, admin, types);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const reseller = await createNode(request, admin, `reseller ${tag} ${RUN}`, types.reseller, root);
   const customer = await createNode(request, admin, `customer ${tag} ${RUN}`, types.customer, reseller);
   const department = await createNode(request, admin, `department ${tag} ${RUN}`, types.department, customer);
@@ -428,8 +429,8 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       const assignment = await assign(request, person.id, world.customer, await profileIdOf(request, MEMBER_PROFILE));
       const { stop, flow } = await federate(browser, world, idp);
       const claims = claimsOf((await redeem(request, stop, flow)).accessToken);
-      expect(claims.org_assignment).toBe(assignment);
-      expect(claims.org_node).toBe(world.customer);
+      expect(claims.org_assignment).toBe(claimId(assignment));
+      expect(claims.org_node).toBe(claimId(world.customer));
     } finally {
       await browser.dispose();
       await dropWorld(request, world);
@@ -493,7 +494,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       expect(rows.map((row) => relatedId(row, 'orgNode'))).toEqual([world.customer]);
       expect(relatedId(rows[0], 'profile')).toBe(profiles.ids[0]);
       expect(rows[0].attributes.status).toBe('ACTIVE');
-      expect(claimsOf((await redeem(request, stop, flow)).accessToken).org_node).toBe(world.customer);
+      expect(claimsOf((await redeem(request, stop, flow)).accessToken).org_node).toBe(claimId(world.customer));
     } finally {
       await browser.dispose();
       if (world !== null && email !== null) {
@@ -528,13 +529,13 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
           expect(rowDisabled(stop.page, id), `${id} lies outside the customer's subtree`).toBe(true);
         }
         expect(rowDisabled(stop.page, atCustomer), 'the customer row is not').toBe(false);
-        expect(hasId(stop.page, `assignment-other-${atRoot}`), 'the disabled row links to another sign-in (R28)').toBe(true);
+        expect(hasId(stop.page, `assignment-other-${claimId(atRoot)}`), 'the disabled row links to another sign-in (R28)').toBe(true);
         const picker = pickerOf(stop.page) as Form;
-        const refused = await browser.postForm(picker.action, { ...picker.hidden, org_assignment: atRoot });
+        const refused = await browser.postForm(picker.action, { ...picker.hidden, org_assignment: claimId(atRoot) });
         const location = refused.location ?? '';
         expect(location.includes('code='), `a disabled row's id gives no code: ${refused.status} ${location}`).toBe(false);
         const done = await choose(browser, stop.page, client(), atCustomer);
-        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(atCustomer);
+        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(claimId(atCustomer));
       } finally {
         await browser.dispose();
       }
@@ -636,7 +637,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       expect(started.location ?? '', 'the email is not sent to the provider').not.toContain(encodeURIComponent(person.email));
       expect(started.location ?? '').not.toContain(person.email);
       const stop = await atProvider(browser, world, started, idp);
-      expect(claimsOf((await redeem(request, stop, flow)).accessToken).org_node).toBe(world.customer);
+      expect(claimsOf((await redeem(request, stop, flow)).accessToken).org_node).toBe(claimId(world.customer));
     } finally {
       await browser.dispose();
       await dropWorld(request, world);
@@ -797,7 +798,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
         expect(pickerOf(stop.page), 'the picker').not.toBeNull();
         expect(rowDisabled(stop.page, atCustomer), 'the customer row is disabled for the password').toBe(true);
         const done = await choose(browser, stop.page, client(), atRoot);
-        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(atRoot);
+        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(claimId(atRoot));
       } finally {
         await browser.dispose();
       }
@@ -854,7 +855,7 @@ test.describe('P9.09 customer-brought identity', forSlice('p9/09'), () => {
       try {
         const { stop, flow } = await signIn(plain, client(), person, { prompt: 'select_account' });
         const done = await choose(plain, stop.page, client(), atRoot);
-        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(atRoot);
+        expect(claimsOf((await redeem(request, done, flow)).accessToken).org_assignment).toBe(claimId(atRoot));
       } finally {
         await plain.dispose();
       }

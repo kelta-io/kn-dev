@@ -14,7 +14,7 @@ import {
   call,
   getNode,
   member,
-  ownTenantId,
+  ownRootNodeId,
   patchNode,
   postNode,
   resourcesOf,
@@ -33,10 +33,10 @@ test.describe('P9.01 tree permissions', forSlice('p9/01'), () => {
   test('a member neither writes nodes nor types', async ({ request }) => {
     // R20, R5, C9: writes need MANAGE_ORG_TREE; nothing is written
     const caller = member!;
-    const tenant = await ownTenantId(request, admin);
-    const node = await postNode(request, caller, `member node ${RUN}`, ROOT_TYPE, tenant);
+    const rootId = await ownRootNodeId(request, admin);
+    const node = await postNode(request, caller, `member node ${RUN}`, ROOT_TYPE, rootId);
     expect(node.status, JSON.stringify(node.body)).toBe(403);
-    const rename = await patchNode(request, caller, tenant, { name: `member rename ${RUN}` });
+    const rename = await patchNode(request, caller, rootId, { name: `member rename ${RUN}` });
     expect(rename.status, JSON.stringify(rename.body)).toBe(403);
     const type = await call(request, caller, 'POST', `/api/${TYPES}`, typeDocument(`member-type-${RUN}`, [ROOT_TYPE]));
     expect(type.status, JSON.stringify(type.body)).toBe(403);
@@ -47,8 +47,8 @@ test.describe('P9.01 tree permissions', forSlice('p9/01'), () => {
   test('a member does not read nodes but reads types', async ({ request }) => {
     // R20: reads of nodes need MANAGE_ORG_TREE or VIEW_SETUP; R5: every API_ACCESS user reads types
     const caller = member!;
-    const tenant = await ownTenantId(request, admin);
-    const one = await getNode(request, caller, tenant);
+    const rootId = await ownRootNodeId(request, admin);
+    const one = await getNode(request, caller, rootId);
     expect([403, 404], JSON.stringify(one.body)).toContain(one.status);
     const list = await call(request, caller, 'GET', `/api/${NODES}`);
     expect(list.status, JSON.stringify(list.body)).toBe(403);

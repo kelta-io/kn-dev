@@ -16,7 +16,7 @@ import {
   createShapeTypes,
   expectStatus,
   isRecord,
-  ownTenantId,
+  ownRootNodeId,
   RUN,
   shapeTypeNames,
   shapeTypes,
@@ -28,6 +28,7 @@ import {
   asBearer,
   Browser,
   choose,
+  claimId,
   claimsOf,
   follow,
   newPerson,
@@ -57,7 +58,7 @@ interface Place {
 async function place(request: APIRequestContext, tag: string): Promise<Place> {
   const types = shapeTypes(tag);
   await createShapeTypes(request, admin, types);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const reseller = await createNode(request, admin, `reseller ${tag} ${RUN}`, types.reseller, root);
   return { root, reseller, types };
 }
@@ -89,7 +90,7 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       expect(pickerOf(stop.page), 'no picker').toBeNull();
       const tokens = await redeem(request, stop, flow);
       const [root] = await assignmentsOf(request, person.id);
-      expect(claimsOf(tokens.accessToken).org_assignment).toBe(root.id);
+      expect(claimsOf(tokens.accessToken).org_assignment).toBe(claimId(root.id));
     } finally {
       await browser.dispose();
       await retire(request, [person.id]);
@@ -107,11 +108,11 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       const { stop: picker, flow } = await signIn(browser, client(), person);
       const stop = await choose(browser, picker.page, client(), atReseller);
       const claims = claimsOf((await redeem(request, stop, flow)).accessToken);
-      expect(claims.org_node).toBe(where.reseller);
-      expect(claims.org_assignment).toBe(atReseller);
-      expect(claims.profile_id).toBe(readOnly);
+      expect(claims.org_node).toBe(claimId(where.reseller));
+      expect(claims.org_assignment).toBe(claimId(atReseller));
+      expect(claims.profile_id).toBe(claimId(readOnly));
       expect(claims.profile_name).toBe('Read Only');
-      expect(claims.sub).toBe(person.id);
+      expect(claims.sub).toBe(claimId(person.id));
     } finally {
       await browser.dispose();
       await retire(request, [person.id]);
@@ -133,17 +134,17 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       const { stop: picker, flow } = await signIn(first, client(), person);
       const form = pickerOf(picker.page);
       expect(form, `the picker: ${picker.page.text.slice(0, 300)}`).not.toBeNull();
-      expect(pickerChoices(form!).sort()).toEqual([root.id, atReseller].sort());
+      expect(pickerChoices(form!).sort()).toEqual([root.id, atReseller].map(claimId).sort());
       expect(picker.page.text, "each row names the node").toContain(`reseller si2 ${RUN}`);
       const chosen = await choose(first, picker.page, client(), atReseller);
-      expect(claimsOf((await redeem(request, chosen, flow)).accessToken).org_node).toBe(where.reseller);
+      expect(claimsOf((await redeem(request, chosen, flow)).accessToken).org_node).toBe(claimId(where.reseller));
 
       const used = (await assignmentsOf(request, person.id)).find((row) => row.id === atReseller);
       expect(typeof used?.attributes.lastUsedAt, 'lastUsedAt is set').toBe('string');
 
       const again = await signIn(second, client(), person);
       expect(pickerOf(again.stop.page), 'the last used is taken without a picker').toBeNull();
-      expect(claimsOf((await redeem(request, again.stop, again.flow)).accessToken).org_assignment).toBe(atReseller);
+      expect(claimsOf((await redeem(request, again.stop, again.flow)).accessToken).org_assignment).toBe(claimId(atReseller));
     } finally {
       await first.dispose();
       await second.dispose();
@@ -188,7 +189,7 @@ test.describe('P9.02 sign-in', forSlice('p9/02'), () => {
       expectNoCode(refused.callback, 'no code for a foreign assignment');
       expect(refused.page.status).toBe(400);
       const accepted = await choose(browser, picker.page, client(), root.id);
-      expect(claimsOf((await redeem(request, accepted, flow)).accessToken).org_assignment).toBe(root.id);
+      expect(claimsOf((await redeem(request, accepted, flow)).accessToken).org_assignment).toBe(claimId(root.id));
     } finally {
       await browser.dispose();
       await retire(request, [person.id, other.id]);

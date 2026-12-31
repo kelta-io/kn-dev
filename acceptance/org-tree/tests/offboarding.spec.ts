@@ -28,7 +28,7 @@ import {
   getNode,
   member,
   nodeDocument,
-  ownTenantId,
+  ownRootNodeId,
   patchNode,
   postNode,
   resourceOf,
@@ -170,7 +170,7 @@ test.describe.serial('P9.12 offboarding', forSlice('p9/12'), () => {
   test('an offboarding needs a suspended node that is not the root', async ({ request }) => {
     // R23
     expectError(await startOffboarding(request, admin, w().tree.a2), 409, 'ORG_NODE_NOT_SUSPENDED');
-    expectError(await startOffboarding(request, admin, await ownTenantId(request, admin)), 409, 'ORG_NODE_ROOT');
+    expectError(await startOffboarding(request, admin, await ownRootNodeId(request, admin)), 409, 'ORG_NODE_ROOT');
     expectStatus(await patchNode(request, admin, w().tree.a2, { status: 'SUSPENDED' }), 200);
     first = await offboard(request, w().tree.a2);
     // R24: frozen by a column; the status stays SUSPENDED

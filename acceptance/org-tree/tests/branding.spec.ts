@@ -19,7 +19,7 @@ import {
   cleanUp,
   createNode,
   createShapeTypes,
-  ownTenantId,
+  ownRootNodeId,
   RUN,
   shapeTypeNames,
   shapeTypes,
@@ -56,6 +56,7 @@ import {
   assignmentsOf,
   authorizeUrl,
   Browser,
+  claimId,
   claimsOf,
   follow,
   issuer,
@@ -90,7 +91,7 @@ interface Tree {
 async function buildTree(request: APIRequestContext, tag: string): Promise<Tree> {
   const types = shapeTypes(tag);
   await createShapeTypes(request, admin, types);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const resellerA = await createNode(request, admin, `reseller ${tag}a ${RUN}`, types.reseller, root);
   const customerA = await createNode(request, admin, `customer ${tag}a ${RUN}`, types.customer, resellerA);
   const resellerB = await createNode(request, admin, `reseller ${tag}b ${RUN}`, types.reseller, root);
@@ -208,7 +209,7 @@ test.describe('P9.08 branding by node', forSlice('p9/08'), () => {
     let resellerB: string | null = null;
     try {
       await createShapeTypes(request, other, types);
-      const rootB = await ownTenantId(request, other);
+      const rootB = await ownRootNodeId(request, other);
       resellerB = await createNode(request, other, `reseller br2 ${RUN}`, types.reseller, rootB);
       const written = await postNodeValue(request, other, BRAND_NAME, resellerB, `Foreign ${RUN}`);
       expect(written.status, JSON.stringify(written.body)).toBe(201);
@@ -262,8 +263,8 @@ test.describe('P9.08 branding by node', forSlice('p9/08'), () => {
       const { stop, flow } = await signIn(browser, signInClient(), person, { kn_org_node: tree.customerA });
       expect(stop.callback, `the last used assignment, no picker: ${stop.page.text.slice(0, 300)}`).not.toBeNull();
       const claims = claimsOf((await redeem(request, stop, flow)).accessToken);
-      expect(claims.org_assignment, 'bound at the last used assignment, whatever the hint').toBe(atRoot);
-      expect(claims.org_node).toBe(tree.root);
+      expect(claims.org_assignment, 'bound at the last used assignment, whatever the hint').toBe(claimId(atRoot));
+      expect(claims.org_node).toBe(claimId(tree.root));
       expect(JSON.stringify(claims), 'the hint never reaches the token').not.toContain(tree.customerA);
     } finally {
       await browser.dispose();
