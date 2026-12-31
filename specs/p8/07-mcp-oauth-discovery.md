@@ -407,7 +407,8 @@ rule now.
   security path). For a URL client every refusal before consent is the same error page, so the
   black-box cases cannot tell `invalid_target` and `access_denied` apart; the
   unit tests do. The fetch bounds, cache lifetimes, the budget and Q7's session binding are unit
-  tests only.
+  tests only. Since 2026-12-31 the cases are `acceptance/gate/p8.yaml`'s group `mcp-oauth`; the gate
+  stacks run the host with its files by content (`compose/overlays/p8.gate.yaml`).
 
 - **kn-mcp is 1.6.0** (C18). p8/05 (kelta-io/kn-dev#920) merged first with 1.5.0, so this slice
   takes the next minor (p8/05 N6); its acceptance cases upgrade an older install to 1.6.0.

@@ -1,16 +1,33 @@
-# Phase 8 gate overlay (kn-dev spec p9/14 C5), layered last at phase 8 on both topologies' gate
-# stacks, and so under every later phase's (scripts/distribution.py stack-files).
+# Phase 8 gate overlay (kn-dev specs p8/07 §6, p9/14 C5), layered last at phase 8 on both topologies'
+# gate stacks, and so under every later phase's (scripts/distribution.py stack-files).
 #
-# The all-in-one gate stack layers compose/overlays/p8.test.yaml from phase 8 on, whose client
-# document host `client-docs` (compose/client-docs.yaml) reads its config files and a volume from
-# the checkout: a gate's Docker daemon cannot see the runner's checkout (spec p5/23 R6). No gated
-# case reads it: p8/07 is `notGated` in acceptance/gate/p8.yaml, and no other list names its cases.
-# So the gate puts it under a profile no gate run enables, and it never starts. The PR that gates
-# p8/07 passes its files by content instead and drops this profile.
-#
-# On split no overlay runs `client-docs`; the profile alone defines nothing that starts.
+# The gate stacks layer compose/overlays/p8.test.yaml (split: split.p8.test.yaml) from phase 8 on,
+# whose client document host `client-docs` (compose/client-docs.yaml) reads its nginx.conf, its
+# test-only leaf and key and the URL clients' documents from the checkout: a gate's Docker daemon
+# cannot see the runner's checkout (spec p5/23 R6). So each comes by content from the variable
+# scripts/gate.sh reads from the same file, as compose/overlays/p5.gate.yaml does for Keycloak. The
+# host runs its pinned image by digest, builds nothing and publishes no port. The gated p8/07 cases
+# (acceptance/gate/p8.yaml, group `mcp-oauth`) sign in with its documents.
 x-kn-phase: 8
 
-services:
-  client-docs:
-    profiles: [client-docs-not-gated]
+configs:
+  client-docs-conf: !override
+    environment: KN_GATE_CLIENT_DOCS_CONF
+  client-docs-cert: !override
+    environment: KN_GATE_CLIENT_DOCS_CERT
+  client-docs-key: !override
+    environment: KN_GATE_CLIENT_DOCS_KEY
+  client-docs-valid: !override
+    environment: KN_GATE_CLIENT_DOCS_VALID
+  client-docs-wrong-client-id: !override
+    environment: KN_GATE_CLIENT_DOCS_WRONG_CLIENT_ID
+  client-docs-over-cap: !override
+    environment: KN_GATE_CLIENT_DOCS_OVER_CAP
+  client-docs-private-key-jwt: !override
+    environment: KN_GATE_CLIENT_DOCS_PRIVATE_KEY_JWT
+  client-docs-redirect-target: !override
+    environment: KN_GATE_CLIENT_DOCS_REDIRECT_TARGET
+  client-docs-foreign-redirect: !override
+    environment: KN_GATE_CLIENT_DOCS_FOREIGN_REDIRECT
+  client-docs-loopback-only: !override
+    environment: KN_GATE_CLIENT_DOCS_LOOPBACK_ONLY

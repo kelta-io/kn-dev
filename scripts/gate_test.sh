@@ -599,6 +599,7 @@ check "phase five all-in-one: its test overlay comes before its gate overlay" \
   has "-f $phase_root/compose/overlays/p5.test.yaml -f $phase_root/compose/overlays/p5.gate.yaml up"
 check "  the runner is sns-fixture on the stack's network" has "--network-alias sns-fixture"
 check "  phase five passes no Pebble CA" lacks "KN_GATE_PEBBLE_CA"
+check "  and no client document host file" lacks "KN_GATE_CLIENT_DOCS"
 
 # Phase 9 (spec p9/14 C5): Pebble's test root reaches compose and the runner by content
 # (KN_GATE_PEBBLE_CA), and the Phase 9 test and gate overlays come last on each topology.
@@ -611,6 +612,10 @@ cp "$ROOT/$PEBBLE_CA" "$phase_root/$PEBBLE_CA"
 # From Phase 6 the browser push stand-in's files reach both by content too (spec p6/14 R16).
 mkdir -p "$phase_root/compose/push-stand-in"
 cp -R "$ROOT/compose/push-stand-in/server.mjs" "$ROOT/compose/push-stand-in/certs" "$phase_root/compose/push-stand-in/"
+# From Phase 8 the client document host's files do (spec p8/07 §6).
+mkdir -p "$phase_root/compose/client-docs" "$phase_root/acceptance/auth/fixtures"
+cp -R "$ROOT/compose/client-docs/nginx.conf" "$ROOT/compose/client-docs/certs" "$phase_root/compose/client-docs/"
+cp -R "$ROOT/acceptance/auth/fixtures/client-docs" "$phase_root/acceptance/auth/fixtures/"
 "$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p9.yaml" <<'PY'
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -634,6 +639,8 @@ check "  KN_GATE_PEBBLE_CA reaches the runner by content" has "-e KN_GATE_PEBBLE
 check "  the push stand-in's files reach the runner by content" \
   has "-e KN_GATE_PUSH_STAND_IN_SERVER -e KN_GATE_PUSH_STAND_IN_CERT -e KN_GATE_PUSH_STAND_IN_KEY -e KN_GATE_PUSH_STAND_IN_ROOT"
 check "  and its admin address" has "-e PUSH_STAND_IN_URL=http://push-stand-in:8080"
+check "  the client document host's files reach the runner by content" \
+  has "-e KN_GATE_CLIENT_DOCS_CONF -e KN_GATE_CLIENT_DOCS_CERT -e KN_GATE_CLIENT_DOCS_KEY -e KN_GATE_CLIENT_DOCS_VALID -e KN_GATE_CLIENT_DOCS_WRONG_CLIENT_ID -e KN_GATE_CLIENT_DOCS_OVER_CAP -e KN_GATE_CLIENT_DOCS_PRIVATE_KEY_JWT -e KN_GATE_CLIENT_DOCS_REDIRECT_TARGET -e KN_GATE_CLIENT_DOCS_FOREIGN_REDIRECT -e KN_GATE_CLIENT_DOCS_LOOPBACK_ONLY"
 EXTRA='KN_GATE_PHASE=9' gate run all-in-one 1
 check "phase nine all-in-one: its test overlay comes before its gate overlay" \
   has "-f $phase_root/compose/overlays/p9.test.yaml -f $phase_root/compose/overlays/p9.gate.yaml up"

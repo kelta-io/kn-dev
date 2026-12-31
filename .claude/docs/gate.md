@@ -63,11 +63,16 @@ diagnostics, then the pair; a group that fails in the pair gets one re-pair of i
 At phase 6 the gate stacks add `compose/overlays/p6.gate.yaml` / `compose/overlays/split.p6.gate.yaml` (kn-alerting,
 kn-alerting-previous, kn-support and kn-campaigns by digest, `stacks.md`), `fixtures.sh` also waits for their
 `/livez`, and the runner gets `kn-tenant-modules`' variables (`env.sh`, `acceptance/gate/README.md`).
-Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is: kn-mcp's `mcp-views` (p8/08,
-p8/10, p8/11, p8/17) and `mcp-transport` (p8/12), all `acceptance/platform-modules` cases;
-p8/05–p8/07 and p8/09 are `notGated:`. It cannot run as a gate above `distribution.yaml`'s phase,
-so until the platform reaches Phase 8 `acceptance.yml` validates and counts it, and its cases run on
-a local test stack (`acceptance/gate/README.md` → The Phase 8 list).
+Phase 8's is `acceptance/gate/p8.yaml`, grouped as p6.yaml is, by kn-mcp's jobs: `mcp-views` (p8/08,
+p8/10, p8/11, p8/17, p8/37), `mcp-transport` (p8/12), `mcp-operations` (p8/05 and p8/09's kn-mcp
+cases), `mcp-admin` (p8/06) and `mcp-oauth` (p8/07), all `acceptance/platform-modules` cases except
+`mcp-oauth`'s second entry, `acceptance/auth`'s `mcp-oauth.spec.ts`. `distribution.yaml` is past
+Phase 8, so the list can be dispatched (`phase: 8`); it has not passed a run yet (no
+`reports/p8-*-gate.json`), and a run tests the pinned `platform.commit`, not this checkout's
+services: pin a commit that holds the fixes the cases need first (`acceptance/gate/README.md` →
+The Phase 8 list). From phase 8 `gate.sh` reads the client document host's files (`KN_GATE_CLIENT_DOCS_*`:
+its nginx.conf, its test-only leaf and key, the URL clients' documents) for
+`compose/overlays/p8.gate.yaml`, by content.
 Phase 11's is `acceptance/gate/p11.yaml` (spec p11/01): one ungrouped list with `wholePhase: true`,
 the reports' `@p11-` cases of `acceptance/api`, `org-tree`, `platform-modules` and `ui-runtime`. Until the platform
 reaches Phase 11 `acceptance.yml` only validates and counts it.
@@ -81,8 +86,8 @@ Pebble's issuing root, the module fixture's origin and `KN_BILLING_URL`), run bu
 From phase 9 the gate stacks add `compose/overlays/p9.test.yaml` / `split.p9.test.yaml` (Pebble,
 the DNS stand-in, the edge's TLS listener behind `edge-tls-front`) and `p9.gate.yaml` /
 `split.p9.gate.yaml` (no port; Pebble's CA by content, `KN_GATE_PEBBLE_CA`, which `gate.sh`
-reads from `compose/pebble/pebble-minica-root.test-only.pem`), and from phase 8 `p8.gate.yaml`,
-which keeps `client-docs` out (`stacks.md`). `fixtures.sh` waits for Pebble and the stand-in, then
+reads from `compose/pebble/pebble-minica-root.test-only.pem`), after phase 8's `p8.gate.yaml`,
+which runs `client-docs` with its files by content (`stacks.md`). `fixtures.sh` waits for Pebble and the stand-in, then
 (step 13) points the `domains.*` settings at them and lifts tenant A's domain quotas and its
 `quota.max-org-nodes` / `quota.max-tree-depth` through the platform API. The exit needs a Phase 5
 pass on the same phase-5 platform hash (`parity.py`; a pass kept as

@@ -64,15 +64,15 @@ const TEST_CA_BUNDLE: &str = "compose/test-ca-bundle.test-only.pem";
 const KEYCLOAK_FILE: &str = "compose/keycloak.yaml";
 const KEYCLOAK_CA: &str = "compose/keycloak/certs/ca.test-only.pem";
 const KEYCLOAK: &str = "keycloak";
-/// Spec p8/07 §6: the client document host, its test-only CA, its one name and the one overlay
-/// that runs it.
+/// Spec p8/07 §6: the client document host, its test-only CA, its one name, the test overlay of each
+/// topology that runs it and the gate overlay both share, which hands its files over by content.
 const CLIENT_DOCS_FILE: &str = "compose/client-docs.yaml";
 const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
 const LLM_CA: &str = "compose/llm-stand-in/certs/ca.test-only.pem";
 const VENDOR_CA: &str = "compose/vendor-stand-in/certs/ca.test-only.pem";
 const CLIENT_DOCS: &str = "client-docs";
 const CLIENT_DOCS_HOST: &str = "client-docs.test";
-const CLIENT_DOCS_OVERLAY: &str = "compose/overlays/p8.test.yaml";
+const CLIENT_DOCS_OVERLAYS: [&str; 2] = ["compose/overlays/p8.test.yaml", "compose/overlays/split.p8.test.yaml"];
 const CLIENT_DOCS_GATE_OVERLAY: &str = "compose/overlays/p8.gate.yaml";
 /// The Phase 5 test overlays that run Keycloak, with the services each gives the bundle (the split
 /// stack's kn-core replicas have it from compose/overlays/split.p4.test.yaml).
@@ -2160,13 +2160,15 @@ fn no_install_includes_keycloak() {
     }
 }
 
-/// Spec p8/07 §6: the client document host is one definition, `x-kn-phase: 8`, that only
-/// compose/overlays/p8.test.yaml includes: the suite-pinned nginx of the OpenID conformance suite
+/// Spec p8/07 §6: the client document host is one definition, `x-kn-phase: 8`, that only each
+/// topology's Phase 8 test overlay includes: the suite-pinned nginx of the OpenID conformance suite
 /// (scripts/distribution.py SHARED_IMAGES), HTTPS on 443 as `client-docs.test` on the stack's
 /// network, no published port, no build. Its CA permits that one name, is the bundle's sixth and
-/// has no committed key; no other file defines the service or names its files.
+/// has no committed key; no other file defines the service. It serves every committed document, each a
+/// config, so the gate overlay can hand each of its files over by content (`scripts/gate.sh` reads
+/// each variable from the file the definition names) and changes nothing else.
 #[test]
-fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
+fn only_the_phase_eight_test_overlays_run_the_client_document_host() {
     let shared = load(CLIENT_DOCS_FILE);
     assert_eq!(shared["x-kn-phase"], serde_json::json!(8), "{CLIENT_DOCS_FILE}");
     let service = &shared["services"][CLIENT_DOCS];
@@ -2182,9 +2184,49 @@ fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
         serde_json::json!([CLIENT_DOCS_HOST]),
         "{CLIENT_DOCS_FILE}: reached as {CLIENT_DOCS_HOST}"
     );
-    let overlay = load(CLIENT_DOCS_OVERLAY);
-    assert_eq!(overlay["x-kn-phase"], serde_json::json!(8), "{CLIENT_DOCS_OVERLAY}");
-    assert_eq!(includes(&overlay), [CLIENT_DOCS_FILE], "{CLIENT_DOCS_OVERLAY}");
+    assert!(
+        service.get("volumes").is_none(),
+        "{CLIENT_DOCS_FILE} mounts configs only"
+    );
+    for name in CLIENT_DOCS_OVERLAYS {
+        let overlay = load(name);
+        assert_eq!(overlay["x-kn-phase"], serde_json::json!(8), "{name}");
+        assert_eq!(includes(&overlay), [CLIENT_DOCS_FILE], "{name}");
+        assert!(overlay.get("services").is_none(), "{name} changes no platform service");
+    }
+    let mut documents: Vec<String> = std::fs::read_dir(root().join("acceptance/auth/fixtures/client-docs"))
+        .unwrap()
+        .map(|entry| format!("/srv/client-docs/{}", entry.unwrap().file_name().into_string().unwrap()))
+        .collect();
+    documents.sort();
+    let mut served: Vec<&str> = service["configs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|config| config["target"].as_str())
+        .filter(|target| target.starts_with("/srv/"))
+        .collect();
+    served.sort_unstable();
+    assert_eq!(served, documents, "{CLIENT_DOCS_FILE} serves every committed document");
+    let gate_sh = std::fs::read_to_string(root().join("scripts/gate.sh")).unwrap();
+    let mut by_content = serde_json::Map::new();
+    for (config, definition) in shared["configs"].as_object().unwrap() {
+        let variable = format!("KN_GATE_{}", config.to_uppercase().replace('-', "_"));
+        let file = definition["file"].as_str().unwrap();
+        let path = file
+            .strip_prefix("../")
+            .map_or_else(|| file.replacen("./", "compose/", 1), str::to_owned);
+        assert!(
+            gate_sh.contains(&format!("{variable}={path}")),
+            "scripts/gate.sh reads {variable} from {path}"
+        );
+        by_content.insert(config.clone(), serde_json::json!({ "environment": variable }));
+    }
+    assert_eq!(
+        load(CLIENT_DOCS_GATE_OVERLAY),
+        serde_json::json!({ "x-kn-phase": 8, "configs": by_content }),
+        "{CLIENT_DOCS_GATE_OVERLAY}: every file by content, and nothing else"
+    );
     for name in compose_files() {
         if name == CLIENT_DOCS_FILE {
             continue;
@@ -2192,18 +2234,9 @@ fn only_the_phase_eight_test_overlay_runs_the_client_document_host() {
         let file = load(&name);
         assert_eq!(
             includes(&file).contains(&CLIENT_DOCS_FILE.to_owned()),
-            name == CLIENT_DOCS_OVERLAY,
-            "{name}: only {CLIENT_DOCS_OVERLAY} includes {CLIENT_DOCS_FILE}"
+            CLIENT_DOCS_OVERLAYS.contains(&name.as_str()),
+            "{name}: only {CLIENT_DOCS_OVERLAYS:?} include {CLIENT_DOCS_FILE}"
         );
-        if name == CLIENT_DOCS_GATE_OVERLAY {
-            // Kn-dev spec p9/14 C5: the gate keeps the host out under a profile no run enables.
-            assert_eq!(
-                file["services"][CLIENT_DOCS],
-                serde_json::json!({ "profiles": ["client-docs-not-gated"] }),
-                "{name}: {CLIENT_DOCS} only under a profile"
-            );
-            continue;
-        }
         assert!(
             file["services"].get(CLIENT_DOCS).is_none(),
             "{name} defines {CLIENT_DOCS}: {CLIENT_DOCS_FILE} is its one definition"
@@ -3664,8 +3697,7 @@ fn the_two_gate_topologies_take_different_domains_subnets() {
 
 /// Kn-dev spec p9/14 C5, R5: a gate stack's daemon cannot see the runner's checkout, so no
 /// service the Phase 9 gate stack starts, on either topology, reads a checkout file: no `file:`
-/// config and no bind mount. `client-docs` (spec p8/07, not gated) is out of it: the gate keeps it
-/// under a profile no run enables.
+/// config and no bind mount. Both run `client-docs` (spec p8/07), its files by content.
 #[test]
 fn the_phase_nine_gate_stack_reads_no_checkout_file() {
     for topology in ["all-in-one", "split"] {
@@ -3739,12 +3771,8 @@ fn the_phase_nine_gate_stack_reads_no_checkout_file() {
             "{topology}: the phase 9 gate stack reads checkout files: {reads:#?}"
         );
         assert!(
-            profiles
-                .get(CLIENT_DOCS)
-                .and_then(Value::as_array)
-                .is_some_and(|p| !p.is_empty())
-                || !started.contains_key(CLIENT_DOCS),
-            "{topology}: {CLIENT_DOCS} is not started"
+            started.contains_key(CLIENT_DOCS) && !profiles.contains_key(CLIENT_DOCS),
+            "{topology}: {CLIENT_DOCS} starts with `up`"
         );
     }
 }

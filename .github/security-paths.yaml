@@ -1274,7 +1274,7 @@ paths:
     reason: "the split Phase 9 gate stack: no published port, Pebble's CA by content (C5, R5)"
   - path: /compose/overlays/p8.gate.yaml
     spec: p9/14
-    reason: "it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)"
+    reason: "the client document host in every gate stack from Phase 8 on: its files, the test-only key included, by content (C5, spec p8/07 §6)"
   - path: /kn-core/crates/core-api/src/atomic.rs
     spec: p10/02
     reason: "the atomic route: runs each operation as the caller through the record entry, resolves local ids, scopes the idempotency key to the calling principal and commits the group with its events"

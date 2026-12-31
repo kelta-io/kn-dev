@@ -557,14 +557,35 @@ kn-support's `/livez`.
 ### The Phase 8 list
 
 [`p8.yaml`](p8.yaml) follows `p6.yaml`'s shape: grouped, not cumulative, each entry selecting its
-slices by their `@p8-NN` tags. Its groups are kn-mcp's: `mcp-views` (p8/08, p8/10, p8/11, p8/17;
-entry `kn-mcp-views`) and `mcp-transport` (p8/12; entry `kn-mcp-transport`), both
-`acceptance/platform-modules` cases with the fixture `kn-platform-modules`. p8/05, p8/06, p8/07 and
-p8/09 are `notGated:`. Its one exclusion, the p8/12 held-install case, is `proposed`: a stack seeds
-only its own build's kn-mcp version, so the case always skips. The gate phase may not exceed
-`distribution.yaml`'s, so the list runs as a gate only once the platform reaches Phase 8; until
-then `acceptance.yml` validates and counts it, and its cases run on a local Phase 5 test stack plus
-`compose/overlays/p8.test.yaml` (`.claude/docs/stacks.md` → Phase 8 test overlay).
+slices by their `@p8-NN` tags. Its groups are kn-mcp's:
+
+| Group | Slices | Entries |
+|---|---|---|
+| `mcp-views` | p8/08, p8/10, p8/11, p8/17, p8/37 | `kn-mcp-views` |
+| `mcp-transport` | p8/12 | `kn-mcp-transport` |
+| `mcp-operations` | p8/05, p8/09 (its kn-mcp cases only) | `kn-mcp-operations` |
+| `mcp-admin` | p8/06 | `kn-mcp-admin` |
+| `mcp-oauth` | p8/07 | `kn-mcp-oauth`, `kn-mcp-oauth-clients` |
+
+Every entry is `acceptance/platform-modules` with the fixture `kn-platform-modules`, except
+`kn-mcp-oauth-clients`: `acceptance/auth`'s `mcp-oauth.spec.ts` with the fixture `kn-auth`. That file
+disables tenant A's kn-mcp install and turns URL clients off, so it must never run beside another
+kn-mcp suite: `gate.sh` runs a list's entries one after another, and it is the last. The p8/07 cases
+sign in through the client document host, which `compose/overlays/p8.gate.yaml` runs on both
+topologies with its files by content (`KN_GATE_CLIENT_DOCS_*`, read by `gate.sh`).
+
+Two exclusions are `proposed`. Until Craig approves one, the gate of a dispatch that runs its group
+does not pass (`verdict.mjs merge`); the other groups can pass in a dispatch of their own. The p8/12
+held-install case (`mcp-transport`) always skips, since a stack seeds only its own build's kn-mcp
+version. The p8/06 case that reads kn-identity through kn-mcp (`mcp-admin`) is `fixme` (spec p8/06 §10
+D14).
+
+The gate phase may be at or below `distribution.yaml`'s, which is past 8, so the list can be
+dispatched (`gate.yml` with `phase: 8`, `groups` to pick some). A run tests the images of the pinned
+`platform.commit`: first pin a commit that holds the fixes the cases need
+(`scripts/distribution.py pin`). Until a run passes, `acceptance.yml` validates and counts the list,
+and its cases run on a local Phase 5 test stack plus `compose/overlays/p8.test.yaml`
+(`.claude/docs/stacks.md` → Phase 8 test overlay).
 
 ### The Phase 9 list
 
@@ -588,8 +609,9 @@ Pebble's issuing root, fetched from `https://pebble:15000/roots/0` (trusting
 `KN_GATE_PEBBLE_CA`) into a file beside the fixtures file; `MODULE_FIXTURE_ORIGIN`;
 `KN_BILLING_URL=http://kn-billing:8080` (the node-billing cases start the module fixture's
 `/kn-billing` proxy themselves, C17); and the test CA bundle. `AUTH_BASE_URL` stays unset. The
-stack adds `compose/overlays/p9.test.yaml` and `p9.gate.yaml` (split: `split.p9.*`), and
-`p8.gate.yaml` keeps `client-docs` out (`.claude/docs/stacks.md` → Custom domains stand-ins). The
+stack adds `compose/overlays/p9.test.yaml` and `p9.gate.yaml` (split: `split.p9.*`), after
+`p8.gate.yaml`, which runs `client-docs` with its files by content (`.claude/docs/stacks.md` →
+Custom domains stand-ins). The
 list runs as a gate once `distribution.yaml` pins phase 9; until then `acceptance.yml` validates
 and counts it.
 
