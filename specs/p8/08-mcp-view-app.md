@@ -499,12 +499,11 @@ launches a flow the case makes with the operation `flow.launch` (publishing chec
 skipped when the stack refused its view, and now fails instead, since a skip fails a gate run.
 
 **Why CI does not run them.** CI's acceptance job validates and counts the gate lists but brings up
-no stack. The gate (`gate.yml`) runs a list only up to `distribution.yaml`'s phase, which is 5, so
-`p8.yaml` cannot run as a gate until the platform reaches Phase 8. Until then the cases run on a
-local stack, as above.
+no stack. The gate (`gate.yml`) runs a list only up to `distribution.yaml`'s phase, which has since
+passed 8, so `p8.yaml` can be dispatched. Until a run passes, the cases run on a local stack, as above.
 
 **Not gated.** `› a 2026 request to an install held at the previous version is told to use a 2025
 version` (p8/12 C11) needs a kn-mcp version before 1.11.0 listed in tenant B; a stack seeds only
 its own build's version, so the case always skips. It is a proposed exclusion in `p8.yaml`, awaiting
-Craig's OK; kn-mcp's unit tests cover C11. The p8/05, p8/06, p8/07 and p8/09 cases are in no group
-(`notGated`).
+Craig's OK; kn-mcp's unit tests cover C11. The p8/05, p8/06, p8/07 and p8/09 cases joined the list
+on 2026-12-31 (groups `mcp-operations`, `mcp-admin` and `mcp-oauth`).

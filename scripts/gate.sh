@@ -457,6 +457,27 @@ cmd_run() {
       content_env+=(-e "$variable")
     done
   fi
+  # Phase 8 (spec p8/07 §6): the client document host's nginx.conf, test-only leaf and key and the URL
+  # clients' documents, by content for compose/overlays/p8.gate.yaml.
+  if ((PHASE >= 8)); then
+    local variable source content
+    for variable in KN_GATE_CLIENT_DOCS_CONF=compose/client-docs/nginx.conf \
+        KN_GATE_CLIENT_DOCS_CERT=compose/client-docs/certs/client-docs.test.test-only.pem \
+        KN_GATE_CLIENT_DOCS_KEY=compose/client-docs/certs/client-docs.test-key.test-only.pem \
+        KN_GATE_CLIENT_DOCS_VALID=acceptance/auth/fixtures/client-docs/valid.json \
+        KN_GATE_CLIENT_DOCS_WRONG_CLIENT_ID=acceptance/auth/fixtures/client-docs/wrong-client-id.json \
+        KN_GATE_CLIENT_DOCS_OVER_CAP=acceptance/auth/fixtures/client-docs/over-cap.json \
+        KN_GATE_CLIENT_DOCS_PRIVATE_KEY_JWT=acceptance/auth/fixtures/client-docs/private-key-jwt.json \
+        KN_GATE_CLIENT_DOCS_REDIRECT_TARGET=acceptance/auth/fixtures/client-docs/redirect-target.json \
+        KN_GATE_CLIENT_DOCS_FOREIGN_REDIRECT=acceptance/auth/fixtures/client-docs/foreign-redirect.json \
+        KN_GATE_CLIENT_DOCS_LOOPBACK_ONLY=acceptance/auth/fixtures/client-docs/loopback-only.json; do
+      source="${variable#*=}" variable="${variable%%=*}"
+      content="$(cat "$ROOT/$source")" || die "cannot read $source" 2
+      printf -v "$variable" '%s' "$content"
+      export "${variable?}"
+      content_env+=(-e "$variable")
+    done
+  fi
   # Phase 9 (spec p9/14 C5): Pebble's published test root, which core trusts for Pebble's directory,
   # by content for compose/overlays/p9.gate.yaml and compose/overlays/split.p9.gate.yaml; the runner
   # (env.sh kn-org-tree) fetches the root of the certificates Pebble issues with it.

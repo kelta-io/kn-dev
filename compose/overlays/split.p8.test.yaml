@@ -1,0 +1,9 @@
+# Phase 8 split test additions (kn-dev spec p8/07 §6), the split counterpart of
+# compose/overlays/p8.test.yaml, layered after compose/overlays/split.p6.test.yaml in the split test and gate
+# stacks: the client document host (compose/client-docs.yaml), which kn-identity fetches as
+# `https://client-docs.test/...` and trusts through compose/test-ca-bundle.test-only.pem
+# (compose/overlays/split.p5.test.yaml). It changes no platform service.
+#
+# TEST ONLY (kn/tests/compose.rs).
+x-kn-phase: 8
+include: [compose/client-docs.yaml]

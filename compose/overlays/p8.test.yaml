@@ -1,11 +1,11 @@
-# Phase 8 test additions (kn-dev spec p8/07 §6), shared by both topologies and layered last, after a
-# Phase 5 or Phase 6 test stack: the client document host (compose/client-docs.yaml), which
+# Phase 8 test additions (kn-dev spec p8/07 §6), layered last, after a Phase 5 or Phase 6 test stack
+# (scripts/distribution.py layers split.p8.test.yaml, the same include, on split): the client document host (compose/client-docs.yaml), which
 # publishes the URL clients' metadata documents that acceptance/auth's `P8.07 MCP OAuth` and
 # acceptance/platform-modules' `P5.14 kn-mcp › OAuth` cases sign in with. kn-identity (in `kn`, or
 # the split stack's `kn-identity`) fetches them as `https://client-docs.test/...` and trusts the
 # host through compose/test-ca-bundle.test-only.pem, whose sixth CA is its, so this file changes no
-# platform service. No gate stack runs at phase 8 yet (`x-kn-phase: 8`: scripts/distribution.py
-# reads this file for a Phase 8 distribution only).
+# platform service. The gate stacks from phase 8 layer it with compose/overlays/p8.gate.yaml, which passes
+# the host's files by content.
 #
 #   # all-in-one
 #   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/p2.yaml -f compose/overlays/p3.test.yaml \

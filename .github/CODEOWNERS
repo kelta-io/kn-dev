@@ -847,7 +847,7 @@
 /compose/overlays/p9.gate.yaml @cklinker
 # spec p9/14: the split Phase 9 gate stack: no published port, Pebble's CA by content (C5, R5)
 /compose/overlays/split.p9.gate.yaml @cklinker
-# spec p9/14: it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)
+# spec p9/14: the client document host in every gate stack from Phase 8 on: its files, the test-only key included, by content (C5, spec p8/07 §6)
 /compose/overlays/p8.gate.yaml @cklinker
 # spec p10/02: the atomic route: runs each operation as the caller through the record entry, resolves local ids, scopes the idempotency key to the calling principal and commits the group with its events
 /kn-core/crates/core-api/src/atomic.rs @cklinker

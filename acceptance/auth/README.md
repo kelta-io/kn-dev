@@ -120,7 +120,7 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 
 The p8/07 cases sign in with URL clients: a `client_id` that is the `https` URL of the client's
 metadata document. The client document host `client-docs` (`compose/client-docs.yaml`, which only
-`compose/overlays/p8.test.yaml` runs, layered last on a Phase 5 or 6 test stack) serves them as
+`compose/overlays/p8.test.yaml`, or `split.p8.test.yaml` on split, runs, layered last on a Phase 5 or 6 test stack) serves them as
 `https://client-docs.test/…` from [`fixtures/client-docs/`](fixtures/client-docs/), under a
 test-only CA that is the sixth in `compose/test-ca-bundle.test-only.pem`; kn-identity reaches the
 private address because the stack lists `client-docs.test:443` in

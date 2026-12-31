@@ -389,7 +389,9 @@ client gets (corrected 2026-12-30; they stated kn-core's values).
 - kn-mcp's version is **1.8.0**, not the next after 1.6.0: p8/08 (kelta-io/kn-dev#926) took 1.7.0
   first. Its manifest `description` names `metrics`, worded to fit 1,000 characters.
 
-*Acceptance.* There is no Phase 8 gate list yet, so only the earlier lists' case counts moved. R1's
+*Acceptance.* There was no Phase 8 gate list, so only the earlier lists' case counts moved. Since
+2026-12-31 the kn-mcp cases are `acceptance/gate/p8.yaml`'s (group `mcp-operations`); the cases of
+`acceptance/api` and `acceptance/ui-runtime` are in no gate entry yet. R1's
 `list_records` refusal, R7's delegated caller and R12's delegated meet are in `mcp-operations.spec.ts`,
 since they need kn-mcp.
 - kn-mcp's view app (p8/08) answers a `metric` source as kn-ui-core's served catalog does
