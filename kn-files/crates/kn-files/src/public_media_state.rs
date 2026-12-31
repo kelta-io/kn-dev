@@ -86,6 +86,58 @@ pub enum Refusal {
     Policy,
 }
 
+/// Catalog-validated audit detail carries only identities and the bounded decision.
+async fn stage_media(
+    staged: &mut crate::audit::Staged,
+    files: &Files,
+    tx: &mut TenantTx<'_>,
+    details: kn_audit::details::PublicMediaTransition,
+    actor: kn_audit::Actor,
+) -> Result<(), FilesError> {
+    let event = kn_audit::AuditEvent::builder("files.public-media.transition")
+        .actor(actor)
+        .target(None)
+        .details(&details)
+        .build()?;
+    staged.enqueue_event(files.queue(), tx, event).await?;
+    Ok(())
+}
+
+fn media_details(
+    collection_id: Uuid,
+    upload_id: Option<Uuid>,
+    public_id: Option<Uuid>,
+    receipt_id: Option<Uuid>,
+    decision: &str,
+) -> kn_audit::details::PublicMediaTransition {
+    kn_audit::details::PublicMediaTransition {
+        collection_id,
+        upload_id,
+        public_id,
+        receipt_id,
+        decision: decision.to_owned(),
+    }
+}
+
+/// Audit an authorized list or content access before returning the representation.
+pub(crate) async fn audit_read(
+    files: &Files,
+    tenant_id: TenantId,
+    collection: Uuid,
+    intent: Option<&Intent>,
+    actor: kn_audit::Actor,
+) -> Result<(), FilesError> {
+    let mut tx = files.begin(tenant_id).await?;
+    let details = intent.map_or_else(
+        || media_details(collection, None, None, None, "listed"),
+        |row| row.audit_details("read"),
+    );
+    let mut staged = crate::audit::Staged::new();
+    stage_media(&mut staged, files, &mut tx, details, actor).await?;
+    staged.commit(files.queue(), tx).await?;
+    Ok(())
+}
+
 fn tenant(tx: &TenantTx<'_>) -> Uuid {
     tx.tenant().as_uuid()
 }
@@ -165,7 +217,22 @@ pub async fn reserve(
         .bind(policy.collection_id).bind(intake.collection).bind(policy.catalog_collection_id).bind(policy.catalog_record_id)
         .bind(&policy.policy_revision).bind(intake.name).bind(intake.caption).bind(count(intake.size)?).bind(intake.content_type).bind(intake.sha256)
         .bind(digest.as_slice()).bind(policy.expires_at as f64).bind(policy.review_expires_at as f64).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let mut staged = crate::audit::Staged::new();
+    stage_media(
+        &mut staged,
+        files,
+        &mut tx,
+        media_details(
+            policy.collection_id,
+            Some(reservation.upload_id),
+            Some(reservation.public_id),
+            None,
+            "reserved",
+        ),
+        kn_audit::Actor::anonymous(),
+    )
+    .await?;
+    staged.commit(files.queue(), tx).await?;
     Ok(Ok(reservation))
 }
 
@@ -250,6 +317,16 @@ pub struct Intent {
     pub ever_published: bool,
 }
 impl Intent {
+    fn audit_details(&self, decision: &str) -> kn_audit::details::PublicMediaTransition {
+        media_details(
+            self.collection_id,
+            Some(self.upload_id),
+            Some(self.public_id),
+            self.receipt_id,
+            decision,
+        )
+    }
+
     /// The completion secret authorizes only that guest intent, while the proof is unexpired.
     pub fn admits_secret(&self, supplied: &str, now: i64) -> bool {
         if self.origin != "guest" || self.upload_expiry <= now || supplied.len() != 43 {
@@ -352,12 +429,31 @@ pub async fn bind(
 
 /// Terminal transition before external reconciliation. Bytes already charged remain accounted
 /// until their actual object/attachment cleanup; a never-bound original reservation has no URL.
-pub async fn cancel(files: &Files, tenant_id: TenantId, upload: Uuid) -> Result<(), FilesError> {
+pub async fn cancel(
+    files: &Files,
+    tenant_id: TenantId,
+    upload: Uuid,
+    actor: kn_audit::Actor,
+) -> Result<(), FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
-    sqlx::query("UPDATE files.public_media_intent SET state='CANCELLED',reserved_original_bytes=CASE WHEN state='RESERVING' THEN 0 ELSE reserved_original_bytes END WHERE tenant_id=$1 AND upload_id=$2 AND state IN ('RESERVING','PENDING','AWAITING_APPROVAL','READY','COMMITTING')")
-        .bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let changed = sqlx::query("UPDATE files.public_media_intent SET state='CANCELLED',reserved_original_bytes=CASE WHEN state='RESERVING' THEN 0 ELSE reserved_original_bytes END WHERE tenant_id=$1 AND upload_id=$2 AND state IN ('RESERVING','PENDING','AWAITING_APPROVAL','READY','COMMITTING')")
+        .bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?.rows_affected() == 1;
+    let mut staged = crate::audit::Staged::new();
+    if changed {
+        let row = read(&mut tx, upload, false)
+            .await?
+            .ok_or(FilesError::NotFound)?;
+        stage_media(
+            &mut staged,
+            files,
+            &mut tx,
+            row.audit_details("cancelled"),
+            actor,
+        )
+        .await?;
+    }
+    staged.commit(files.queue(), tx).await?;
     Ok(())
 }
 
@@ -412,6 +508,7 @@ pub async fn verified(
     upload: Uuid,
     derivative_etag: &str,
     moderated: bool,
+    actor: kn_audit::Actor,
 ) -> Result<String, FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
@@ -473,6 +570,14 @@ pub async fn verified(
             )
             .await?;
     }
+    stage_media(
+        &mut staged,
+        files,
+        &mut tx,
+        intent.audit_details("verified"),
+        actor,
+    )
+    .await?;
     staged.commit(files.queue(), tx).await?;
     Ok(next.to_owned())
 }
@@ -511,6 +616,7 @@ pub async fn publish(
     receipt: Uuid,
     public: Uuid,
     media_record: &str,
+    actor: kn_audit::Actor,
 ) -> Result<(), FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
@@ -542,7 +648,16 @@ pub async fn publish(
         .bind(tenant_id.as_uuid()).bind(public).bind(upload).bind(receipt).bind(intent.attachment_id).bind(intent.collection_id).bind(intent.catalog_record_id).execute(tx.conn()).await?;
     sqlx::query("UPDATE files.public_media_intent SET state='PUBLISHED',ever_published=true WHERE tenant_id=$1 AND upload_id=$2 AND state='COMMITTING'")
         .bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let mut staged = crate::audit::Staged::new();
+    stage_media(
+        &mut staged,
+        files,
+        &mut tx,
+        intent.audit_details("published"),
+        actor,
+    )
+    .await?;
+    staged.commit(files.queue(), tx).await?;
     Ok(())
 }
 
@@ -647,15 +762,35 @@ pub async fn revoke(
     tenant_id: TenantId,
     public_id: Uuid,
     receipt_id: Uuid,
+    actor: kn_audit::Actor,
 ) -> Result<bool, FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
     let revoked=sqlx::query("UPDATE files.public_media_publication SET revoked_at=clock_timestamp() WHERE tenant_id=$1 AND public_id=$2 AND receipt_id=$3 AND revoked_at IS NULL")
         .bind(tenant_id.as_uuid()).bind(public_id).bind(receipt_id).execute(tx.conn()).await?.rows_affected()==1;
+    let mut staged = crate::audit::Staged::new();
     if revoked {
         sqlx::query("UPDATE files.public_media_intent SET state='REVOKED' WHERE tenant_id=$1 AND public_id=$2 AND receipt_id=$3 AND state='PUBLISHED'").bind(tenant_id.as_uuid()).bind(public_id).bind(receipt_id).execute(tx.conn()).await?;
+        let row: Intent = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM files.public_media_intent WHERE tenant_id=$1 AND public_id=$2 AND receipt_id=$3"
+        ))
+        .bind(tenant_id.as_uuid())
+        .bind(public_id)
+        .bind(receipt_id)
+        .fetch_one(tx.conn())
+        .await?;
+        stage_media(
+            &mut staged,
+            files,
+            &mut tx,
+            row.audit_details("revoked"),
+            actor,
+        )
+        .await?;
     }
-    tx.commit().await?;
+    staged.commit(files.queue(), tx).await?;
     Ok(revoked)
 }
 
@@ -703,7 +838,22 @@ pub async fn reserve_member(
     };
     sqlx::query("INSERT INTO files.public_media_intent (tenant_id,upload_id,public_id,attachment_id,collection_id,collection,catalog_collection_id,catalog_record_id,media_record,origin,member_id,state,policy_revision,name,original_size,original_type,original_digest,original_etag,reserved_original_bytes,upload_expires_at,review_expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'member',$10,'PENDING',$11,$12,$13,$14,$15,$16,0,to_timestamp($17),to_timestamp($18))")
         .bind(tenant_id.as_uuid()).bind(ids.upload_id).bind(ids.public_id).bind(ids.attachment_id).bind(policy.collection_id).bind(&attachment.collection).bind(policy.catalog_collection_id).bind(policy.catalog_record_id).bind(&attachment.record).bind(member).bind(&policy.policy_revision).bind(&attachment.name).bind(count(attachment.size)?).bind(content_type).bind(&attachment.sha256).bind(original_etag).bind(policy.review_expires_at as f64).bind(policy.review_expires_at as f64).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let mut staged = crate::audit::Staged::new();
+    stage_media(
+        &mut staged,
+        files,
+        &mut tx,
+        media_details(
+            policy.collection_id,
+            Some(ids.upload_id),
+            Some(ids.public_id),
+            None,
+            "reserved",
+        ),
+        kn_audit::Actor::user(member),
+    )
+    .await?;
+    staged.commit(files.queue(), tx).await?;
     Ok(ids)
 }
 
@@ -769,6 +919,7 @@ pub async fn reject(
     tenant_id: TenantId,
     upload: Uuid,
     receipt: Uuid,
+    actor: kn_audit::Actor,
 ) -> Result<(), FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
@@ -781,8 +932,19 @@ pub async fn reject(
     {
         return Err(FilesError::NotFound);
     }
-    sqlx::query("UPDATE files.public_media_intent SET state='REJECTED' WHERE tenant_id=$1 AND upload_id=$2 AND state='AWAITING_APPROVAL'").bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let changed = sqlx::query("UPDATE files.public_media_intent SET state='REJECTED' WHERE tenant_id=$1 AND upload_id=$2 AND state='AWAITING_APPROVAL'").bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?.rows_affected() == 1;
+    let mut staged = crate::audit::Staged::new();
+    if changed {
+        stage_media(
+            &mut staged,
+            files,
+            &mut tx,
+            row.audit_details("rejected"),
+            actor,
+        )
+        .await?;
+    }
+    staged.commit(files.queue(), tx).await?;
     Ok(())
 }
 
@@ -849,9 +1011,23 @@ pub async fn expire_intent(
 ) -> Result<(), FilesError> {
     let mut tx = files.begin(tenant_id).await?;
     attachments::lock_tenant(&mut tx).await?;
-    sqlx::query("UPDATE files.public_media_intent SET state='CANCELLED',reserved_original_bytes=CASE WHEN state='RESERVING' THEN 0 ELSE reserved_original_bytes END WHERE tenant_id=$1 AND upload_id=$2 AND ((state IN ('RESERVING','PENDING') AND upload_expires_at<=now()) OR (state IN ('AWAITING_APPROVAL','READY','COMMITTING') AND review_expires_at<=now()))")
-        .bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?;
-    tx.commit().await?;
+    let changed = sqlx::query("UPDATE files.public_media_intent SET state='CANCELLED',reserved_original_bytes=CASE WHEN state='RESERVING' THEN 0 ELSE reserved_original_bytes END WHERE tenant_id=$1 AND upload_id=$2 AND ((state IN ('RESERVING','PENDING') AND upload_expires_at<=now()) OR (state IN ('AWAITING_APPROVAL','READY','COMMITTING') AND review_expires_at<=now()))")
+        .bind(tenant_id.as_uuid()).bind(upload).execute(tx.conn()).await?.rows_affected() == 1;
+    let mut staged = crate::audit::Staged::new();
+    if changed {
+        let row = read(&mut tx, upload, false)
+            .await?
+            .ok_or(FilesError::NotFound)?;
+        stage_media(
+            &mut staged,
+            files,
+            &mut tx,
+            row.audit_details("cancelled"),
+            kn_audit::Actor::system(),
+        )
+        .await?;
+    }
+    staged.commit(files.queue(), tx).await?;
     Ok(())
 }
 
@@ -937,4 +1113,238 @@ pub async fn checked(
         .bind(tenant_id.as_uuid()).bind(upload).bind(reconciled).bind(compensated).execute(tx.conn()).await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::it::Stack;
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    fn policy() -> IntakePolicy {
+        let now = jiff::Timestamp::now().as_second();
+        IntakePolicy {
+            collection_id: Uuid::now_v7(),
+            catalog_collection_id: Uuid::now_v7(),
+            catalog_record_id: Uuid::now_v7(),
+            policy_revision: serde_json::json!({"policy":1,"publication":1,"intake":1,"authorization":1}),
+            max_object_bytes: 50,
+            max_tenant_bytes: 100,
+            max_pending: 2,
+            max_daily_attempts: 4,
+            max_daily_bytes: 40,
+            expires_at: now + 300,
+            review_expires_at: now + 600,
+            allowed_types: vec!["image/png".into()],
+            allow_caption: false,
+            moderated: true,
+        }
+    }
+
+    async fn total(files: &Files, tenant: TenantId) -> u64 {
+        let mut tx = files.begin(tenant).await.unwrap();
+        let bytes = attachments::tenant_bytes(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+        bytes
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn quota_replay_isolation_and_irreversible_publication(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let stack = Stack::new(pool, connect).await;
+        let files = &stack.files;
+        let tenant = stack.tenant;
+        let policy = policy();
+        let hash = "a".repeat(64);
+        let intake = Intake {
+            collection: "photos",
+            name: "private.png",
+            size: 20,
+            content_type: "image/png",
+            sha256: &hash,
+            caption: None,
+        };
+        let (first, second) = tokio::join!(
+            reserve(files, tenant, &policy, &intake),
+            reserve(files, tenant, &policy, &intake)
+        );
+        let first = first.unwrap().unwrap();
+        let second = second.unwrap().unwrap();
+        assert_eq!(total(files, tenant).await, 40);
+        assert!(matches!(
+            reserve(files, tenant, &policy, &intake).await.unwrap(),
+            Err(Refusal::Pending)
+        ));
+        cancel(
+            files,
+            tenant,
+            second.upload_id,
+            kn_audit::Actor::anonymous(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(total(files, tenant).await, 20);
+        assert!(matches!(
+            reserve(files, tenant, &policy, &intake).await.unwrap(),
+            Err(Refusal::Bytes)
+        ));
+        assert!(matches!(
+            reserve(files, tenant, &policy, &intake).await.unwrap(),
+            Err(Refusal::Attempts)
+        ));
+        let receipt = Reserved {
+            upload_id: first.upload_id,
+            receipt_id: Uuid::now_v7(),
+            media_record_id: format!("rec_{}", Uuid::now_v7().simple()),
+            collection_id: policy.collection_id,
+            catalog_record_id: policy.catalog_record_id,
+            policy_revision: policy.policy_revision.clone(),
+            expires_at: jiff::Timestamp::from_second(policy.expires_at).unwrap(),
+        };
+        let attachment = bind(files, tenant, &first, &receipt).await.unwrap();
+        assert_eq!(attachment.created_by, Creator::Guest);
+        assert_eq!(total(files, tenant).await, 20);
+        let mut tx = files.begin(tenant).await.unwrap();
+        let row = read(&mut tx, first.upload_id, false)
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(row.admits_secret(first.secret.expose(), policy.expires_at - 1));
+        assert!(!row.admits_secret(second.secret.expose(), policy.expires_at - 1));
+        assert!(!row.admits_secret(first.secret.expose(), policy.expires_at));
+        assert!(
+            terminal_proof(files, stack.other, first.upload_id, receipt.receipt_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            public(files, tenant, first.public_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            reserve_derivative(
+                files,
+                tenant,
+                first.upload_id,
+                "original",
+                81,
+                "image/png",
+                &hash,
+                100
+            )
+            .await,
+            Err(FilesError::StorageFull { .. })
+        ));
+        reserve_derivative(
+            files,
+            tenant,
+            first.upload_id,
+            "original",
+            30,
+            "image/png",
+            &hash,
+            100,
+        )
+        .await
+        .unwrap();
+        assert_eq!(total(files, tenant).await, 50);
+        assert_eq!(
+            verified(
+                files,
+                tenant,
+                first.upload_id,
+                "derivative",
+                true,
+                kn_audit::Actor::anonymous()
+            )
+            .await
+            .unwrap(),
+            "AWAITING_APPROVAL"
+        );
+        assert!(
+            public(files, tenant, first.public_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            committing(files, tenant, first.upload_id, false)
+                .await
+                .is_err()
+        );
+        committing(files, tenant, first.upload_id, true)
+            .await
+            .unwrap();
+        publish(
+            files,
+            tenant,
+            first.upload_id,
+            receipt.receipt_id,
+            first.public_id,
+            &receipt.media_record_id,
+            kn_audit::Actor::user(stack.user),
+        )
+        .await
+        .unwrap();
+        assert!(
+            public(files, tenant, first.public_id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            public(files, stack.other, first.public_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            revoke(
+                files,
+                tenant,
+                first.public_id,
+                receipt.receipt_id,
+                kn_audit::Actor::user(stack.user)
+            )
+            .await
+            .unwrap()
+        );
+        assert!(
+            public(files, tenant, first.public_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let proof = terminal_proof(files, tenant, first.upload_id, receipt.receipt_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(proof.ever_published);
+        assert_eq!(proof.state, "REVOKED");
+        assert!(
+            publish(
+                files,
+                tenant,
+                first.upload_id,
+                receipt.receipt_id,
+                first.public_id,
+                &receipt.media_record_id,
+                kn_audit::Actor::user(stack.user)
+            )
+            .await
+            .is_err()
+        );
+        let audit = serde_json::to_string(&stack.audit_payloads().await).unwrap();
+        assert!(audit.contains("files.public-media.transition"));
+        assert!(!audit.contains("private.png"));
+        assert!(!audit.contains(first.secret.expose()));
+        assert!(!audit.contains(&hash));
+    }
 }

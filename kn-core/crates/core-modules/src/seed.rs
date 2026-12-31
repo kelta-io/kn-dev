@@ -142,10 +142,37 @@ pub fn version_installs_natively(version: &crate::store::Version) -> bool {
     version.origin == Origin::Distribution && version.manifest.as_ref().is_some_and(installs_natively_document)
 }
 
+/// Compile a checked distribution platform module's routes. P6/15's marker is added only
+/// from the native Files manifest, never from a tenant-provided route definition.
+pub fn compile_platform_routes(
+    manifest: &Manifest,
+    file: &kn_routes::module::ModuleRoutesFile,
+) -> Vec<kn_routes::Route> {
+    use kn_jose::guest_media::{GuestMediaAdmission, MODULE};
+    if !serves_every_tenant(manifest) {
+        return Vec::new();
+    }
+    let mut routes = kn_routes::module::compile(&manifest.id, file);
+    if manifest.id == MODULE && manifest.document.get("publicMedia").and_then(Value::as_bool) == Some(true) {
+        for route in &mut routes {
+            let admission = route
+                .id
+                .strip_prefix("module.kn-files.")
+                .and_then(GuestMediaAdmission::for_key);
+            route.guest_media = admission.is_some();
+            if admission == Some(GuestMediaAdmission::Content) {
+                route.response_headers = kn_routes::module::PUBLIC_MEDIA_PROFILE.to_owned();
+            }
+        }
+    }
+    routes
+}
+
 /// The problems of `module`'s routes (kn-dev spec p5/17 C20 as spec p5/14 C2 amends it): only a
 /// version whose capabilities are all native holds them. A `platform`-tier one
-/// ([`serves_every_tenant`]) holds only `required` `http` routes that act for no one and declare
-/// no answer: a `public` route would be anonymous ingress into every tenant, and a stream, an
+/// ([`serves_every_tenant`]) holds `required` `http` routes that act for no one and declare
+/// no answer, with the exact four P6/15 distribution-native Files Guest routes as an exception.
+/// An arbitrary `public` route would be anonymous ingress into every tenant, and an
 /// acting route or a redirect answer needs an install. A `tenant`-tier one
 /// ([`installs_natively`]) holds any route an install may (spec p4/06, already checked by
 /// `kn_routes::module::check`): its rows are written per install at apply, never as platform rows.
@@ -173,11 +200,17 @@ fn route_problems(manifest: &Manifest, routes: Option<&kn_routes::module::Module
             "{ROUTE_NOT_ALLOWED}: only a platform or tenant version whose capabilities are all native holds module-routes.json"
         )];
     }
+    let compiled = compile_platform_routes(manifest, routes);
     routes
         .routes
         .iter()
         .filter(|route| {
-            route.auth() != kn_routes::Auth::Required
+            let derived_id = kn_routes::module::route_id(&manifest.id, &route.key);
+            let derived = compiled.iter().find(|candidate| candidate.id == derived_id);
+            let marked = derived.is_some_and(|candidate| candidate.guest_media);
+            let admitted = derived.and_then(kn_routes::guest_media_operation).is_some();
+            (route.auth() != kn_routes::Auth::Required && !admitted)
+                || (marked && !admitted)
                 || route.kind != kn_routes::Kind::Http
                 || route.acts_for
                 || route.answer.is_some()

@@ -60,6 +60,8 @@ async fn the_kit_passes_against_the_module(pool: PgPoolOptions, connect: PgConne
     let (_keys, refresh) = KeyRefresh::channel();
     let builder = Module::builder(config, crate::package::version_files());
     let builder = crate::api::Api::new(s.files.clone()).register(builder);
+    let builder = crate::public_media_api::Api::new(s.files.clone()).register(builder);
+    let builder = crate::public_media_state::register_proof(s.files.clone(), builder);
     let builder = crate::ports::register(s.files.clone(), builder);
     let builder = crate::sweep::register(s.files.clone(), builder);
     let router = builder

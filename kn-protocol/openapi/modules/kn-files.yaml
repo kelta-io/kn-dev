@@ -258,15 +258,199 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '424': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /public-media-uploads:
+    post:
+      operationId: reservePublicMediaUpload
+      x-kn-agent: {expose: never, reason: secret, detail: "Once-issued upload link and completion capability."}
+      summary: Reserve an anonymous image upload for an explicitly enabled policy and readable catalog record.
+      description: Returns a single bounded PUT link and completion secret. Anonymous intake is disabled by default. The caller may never choose a tenant, attachment identity, storage key or publication state. Known-policy attempts and bytes are charged durably.
+      security: []
+      x-kn-caller: public
+      x-kn-tree: {scope: public}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/modules/public-media-requests.v1.schema.json#/$defs/intake' }
+      responses:
+        '201':
+          description: Private upload reservation and once-issued completion capability.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/mediaIntakeAnswer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+    get:
+      operationId: listPublicMediaReview
+      x-kn-agent: {expose: never, reason: refused, detail: "Private native moderation surface requires independent human review."}
+      summary: List a moderator's pending or published images for one configured collection.
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      parameters:
+        - { $ref: '#/components/parameters/mediaCollection' }
+        - { name: status, in: query, schema: { enum: [pending, published], default: pending } }
+        - { $ref: '#/components/parameters/mediaCursor' }
+      responses:
+        '200':
+          description: Up to 50 currently authorized review items, oldest first, with an opaque continuation when more are available.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/mediaReviewDocument' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media-uploads/{uploadId}/completions:
+    post:
+      operationId: completePublicMediaUpload
+      x-kn-agent: {expose: never, reason: secret, detail: "Single-use completion capability."}
+      summary: Verify exactly the reserved original and derive a freshly encoded passive image.
+      description: The completion capability is checked against its exact unexpired reservation. Automatic publication is possible only with current Guest authorization and explicit policy consent. Otherwise the validated image awaits moderation.
+      security: []
+      x-kn-caller: public
+      x-kn-tree: {scope: public}
+      parameters:
+        - { $ref: '#/components/parameters/mediaUploadId' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/modules/public-media-requests.v1.schema.json#/$defs/completion' }
+      responses:
+        '200': { $ref: '#/components/responses/MediaDecision' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media:
+    get:
+      operationId: listPublicMedia
+      x-kn-agent: {expose: never, reason: public, detail: "Guest-only native gallery."}
+      summary: List current authorized public derivatives for one catalog record.
+      description: Only currently readable, published media under the exact enabled binding are returned. No private attachment, original metadata, hidden counts, or storage URL is exposed.
+      security: []
+      x-kn-caller: public
+      x-kn-tree: {scope: public}
+      parameters:
+        - { $ref: '#/components/parameters/mediaCollection' }
+        - { name: catalogKey, in: query, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+        - { $ref: '#/components/parameters/mediaCursor' }
+      responses:
+        '200':
+          description: Up to 50 public derivative references, newest first, with an opaque continuation when more readable items exist.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/mediaGalleryDocument' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media/{publicId}/content:
+    get:
+      operationId: getPublicMediaContent
+      x-kn-agent: {expose: never, reason: public, detail: "Guest-only passive image stream."}
+      summary: Stream only the immutable sanitized derivative of a currently authorized publication.
+      description: Passive raster images only, with no-store, nosniff, restrictive content security policy and the approved cross-origin image response profile. Current parent and Guest access are checked on each call.
+      security: []
+      x-kn-caller: public
+      x-kn-tree: {scope: public}
+      parameters:
+        - { $ref: '#/components/parameters/mediaPublicId' }
+      responses:
+        '200': { $ref: '#/components/responses/MediaImage' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media-publications:
+    post:
+      operationId: registerPublicMediaPublication
+      x-kn-agent: {expose: never, reason: human-approval, detail: "Explicit publication consent from the record editor."}
+      summary: Request publication of an existing verified private member attachment.
+      description: Requires the Files permission, normal parent read and update access, current binding and Guest-readable catalog. The attachment is independently decoded and sanitized before publication or review.
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/modules/public-media-requests.v1.schema.json#/$defs/publication' }
+      responses:
+        '200': { $ref: '#/components/responses/MediaDecision' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media-uploads/{uploadId}/content:
+    get:
+      operationId: getPublicMediaReviewContent
+      x-kn-agent: {expose: never, reason: transport, detail: "Private verified image bytes streamed to the signed moderator."}
+      summary: Stream a verified private original to an authorized moderator.
+      description: Requires Customize Application, Files use and current normal access to the catalog parent. Content is delivered only by the signed review route.
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      parameters:
+        - { $ref: '#/components/parameters/mediaUploadId' }
+      responses:
+        '200': { $ref: '#/components/responses/MediaImage' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media-uploads/{uploadId}/approvals:
+    post:
+      operationId: decidePublicMediaReview
+      x-kn-agent: {expose: never, reason: human-approval, detail: "Individual moderator decision."}
+      summary: Approve or reject a single verified private image under current moderator access.
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      parameters:
+        - { $ref: '#/components/parameters/mediaUploadId' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/modules/public-media-requests.v1.schema.json#/$defs/approval' }
+      responses:
+        '200': { $ref: '#/components/responses/MediaDecision' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /public-media-publications/{publicId}:
+    delete:
+      operationId: revokePublicMediaPublication
+      x-kn-agent: {expose: never, reason: human-approval, detail: "Explicit publication take-down decision."}
+      summary: Irreversibly take down one public derivative using current record edit authority.
+      description: The public identity is retired immediately. The originally private attachment is preserved, and derivative cleanup is reconciled independently.
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      parameters:
+        - { $ref: '#/components/parameters/mediaPublicId' }
+      responses:
+        '204': { description: Publication withdrawn. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
+    mediaUploadId: { name: uploadId, in: path, required: true, schema: { $ref: '#/components/schemas/mediaOpaqueId' }, description: The exact native upload intent's opaque UUIDv4. }
+    mediaPublicId: { name: publicId, in: path, required: true, schema: { $ref: '#/components/schemas/mediaOpaqueId' }, description: Independent opaque publication UUIDv4. }
+    mediaCollection: { name: collection, in: query, required: true, schema: { type: string, pattern: '^[a-z][a-z0-9_-]*$', maxLength: 100 } }
+    mediaCursor: { name: cursor, in: query, schema: { type: string, minLength: 64, maxLength: 64 }, description: Opaque signed continuation scoped to this query. }
   headers:
     NoStore:
       schema: { const: no-store }
   responses:
+    MediaDecision:
+      description: Current decision for the exact private upload intent.
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/mediaDecisionDocument' }
+    MediaImage:
+      description: Bounded image bytes and no-store response headers.
+      content:
+        image/png: { schema: { type: string, format: binary } }
+        image/jpeg: { schema: { type: string, format: binary } }
+        image/gif: { schema: { type: string, format: binary } }
+        image/webp: { schema: { type: string, format: binary } }
     Error:
       description: A JSON:API error document (`code` from `errors.yaml`; a `400` names the constraint in `code` and the member in `source.pointer` or `source.parameter`).
       headers:
@@ -275,6 +459,124 @@ components:
         application/vnd.api+json:
           schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   schemas:
+    mediaOpaqueId:
+      type: string
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      description: A random opaque native media UUIDv4, independent of all record and attachment IDs.
+    mediaIntakeAnswer:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [type, id, attributes, meta]
+          properties:
+            type: { const: public-media-uploads }
+            id: { $ref: '#/components/schemas/mediaOpaqueId' }
+            attributes:
+              type: object
+              additionalProperties: false
+              required: [status, expiresAt]
+              properties:
+                status: { const: PENDING }
+                expiresAt: { type: string, format: date-time }
+            meta:
+              type: object
+              additionalProperties: false
+              required: [upload, completionSecret]
+              properties:
+                upload:
+                  type: object
+                  additionalProperties: false
+                  required: [url, method, headers, expiresAt]
+                  properties:
+                    url: { type: string, format: uri }
+                    method: { const: PUT }
+                    headers: { type: object, additionalProperties: { type: string } }
+                    expiresAt: { type: string, format: date-time }
+                completionSecret: { type: string, minLength: 43, maxLength: 43 }
+    mediaDecisionDocument:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [type, id, attributes]
+          properties:
+            type: { const: public-media-uploads }
+            id: { $ref: '#/components/schemas/mediaOpaqueId' }
+            attributes:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { enum: [AWAITING_APPROVAL, PUBLISHED, REJECTED] }
+                publicId: { $ref: '#/components/schemas/mediaOpaqueId' }
+    mediaPageMeta:
+      type: object
+      additionalProperties: false
+      required: [nextCursor]
+      properties:
+        nextCursor: { type: string, minLength: 64, maxLength: 64 }
+    mediaGalleryDocument:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, id, attributes]
+            properties:
+              type: { const: public-media }
+              id: { $ref: '#/components/schemas/mediaOpaqueId' }
+              attributes:
+                type: object
+                additionalProperties: false
+                required: [contentUrl, contentType, size]
+                properties:
+                  contentUrl: { type: string }
+                  contentType: { enum: [image/png, image/jpeg, image/gif, image/webp] }
+                  size: { type: integer, minimum: 1, maximum: 26214400 }
+                  caption: { type: string, maxLength: 280 }
+        meta: { $ref: '#/components/schemas/mediaPageMeta' }
+    mediaReviewDocument:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, id, attributes]
+            properties:
+              type: { const: public-media-uploads }
+              id: { $ref: '#/components/schemas/mediaOpaqueId' }
+              attributes:
+                type: object
+                additionalProperties: false
+                required: [status, origin, caption, catalogRecord, catalogCollection, createdAt, expiresAt, contentUrl]
+                properties:
+                  status: { enum: [AWAITING_APPROVAL, PUBLISHED] }
+                  origin: { enum: [guest, member] }
+                  caption: { type: [string, 'null'], maxLength: 280 }
+                  catalogRecord: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
+                  catalogCollection: { type: string }
+                  createdAt: { type: string, format: date-time }
+                  expiresAt: { type: string, format: date-time }
+                  contentUrl: { type: string }
+                  publicId: { $ref: '#/components/schemas/mediaOpaqueId' }
+        meta: { $ref: '#/components/schemas/mediaPageMeta' }
     sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: 'Lowercase hex SHA-256 of the bytes.' }
     createAttributes:
       type: object
@@ -304,10 +606,17 @@ components:
           type: object
           required: [type, id]
           additionalProperties: false
-          description: The caller at create.
+          description: The caller at create, or an anonymous visitor with a null identifier.
           properties:
-            type: { enum: [user, module], description: '`module`: the calling install''s service principal (the port).' }
-            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
+            type: {}
+            id: {}
+          oneOf:
+            - properties:
+                type: { enum: [user, module], description: '`module`: the calling install''s service principal (the port).' }
+                id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
+            - properties:
+                type: { const: guest }
+                id: { type: 'null' }
         createdAt: { type: string, format: date-time }
         storedAt: { type: [string, 'null'], format: date-time, description: Set at completion. }
     attachment:

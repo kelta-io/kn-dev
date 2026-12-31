@@ -10,25 +10,25 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-411 operations, 122 system collections.
+420 operations, 122 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 107 |
-| never (refused) | 90 |
+| never (refused) | 91 |
 | never (platform) | 55 |
 | tool plan | 35 |
 | never (caller-credential) | 32 |
 | tool write | 23 |
 | config read | 18 |
-| never (transport) | 12 |
-| never (secret) | 10 |
+| never (transport) | 13 |
+| never (secret) | 12 |
 | never (module-principal) | 9 |
 | records read | 7 |
+| never (public) | 6 |
 | config plan | 4 |
-| never (public) | 4 |
+| never (human-approval) | 4 |
 | records write | 4 |
-| never (human-approval) | 1 |
 
 ## Operations
 
@@ -742,6 +742,15 @@ tool serves it.
 | POST | `/attachments/{id}/completions` | completeAttachment | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
 | GET | `/attachments/{id}/content` | getAttachmentContent | tool read | files |  |
 | POST | `/attachments/{id}/download-links` | createAttachmentDownloadLink | never (secret) |  | Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A). |
+| GET | `/public-media` | listPublicMedia | never (public) |  | Guest-only native gallery. |
+| POST | `/public-media-publications` | registerPublicMediaPublication | never (human-approval) |  | Explicit publication consent from the record editor. |
+| DELETE | `/public-media-publications/{publicId}` | revokePublicMediaPublication | never (human-approval) |  | Explicit publication take-down decision. |
+| GET | `/public-media-uploads` | listPublicMediaReview | never (refused) |  | Private native moderation surface requires independent human review. |
+| POST | `/public-media-uploads` | reservePublicMediaUpload | never (secret) |  | Once-issued upload link and completion capability. |
+| POST | `/public-media-uploads/{uploadId}/approvals` | decidePublicMediaReview | never (human-approval) |  | Individual moderator decision. |
+| POST | `/public-media-uploads/{uploadId}/completions` | completePublicMediaUpload | never (secret) |  | Single-use completion capability. |
+| GET | `/public-media-uploads/{uploadId}/content` | getPublicMediaReviewContent | never (transport) |  | Private verified image bytes streamed to the signed moderator. |
+| GET | `/public-media/{publicId}/content` | getPublicMediaContent | never (public) |  | Guest-only passive image stream. |
 
 ### modules/kn-mcp
 

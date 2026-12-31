@@ -233,6 +233,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/public-media.spec.ts` | `files.public-media` |
 | `tests/files.spec.ts` | `files.attachments` |
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
 | `tests/metrics.spec.ts` | `observability.metrics-api`, `observability.overview`, `observability.endpoint-performance`, `observability.error-dashboard`, `observability.settings` |

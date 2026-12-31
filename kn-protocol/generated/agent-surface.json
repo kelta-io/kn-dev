@@ -4138,6 +4138,96 @@
       "detail": "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."
     },
     {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media",
+      "operationId": "listPublicMedia",
+      "expose": "never",
+      "reason": "public",
+      "detail": "Guest-only native gallery."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-publications",
+      "operationId": "registerPublicMediaPublication",
+      "expose": "never",
+      "reason": "human-approval",
+      "detail": "Explicit publication consent from the record editor."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "DELETE",
+      "path": "/public-media-publications/{publicId}",
+      "operationId": "revokePublicMediaPublication",
+      "expose": "never",
+      "reason": "human-approval",
+      "detail": "Explicit publication take-down decision."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media-uploads",
+      "operationId": "listPublicMediaReview",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Private native moderation surface requires independent human review."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads",
+      "operationId": "reservePublicMediaUpload",
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Once-issued upload link and completion capability."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads/{uploadId}/approvals",
+      "operationId": "decidePublicMediaReview",
+      "expose": "never",
+      "reason": "human-approval",
+      "detail": "Individual moderator decision."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "POST",
+      "path": "/public-media-uploads/{uploadId}/completions",
+      "operationId": "completePublicMediaUpload",
+      "expose": "never",
+      "reason": "secret",
+      "detail": "Single-use completion capability."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media-uploads/{uploadId}/content",
+      "operationId": "getPublicMediaReviewContent",
+      "expose": "never",
+      "reason": "transport",
+      "detail": "Private verified image bytes streamed to the signed moderator."
+    },
+    {
+      "area": "modules/kn-files",
+      "server": "/{tenantSlug}/modules/kn-files",
+      "method": "GET",
+      "path": "/public-media/{publicId}/content",
+      "operationId": "getPublicMediaContent",
+      "expose": "never",
+      "reason": "public",
+      "detail": "Guest-only passive image stream."
+    },
+    {
       "area": "modules/kn-mcp",
       "server": "/{tenantSlug}/modules/kn-mcp",
       "method": "GET",

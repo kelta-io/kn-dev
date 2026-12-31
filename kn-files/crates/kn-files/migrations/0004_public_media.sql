@@ -12,6 +12,7 @@ CREATE TABLE files.public_media_daily (
     utc_day date NOT NULL,
     attempts bigint NOT NULL CHECK (attempts > 0),
     reserved_bytes bigint NOT NULL DEFAULT 0 CHECK (reserved_bytes >= 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, collection_id, utc_day)
 );
 
@@ -38,7 +39,7 @@ CREATE TABLE files.public_media_intent (
     original_etag text CHECK (char_length(original_etag) BETWEEN 1 AND 255),
     reserved_original_bytes bigint NOT NULL CHECK (reserved_original_bytes IN (0, original_size)),
     completion_digest bytea CHECK (octet_length(completion_digest) = 32),
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_at timestamptz NOT NULL DEFAULT now(),
     upload_expires_at timestamptz NOT NULL,
     review_expires_at timestamptz NOT NULL,
     derivative_reserved_at timestamptz,
@@ -71,6 +72,7 @@ CREATE TABLE files.public_media_publication (
     attachment_id uuid NOT NULL,
     collection_id uuid NOT NULL,
     catalog_record_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
     published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     revoked_at timestamptz,
     PRIMARY KEY (tenant_id, public_id),
@@ -86,7 +88,7 @@ BEGIN
     FOREACH tab IN ARRAY ARRAY['public_media_daily','public_media_intent','public_media_publication'] LOOP
         EXECUTE format('ALTER TABLE files.%I ENABLE ROW LEVEL SECURITY', tab);
         EXECUTE format('ALTER TABLE ONLY files.%I FORCE ROW LEVEL SECURITY', tab);
-        EXECUTE format('CREATE POLICY tenant_isolation ON files.%I FOR ALL USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),NULLIF(current_setting(''app.current_tenant_id'',true),'''')::uuid)) WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),NULLIF(current_setting(''app.current_tenant_id'',true),'''')::uuid))',tab);
+        EXECUTE format('CREATE POLICY tenant_isolation ON files.%I FOR ALL USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),NULLIF(current_setting(''app.current_tenant_id'',true),'''')::uuid))) WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),NULLIF(current_setting(''app.current_tenant_id'',true),'''')::uuid)))',tab);
     END LOOP;
 END $$;
 

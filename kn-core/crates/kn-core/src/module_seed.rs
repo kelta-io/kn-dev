@@ -379,29 +379,7 @@ async fn register_with(
 /// other version holding routes), compiled as spec p4/06 C3 has it; none otherwise.
 pub fn platform_routes(module: &SeedModule) -> Vec<kn_routes::Route> {
     match &module.package.routes {
-        Some(file) if seed::serves_every_tenant(&module.manifest) => {
-            let mut routes = kn_routes::module::compile(&module.id, file);
-            if module.id == kn_jose::guest_media::MODULE
-                && module
-                    .manifest
-                    .document
-                    .get("publicMedia")
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true)
-            {
-                for route in &mut routes {
-                    let operation = route
-                        .id
-                        .strip_prefix("module.kn-files.")
-                        .and_then(kn_jose::guest_media::GuestMediaAdmission::for_key);
-                    route.guest_media = operation.is_some();
-                    if operation == Some(kn_jose::guest_media::GuestMediaAdmission::Content) {
-                        route.response_headers = kn_routes::module::PUBLIC_MEDIA_PROFILE.to_owned();
-                    }
-                }
-            }
-            routes
-        }
+        Some(file) => seed::compile_platform_routes(&module.manifest, file),
         _ => Vec::new(),
     }
 }

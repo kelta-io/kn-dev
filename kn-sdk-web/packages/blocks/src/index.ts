@@ -123,6 +123,7 @@ export {
   type ModeConfig,
   type SortLevel,
 } from './list/state.ts';
+export { MediaReview } from './MediaReview.tsx';
 export { MenuTreeNode as MenuTree } from './MenuTree.tsx';
 export { MapNode as Map } from './map/Map.tsx';
 export { blocksMessages } from './messages.ts';

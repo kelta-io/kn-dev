@@ -86,6 +86,15 @@ fn tenant(call: &RouteCall) -> Result<TenantId, Failure> {
         .and_then(|id| TenantId::from_uuid(id).ok())
         .ok_or_else(absent)
 }
+fn audit_actor(call: &RouteCall) -> Result<kn_audit::Actor, Failure> {
+    if call.is_public() {
+        return Ok(kn_audit::Actor::anonymous());
+    }
+    let caller = call.caller().ok_or(Failure::Forbidden)?;
+    let user = Uuid::parse_str(&caller.sub).map_err(|_| Failure::Forbidden)?;
+    let node = caller.node().ok_or(Failure::Forbidden)?;
+    Ok(kn_audit::Actor::user(user).at(node, caller.assignment()))
+}
 fn id(value: &str) -> Result<Uuid, Failure> {
     let id = Uuid::parse_str(value).map_err(|_| absent())?;
     if id.is_nil() || id.to_string() != value {
@@ -318,10 +327,16 @@ impl Api {
         if call.is_public() != public || call.route().key != key || call.context().has_token() {
             return failure(absent());
         }
+        if public
+            && call.route().guest_media_admission
+                != kn_jose::guest_media::GuestMediaAdmission::for_key(key)
+        {
+            return failure(absent());
+        }
         if !public
             && call
                 .caller()
-                .is_none_or(|caller| caller.user_type != "INTERNAL")
+                .is_none_or(|caller| !matches!(caller.user_type.as_str(), "INTERNAL" | "PORTAL"))
         {
             return failure(Failure::Forbidden);
         }
@@ -426,19 +441,19 @@ impl Api {
         let receipt = match reply {
             Ok(value) => value,
             Err(error) => {
-                state::cancel(&self.files, tenant, upload).await?;
+                state::cancel(&self.files, tenant, upload, audit_actor(call)?).await?;
                 return Err(error);
             }
         };
         if let Err(error) = state::bind(&self.files, tenant, &reservation, &receipt).await {
-            state::cancel(&self.files, tenant, upload).await?;
+            state::cancel(&self.files, tenant, upload, audit_actor(call)?).await?;
             return Err(error.into());
         }
         let now = jiff::Timestamp::now();
         let expiry = receipt.expires_at.as_second().min(policy.expires_at);
         let ttl = u32::try_from(expiry.saturating_sub(now.as_second())).map_err(|_| absent())?;
         if ttl == 0 {
-            state::cancel(&self.files, tenant, upload).await?;
+            state::cancel(&self.files, tenant, upload, audit_actor(call)?).await?;
             return Err(absent());
         }
         let store = self.store()?;
@@ -565,6 +580,7 @@ impl Api {
             row.upload_id,
             &head.etag,
             policy.moderated,
+            audit_actor(call)?,
         )
         .await
         .map_err(Into::into)
@@ -681,6 +697,7 @@ impl Api {
             receipt,
             result.public_id,
             &result.media_record_id,
+            audit_actor(call)?,
         )
         .await?;
         Ok(upload_response(
@@ -781,6 +798,14 @@ impl Api {
         if let Some(next) = next {
             document["meta"] = json!({"nextCursor":next});
         }
+        state::audit_read(
+            &self.files,
+            tenant,
+            binding.collection_id,
+            None,
+            audit_actor(call)?,
+        )
+        .await?;
         Ok(json_api(StatusCode::OK, document))
     }
     fn cursor_mac(
@@ -847,6 +872,7 @@ impl Api {
         let etag = row.derivative_etag.as_deref().ok_or_else(absent)?;
         let mime = row
             .derivative_type
+            .clone()
             .filter(|mime| supported(mime))
             .ok_or_else(absent)?;
         let key = ObjectKey::public_derivative(tenant.as_uuid(), public);
@@ -861,6 +887,14 @@ impl Api {
         if stream.size != size {
             return Err(absent());
         }
+        state::audit_read(
+            &self.files,
+            tenant,
+            row.collection_id,
+            Some(&row),
+            audit_actor(call)?,
+        )
+        .await?;
         Ok(RouteAnswer::stream(StatusCode::OK, mime, size, stream.body))
     }
     async fn publication(&self, call: &RouteCall) -> Result<RouteAnswer, Failure> {
@@ -896,7 +930,7 @@ impl Api {
         let ids = state::reserve_member(&self.files, tenant, &preview.policy, &attachment, member)
             .await?;
         let receipt:state::MemberReceipt=match self.core(call,json!({"operation":"registerPublication","uploadId":ids.upload_id,"publicId":ids.public_id,"attachmentId":ids.attachment_id,"collection":input.collection,"record":input.record,"catalogKey":preview.catalog_key,"body":encoded(call)})).await {
-            Ok(receipt)=>receipt, Err(error)=>{state::cancel(&self.files,tenant,ids.upload_id).await?;return Err(error)}
+            Ok(receipt)=>receipt, Err(error)=>{state::cancel(&self.files,tenant,ids.upload_id,audit_actor(call)?).await?;return Err(error)}
         };
         state::bind_member(&self.files, tenant, ids.upload_id, &receipt).await?;
         let row = self.intent(tenant, ids.upload_id).await?;
@@ -921,6 +955,7 @@ impl Api {
             receipt.receipt_id,
             ids.public_id,
             row.media_record.as_deref().ok_or_else(absent)?,
+            audit_actor(call)?,
         )
         .await?;
         Ok(upload_response(
@@ -1029,6 +1064,14 @@ impl Api {
         if let Some(next) = next {
             document["meta"] = json!({"nextCursor":next})
         }
+        state::audit_read(
+            &self.files,
+            tenant,
+            binding.collection_id,
+            None,
+            audit_actor(call)?,
+        )
+        .await?;
         Ok(json_api(StatusCode::OK, document))
     }
     async fn review_content(&self, call: &RouteCall) -> Result<RouteAnswer, Failure> {
@@ -1061,6 +1104,14 @@ impl Api {
         if stream.size != size || !supported(&row.original_type) {
             return Err(absent());
         }
+        state::audit_read(
+            &self.files,
+            tenant,
+            row.collection_id,
+            Some(&row),
+            audit_actor(call)?,
+        )
+        .await?;
         Ok(RouteAnswer::stream(
             StatusCode::OK,
             row.original_type,
@@ -1096,7 +1147,7 @@ impl Api {
                 "approvePublication"
             };
             let _:Value=self.core(call,json!({"operation":op,"uploadId":upload,"receiptId":receipt,"body":encoded(call)})).await?;
-            state::reject(&self.files, tenant, upload, receipt).await?;
+            state::reject(&self.files, tenant, upload, receipt, audit_actor(call)?).await?;
             return Ok(upload_response(StatusCode::OK, upload, "REJECTED", None));
         }
         if row.origin == "guest" {
@@ -1120,6 +1171,7 @@ impl Api {
             receipt,
             row.public_id,
             row.media_record.as_deref().ok_or_else(absent)?,
+            audit_actor(call)?,
         )
         .await?;
         Ok(upload_response(
@@ -1145,7 +1197,7 @@ impl Api {
                 json!({"operation":"revokePublication","publicId":public}),
             )
             .await?;
-        state::revoke(&self.files, tenant, public, receipt).await?;
+        state::revoke(&self.files, tenant, public, receipt, audit_actor(call)?).await?;
         Ok(RouteAnswer::empty(StatusCode::NO_CONTENT))
     }
 }

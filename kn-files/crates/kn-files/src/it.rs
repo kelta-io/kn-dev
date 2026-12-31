@@ -357,6 +357,8 @@ impl Stack {
         let (keys, refresh) = KeyRefresh::channel();
         let builder = Module::builder(config, crate::package::version_files());
         let builder = crate::api::Api::new(files.clone()).register(builder);
+        let builder = crate::public_media_api::Api::new(files.clone()).register(builder);
+        let builder = crate::public_media_state::register_proof(files.clone(), builder);
         let builder = crate::ports::register(files.clone(), builder);
         let builder = crate::sweep::register(files.clone(), builder);
         let module = builder
@@ -587,6 +589,11 @@ mod tests {
         let schema = kn_db::SchemaName::parse(crate::audit::SCHEMA).unwrap();
         let mut exceptions =
             kn_outbox::testing::catalog_exceptions_in(kn_outbox::QueueSchema::named(&schema));
+        exceptions.push(kn_db::testing::Exception::new(
+            "files.public_media_daily",
+            kn_db::testing::Convention::Ids,
+            "Durable counter keyed by tenant, collection and UTC calendar day (P6/15)",
+        ));
         // Kn-dev spec p9/03 R12, R38 and p9/06 R51: kn-files' own tables, read and written
         // root-bound. An attachment's reach is its record's, checked at the caller's binding.
         for (table, reason) in [

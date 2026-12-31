@@ -1,12 +1,13 @@
 /**
- * P6.15 work item B implementation-contract draft, intentionally outside Playwright testDir.
- * Move to tests/public-media.spec.ts only with the native capability, fixture and reviewed
- * gate count changes. Every operation uses real HTTP and a disposable Phase 6 test stack.
+ * P6.15 native public media acceptance. Every operation uses real HTTP and a disposable
+ * Phase 6 test stack.
  * No production user media, passwords, tokens, or store keys. Fail if the required fixture
  * users/tenants are absent after the slice is implemented; no success from skipped tests.
  */
 import { deflateSync } from 'node:zlib';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext } from '@playwright/test';
+import { signIn, test, uiPath } from '../support/browser';
+import { withCollectionPrefix } from '../../support/wire';
 import {
   admin, anonymous, call, isRecord, member, resourceOf, resourcesOf, tenantB, until,
   type ApiResult, type Client,
@@ -143,13 +144,13 @@ async function fixture(request: APIRequestContext): Promise<Fixture> {
 
   const catalog = await parentRecord(request);
   const media = collectionName();
-  const definition = await call(request, admin, 'POST', '/api/collection-definitions', {
+  const definition = await withCollectionPrefix(media, idPrefix => call(request, admin, 'POST', '/api/collection-definitions', {
     data: { type: 'collection-definitions', attributes: {
-      name: media, displayName: media, fields: [
+      name: media, displayName: media, idPrefix, fields: [
         { name: 'catalog', displayName: 'Catalog', type: 'LOOKUP', reference: { collection: catalog.collection } },
       ],
     } },
-  });
+  }));
   expect([200, 201]).toContain(definition.status);
   const collections = await call(request, admin, 'GET', `/api/collections?filter[name][eq]=${media}`);
   expect(collections.status).toBe(200);
@@ -191,9 +192,6 @@ async function cleanup(request: APIRequestContext, f: Fixture): Promise<void> {
   if (await setting(request, f.operatorPath, POLICIES) !== null) {
     await policy(request, f, { guestIntakeEnabled: false, guestReadEnabled: false });
   }
-  for (const id of f.grants) await call(request, admin, 'DELETE', `/api/profile-object-permissions/${id}`);
-  await call(request, admin, 'DELETE', `/api/collections/${f.policy.collectionId}?confirmDestructive=true`);
-  await dropParent(request, f.catalog);
   for (const [key, saved] of [...f.saved].reverse()) {
     const current = await setting(request, f.operatorPath, key);
     if (saved === null && current !== null) {
@@ -203,6 +201,9 @@ async function cleanup(request: APIRequestContext, f: Fixture): Promise<void> {
       await writeProtected(request, f, key, saved.value);
     }
   }
+  for (const id of f.grants) await call(request, admin, 'DELETE', `/api/profile-object-permissions/${id}`);
+  await call(request, admin, 'DELETE', `/api/collections/${f.policy.collectionId}?confirmDestructive=true`);
+  await dropParent(request, f.catalog);
 }
 
 function intake(request: APIRequestContext, f: Fixture, bytes: Buffer = PNG,
@@ -279,7 +280,7 @@ async function automatic(request: APIRequestContext, f: Fixture): Promise<string
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
+test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R7 defaults closed, even with ordinary Guest read and create grants', async ({ request }) => {
     const f = await fixture(request);
     try {
@@ -586,4 +587,79 @@ test.describe('P6.15 public media (draft)', forSlice('p6/15'), () => {
       await cleanup(request, f);
     }
   });
+  test('R13 (browser) an administrator sees waiting photos with caption, item and origin', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true, allowCaption: true, moderationTtlSeconds: 1209600, maxPending: 200 });
+      await readyForPublicRead(request, f);
+      const p = pending(await intake(request, f, PNG, { caption: 'A visitor photo' }));
+      expect(await put(request, p.upload, PNG)).toBe(200);
+      expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      await signIn(page);
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await expect(page.getByTestId('kn-media-review')).toBeVisible();
+      await page.getByTestId('kn-media-review-collection').selectOption(f.media);
+      const card = page.getByTestId('kn-media-review-item').filter({ hasText: 'A visitor photo' });
+      await expect(card).toHaveCount(1);
+      await expect(card.getByTestId('kn-media-review-origin')).toHaveText('Visitor');
+      await expect(card.getByText('parent', { exact: true })).toBeVisible();
+      await expect(card.getByText('Expires', { exact: true })).toBeVisible();
+      await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+      expect(await card.innerText()).not.toContain('fixture.png');
+      expect(await card.locator('img').getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    } finally { await cleanup(request, f); }
+  });
+
+  test('R13 (browser) a member cannot open the page or its list', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
+      await readyForPublicRead(request, f);
+      const p = pending(await intake(request, f));
+      expect(await put(request, p.upload, PNG)).toBe(200);
+      expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      expect((await call(request, required(member, 'ordinary member'), 'GET', `${UPLOADS}?collection=${f.media}&status=pending`)).status).toBe(403);
+      await signIn(page, 'member');
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await expect(page.getByTestId('user-menu-button')).toBeVisible();
+      await expect(page.getByTestId('kn-media-review')).toHaveCount(0);
+    } finally { await cleanup(request, f); }
+  });
+
+  test('R14 (browser) approving two of three publishes exactly those and the published tab takes one down', async ({ request, page }) => {
+    const f = await fixture(request);
+    try {
+      await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true, allowCaption: true });
+      await readyForPublicRead(request, f);
+      const ids: string[] = [];
+      for (const caption of ['First visitor', 'Second visitor', 'Third visitor']) {
+        const p = pending(await intake(request, f, PNG, { caption }));
+        ids.push(p.id);
+        expect(await put(request, p.upload, PNG)).toBe(200);
+        expect(resourceOf(await complete(request, p)).attributes.status).toBe('AWAITING_APPROVAL');
+      }
+      await signIn(page);
+      await page.goto(uiPath('/m/kn-files/media-review'));
+      await page.getByTestId('kn-media-review-collection').selectOption(f.media);
+      const cards = page.getByTestId('kn-media-review-item');
+      await expect(cards).toHaveCount(3);
+      for (const id of ids.slice(0, 2)) await page.locator(`[data-testid="kn-media-review-item"][data-id="${id}"]`).getByTestId('kn-media-review-select').check();
+      await page.getByTestId('kn-media-review-approve-selected').click();
+      await expect(cards).toHaveCount(1);
+      const gallery = resourcesOf(await list(request, f));
+      expect(gallery.map(row => row.attributes.caption).sort()).toEqual(['First visitor', 'Second visitor']);
+      const decision = { data: { type: 'public-media-approvals', attributes: { decision: 'reject' } } };
+      const repeat = await call(request, admin, 'POST', `${UPLOADS}/${ids[0]}/approvals`, decision);
+      expect([403, 404, 409]).toContain(repeat.status);
+      expect(resourcesOf(await list(request, f))).toHaveLength(2);
+      await cards.first().getByTestId('kn-media-review-reject').click();
+      await expect(cards).toHaveCount(0);
+      await page.getByTestId('kn-media-review-published').click();
+      await expect(cards).toHaveCount(2);
+      await cards.filter({ hasText: 'First visitor' }).getByTestId('kn-media-review-revoke').click();
+      await expect(cards).toHaveCount(1);
+      expect(resourcesOf(await list(request, f)).map(row => row.attributes.caption)).toEqual(['Second visitor']);
+    } finally { await cleanup(request, f); }
+  });
+
 });

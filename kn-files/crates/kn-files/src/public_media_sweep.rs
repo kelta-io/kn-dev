@@ -68,7 +68,14 @@ async fn published(
         Err(_) => false,
     };
     if changed {
-        state::revoke(files, tenant, row.public_id, receipt).await?;
+        state::revoke(
+            files,
+            tenant,
+            row.public_id,
+            receipt,
+            kn_audit::Actor::system(),
+        )
+        .await?;
     }
     match core(
         files,
@@ -79,7 +86,14 @@ async fn published(
     .await
     {
         Ok(_) => {
-            state::revoke(files, tenant, row.public_id, receipt).await?;
+            state::revoke(
+                files,
+                tenant,
+                row.public_id,
+                receipt,
+                kn_audit::Actor::system(),
+            )
+            .await?;
             state::checked(files, tenant, row.upload_id, true, false).await?;
         }
         Err(CoreError::NotFound | CoreError::Refused(404)) => {

@@ -44,6 +44,7 @@ import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
 import { AlertNode } from '../layout/Alert.tsx';
 import { CardNode } from '../layout/Card.tsx';
 import { TabNode, TabsNode } from '../layout/Tabs.tsx';
+import { MediaReview } from '../MediaReview.tsx';
 import { MenuTreeNode } from '../MenuTree.tsx';
 import { ModuleRouteButtonNode } from '../module-route-button/ModuleRouteButton.tsx';
 import { OrgNodeUsageNode } from '../org-usage/OrgNodeUsage.tsx';
@@ -293,6 +294,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.related-record': { Component: RelatedRecordNode as never },
   'kn.recent-items': { Component: RecentItemsNode as never },
   'kn.favorites': { Component: FavoritesNode as never },
+  'kn.media-review': { Component: MediaReview },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {
