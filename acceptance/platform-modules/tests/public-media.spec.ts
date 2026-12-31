@@ -271,9 +271,9 @@ function content(request: APIRequestContext, id: string, client = anonymous) {
   });
 }
 
-/** A policy write closes the edge until the new generation arrives. Only the documented
- * pre-admission 503 is retried, and an unexpected upload is still an immediate test failure. */
-async function expectClosedAfterChange(send: () => Promise<ApiResult>): Promise<void> {
+/** A pending edge snapshot/admission refresh may close a Guest route. Only the documented
+ * pre-admission 503 is retried, and any unexpected admitted request still fails immediately. */
+async function expectRefusedAfterConvergence(send: () => Promise<ApiResult>): Promise<void> {
   const settled = await until(async () => {
     const response = await send();
     if (response.status === 201) {
@@ -310,11 +310,11 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
   test('R7 defaults closed, even with ordinary Guest read and create grants', async ({ request }) => {
     const f = await fixture(request);
     try {
-      await expectClosedAfterChange(() => intake(request, f));
-      await expectClosedAfterChange(() => list(request, f));
+      await expectRefusedAfterConvergence(() => intake(request, f));
+      await expectRefusedAfterConvergence(() => list(request, f));
       expect(await mediaCount(request, f)).toBe(0);
       await policy(request, f, { guestReadEnabled: true });
-      await expectClosedAfterChange(() => intake(request, f));
+      await expectRefusedAfterConvergence(() => intake(request, f));
       const visible = await until(() => list(request, f), r => r.status === 200, 30_000);
       expect(resourcesOf(visible)).toHaveLength(0);
     } finally {
@@ -333,8 +333,8 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       const p = pending(await intake(request, f, PNG_WITH_METADATA, {}, admin));
       expect(await mediaCount(request, f)).toBe(0);
       expect(resourcesOf(await list(request, f))).toHaveLength(0);
-      expect((await complete(request, p, otherGuest())).status).toBe(404);
-      expect((await complete(request, p, anonymous, 'A'.repeat(43))).status).toBe(404);
+      await expectRefusedAfterConvergence(() => complete(request, p, otherGuest()));
+      await expectRefusedAfterConvergence(() => complete(request, p, anonymous, 'A'.repeat(43)));
       expect((await complete(request, p)).status).toBe(409); // correct proof; bytes not uploaded
       expect(await put(request, p.upload, PNG_WITH_METADATA)).toBe(200);
       const id = published(await complete(request, p));
@@ -518,7 +518,7 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
     try {
       const id = await automatic(request, f);
       await policy(request, f, { guestIntakeEnabled: false });
-      await expectClosedAfterChange(() => intake(request, f));
+      await expectRefusedAfterConvergence(() => intake(request, f));
       await readyForPublicRead(request, f);
       expect((await content(request, id)).status()).toBe(200);
       // Drop the exact Guest catalog read grant. A closed generation may return 503, but never bytes.
