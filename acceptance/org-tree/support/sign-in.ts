@@ -34,6 +34,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 import { credentialRequest, credentialText, generatedPassword } from '../../support/credential-results';
+import { storedId } from '../../support/wire';
 import { admin, call, expectStatus, isRecord, resourceOf, resourcesOf, sleep, type ApiResult, type Client, type Resource } from './org-tree';
 
 function optional(name: string): string | null {
@@ -222,6 +223,15 @@ function randomToken(bytes = 16): string {
   return randomBytes(bytes).toString('base64url');
 }
 
+/**
+ * The UUID that a token's claims, the picker and kn-identity's parameters (`org_assignment`,
+ * `kn_org_node`) carry for a resource the API names by its wire id (spec p10/09 R40, C8). Any other
+ * text stays as it is.
+ */
+export function claimId(id: string): string {
+  return /^[a-z]{3}_/.test(id) ? storedId(id.slice(0, 3), id) : id;
+}
+
 export interface Flow {
   readonly client: OidcClient;
   readonly verifier: string;
@@ -242,6 +252,7 @@ export async function authorizeUrl(request: APIRequestContext, client: OidcClien
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
     ...extra,
+    ...(extra.kn_org_node === undefined ? {} : { kn_org_node: claimId(extra.kn_org_node) }),
   });
   return { url: `${String(document.authorization_endpoint)}?${query.toString()}`, flow: { client, verifier, state } };
 }
@@ -332,7 +343,7 @@ export function pickerChoices(picker: Form): string[] {
 export async function choose(browser: Browser, page: Page, client: OidcClient, assignmentId: string): Promise<Stop> {
   const picker = pickerOf(page);
   expect(picker, `the picker: ${page.status} ${page.text.slice(0, 300)}`).not.toBeNull();
-  const posted = await browser.postForm((picker as Form).action, { ...(picker as Form).hidden, org_assignment: assignmentId });
+  const posted = await browser.postForm((picker as Form).action, { ...(picker as Form).hidden, org_assignment: claimId(assignmentId) });
   if (posted.location === null) {
     return { callback: null, page: posted };
   }
@@ -391,7 +402,7 @@ export function switchTo(
     grant_type: 'refresh_token',
     client_id: client.clientId,
     refresh_token: refreshToken,
-    org_assignment: assignmentId,
+    org_assignment: claimId(assignmentId),
   });
 }
 

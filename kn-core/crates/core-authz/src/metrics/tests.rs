@@ -260,3 +260,19 @@ fn a_money_measure_is_refused_at_save() {
     }
     assert!(pointers(json!({"measure": {"kind": "count"}})).is_empty());
 }
+
+/// R5: a direct write answers `422` with every `METRIC_INVALID`; a `format` member that does not
+/// fit its kind (p8/14 R16) alone stays the pipeline's `400` field error.
+#[test]
+fn a_direct_write_is_refused_with_422() {
+    let metric = invalid("measure/field", "no such field");
+    let format = core_metadata::value_display::mismatch("format/digits", "does not fit");
+    let refused = refusal(vec![format.clone(), metric.clone()]).unwrap_err();
+    assert_eq!(refused.status(), 422);
+    let WriteError::Rule(errors) = refused else {
+        panic!("not a rule's refusal");
+    };
+    assert_eq!(errors, [metric]);
+    assert_eq!(refusal(vec![format.clone()]).unwrap(), [format]);
+    assert!(refusal(Vec::new()).unwrap().is_empty());
+}

@@ -17,6 +17,7 @@ import {
   deleteNode,
   expectError,
   getNode,
+  ownRootNodeId,
   ownTenantId,
   parentOf,
   patchNode,
@@ -27,6 +28,7 @@ import {
   shapeTypes,
   checkHeadroom,
 } from '../support/org-tree';
+import { storedId, wire } from '../../support/wire';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
@@ -36,35 +38,36 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
 
   test('every tenant has one root whose id is the tenant id', async ({ request }) => {
     // R6, C2: the root's id is the tenant's, no parent, type root, ACTIVE
-    const tenant = await ownTenantId(request, admin);
-    const result = await getNode(request, admin, tenant);
+    // (spec p10/09 R13: one UUID, `tnt_…` as the tenant and `org_…` as the node)
+    const rootId = wire('org', storedId('tnt', await ownTenantId(request, admin)));
+    const result = await getNode(request, admin, rootId);
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     const root = resourceOf(result);
     expect(root.type).toBe(NODES);
     expect(root.attributes).toMatchObject({ nodeType: ROOT_TYPE, status: 'ACTIVE' });
     expect(parentOf(root)).toBeNull();
     const parentless = resourcesOf(await call(request, admin, 'GET', `/api/${NODES}?filter[parent][isnull]=true`));
-    expect(parentless.map((node) => node.id), 'exactly one node has no parent').toEqual([tenant]);
+    expect(parentless.map((node) => node.id), 'exactly one node has no parent').toEqual([rootId]);
   });
 
   test('the root cannot be moved, retyped, suspended or deleted', async ({ request }) => {
     // R9: 409 ORG_NODE_ROOT for each, and its name may change
     const types = shapeTypes('root');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
-    const before = resourceOf(await getNode(request, admin, tenant));
+    const rootId = await ownRootNodeId(request, admin);
+    const before = resourceOf(await getNode(request, admin, rootId));
     try {
       await createShapeTypes(request, admin, types);
-      nodes.push(await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant));
-      expectError(await patchNode(request, admin, tenant, {}, nodes[0]), 409, 'ORG_NODE_ROOT');
-      expectError(await patchNode(request, admin, tenant, { nodeType: types.reseller }), 409, 'ORG_NODE_ROOT');
-      expectError(await patchNode(request, admin, tenant, { status: 'SUSPENDED' }), 409, 'ORG_NODE_ROOT');
-      expectError(await deleteNode(request, admin, tenant), 409, 'ORG_NODE_ROOT');
-      const renamed = await patchNode(request, admin, tenant, { name: `root ${RUN}` });
+      nodes.push(await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId));
+      expectError(await patchNode(request, admin, rootId, {}, nodes[0]), 409, 'ORG_NODE_ROOT');
+      expectError(await patchNode(request, admin, rootId, { nodeType: types.reseller }), 409, 'ORG_NODE_ROOT');
+      expectError(await patchNode(request, admin, rootId, { status: 'SUSPENDED' }), 409, 'ORG_NODE_ROOT');
+      expectError(await deleteNode(request, admin, rootId), 409, 'ORG_NODE_ROOT');
+      const renamed = await patchNode(request, admin, rootId, { name: `root ${RUN}` });
       expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
       expect(resourceOf(renamed).attributes.name).toBe(`root ${RUN}`);
     } finally {
-      await patchNode(request, admin, tenant, { name: before.attributes.name });
+      await patchNode(request, admin, rootId, { name: before.attributes.name });
       await cleanUp(request, admin, nodes, shapeTypeNames(types));
     }
   });
@@ -73,10 +76,10 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // R10, C12: the parent's type is allowed; the answer carries the parent; externalKey is unique
     const types = shapeTypes('create');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       nodes.push(reseller);
       const created = await call(request, admin, 'POST', `/api/${NODES}`, {
         data: {
@@ -112,11 +115,11 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // R10: parent required; the parent's type must be listed; nothing is written
     const types = shapeTypes('refuse');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
       expectError(await postNode(request, admin, `orphan ${RUN}`, types.reseller, null), 400, 'required', '/data/relationships/parent');
-      const wrong = await postNode(request, admin, `customer ${RUN}`, types.customer, tenant);
+      const wrong = await postNode(request, admin, `customer ${RUN}`, types.customer, rootId);
       const error = expectError(wrong, 400, 'parentTypeNotAllowed', '/data/relationships/parent');
       expect(error.meta?.parentType).toBe(ROOT_TYPE);
       const none = resourcesOf(await call(request, admin, 'GET', `/api/${NODES}?filter[nodeType][eq]=${types.customer}`));
@@ -128,8 +131,8 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
 
   test('no node but the root takes the root type', async ({ request }) => {
     // R10, C1: rootTypeReserved on a create
-    const tenant = await ownTenantId(request, admin);
-    expectError(await postNode(request, admin, `second root ${RUN}`, ROOT_TYPE, tenant), 400, 'rootTypeReserved', '/data/attributes/nodeType');
+    const rootId = await ownRootNodeId(request, admin);
+    expectError(await postNode(request, admin, `second root ${RUN}`, ROOT_TYPE, rootId), 400, 'rootTypeReserved', '/data/attributes/nodeType');
   });
 
   test("a node's parent cannot be removed", async ({ request }) => {
@@ -137,13 +140,13 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // the relationship, and the node stays where it was
     const types = shapeTypes('orphan');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       nodes.push(reseller);
       expectError(await patchNode(request, admin, reseller, {}, null), 400, 'required', '/data/relationships/parent');
-      expect(parentOf(resourceOf(await getNode(request, admin, reseller)))).toBe(tenant);
+      expect(parentOf(resourceOf(await getNode(request, admin, reseller)))).toBe(rootId);
     } finally {
       await cleanUp(request, admin, nodes, shapeTypeNames(types));
     }
@@ -153,10 +156,10 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // R13: a node with a child is 409 ORG_NODE_HAS_CHILDREN; a leaf is 204, then 404
     const types = shapeTypes('leaf');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       nodes.push(reseller);
       const customer = await createNode(request, admin, `customer ${RUN}`, types.customer, reseller);
       nodes.unshift(customer);
@@ -175,10 +178,10 @@ test.describe('P9.01 org nodes', forSlice('p9/01'), () => {
     // R14: SUSPENDED and back; a create under a suspended node is allowed (spec Q2)
     const types = shapeTypes('status');
     const nodes: string[] = [];
-    const tenant = await ownTenantId(request, admin);
+    const rootId = await ownRootNodeId(request, admin);
     try {
       await createShapeTypes(request, admin, types);
-      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant);
+      const reseller = await createNode(request, admin, `reseller ${RUN}`, types.reseller, rootId);
       nodes.push(reseller);
       const suspended = await patchNode(request, admin, reseller, { status: 'SUSPENDED' });
       expect(suspended.status, JSON.stringify(suspended.body)).toBe(200);

@@ -21,6 +21,7 @@ import {
   expectError,
   expectStatus,
   member,
+  ownRootNodeId,
   ownTenantId,
   platform,
   resourceOf,
@@ -70,7 +71,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
 
   test('an add is pending and names its proof', async ({ request }) => {
     // R3, R9: 201, PENDING, a TXT proof at <label>.<host> with a 43-character token
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const host = testHost('d1');
@@ -95,7 +96,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   test('a host that is not an ASCII host name is refused', async ({ request }) => {
     // R1: one label, a trailing dot, a wildcard, a port, a scheme, a path, IP literals, a long label,
     // non-ASCII, a broken A-label, a reserved hyphen label; an empty host is `required`
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const bad = [
@@ -135,7 +136,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
 
   test('upper case is folded', async ({ request }) => {
     // R1, C16: the stored host is lower case; the same host in another case is the same row
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const host = testHost('d2');
@@ -150,7 +151,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
 
   test("a public suffix and the platform's own hosts are reserved", async ({ request }) => {
     // R2: a public suffix itself; the API's own host and a host under it, when it has two labels or more
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       for (const host of ['co.uk', 'github.io']) {
@@ -177,7 +178,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
 
   test('one row per host per tenant', async ({ request }) => {
     // R3: a second add of the host answers 409 CONFLICT naming the first; orgNode is required and checked
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const host = testHost('d3');
@@ -201,8 +202,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R3, C2, R35: no conflict across tenants at add time, and neither tenant sees the other's row
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootA = await ownTenantId(request, admin);
-    const rootB = await ownTenantId(request, other);
+    const rootA = await ownRootNodeId(request, admin);
+    const rootB = await ownRootNodeId(request, other);
     const ownedA: string[] = [];
     const ownedB: string[] = [];
     try {
@@ -223,7 +224,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R35, R11: by id, another tenant's row is 404 for a read, a change and a delete; a check naming it is 400 reference
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootB = await ownTenantId(request, other);
+    const rootB = await ownRootNodeId(request, other);
     const ownedB: string[] = [];
     try {
       const row = await addDomain(request, testHost('d5'), rootB, ownedB, other);
@@ -241,7 +242,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R5: orgNode changes; host is immutable; server-written attributes are read-only
     const types = shapeTypes('d6');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller d6 ${RUN}`, types.reseller, root);
     const owned: string[] = [];
     try {
@@ -262,7 +263,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R7: 409 IN_USE naming the domain; the delete goes through once the domain is gone
     const types = shapeTypes('d7');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller d7 ${RUN}`, types.reseller, root);
     const owned: string[] = [];
     try {
@@ -280,7 +281,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   test('a removed domain is gone', async ({ request }) => {
     // R6: 204, then 404; its checks go with it (the check needs a resolver that answers NXDOMAIN)
     test.skip(dnsStandIn === null, DNS_WAIT);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const row = await addDomain(request, testHost('d8'), root, owned);
@@ -298,7 +299,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R4: MANAGE_DOMAINS writes; MANAGE_DOMAINS or VIEW_SETUP reads (Standard User holds neither)
     test.skip(member === null, 'needs MEMBER_TOKEN');
     const caller = member as NonNullable<typeof member>;
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const refused = await postDomain(request, caller, testHost('d9'), root);
@@ -318,7 +319,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   test('a check without the record finds it missing', async ({ request }) => {
     // R10, R11: RECORD_MISSING, the row stays PENDING, the check is kept and listed
     test.skip(dnsStandIn === null, DNS_WAIT);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     const proofs: string[] = [];
     try {
@@ -341,7 +342,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
   test('a check with the record activates the host', async ({ request }) => {
     // R10, R11, R12: the proof beside other TXT values → VERIFIED, ACTIVE; the check is listed
     test.skip(dnsStandIn === null, DNS_WAIT);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     const proofs: string[] = [];
     try {
@@ -363,7 +364,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
 
   test('checks are throttled per domain', async ({ request }) => {
     // R11: a second check inside domains.check.min-interval-seconds answers 429 with Retry-After
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const row = await addDomain(request, testHost('d12'), root, owned);
@@ -381,8 +382,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // R12, R35: both proofs published → tenant B's check is IN_USE, names nobody, and A stays ACTIVE
     test.skip(dnsStandIn === null || tenantB === null, `${DNS_WAIT}; and tenant B`);
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootA = await ownTenantId(request, admin);
-    const rootB = await ownTenantId(request, other);
+    const rootA = await ownRootNodeId(request, admin);
+    const rootB = await ownRootNodeId(request, other);
     const ownedA: string[] = [];
     const ownedB: string[] = [];
     const proofs: string[] = [];
@@ -410,8 +411,8 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     // domains.takeover.confirm-seconds (a few seconds on the domains overlay), B ACTIVE and A LAPSED (taken-over)
     test.skip(dnsStandIn === null || tenantB === null, `${DNS_WAIT}; and tenant B`);
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootA = await ownTenantId(request, admin);
-    const rootB = await ownTenantId(request, other);
+    const rootA = await ownRootNodeId(request, admin);
+    const rootB = await ownRootNodeId(request, other);
     const ownedA: string[] = [];
     const ownedB: string[] = [];
     const proofs: string[] = [];
@@ -447,13 +448,14 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
     test.skip(platform === null || !ALLOW_MUTATION, 'needs PLATFORM_TOKEN and ALLOW_MUTATION=1');
     const operator = platform as NonNullable<typeof platform>;
     const tenantId = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const saved = await tenantValue(request, operator, tenantId, MAX_DOMAINS);
     const owned: string[] = [];
     try {
       const used = (((await adminSetting(request, admin, MAX_DOMAINS)).meta.usage as { used?: number } | undefined)?.used) ?? 0;
       await setTenantValue(request, operator, tenantId, MAX_DOMAINS, used + 1);
-      await addDomain(request, testHost('d15'), tenantId, owned);
-      const refused = await postDomain(request, admin, testHost('d15b'), tenantId);
+      await addDomain(request, testHost('d15'), root, owned);
+      const refused = await postDomain(request, admin, testHost('d15b'), root);
       if (refused.status === 201) {
         owned.push(resourceOf(refused).id);
       }

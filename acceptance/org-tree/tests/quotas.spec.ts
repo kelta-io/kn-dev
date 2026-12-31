@@ -21,6 +21,7 @@ import {
   expectError,
   getNode,
   moveNode,
+  ownRootNodeId,
   ownTenantId,
   parentOf,
   platform,
@@ -75,15 +76,16 @@ test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
     test.skip(platform === null || !ALLOW_MUTATION, 'needs PLATFORM_TOKEN and ALLOW_MUTATION=1');
     const operator = platform!;
     const tenant = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const saved = await tenantValue(request, operator, tenant, MAX_NODES);
     const types = shapeTypes('count');
     const nodes: string[] = [];
     try {
       await createShapeTypes(request, admin, types);
-      nodes.push(await createNode(request, admin, `reseller ${RUN}`, types.reseller, tenant));
+      nodes.push(await createNode(request, admin, `reseller ${RUN}`, types.reseller, root));
       const used = ((await adminSetting(request, admin, MAX_NODES)).meta.usage as { used: number }).used;
       await setTenantValue(request, operator, tenant, MAX_NODES, used);
-      const refused = expectError(await postNode(request, admin, `one too many ${RUN}`, types.reseller, tenant), 409, 'QUOTA_EXCEEDED');
+      const refused = expectError(await postNode(request, admin, `one too many ${RUN}`, types.reseller, root), 409, 'QUOTA_EXCEEDED');
       expect(refused.meta).toMatchObject({ quota: MAX_NODES, limit: used, used });
       await setTenantValue(request, operator, tenant, MAX_NODES, used - 1);
       const after = ((await adminSetting(request, admin, MAX_NODES)).meta.usage as { used: number }).used;
@@ -101,14 +103,15 @@ test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
     test.skip(platform === null || !ALLOW_MUTATION, 'needs PLATFORM_TOKEN and ALLOW_MUTATION=1');
     const operator = platform!;
     const tenant = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const saved = await tenantValue(request, operator, tenant, MAX_DEPTH);
     const types = shapeTypes('depth');
     const nodes: string[] = [];
     try {
       await createShapeTypes(request, admin, types);
       await setTenantValue(request, operator, tenant, MAX_DEPTH, 4);
-      const a = await createNode(request, admin, `reseller A ${RUN}`, types.reseller, tenant); // depth 1
-      const b = await createNode(request, admin, `reseller B ${RUN}`, types.reseller, tenant); // depth 1
+      const a = await createNode(request, admin, `reseller A ${RUN}`, types.reseller, root); // depth 1
+      const b = await createNode(request, admin, `reseller B ${RUN}`, types.reseller, root); // depth 1
       const customer = await createNode(request, admin, `customer A ${RUN}`, types.customer, a); // depth 2
       const lone = await createNode(request, admin, `customer B ${RUN}`, types.customer, b); // depth 2
       const target = await createNode(request, admin, `department X ${RUN}`, types.department, customer); // depth 3

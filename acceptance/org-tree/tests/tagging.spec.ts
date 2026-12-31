@@ -30,7 +30,7 @@ import {
   type Method,
 } from '../support/org-tree';
 import { buildWorld, tearDown, type World } from '../support/reach';
-import { asBearer, issuer, issuerCall, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
+import { asBearer, claimId, issuer, issuerCall, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 import { wire } from '../../support/wire';
 
@@ -224,7 +224,7 @@ test.describe('P9.04 surface tagging', forSlice('p9/04'), () => {
     }
     const messages = await call(request, w().atA, 'GET', '/api/ui/messages');
     expect(errorsOf(messages)[0]?.code ?? null, 'the message catalog is self').not.toBe(ORG_NODE_NOT_ENFORCED);
-    for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${w().person.id}`]) {
+    for (const path of ['/device-sessions', `/mfa-factors?filter%5Buser%5D=${claimId(w().person.id)}`]) {
       expect((await issuerCall(request, 'GET', path, w().atA.token)).status, `${path} is the caller's own`).toBe(200);
     }
   });

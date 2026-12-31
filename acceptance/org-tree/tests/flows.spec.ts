@@ -46,7 +46,7 @@ import {
   type Resource,
 } from '../support/org-tree';
 import { buildWorld, postRecord, recordAt, tearDown, toNode, type World } from '../support/reach';
-import { claimsOf, issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
+import { claimId, claimsOf, issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
 test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
@@ -99,7 +99,7 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     expect(namesRead(run)).toEqual(['at-a', 'at-a1', 'at-a2']);
     expect(relatedId(run, 'orgNode')).toBe(w().tree.a);
-    expect(relatedId(run, 'orgAssignment')).toBe(claimsOf(w().atA.token).org_assignment);
+    expect(claimId(relatedId(run, 'orgAssignment') ?? '')).toBe(claimsOf(w().atA.token).org_assignment);
   });
 
   test("a launched run does not reach a sibling's or an ancestor's record", async ({ request }) => {
@@ -316,7 +316,7 @@ test.describe('P9.06 flows and schedules at a node', forSlice('p9/06'), () => {
       await deactivate(request, waiting.id);
       const parked = await runIn(request, admin, started.id, ['WAITING']);
       expect(relatedId(parked, 'orgNode')).toBe(a4);
-      expect(relatedId(parked, 'orgAssignment')).toBe(claimsOf(w().atA.token).org_assignment);
+      expect(claimId(relatedId(parked, 'orgAssignment') ?? '')).toBe(claimsOf(w().atA.token).org_assignment);
       expectStatus(await moveNode(request, admin, a4, w().tree.b), 200);
       expectStatus(await postSignal(request, admin, started.id), 201);
       const ended = await runIn(request, admin, started.id);

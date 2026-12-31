@@ -229,6 +229,41 @@ async fn a_metric_is_refused_by_the_plans_end_state(pool: PgPoolOptions, connect
     assert_eq!(h.refusals(removes).await, unresolved);
 }
 
+/// Spec p8/09 R5: a direct write of a metric answers the same `422 METRIC_INVALID`, one error object
+/// per problem at its member, each with the answer's status.
+#[sqlx::test(migrations = false)]
+async fn a_direct_metric_write_is_refused_with_422(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.plan_and_apply(items(vec![
+        collection(),
+        field("stage", "STRING", json!({})),
+        field("placedOn", "DATE", json!({})),
+    ]))
+    .await;
+    let mut attributes = metric("stage")["content"].clone();
+    attributes["defaultRange"] = json!("fortnight");
+    let body = json!({"data": {"type": "metrics", "attributes": attributes}});
+    let path = format!("/{}/api/metrics", h.a.slug);
+    let (status, refused) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let found: Vec<_> = refused["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| (&error["status"], &error["code"], &error["source"]["pointer"]))
+        .collect();
+    let (status, code) = (json!("422"), json!("METRIC_INVALID"));
+    let (measure, range) = (
+        json!("/data/attributes/measure/field"),
+        json!("/data/attributes/defaultRange"),
+    );
+    assert_eq!(
+        found,
+        [(&status, &code, &measure), (&status, &code, &range)],
+        "{refused}"
+    );
+}
+
 /// R12: in the files form a problem points at `files` and names its item.
 #[sqlx::test(migrations = false)]
 async fn files_form_points_at_files_and_names_the_item(pool: PgPoolOptions, connect: PgConnectOptions) {

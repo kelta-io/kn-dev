@@ -16,7 +16,7 @@ import { createTemplate, deleteTemplate, provision, templateName } from '../supp
 import { setOverrides } from '../support/node-quotas';
 import { postNodeValue } from '../support/branding';
 import { toNode, toRecord } from '../support/reach';
-import { Browser, choose, claimsOf, issuer, oidcClient, pickerOf, redeem, signIn, SIGN_IN_WAIT, switchClient, SWITCH_WAIT, switchTo, type OidcClient } from '../support/sign-in';
+import { Browser, choose, claimId, claimsOf, issuer, oidcClient, pickerOf, redeem, signIn, SIGN_IN_WAIT, switchClient, SWITCH_WAIT, switchTo, type OidcClient } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 import {
   buildGateTree,
@@ -214,7 +214,7 @@ test.describe('P9.14 gate escalation', forSlice('p9/14'), () => {
       const { stop, flow } = await signIn(browser, client, t().people.pDual, { prompt: 'select_account' });
       const done = pickerOf(stop.page) === null ? stop : await choose(browser, stop.page, client, t().assignments.get('pDual@A1') as string);
       const tokens = await redeem(request, done, flow);
-      expect(claimsOf(tokens.accessToken).org_assignment).toBe(t().assignments.get('pDual@A1'));
+      expect(claimsOf(tokens.accessToken).org_assignment).toBe(claimId(t().assignments.get('pDual@A1') as string));
       expect(tokens.refreshToken, 'the switch client issues a refresh token').not.toBeNull();
       const answer = await switchTo(request, client, tokens.refreshToken as string, t().assignments.get('pA@A') as string);
       expect(answer.status, JSON.stringify(answer.json)).toBe(400);

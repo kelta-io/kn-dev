@@ -22,7 +22,7 @@ import {
   type Client,
   type Resource,
 } from './org-tree';
-import { Browser, choose, claimsOf, oidcClient, pickerOf, redeem, signIn, type OidcClient, type Person } from './sign-in';
+import { Browser, choose, claimId, claimsOf, oidcClient, pickerOf, redeem, signIn, type OidcClient, type Person } from './sign-in';
 
 export const ORG_NODE_SCOPE = 'org-node';
 export const BRAND_NAME = 'ui.brand.name';
@@ -220,7 +220,7 @@ export async function tokenAt(
     expect(pickerOf(stop.page), 'prompt=select_account shows the picker').not.toBeNull();
     const done = await choose(browser, stop.page, signInClient(), assignmentId);
     const token = (await redeem(request, done, flow)).accessToken;
-    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(assignmentId);
+    expect(claimsOf(token).org_assignment, 'bound where the case expects').toBe(claimId(assignmentId));
     return token;
   } finally {
     await browser.dispose();

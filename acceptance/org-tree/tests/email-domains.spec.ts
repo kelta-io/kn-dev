@@ -18,7 +18,7 @@ import {
   expectError,
   expectStatus,
   member,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   RUN,
   shapeTypeNames,
@@ -55,7 +55,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('an add is pending and names its proof', async ({ request }) => {
     // R1, R3, R9: 201, PENDING, the node, a TXT proof at <label>.<domain> with a 43-character token
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const domain = testDomain('e1');
@@ -77,7 +77,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R3: a second add of the same domain, in any case and at any node, is 409 CONFLICT naming the row
     const types = shapeTypes('e2');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller e2 ${RUN}`, types.reseller, root);
     const owned: string[] = [];
     try {
@@ -103,8 +103,8 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     test.skip(dnsStandIn === null, DNS_WAIT);
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootA = await ownTenantId(request, admin);
-    const rootB = await ownTenantId(request, other);
+    const rootA = await ownRootNodeId(request, admin);
+    const rootB = await ownRootNodeId(request, other);
     const ownedA: string[] = [];
     const ownedB: string[] = [];
     const proofs: string[] = [];
@@ -124,7 +124,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('a domain that is not an ASCII host or is a public suffix is refused', async ({ request }) => {
     // R2: 10 R1's host rules (invalidHost), 10 R2's reserved list (reservedHost), an empty domain (required)
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     const refuse = async (domain: string, code: string): Promise<void> => {
       const result = await postEmailDomain(request, admin, domain, root);
@@ -159,7 +159,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R4: MANAGE_USERS writes; MANAGE_USERS or VIEW_SETUP reads (Standard User holds neither)
     test.skip(member === null, 'needs MEMBER_TOKEN');
     const caller = member as NonNullable<typeof member>;
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const refused = await postEmailDomain(request, caller, testDomain('e5'), root);
@@ -181,7 +181,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R5: orgNode changes without a new proof; the status and the proof stay
     const types = shapeTypes('e6');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller e6 ${RUN}`, types.reseller, root);
     const owned: string[] = [];
     const proofs: string[] = [];
@@ -204,7 +204,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('the domain is immutable', async ({ request }) => {
     // R5: domain is immutable; every server-written attribute is read-only
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const row = await addEmailDomain(request, testDomain('e7'), root, owned);
@@ -221,7 +221,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('a removed domain is gone with its checks', async ({ request }) => {
     // R6: 204 in any status, then 404; its checks go with it
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const row = await addEmailDomain(request, testDomain('e8'), root, owned);
@@ -239,7 +239,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R7: 409 IN_USE naming the email domain; the delete goes through once the domain is gone
     const types = shapeTypes('e9');
     await createShapeTypes(request, admin, types);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const reseller = await createNode(request, admin, `reseller e9 ${RUN}`, types.reseller, root);
     const owned: string[] = [];
     try {
@@ -259,7 +259,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
   test('a check with the record activates the domain', async ({ request }) => {
     // R9: the proof beside other TXT values → VERIFIED, ACTIVE; the check is listed
     test.skip(dnsStandIn === null, DNS_WAIT);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     const proofs: string[] = [];
     try {
@@ -282,7 +282,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
   test('a check without the record finds it missing', async ({ request }) => {
     // R9: another value at the name → RECORD_MISSING, the row stays PENDING, the check is listed
     test.skip(dnsStandIn === null, DNS_WAIT);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     const proofs: string[] = [];
     try {
@@ -304,7 +304,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('checks are throttled per domain', async ({ request }) => {
     // R9: a second check inside domains.check.min-interval-seconds is 429; another domain is not held up
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const row = await addEmailDomain(request, testDomain('e12'), root, owned);
@@ -321,7 +321,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R11: the host's TXT value at the shared name activates the host only; the email domain stays PENDING
     test.skip(dnsStandIn === null, DNS_WAIT);
     await checkDomainHeadroom(request);
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const hosts: string[] = [];
     const owned: string[] = [];
     const proofs: string[] = [];
@@ -346,7 +346,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
 
   test('signInMethod must be an oidc method at or above the domain', async ({ request }) => {
     // R23: a password method is 400 signInMethodKind; an unknown name is 400 reference; both at /data/attributes/signInMethod
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const owned: string[] = [];
     try {
       const password = await passwordMethodName(request);
@@ -371,7 +371,7 @@ test.describe('P9.09 verified email domains', forSlice('p9/09'), () => {
     // R31, R9: by id, another tenant's row is 404 for a read, a change and a delete; a check naming it is 400 reference
     test.skip(tenantB === null, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const other = tenantB as NonNullable<typeof tenantB>;
-    const rootB = await ownTenantId(request, other);
+    const rootB = await ownRootNodeId(request, other);
     const ownedB: string[] = [];
     try {
       const row = await addEmailDomain(request, testDomain('e15'), rootB, ownedB, undefined, other);

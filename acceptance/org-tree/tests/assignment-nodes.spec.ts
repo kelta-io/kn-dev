@@ -17,7 +17,7 @@ import {
   deleteNode,
   expectError,
   expectStatus,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   resourcesOf,
   shapeTypeNames,
@@ -49,7 +49,7 @@ test.describe('P10.10 assignment nodes', forSlice('p10/10'), () => {
   test('an extra node is validated, unique and audited', async ({ request }) => {
     // R9, R11, R17, R19: a row names a live assignment and a node outside its subtree; the pair is
     // unique; a node that rows name is IN_USE; deleting the assignment removes its rows.
-    const root = await ownTenantId(request, admin);
+    const root = await ownRootNodeId(request, admin);
     const types = shapeTypes('p1010');
     await createShapeTypes(request, admin, types);
     const east = await createNode(request, admin, `east-${types.reseller}`, types.reseller, root);

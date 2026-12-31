@@ -86,6 +86,8 @@ type Json = Record<string, unknown>;
 const OPTIONS = [{ value: 'open', label: 'Open', active: true }, { value: 'closed', label: 'Closed', active: true }];
 const WEEK = { rangeFrom: '2026-03-01T00:00:00Z', rangeTo: '2026-03-08T00:00:00Z' };
 const DAY_MS = 86_400_000;
+/** The edge's `api` header profile (spec p1/10, Security headers) replaces the upstream's value. */
+const NOT_STORED = 'no-store';
 
 // ---------------------------------------------------------------------------------------------
 // Answers
@@ -618,7 +620,7 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     const read = await call(request, tenantA, 'GET', `/api/metric-definitions/${name}`);
     expect(read.status, show(read)).toBe(200);
     expect(read.headers['content-type']).toBe('application/vnd.api+json');
-    expect(read.headers['cache-control']).toBe('private, no-cache');
+    expect(read.headers['cache-control']).toBe(NOT_STORED);
     const data = dataOf(read);
     expect(data.type).toBe('metric-definitions');
     expect(data.id).toBe(name);
@@ -631,7 +633,7 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     expect(attributes.dimensions).toEqual([expect.objectContaining({ field: 'status', label: 'State' })]);
     // The list holds the same resource, sorted by displayName.
     const list = await call(request, tenantA, 'GET', `/api/metric-definitions?${query({ 'filter[q]': prefix.replace(/_/g, '-'), 'page[size]': '200' })}`);
-    expect(list.headers['cache-control']).toBe('private, no-cache');
+    expect(list.headers['cache-control']).toBe(NOT_STORED);
     const names = resourcesOf(list).map((resource) => String(resource.attributes.displayName));
     expect(names).toEqual([...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
     expect(resourcesOf(list).map((resource) => resource.type)).toEqual(names.map(() => 'metric-definitions'));
@@ -677,10 +679,10 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     expectInvalidQuery(await results(request, name, { ...WEEK, compareTo: 'yesterday' }), 'compareTo');
   });
 
-  test('results are Cache-Control private, no-store', async ({ request }) => {
+  test('results are Cache-Control no-store', async ({ request }) => {
     const name = await metric(request, { dimensions: [{ field: 'priority' }] });
     const reply = await ok(request, name, { ...WEEK, groupBy: 'priority' });
-    expect(reply.headers['cache-control']).toBe('private, no-store');
+    expect(reply.headers['cache-control']).toBe(NOT_STORED);
     expect(reply.headers['content-type']).toBe('application/vnd.api+json');
     const data = dataOf(reply);
     expect(data.type).toBe('metric-results');
@@ -693,7 +695,7 @@ test.describe('P8.09 metrics', forSlice('p8/09'), () => {
     expect(dataOf(await ok(request, name, WEEK)).id).not.toBe(data.id);
     const drivers = await call(request, tenantA, 'GET', `/api/metric-definitions/${name}/drivers?${query(WEEK)}`);
     expect(drivers.status, show(drivers)).toBe(200);
-    expect(drivers.headers['cache-control']).toBe('private, no-store');
+    expect(drivers.headers['cache-control']).toBe(NOT_STORED);
   });
 
   test('no range uses defaultRange', async ({ request }) => {

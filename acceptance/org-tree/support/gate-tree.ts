@@ -27,7 +27,7 @@
 import { withCollectionPrefix } from '../../support/wire';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
-import { admin, call, cleanUp, createNode, createType, isRecord, ownTenantId, resourceOf, resourcesOf, ROOT_TYPE, RUN, sleep, type Client } from './org-tree';
+import { admin, call, cleanUp, createNode, createType, isRecord, ownRootNodeId, resourceOf, resourcesOf, ROOT_TYPE, RUN, sleep, type Client } from './org-tree';
 import { createTrackedCollection } from './surfaces';
 import { deleteCollection, toNode, type Collection } from './reach';
 import { addStageField } from './async';
@@ -36,6 +36,7 @@ import {
   assign,
   Browser,
   choose,
+  claimId,
   claimsOf,
   newPerson,
   oidcClient,
@@ -209,7 +210,7 @@ export async function bindAt(
     const { stop, flow } = await signIn(browser, client, person, { prompt: 'select_account' });
     const done = pickerOf(stop.page) === null ? stop : await choose(browser, stop.page, client, assignmentId);
     const token = (await redeem(request, done, flow)).accessToken;
-    expect(claimsOf(token).org_assignment, `${label} is bound where the case expects`).toBe(assignmentId);
+    expect(claimsOf(token).org_assignment, `${label} is bound where the case expects`).toBe(claimId(assignmentId));
     return asBearer(token, label);
   } finally {
     await browser.dispose();
@@ -304,7 +305,7 @@ export async function buildGateTree(
   await createType(request, admin, types.reseller, [ROOT_TYPE]);
   await createType(request, admin, types.customer, [types.reseller]);
   await createType(request, admin, types.department, [types.customer]);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const a = await createNode(request, admin, `Gate A ${tag} ${RUN}`, types.reseller, root);
   const a1 = await createNode(request, admin, `Gate A1 ${tag} ${RUN}`, types.customer, a);
   const a2 = await createNode(request, admin, `Gate A2 ${tag} ${RUN}`, types.customer, a);
