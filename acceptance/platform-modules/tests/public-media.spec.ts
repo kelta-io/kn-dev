@@ -112,7 +112,7 @@ async function writeProtected(request: APIRequestContext, f: Fixture, key: strin
   const result = current === null
     ? await call(request, operator(), 'POST', f.operatorPath, { data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } } })
     : await call(request, operator(), 'PATCH', `${f.operatorPath}/${current.id}`, { data: { type: 'setting-values', id: current.id, attributes: { value } } });
-  expect([200, 201]).toContain(result.status);
+  expect([200, 201], show(result)).toContain(result.status);
 }
 
 async function policy(request: APIRequestContext, f: Fixture, changes: Partial<Policy>): Promise<void> {
@@ -184,7 +184,9 @@ async function fixture(request: APIRequestContext): Promise<Fixture> {
     f.grants.push(await objectGrant(request, guestId, catalog.collectionId, false));
     f.grants.push(await objectGrant(request, guestId, collectionId, true));
     const ready = await until(() => call(request, anonymous, 'GET', `/api/${media}?page[size]=1`), r => r.status === 200, 30_000);
-    expect(ready.status).toBe(200);
+    expect(ready.status, show(ready)).toBe(200);
+    const readableCatalog = await until(() => call(request, anonymous, 'GET', `/api/${catalog.collection}/${catalog.record}`), r => r.status === 200, 30_000);
+    expect(readableCatalog.status, show(readableCatalog)).toBe(200);
     await policy(request, f, {});
     return f;
   } catch (error) {
