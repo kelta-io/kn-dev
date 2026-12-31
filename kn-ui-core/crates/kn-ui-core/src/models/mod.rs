@@ -35,6 +35,7 @@ pub(crate) mod module_route_button;
 mod money_tests;
 pub(crate) mod org_node_usage;
 pub(crate) mod own_setting;
+pub(crate) mod pivot;
 pub(crate) mod property_list;
 pub(crate) mod record_actions;
 pub(crate) mod record_composer;
@@ -51,6 +52,11 @@ pub(crate) mod record_values;
 pub(crate) mod record_when;
 pub(crate) mod record_write;
 pub(crate) mod related_record;
+pub(crate) mod report_drill;
+#[cfg(test)]
+pub(crate) mod report_harness;
+pub(crate) mod report_page;
+pub(crate) mod report_share;
 pub(crate) mod row_actions;
 pub(crate) mod signature;
 pub(crate) mod slider;
@@ -159,6 +165,15 @@ pub(crate) mod tests {
         "update",
         "viewport",
         "zoom",
+        "access",
+        "close",
+        "copy",
+        "drill",
+        "input",
+        "mode",
+        "notice",
+        "sheet",
+        "$background",
     ];
 
     /// The second steps of a two-step handler: what follows an edit, a delete or a choice.

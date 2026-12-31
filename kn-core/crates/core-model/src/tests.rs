@@ -159,6 +159,9 @@ fn every_collection_is_served_at_api_name() {
             "erasure-requests",
             "erasure-request-items",
             "erasure-tombstones",
+            "report-folders",
+            "report-shares",
+            "report-runs",
         ]
         .contains(&collection.name())
         {

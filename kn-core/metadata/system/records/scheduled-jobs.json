@@ -226,6 +226,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "reports-retention",
+      "description": "Deletes report runs past reports.runs.retention-days and results past their time (kn-dev spec p11/02 R28, R32).",
+      "jobType": "core.reports.retention",
+      "parameters": {},
+      "cron": "51 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "llm-calls-retention",
       "description": "Deletes LLM call rows and recordings past llm.calls.keep-days (kn-dev spec p10/12 R26).",
       "jobType": "core.llm-calls.retention",

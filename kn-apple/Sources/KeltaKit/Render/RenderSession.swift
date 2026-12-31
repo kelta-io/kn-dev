@@ -82,6 +82,9 @@ public struct RenderSession {
     let openHref: @MainActor (String) -> Void
     /// Opens a model's link in a new window (R41), where the device has windows.
     let openWindow: (@MainActor (JSONValue) -> Void)?
+    /// Copies the page's own web address, without its query (kn-dev spec p11/02 R40); nil where the
+    /// page has none.
+    let copyLink: (@MainActor () -> Void)?
 
     public init(
         store: TreeStore,
@@ -89,6 +92,7 @@ public struct RenderSession {
         follow: @escaping @MainActor (JSONValue) -> Void = { _ in },
         openHref: @escaping @MainActor (String) -> Void = { _ in },
         openWindow: (@MainActor (JSONValue) -> Void)? = nil,
+        copyLink: (@MainActor () -> Void)? = nil,
         send: @escaping @MainActor (String, String, JSONValue?) -> Void
     ) {
         self.store = store
@@ -96,6 +100,7 @@ public struct RenderSession {
         self.follow = follow
         self.openHref = openHref
         self.openWindow = openWindow
+        self.copyLink = copyLink
         self.send = send
     }
 

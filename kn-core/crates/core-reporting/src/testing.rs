@@ -745,6 +745,16 @@ impl Reads for Memory {
                 row.value(code).as_str().map(str::to_owned)
             };
             let mut rows = self.joined(relation);
+            rows.retain(|row| {
+                records.within.iter().all(|(key, groups)| {
+                    let group = atom(relation, key, row).pick();
+                    match groups {
+                        Outer::All => true,
+                        Outer::Only(picks) => picks.contains(&group),
+                        Outer::Except(picks) => !picks.contains(&group),
+                    }
+                })
+            });
             rows.sort_by(|a, b| {
                 let mut ordering = Ordering::Equal;
                 for (i, descending) in &records.order {

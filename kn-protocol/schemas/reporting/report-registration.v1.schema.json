@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-registration.v1.schema.json",
+  "title": "Report registration v1 (kn-dev spec p11/02 R17)",
+  "description": "What an administrator sees of every report: that it exists, whose it is and how big it is. Never its definition or its parameters.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../jsonapi/document.schema.json#/$defs/collectionDocument"
+    }
+  ],
+  "required": [
+    "jsonapi",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "attributes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "report-registrations"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of the report."
+          },
+          "attributes": {
+            "type": "object",
+            "required": [
+              "name",
+              "displayName",
+              "visibility",
+              "size"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "ownerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`null` on a workspace report, and for a former member."
+              },
+              "folderName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "visibility": {
+                "enum": [
+                  "private",
+                  "shared",
+                  "workspace"
+                ]
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bytes of its definition."
+              },
+              "lastRunAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "relationships": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "owner": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "users"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "links": {
+                    "type": "object"
+                  },
+                  "meta": {
+                    "type": "object"
+                  }
+                }
+              },
+              "folder": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "report-folders"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "links": {
+                    "type": "object"
+                  },
+                  "meta": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "links": {
+            "type": "object"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "links": {
+      "type": "object"
+    },
+    "meta": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,548 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-run.v1.schema.json",
+  "title": "Report run v1 (kn-dev spec p11/02 R26, R27)",
+  "description": "Runs a saved report as the caller. `live` answers the figures with the run and does not keep them; `background` queues the run and keeps its result for a while, for the caller alone.",
+  "type": "object",
+  "required": [
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "type": "object",
+      "required": [
+        "type",
+        "relationships"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-runs"
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "parameters": {
+              "type": "object",
+              "maxProperties": 20,
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "description": "The reader's choices, by parameter key: a literal, a list of them, a date range, or `null` for none.",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": false,
+                    "description": "A date range: `preset`, or `from` and `to`, `to` exclusive.",
+                    "properties": {
+                      "preset": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "from": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "to": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "An IANA zone. Default: the caller's own, then `UTC`."
+            },
+            "datasets": {
+              "type": "array",
+              "description": "Runs only these, and what they blend.",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+              },
+              "uniqueItems": true
+            },
+            "mode": {
+              "enum": [
+                "live",
+                "background"
+              ],
+              "default": "live",
+              "description": "`background`: queue it, for a report that needs more time than a page waits."
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "required": [
+                "data"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "reports"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                }
+              },
+              "description": "The saved report."
+            }
+          }
+        }
+      }
+    },
+    "jsonapi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "1.1"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    }
+  },
+  "$defs": {
+    "patch": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "report-runs"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "attributes": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "status": {
+                  "const": "cancelled"
+                }
+              }
+            }
+          }
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-runs"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "attributes": {
+          "type": "object",
+          "required": [
+            "mode",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": [
+                "live",
+                "background"
+              ]
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "timedOut",
+                "failed",
+                "cancelled"
+              ],
+              "description": "`timedOut`: the run's time ended before every dataset was read. `failed`: the platform could not run it; its page offers to run it again."
+            },
+            "parameters": {
+              "type": "object",
+              "description": "The values asked for, by key, as they were sent."
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "durationMs": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "datasets": {
+              "type": "array",
+              "description": "Each dataset that was asked for and how it ended. No figures.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "status"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][A-Za-z0-9_]{0,39}$"
+                  },
+                  "status": {
+                    "enum": [
+                      "ok",
+                      "refused",
+                      "noAccess",
+                      "tooLarge",
+                      "timedOut"
+                    ]
+                  }
+                }
+              }
+            },
+            "definitionHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "SHA-256 of the definition that ran."
+            },
+            "resultUntil": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "`background` only: until when the result is kept. `null`: there is none."
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "relationships": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "reports"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              }
+            },
+            "user": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "const": "users"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              }
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "report-results"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "report-results"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of its run."
+        },
+        "attributes": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report-result.v1.schema.json"
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "$ref": "#/$defs/run"
+        },
+        "included": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/result"
+          }
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    },
+    "resultResponse": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "data": {
+          "$ref": "#/$defs/result"
+        },
+        "links": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

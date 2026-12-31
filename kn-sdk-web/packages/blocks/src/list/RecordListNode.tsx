@@ -211,7 +211,7 @@ function PlainList({ model, dispatch }: { readonly model: Model; readonly dispat
   } else if (list.status === 'error') {
     body = <BlockError error={apiErrorOf(list.error)} onRetry={() => dispatch('retryList')} what="collection" />;
   } else if ((model.rows ?? []).length === 0) {
-    body = <EmptyState title={model.emptyText ?? ''} />;
+    body = <EmptyState title={model.emptyText ?? ''} {...hintOf(model)} />;
   } else {
     body = (
       <TableBody
@@ -634,7 +634,7 @@ function LimitedList({ model, dispatch }: { readonly model: Model; readonly disp
   } else if (list.status === 'error') {
     body = <BlockError error={apiErrorOf(list.error)} onRetry={() => dispatch('retryList')} what="collection" />;
   } else if (rows.length === 0) {
-    body = <EmptyState title={model.emptyText ?? ''} />;
+    body = <EmptyState title={model.emptyText ?? ''} {...hintOf(model)} />;
   } else {
     body = (
       <TableBody
@@ -671,6 +671,11 @@ function LimitedList({ model, dispatch }: { readonly model: Model; readonly disp
       {body}
     </Page>
   );
+}
+
+/** The hint under an empty list's words (kn-dev spec p11/02 R33). */
+function hintOf(model: RenderModelRecordList): { readonly description?: string } {
+  return model.emptyHint === undefined ? {} : { description: model.emptyHint };
 }
 
 /**

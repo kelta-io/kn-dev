@@ -290,6 +290,9 @@ pub struct Listed {
 pub struct Records {
     /// The rows.
     pub relation: Relation,
+    /// Only the rows of these groups, each key as a groups statement cuts it: the records behind
+    /// one cell (kn-dev spec p11/02 R30).
+    pub within: Vec<(Key, Outer)>,
     /// The columns.
     pub fields: Vec<Listed>,
     /// The order: indexes of `fields`, `true` for largest first. Then newest first.
@@ -706,10 +709,14 @@ fn json_of(relation: &Relation, column: &Column, expr: Expr) -> Expr {
     }
 }
 
-/// Whether the outermost key of a row is one of `picks`. A number is compared as one: a stored key
-/// of a `DEFINED_VALUES` field may spell the same number in two ways.
+/// Whether the outermost key of a row of layer 2 is one of `picks`.
 fn picked(key_of: &Key, picks: &[Pick]) -> Expr {
-    let (key, closed) = (col("k0"), col("a0"));
+    one_of(key_of, col("k0"), col("a0"), picks)
+}
+
+/// Whether `key`, closed where `closed` holds, is one of `picks`. A number is compared as one: a
+/// stored key of a `DEFINED_VALUES` field may spell the same number in two ways.
+fn one_of(key_of: &Key, key: Expr, closed: Expr, picks: &[Pick]) -> Expr {
     let values: Vec<&str> = picks
         .iter()
         .filter_map(|pick| match pick {
@@ -1102,6 +1109,25 @@ impl Records {
         select.expr(object(pairs));
         if let Some(f) = &self.relation.filter {
             select.and_where(filter(f, &self.relation, sources, &mut columns));
+        }
+        for (key, groups) in &self.within {
+            let closed = mark(key.column.part, key.follows);
+            let value = col(&columns.name(&key.column));
+            let value = match &key.bins {
+                Some(bins) => binned(value, bins),
+                None => value,
+            };
+            let value = unless(closed.clone(), value);
+            let closed = closed.unwrap_or_else(|| Expr::val(false));
+            match groups {
+                Outer::All => {}
+                Outer::Only(picks) => {
+                    select.and_where(one_of(key, value, closed, picks));
+                }
+                Outer::Except(picks) => {
+                    select.and_where(one_of(key, value, closed, picks).not());
+                }
+            }
         }
         select.from_subquery(joined(&self.relation, sources, &columns), Alias::new(T));
         for (i, descending) in &self.order {

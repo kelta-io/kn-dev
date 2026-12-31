@@ -111,6 +111,10 @@ pub(crate) fn answered(
                 if !label.is_empty() {
                     selected["label"] = Value::from(label);
                 }
+            } else if controller.report.is_some() {
+                // A report's address may name a record the reader cannot open (kn-dev spec p11/02
+                // R29): the input says so, and an id is no name.
+                selected["unavailable"] = Value::Bool(true);
             }
             controller.set_local(io, node, "selected", selected);
         }
@@ -235,7 +239,12 @@ pub(crate) fn model(
                 controller
                     .local(node, "selected")
                     .filter(|selected| selected["id"] == id.as_str())
-                    .and_then(|selected| selected["label"].as_str().map(str::to_owned))
+                    .and_then(|selected| {
+                        if selected["unavailable"] == true {
+                            return Some(message(env, "blocks.reference.unavailable", &[]));
+                        }
+                        selected["label"].as_str().map(str::to_owned)
+                    })
             })
             .unwrap_or_else(|| id.clone())
     });

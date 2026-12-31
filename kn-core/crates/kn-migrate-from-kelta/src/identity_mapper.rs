@@ -1105,15 +1105,23 @@ mod tests {
         assert_eq!(plan.evidence().system_grants, 1);
         assert_eq!(plan.evidence().skipped_system_grants, 2);
         assert_eq!(plan.grants.iter().find(|g| g.held).unwrap().name, "API_ACCESS");
-        let mut projection = base();
-        projection
-            .accept(&row(
-                "profile_system_permission",
-                "grant",
-                json!({"profile_id":"profile-a","permission_name":"MODIFY_ALL_DATA","granted":true}),
-            ))
-            .unwrap();
-        assert_eq!(code(projection.finish(SNAPSHOT)), "IDENTITY_GRANT_UNSUPPORTED");
+        // Kn-dev spec p11/02 R22: today's `MANAGE_REPORTS` shares its name with Kelta Next's and means
+        // something else, so it stays out as any other grant does.
+        for name in ["MODIFY_ALL_DATA", "MANAGE_REPORTS"] {
+            let mut projection = base();
+            projection
+                .accept(&row(
+                    "profile_system_permission",
+                    "grant",
+                    json!({"profile_id":"profile-a","permission_name":name,"granted":true}),
+                ))
+                .unwrap();
+            assert_eq!(
+                code(projection.finish(SNAPSHOT)),
+                "IDENTITY_GRANT_UNSUPPORTED",
+                "{name}"
+            );
+        }
         let mut projection = base();
         projection
             .accept(&row("profile_custom_rules", "rule", json!({})))

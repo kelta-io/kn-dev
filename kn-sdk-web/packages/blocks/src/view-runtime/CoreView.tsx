@@ -152,6 +152,32 @@ function FailureNotice({ node }: { readonly node: NodeRecord }): ReactNode {
   );
 }
 
+/** A report's block without an answer (kn-dev spec p11/02 R36): what happened, and what to do. */
+function Stopped({
+  nodeId,
+  text,
+  action,
+}: {
+  readonly nodeId: string;
+  readonly text: string;
+  readonly action: string | null;
+}): ReactNode {
+  const { dispatch } = useSession();
+  return (
+    <div
+      data-testid={`view-node-${nodeId}-stopped`}
+      className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border border-border border-dashed bg-surface p-4 text-center text-muted-fg text-sm"
+    >
+      <p>{text}</p>
+      {action === null ? null : (
+        <Button variant="secondary" size="sm" onClick={() => dispatch(nodeId, '$background')}>
+          {action}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** A node that is not drawn ready: loading, a node-local error, or a key this renderer lacks. */
 function NodeStatus({ node }: { readonly node: NodeRecord }): ReactNode {
   const { dispatch } = useSession();
@@ -162,8 +188,11 @@ function NodeStatus({ node }: { readonly node: NodeRecord }): ReactNode {
     return <span hidden data-testid={`${testId}-error`} />;
   }
   const inline = node.kind === 'text';
+  const stopped = node.report?.stopped;
   const body =
-    node.status === 'pending' ? (
+    stopped != null ? (
+      <Stopped nodeId={node.id} text={stopped.text} action={stopped.action} />
+    ) : node.status === 'pending' ? (
       <Skeleton testId={`${testId}-loading`} className={inline ? 'inline-block h-4 w-24' : 'h-6 w-full'} />
     ) : node.status === 'unsupported' ? (
       <ErrorMessage testId={`${testId}-unsupported`} title={t('blocks.view.unsupported')} />
@@ -236,8 +265,22 @@ function ComponentNode({ node }: { readonly node: NodeRecord }): ReactNode {
   return (
     <Fit>
       <div data-testid={node.testId} data-component={node.key} className="contents">
-        {rendered}
-        <FailureNotice node={node} />
+        {(node.report?.lines.length ?? 0) > 0 ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            {rendered}
+            {node.report?.lines.map((line) => (
+              <p key={line} data-testid={`view-node-${node.id}-line`} className="text-muted-fg text-xs">
+                {line}
+              </p>
+            ))}
+            <FailureNotice node={node} />
+          </div>
+        ) : (
+          <>
+            {rendered}
+            <FailureNotice node={node} />
+          </>
+        )}
       </div>
     </Fit>
   );
@@ -389,6 +432,9 @@ export interface CoreViewProps {
   readonly failed?: ((failure: RootFailure) => ReactNode) | undefined;
 }
 
+/** The core's names of the size classes, as the Apple app maps them. */
+const CORE_SIZES = { compact: 'compact', medium: 'regular', expanded: 'wide' } as const;
+
 /**
  * Opens one session for `target` and draws it. A new target is a new session: mount it with a
  * `key` of the target, so the old tree never paints under the new one.
@@ -415,13 +461,17 @@ export function CoreView({
   queryListener.current = onQuery;
   const query = 'query' in target ? target.query : undefined;
   const queryKey = JSON.stringify(query ?? {});
+  // The core draws a report for the page's width (kn-dev spec p11/02 R38).
+  const size = CORE_SIZES[useViewportSizeClass()];
+  const told = useRef(size);
   // The address as the session last had it.
   const sent = useRef(queryKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new target is a new mount (the caller's key)
   useLayoutEffect(() => {
     if (runtime === null) return;
     sent.current = queryKey;
-    const next = runtime.open(target, options);
+    told.current = size;
+    const next = runtime.open(target, { sizeClass: size, ...options });
     const stopQuery = runtime.onRouteQuery(next.session, (written, history) =>
       queryListener.current?.(written, history),
     );
@@ -441,6 +491,11 @@ export function CoreView({
     sent.current = queryKey;
     runtime.routeQuery(opened.session, JSON.parse(queryKey) as Record<string, string>);
   }, [runtime, opened, queryKey]);
+  useLayoutEffect(() => {
+    if (runtime === null || opened === null || told.current === size) return;
+    told.current = size;
+    runtime.resize(opened.session, size);
+  }, [runtime, opened, size]);
   const session = useMemo<Session | null>(
     () =>
       opened === null || runtime === null

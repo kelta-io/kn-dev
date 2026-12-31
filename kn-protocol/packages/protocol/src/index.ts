@@ -1291,7 +1291,7 @@ export type FormulaCheckRequestResponse = {
 /**
  * Report definition v1
  *
- * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `layout`, `summary` and `paper` are not members yet.
+ * A report's question (kn-dev spec p11/01 R1–R17): the datasets it asks for and the parameters a reader may choose. It is always run as the person reading it. `core_reporting::check` is the one judge of a definition: it reports every problem at its JSON pointer (`report-problems.json`), an unknown member included, so this schema is the format's reference and not a second checker. `summary` and `paper` are not members yet.
  *
  * Source: `schemas/reporting/report.v1.schema.json`.
  */
@@ -1301,6 +1301,7 @@ export type ReportDefinition = {
   parameters?: ReportDefinitionParameter[];
   /** The tables. `key` is unique; the result keeps this order. */
   datasets: ReportDefinitionDataset[];
+  layout?: ReportDefinitionLayout;
 };
 
 /**
@@ -2582,6 +2583,57 @@ export type RenderModelOrgNodeUsage = ({
 });
 
 /**
+ * kn.pivot render model v1
+ *
+ * The `model` of a `kn.pivot` node (kn-dev spec p11/02 R37, R38): a grouped dataset of a report as a grid, every text already formatted. In `grid` mode the renderer draws the header rows, then `rows`, as an ARIA grid whose Enter sends `drill {row, column}` (`row` a row's `key`, `column` an index of `columns`); past 200 rows it draws only those in view. In `outline` mode (a compact size class) it draws `outline`: a row that is `expandable` sends `toggle {row}`, its figure sends `drill {row, column}`. While `data` is not `ready` nothing else but `label` is present.
+ *
+ * Source: `schemas/ui/render-models/kn.pivot.v1.schema.json`.
+ */
+export type RenderModelPivot = ({
+  data: "pending" | "error";
+  label: string;
+} | {
+  data: "ready";
+  /** The accessible name. */
+  label: string;
+  title: string | null;
+  /** The text in place of the grid when there is no group. */
+  empty: string | null;
+  mode: "grid" | "outline";
+  /** The label of each row key. */
+  rowHeads: string[];
+  /** The header rows over the figures, outer first: `span` columns wide and `depth` rows deep. The row heads stand to their left, as deep as all of them. */
+  head: {
+    text: string;
+    span: number;
+    depth: number;
+  }[][];
+  /** One per column of figures. */
+  columns: {
+    /** The column's whole name. */
+    label: string;
+    kind: RenderModelPivotKind;
+  }[];
+  /** Empty in `outline` mode. */
+  rows: RenderModelPivotRow[];
+  /** Empty in `grid` mode. */
+  outline: ({
+    key: string;
+    kind: RenderModelPivotKind;
+    level: number;
+    label: string;
+    /** The first value, or `null` when an outer row has no subtotal. */
+    text: string | null;
+    change: (null | RenderModelPivotChange);
+    /** The column its figure is of. */
+    column: number;
+    expandable: boolean;
+    open: boolean;
+    drill: boolean;
+  })[];
+});
+
+/**
  * kn.progress render model v1
  *
  * The `model` of a `kn.progress` node (kn-dev spec p2/44 R37–R39): `progressModel` (`progress/model.json`) and its texts.
@@ -3021,6 +3073,8 @@ export type RenderModelRecordList = {
   title: string;
   loadingText?: string;
   emptyText?: string;
+  /** What to do about an empty list, drawn under emptyText (kn-dev spec p11/02 R33). */
+  emptyHint?: string;
   errorText?: string;
   error?: RenderModelRecordListError;
   create?: ({
@@ -3496,6 +3550,60 @@ export type RenderModelRelatedRecord = ({
   title: string;
   peek: RenderModelRelatedRecordPeek;
 });
+
+/**
+ * kn.report-page render model v1
+ *
+ * The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev spec p11/02 R34–R40): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json`.
+ */
+export type RenderModelReportPage = {
+  title: string;
+  description: string | null;
+  /** Who can open it. */
+  audience: string;
+  /** When it was built and from what; `null` before the first answer. */
+  built: string | null;
+  /** A run is out. The figures shown are the last ones. */
+  busy: boolean;
+  /** The compact size class: the parameters are a row of chips that opens a sheet, and stats stand two across. */
+  compact: boolean;
+  menuLabel: string;
+  /** Only what this caller may do, in order. */
+  actions: ({
+    key: "refresh" | "share" | "copy" | "rename" | "move" | "publish" | "takeBack" | "delete";
+    label: string;
+    place: "bar" | "menu";
+  })[];
+  notices: ({
+    key: string;
+    tone: "info" | "success" | "warning" | "danger";
+    text: string;
+    /** The button's text; it sends `notice {key}`. */
+    action: string | null;
+    dismissLabel: string | null;
+  })[];
+  parameters: {
+    label: string;
+    /** The sheet is open (compact only). */
+    open: boolean;
+    closeLabel: string;
+    items: ({
+      key: string;
+      /** The input in the slot. */
+      node: string;
+      label: string;
+      /** The value in words. */
+      text: string;
+      /** Present when the value may be cleared: `clear {key}`. */
+      clearLabel: string | null;
+    })[];
+  };
+  dialog: (null | RenderModelReportPageDialog);
+  share: (null | RenderModelReportPageShare);
+  drill: (null | RenderModelReportPageDrill);
+};
 
 /**
  * kn.scan-input render model v1
@@ -5169,6 +5277,14 @@ export type RenderTreeComponent = {
   /** An action list of this node is running: a second activation does nothing (R29). */
   busy: boolean;
   failure?: RenderTreeFailure;
+  /** Kn-dev spec p11/02 R36: what a block of a report says about its data, present only when there is something to say. `lines` stand under the block. `stopped` takes the place of a block whose data did not come (its `status` is `error`): the text, and `action`, the button that sends the event `$background` for it. */
+  report?: {
+    lines: string[];
+    stopped: (null | {
+      text: string;
+      action: string | null;
+    });
+  };
   /** Present while the node is an open dialog target (`openDialog`): the renderer draws the node in a dialog; closing it sends `$close`. `title` is the node's resolved `title` prop when it is a string, else null (the renderer's default copy). */
   dialog?: {
     title: string | null;
@@ -5348,6 +5464,12 @@ export type CoreInputOpen = {
       id: string;
       [key: string]: unknown;
     };
+  } | {
+    reportPage: {
+      id: string;
+    };
+    params?: CoreInputParams;
+    query?: CoreInputQuery;
   });
   sizeClass?: CoreInputSizeClass;
   area?: "app" | "setup";
@@ -5395,7 +5517,7 @@ export type CoreInputAnswer = {
 };
 
 /**
- * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
+ * A renderer's event (R29). `payload` is the descriptor's `payloadSchema` value; row-level events name their item by `key`. The runtime events: `$retry` (a node's failed read or action; on `$root` with `{source}`, a control source), `$dismiss` (an action failure's Cancel), `$close` (a dialog closed). A view input's edit is `change` with `{value}` (or `{values}` for a range), a data table's next page `loadMore`, a data table's or interval tree's row choice `selectRow` with `{key}` (a key the model lists; any other is dropped). A chart's drill-through `select` with `{key}` (an x value's key the model lists, null for the empty one): the key goes to `selectState`, or null when it is empty or already chosen, then the wired actions run. A date range's `choose` with `{preset}`, `applyCustom` with `{from, to}` and `refresh`. A favorite toggle's `toggle`. A menu tree's `add {kind}`, its item edits by `{key}` (`setKind`, `setLabel`, `setRoute`, `setParam`, `setSource`, `setAction`, `moveUp`, `moveDown`, `indent`, `outdent`, `remove`) and `save`. An HTML document's `loadImages`. A tree's `key {key}` (a key press; the core's keyEffect decides), `toggle {key}`, `activate {key}`, `scroll {top}`, `search {term}`, `preset {key}`, `move {key, target}` and `dismissMove`. An upload button's `pick` (one file, then create, upload and complete). A signature input's `stroke {points, width, height}` (one finished stroke, at most 1,000 normalized points, with the pad's size in points), `clear`, `typed {on}`, `name {text}`, `sign {width, height}`, `view` and `reload` (p2/45 R14–R17). Kn-dev spec p11/02: a report page's `action {key}`, `notice {key}` (a notice's button), `dismiss {key}`, `sheet {open}` and `clear {key}` (a parameter); its open question's `input {value}`, `choose {value}`, `submit` and `close`; its share dialog's `mode {key}`, `search {text}`, `add {id}`, `access {id, access}`, `remove {id}`, `submit`, `cancel` and `close`; its drawer's `close`. A pivot's `drill {row, column}` (a row's key, a column's index in `columns`) and `toggle {row}`. The runtime event `$background` is the button of a node's `report.stopped.action`. An event of an older generation, of a node not in the tree, or with a payload that fails its schema is dropped and counted.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/event`.
  */
@@ -5589,8 +5711,8 @@ export type CoreEffectRouteQuery = {
   kind: "routeQuery";
   session: RenderTreeSessionId;
   query: { [key: string]: string };
-  /** Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. Apple ignores it. */
-  history?: "replace" | "push" | "pop";
+  /** Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. `parameters` is a report page's (kn-dev spec p11/02 R29): `query` holds every chosen value as `p.<key>`; the host drops each `p.` parameter it has, sets these and pushes one entry, so Back restores the values before. Apple handles `parameters` and ignores the others. */
+  history?: "replace" | "push" | "pop" | "parameters";
 };
 
 /**
@@ -6235,7 +6357,7 @@ export type ViewDefinitionStateBinding = {
  */
 export type ViewDefinitionSourceBinding = {
   $source: ViewDefinitionName;
-  /** Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `["data", "relationships", <field>, "data", "id"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `module-route` source's answer is the module's and stays unchecked. */
+  /** Starts at the source's whole result, a JSON:API document (kn-dev spec p8/11 R1). For a `record`, `query`, `aggregate` or `metric` source the validator checks it against that shape: segment 0 is `data`, `included`, `meta` or `error`; after `data` a `record`, `aggregate` or `metric` source's next segment is a resource member (`type`, `id`, `attributes`, …), a `query` source's an index and then a member. Otherwise `VIEW_SOURCE_PATH_INVALID` at the segment. For a `record` or `query` source the segment after `attributes` is a field of its collection (`VIEW_SOURCE_UNRESOLVED`, a draft's warning and a publish's error). `relationships` stands only where a record has it, before a to-one reference field the source selects, and reads its id or type: `["data", "relationships", <field>, "data", "id"]` for a `record` source, with the index after `data` for a `query` source (kn-dev spec p8/20 R1); anywhere else it is `VIEW_SOURCE_PATH_INVALID`. A path that stops early is valid; a `report` source's result starts at `rows` or `total` (kn-dev spec p11/02 R41); a `module-route` source's answer is the module's and stays unchecked. */
   path: ((number | string))[];
 };
 
@@ -6330,7 +6452,7 @@ export type ViewDefinitionFilter = { [key: string]: {
 export type ViewDefinitionListOperand = (ViewDefinitionLiteralOrBinding | (string | number | boolean)[]);
 
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
-export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource | ViewDefinitionMetricSource);
+export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource | ViewDefinitionModuleRouteSource | ViewDefinitionAggregateSource | ViewDefinitionMetricSource | ViewDefinitionReportSource);
 
 /**
  * `GET /{slug}/api/<collection>/_aggregate` as the signed-in caller (kn-dev spec p2/43 R9–R12), with the same activation, pending and error states as `query`. With `timeBucket` the runtime sends `timeZone`, its own zone (the `tz` formulas see), never one an author types. The normalized result is the `record-aggregates` document, and each group gains `label`: one member per `groupBy` field, the key's display text (a picklist option's label, a referenced record's display value read as the caller, a boolean's copy, `kn.chart.empty-key` for a null key, a bucket's start in the runtime's zone and locale, any other key as text). The checker answers `VIEW_SOURCE_UNRESOLVED` for a collection or field that does not resolve and `VIEW_SOURCE_INVALID` for a type rule of `_aggregate` (a measure of the wrong type, a literal `timeBucket` without a date or date-time field first in `groupBy`, or one of `minute` or `hour` on a `DATE`). A literal or bound `timeBucket` also needs, in `filter`, a lower bound (`gte` or `gt`) and an upper bound (`lt` or `lte`) on the first `groupBy` field, each a literal or a binding: without them it is `VIEW_SOURCE_INVALID` at `filter` (at the source when there is no `filter`), with `_aggregate`'s own words, "timeBucket needs filter[<field>][gte] and filter[<field>][lt]" (kn-dev spec p8/11 R3).
@@ -6348,6 +6470,16 @@ export type ViewDefinitionAggregateSource = {
   maxOf?: ViewDefinitionAggregateFields;
   filter?: ViewDefinitionFilter;
   activation?: ViewDefinitionActivation;
+};
+
+/**
+ * One dataset of a report (kn-dev spec p11/02 R41). It stands only in a report's own layout (`report-page.v1` `layout`); anywhere else the validator refuses it with `VIEW_SOURCE_INVALID`. The runtime reads nothing for it: the page's one run fills every one. Its result is the dataset in block form, `{rows, total}`: `rows` has one entry per group, totals and subtotals left out, `{<key>: {value, label, state?}, <value>: number, previous: {<value>: number}}` (a `records` dataset has one entry per record, `{<field>: {value, label, state?}}`), and `total` has the same values for the whole. `kn.pivot` reads the dataset itself.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/reportSource`.
+ */
+export type ViewDefinitionReportSource = {
+  kind: "report";
+  dataset: string;
 };
 
 /**
@@ -8968,6 +9100,7 @@ export type ReportDefinitionGroups = {
   };
   /** `rows` adds a last row that totals the rows, `columns` a last column that totals the columns, `subtotals` a row after each group of an outer row key. Each is computed from the records (R17). */
   totals?: ("rows" | "columns" | "subtotals")[];
+  drill?: ReportDefinitionDrill;
 };
 
 /**
@@ -9019,6 +9152,43 @@ export type ReportDefinitionBlend = {
       value: ReportDefinitionKey;
     };
   } | ReportDefinitionCalcValue))[];
+};
+
+/**
+ * The columns shown when a reader opens the records behind a figure (kn-dev spec p11/02 R30). Default: the collection's display field, its key fields and the measured fields.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/drill`.
+ */
+export type ReportDefinitionDrill = {
+  fields: ReportDefinitionPath[];
+};
+
+/**
+ * How the page is drawn (kn-dev spec p11/02 R24). Left out: the core makes one block per dataset, a stat for a dataset with no keys, a chart for one time bucket, a pivot or a table for the rest.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/layout`.
+ */
+export type ReportDefinitionLayout = {
+  nodes: ReportDefinitionLayoutNodes;
+};
+
+/** Source: `schemas/reporting/report.v1.schema.json#/$defs/layoutNodes`. */
+export type ReportDefinitionLayoutNodes = ReportDefinitionLayoutNode[];
+
+/**
+ * A node of `view.v1` that draws data or text. No event, action, input, form or module block, and every node is always visible.
+ *
+ * Source: `schemas/reporting/report.v1.schema.json#/$defs/layoutNode`.
+ */
+export type ReportDefinitionLayoutNode = {
+  kind: "component";
+  /** Unique in the layout. */
+  id: string;
+  type: "kn.stat" | "kn.chart" | "kn.data-table" | "kn.pivot" | "kn.card" | "kn.grid" | "kn.section" | "kn.tabs" | "kn.tab";
+  componentVersion: string;
+  /** The block's own properties. A value read from a dataset is `{"$source": "<dataset key>", "path": [...]}`: `["rows"]` is one entry per group, `{<key>: {value, label}, <value>: number, previous: {<value>: number}}`; `["total", "<value>"]` is the whole dataset's; `kn.pivot` takes the dataset itself, `[]`. Texts may be `{"$message": <key>}`. No other binding. */
+  props: Record<string, unknown>;
+  slots?: { [key: string]: ReportDefinitionLayoutNodes };
 };
 
 /** Source: `schemas/reporting/report-check.v1.schema.json#/$defs/problem`. */
@@ -10235,6 +10405,45 @@ export type RenderModelOrgNodeUsageLink = {
   params: { [key: string]: string };
 };
 
+/** Source: `schemas/ui/render-models/kn.pivot.v1.schema.json#/$defs/kind`. */
+export type RenderModelPivotKind = "group" | "subtotal" | "other" | "total";
+
+/** Source: `schemas/ui/render-models/kn.pivot.v1.schema.json#/$defs/change`. */
+export type RenderModelPivotChange = {
+  /** The change as it is read: `+12.5%`, or the difference when there was nothing before. */
+  text: string;
+  trend: "up" | "down" | "flat";
+  tone: "positive" | "negative" | "neutral";
+};
+
+/** Source: `schemas/ui/render-models/kn.pivot.v1.schema.json#/$defs/cell`. */
+export type RenderModelPivotCell = {
+  text: string;
+  previous?: string;
+  change?: RenderModelPivotChange;
+  /** Colour that repeats what the number says (R37): `size` is one hue by size, `up` and `down` two hues by the change. Step 5 is the strongest. */
+  shade?: {
+    hue: "size" | "up" | "down";
+    step: number;
+  };
+  /** Whether `drill` on it opens its records. */
+  drill: boolean;
+};
+
+/** Source: `schemas/ui/render-models/kn.pivot.v1.schema.json#/$defs/row`. */
+export type RenderModelPivotRow = {
+  key: string;
+  kind: RenderModelPivotKind;
+  /** How many row keys it stands for, less one; 0 for the total. */
+  level: number;
+  /** One text per entry of `rowHeads`, empty where the row does not go that deep. The same text as the row above is still given; a renderer may dim it. */
+  heads: string[];
+  /** The row's whole name, for its accessible name. */
+  label: string;
+  /** One per entry of `columns`; `null` has no value. */
+  cells: ((null | RenderModelPivotCell))[];
+};
+
 /**
  * A destination as `{route, params}` (R44): a route the manifest lists.
  *
@@ -10721,6 +10930,164 @@ export type RenderModelRelatedRecordPeek = {
   openLabel?: string;
   /** The accessible name of the skeleton, on `loading` with no rows. */
   loadingLabel?: string;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/option`. */
+export type RenderModelReportPageOption = {
+  value: string;
+  label: string;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/submit`. */
+export type RenderModelReportPageSubmit = {
+  label: string;
+  danger: boolean;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/change`. */
+export type RenderModelReportPageChange = {
+  /** The change as it is read: `+12.5%`, or the difference when there was nothing before. */
+  text: string;
+  trend: "up" | "down" | "flat";
+  tone: "positive" | "negative" | "neutral";
+};
+
+/**
+ * One question about the report. `input {value}` changes the text, `choose {value}` the choice, `submit` answers it, `close` leaves it. `error` status has nothing to submit.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/dialog`.
+ */
+export type RenderModelReportPageDialog = {
+  kind: "rename" | "move" | "publish" | "takeBack" | "delete";
+  title: string;
+  text: string[];
+  input: (null | {
+    label: string;
+    value: string;
+    maxLength: number;
+  });
+  choices: (null | {
+    label: string;
+    value: string;
+    options: {
+      value: string;
+      label: string;
+    }[];
+  });
+  /** What the change means for others, one line each. */
+  warnings: string[];
+  status: "loading" | "ready" | "saving" | "error";
+  error: string | null;
+  submit: RenderModelReportPageSubmit;
+  cancel: string;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/person`. */
+export type RenderModelReportPagePerson = {
+  /** The share's id. */
+  id: string;
+  name: string;
+  /** What it is: an email, a profile, a place with everything below it. */
+  detail: string;
+  access: "open" | "edit";
+  accessText: string;
+  busy: boolean;
+};
+
+/** Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/share`. */
+export type RenderModelReportPageShare = {
+  title: string;
+  status: "loading" | "ready" | "error";
+  error: string | null;
+  mode: "private" | "people" | "everyone";
+  /** The choices this caller has; `mode {key}` takes one. */
+  modes: ({
+    key: "private" | "people" | "everyone";
+    label: string;
+    hint: string;
+  })[];
+  confirm: (null | {
+    text: string[];
+    warnings: string[];
+    submit: RenderModelReportPageSubmit;
+    cancel: string;
+    status: "loading" | "ready" | "saving";
+  });
+  search: (null | {
+    label: string;
+    text: string;
+    status: "idle" | "loading" | "ready" | "error";
+    message: string | null;
+    results: {
+      id: string;
+      name: string;
+      detail: string;
+      added: boolean;
+    }[];
+  });
+  /** `access {id, access}` changes one, `remove {id}` removes it; each saves at once. */
+  people: RenderModelReportPagePerson[];
+  peopleEmpty: string | null;
+  accessOptions: {
+    value: string;
+    label: string;
+  }[];
+  removeLabel: string;
+  /** Always shown. */
+  note: string;
+  /** Copies the page's address without its query (the renderer's own work). */
+  copyLabel: string;
+  closeLabel: string;
+};
+
+/**
+ * The records behind one figure (R39), in a drawer. `close` leaves it.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/drill`.
+ */
+export type RenderModelReportPageDrill = {
+  /** The figure's whole name. */
+  title: string;
+  status: "loading" | "ready" | "error";
+  error: string | null;
+  figure: (null | {
+    label: string;
+    text: string;
+  });
+  /** Said when the data changed in between: the figure now. */
+  moved: string | null;
+  previous: string | null;
+  change: (null | RenderModelReportPageChange);
+  records: (null | {
+    columns: {
+      label: string;
+      numeric: boolean;
+    }[];
+    rows: ({
+      key: string;
+      cells: string[];
+      /** The record's own page, when this app has one. */
+      link: (null | RenderModelReportPageLink);
+    })[];
+    empty: string | null;
+  });
+  more: string | null;
+  list: (null | {
+    label: string;
+    link: RenderModelReportPageLink;
+  });
+  closeLabel: string;
+};
+
+/**
+ * A route the manifest lists, as `kn.record-list.v1` `$defs/link`.
+ *
+ * Source: `schemas/ui/render-models/kn.report-page.v1.schema.json#/$defs/link`.
+ */
+export type RenderModelReportPageLink = {
+  route: string;
+  params: { [key: string]: string };
+  query?: { [key: string]: string };
 };
 
 /**

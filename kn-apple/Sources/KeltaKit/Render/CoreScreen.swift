@@ -22,6 +22,11 @@ public struct CoreScreen: View {
     /// falls back from an assigned view to the default page to the generated detail.
     public let opens: [RouteOpen]
     public let copy: RendererCopy
+    /// The page's web address, for Copy link (kn-dev spec p11/02 R40).
+    let link: URL?
+    /// The page's parameters, kept by the chrome; a screen of its own keeps its own.
+    private let kept: PageParameters?
+    @State private var own = PageParameters()
     @State private var view: OpenView?
     @State private var step = 0
     @State private var failed = false
@@ -32,22 +37,22 @@ public struct CoreScreen: View {
         self.init(runtime: runtime, opens: [RouteOpen(target: target)], copy: copy)
     }
 
-    public init(runtime: CoreRuntime, opens: [RouteOpen], copy: RendererCopy) {
+    public init(runtime: CoreRuntime, opens: [RouteOpen], copy: RendererCopy, link: URL? = nil, parameters: PageParameters? = nil) {
         self.runtime = runtime
         self.opens = opens
         self.copy = copy
+        self.link = link
+        kept = parameters
     }
+
+    private var parameters: PageParameters { kept ?? own }
 
     public var body: some View {
         let fallsBack = view.map { Self.fallsBack(root: $0.store.box("$root").record, step: step, opens: opens) } ?? false
         Group {
             if let view, !fallsBack {
-                RootContent(session: RenderSession(
-                    store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref, openWindow: openRouteWindow
-                ) { node, name, payload in
-                    try? view.dispatch(node: node, name: name, payload: payload)
-                })
-                .environment(\.columnSizeClass, size)
+                RootContent(session: rendered(view))
+                    .environment(\.columnSizeClass, size)
             } else if failed {
                 ErrorNotice(testId: "view-error", title: copy.text("blocks.view.error"), retry: { open() }, copy: copy)
             } else {
@@ -62,6 +67,9 @@ public struct CoreScreen: View {
         .onChange(of: fallsBack) { _, now in
             if now { next() }
         }
+        .onChange(of: parameters.steps) { _, _ in
+            readParameters()
+        }
         .onAppear { open() }
         .onDisappear { close() }
     }
@@ -72,10 +80,38 @@ public struct CoreScreen: View {
         return root.error?["code"]?.string == "VIEW_NOT_FOUND" || opens[step].fallsBackOnFailure
     }
 
+    private func rendered(_ view: OpenView) -> RenderSession {
+        RenderSession(
+            store: view.store, copy: copy, follow: runtime.follow, openHref: runtime.openHref, openWindow: openRouteWindow,
+            copyLink: copyLink
+        ) { node, name, payload in
+            try? view.dispatch(node: node, name: name, payload: payload)
+        }
+    }
+
+    /// Back, Forward or a link (kn-dev spec p11/02 R29): the running page takes the entry's values.
+    private func readParameters() {
+        guard let view, opens.indices.contains(step), let query = opens[step].target["query"]?.object else { return }
+        try? runtime.routeQuery(view, parameters.placed(in: query))
+    }
+
+    private var copyLink: (@MainActor () -> Void)? {
+        #if os(watchOS)
+        return nil
+        #else
+        guard let link else { return nil }
+        return { Pasteboard.copy(link.absoluteString) }
+        #endif
+    }
+
     private func open() {
         guard view == nil, opens.indices.contains(step) else { return }
         do {
-            view = try runtime.open(target: opens[step].target, sizeClass: size.core, page: true)
+            let parameters = parameters
+            view = try runtime.open(
+                target: parameters.placed(in: opens[step].target), sizeClass: size.core, page: true,
+                onParameters: { parameters.write($0) }
+            )
             failed = false
         } catch {
             failed = true

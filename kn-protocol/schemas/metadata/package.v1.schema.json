@@ -475,6 +475,17 @@
             "null"
           ]
         },
+        "sharing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SharingSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A row belongs to one user, who may let others open it, or to the tenant (kn-dev spec\np11/02 R8). Core's package only."
+        },
         "table": {
           "description": "Its table in `public`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -1090,6 +1101,11 @@
           "const": "cascade",
           "description": "The referencing item is deleted with its target (a part-of relation).",
           "type": "string"
+        },
+        {
+          "const": "clear",
+          "description": "The reference is emptied: the target only sorts what points at it (kn-dev spec p11/02 R5).\nThe attribute is not required. A config plan still refuses it, as `restrict`: its tree says\nwhat each item is.",
+          "type": "string"
         }
       ]
     },
@@ -1438,6 +1454,45 @@
           "type": "string"
         }
       ]
+    },
+    "SharingSpec": {
+      "additionalProperties": false,
+      "description": "`sharing` (kn-dev spec p11/02 R3, R8): a row whose `owner` is set is that user's, opened by them\nand by whoever a row of `shares` names; a row without one is the tenant's, configuration like\nany other. The access stage reads the rule from here, so no code names the collection.",
+      "properties": {
+        "createPermission": {
+          "description": "The system permission a user needs to create a row of their own, and an owner or an editor\nto change one. A row without an owner needs `writePermission`.",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "type": "string"
+        },
+        "editable": {
+          "description": "The fields a person with an `edit` share may change; the owner changes the rest.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "owner": {
+          "description": "The field holding the owner: a `LOOKUP` to `users`, set by the server and never in a body.",
+          "type": "string"
+        },
+        "sharePermission": {
+          "description": "The system permission an owner needs to add or change a share. Taking one away needs none.",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "type": "string"
+        },
+        "shares": {
+          "description": "The collection of the shares: `report`-like rows, each naming one owned row and exactly one\nof a user, a profile and an org node. Its first `LOOKUP` to this collection names the row.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "shares",
+        "createPermission",
+        "sharePermission",
+        "editable"
+      ],
+      "type": "object"
     },
     "SidecarSpec": {
       "additionalProperties": false,
@@ -14809,6 +14864,121 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves one cell.",
+                "keys": "ArrowUp, ArrowDown, ArrowLeft, ArrowRight"
+              },
+              {
+                "action": "The first or last figure of the row; with Control, of the grid.",
+                "keys": "Home, End"
+              },
+              {
+                "action": "Moves one screen of rows.",
+                "keys": "PageUp, PageDown"
+              },
+              {
+                "action": "Opens the figure's records, when the dataset allows it.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "One tab stop. A cell is named by its row and column headers; a change is text with a sign, and a shade only repeats the figure.",
+            "pattern": "grid"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Pivot"
+          },
+          "description": "A report's grouped dataset as a cross-tab: up to four row keys and two column keys, subtotals, totals, each figure's change, and an optional shade. A figure opens its records. In a narrow page it is a list whose rows open. Only for the layout of a report.",
+          "displayName": "Pivot",
+          "events": [],
+          "icon": "table-properties",
+          "key": "kn.pivot",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "shading": {
+                "default": "none",
+                "description": "`size`: a darker cell is a larger figure. `change`: two colors by the change against the comparison. The figure is always written too.",
+                "enum": [
+                  "none",
+                  "size",
+                  "change"
+                ],
+                "title": "Shading",
+                "type": "string",
+                "x-kn-order": 2
+              },
+              "source": {
+                "description": "A `report` source: one dataset of the report, of kind `groups` or `blend`.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Source",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-source": true
+              },
+              "title": {
+                "description": "Shown above the grid, and its accessible name. Default: the dataset's title names it, unshown.",
+                "maxLength": 200,
+                "title": "Title",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "One figure: data-row its row, data-column its column.",
+                "id": "kn-pivot-cell"
+              },
+              {
+                "description": "The words in place of a grid with no group.",
+                "id": "kn-pivot-empty"
+              },
+              {
+                "description": "What is shown when its data could not be read.",
+                "id": "kn-pivot-error"
+              },
+              {
+                "description": "The grid.",
+                "id": "kn-pivot-grid"
+              },
+              {
+                "description": "The placeholder before the first answer.",
+                "id": "kn-pivot-loading"
+              },
+              {
+                "description": "The list of a narrow page.",
+                "id": "kn-pivot-outline"
+              },
+              {
+                "description": "Opens or closes a row of the list: data-row its row.",
+                "id": "kn-pivot-toggle"
+              }
+            ],
+            "root": "kn-pivot"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the rows, the editor and their actions.",
                 "keys": "Tab"
               }
@@ -17800,7 +17970,8 @@
                     },
                     "label": {
                       "title": "Heading",
-                      "type": "string"
+                      "type": "string",
+                      "x-kn-bindable": true
                     }
                   },
                   "required": [
@@ -17835,15 +18006,43 @@
                 "type": "string",
                 "x-kn-order": 5
               },
+              "emptyState": {
+                "additionalProperties": false,
+                "description": "The words of a list with no records and no search or filter: a title, and a hint, which can be kept to holders of one system permission.",
+                "properties": {
+                  "hint": {
+                    "maxLength": 500,
+                    "title": "Hint",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  },
+                  "hintPermission": {
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "title": "Hint permission",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "title": "Title",
+                    "type": "string",
+                    "x-kn-bindable": true
+                  }
+                },
+                "title": "Empty state",
+                "type": "object",
+                "x-kn-order": 10
+              },
               "filters": {
                 "items": {
                   "additionalProperties": false,
                   "properties": {
                     "control": {
+                      "description": "Select offers the options below; Reference, on a field that references one collection, offers them and then that collection's first 200 records by label.",
                       "enum": [
                         "select",
                         "text",
-                        "toggle"
+                        "toggle",
+                        "reference"
                       ]
                     },
                     "field": {
@@ -17858,7 +18057,8 @@
                       "description": "The value the filter sends (any JSON value)."
                     },
                     "label": {
-                      "type": "string"
+                      "type": "string",
+                      "x-kn-bindable": true
                     },
                     "op": {
                       "description": "A query operator the field's type accepts.",
@@ -17873,7 +18073,8 @@
                             "description": "The value this option sends; an option without one adds no filter."
                           },
                           "label": {
-                            "type": "string"
+                            "type": "string",
+                            "x-kn-bindable": true
                           },
                           "value": {
                             "type": "string"
@@ -18038,6 +18239,65 @@
                 "title": "Row selection",
                 "type": "boolean",
                 "x-kn-order": 14
+              },
+              "servedColumns": {
+                "description": "Columns after the others for attributes the server computes, which are no fields of the collection: they never sort or filter. Not in a list with saved views.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "attribute": {
+                      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                      "title": "Attribute",
+                      "type": "string"
+                    },
+                    "label": {
+                      "title": "Heading",
+                      "type": "string",
+                      "x-kn-bindable": true
+                    },
+                    "options": {
+                      "description": "A choice's values in words; a value without one is shown as served.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "x-kn-bindable": true
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "title": "Words",
+                      "type": "array"
+                    },
+                    "type": {
+                      "default": "text",
+                      "enum": [
+                        "text",
+                        "datetime",
+                        "choice"
+                      ],
+                      "title": "Type"
+                    }
+                  },
+                  "required": [
+                    "attribute",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "title": "Served columns",
+                "type": "array",
+                "x-kn-order": 2
               },
               "slots": {
                 "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
@@ -18421,7 +18681,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.15.0"
+          "version": "1.16.0"
         },
         {
           "a11y": {
@@ -19472,6 +19732,220 @@
             "root": "related-record"
           },
           "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the actions, the parameters and the blocks.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the open dialog, drawer or sheet.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "The name is the heading of the page. A run is announced politely when it starts and when its figures are in; a notice is a status, a failure an alert.",
+            "pattern": "region"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ReportPage"
+          },
+          "description": "The page of a saved report: its name, who can open it, its parameters, its blocks, and the dialogs to share, rename, move, publish and delete it. Made by the UI core for a report's page; no view may place it.",
+          "displayName": "Report page",
+          "events": [],
+          "icon": "file-chart-column",
+          "key": "kn.report-page",
+          "placements": [
+            "route",
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The report's id; a route fills it from its path.",
+                "title": "Report",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [
+            {
+              "description": "The report's own blocks.",
+              "multiple": true,
+              "name": "children"
+            },
+            {
+              "description": "One input per parameter of the report, in order.",
+              "multiple": true,
+              "name": "parameters"
+            }
+          ],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "An action of the head or its menu: data-key its key.",
+                "id": "kn-report-action"
+              },
+              {
+                "description": "Who can open it.",
+                "id": "kn-report-audience"
+              },
+              {
+                "description": "The report's blocks.",
+                "id": "kn-report-body"
+              },
+              {
+                "description": "When it was built.",
+                "id": "kn-report-built"
+              },
+              {
+                "description": "One parameter in a narrow page: data-key its key.",
+                "id": "kn-report-chip"
+              },
+              {
+                "description": "Clears a parameter: data-key its key.",
+                "id": "kn-report-clear"
+              },
+              {
+                "description": "The open question: data-kind its kind.",
+                "id": "kn-report-dialog"
+              },
+              {
+                "description": "The choice of a question that has one.",
+                "id": "kn-report-dialog-choice"
+              },
+              {
+                "description": "The text of a question that has one.",
+                "id": "kn-report-dialog-input"
+              },
+              {
+                "description": "Answers the open question.",
+                "id": "kn-report-dialog-submit"
+              },
+              {
+                "description": "The drawer of a figure.",
+                "id": "kn-report-drill"
+              },
+              {
+                "description": "The handle of that drawer in a narrow page.",
+                "id": "kn-report-drill-bar"
+              },
+              {
+                "description": "The figure the drawer explains.",
+                "id": "kn-report-drill-figure"
+              },
+              {
+                "description": "Opens the same records as a list.",
+                "id": "kn-report-drill-list"
+              },
+              {
+                "description": "The placeholder before the records are read.",
+                "id": "kn-report-drill-loading"
+              },
+              {
+                "description": "Says that the figure changed since the run.",
+                "id": "kn-report-drill-moved"
+              },
+              {
+                "description": "One record behind the figure.",
+                "id": "kn-report-drill-row"
+              },
+              {
+                "description": "The placeholder before the report is read.",
+                "id": "kn-report-loading"
+              },
+              {
+                "description": "The menu of further actions.",
+                "id": "kn-report-menu"
+              },
+              {
+                "description": "One entry of that menu.",
+                "id": "kn-report-menu-{key}"
+              },
+              {
+                "description": "Opens the menu of further actions.",
+                "id": "kn-report-more"
+              },
+              {
+                "description": "A notice: data-key its key.",
+                "id": "kn-report-notice"
+              },
+              {
+                "description": "The parameters.",
+                "id": "kn-report-parameters"
+              },
+              {
+                "description": "The share dialog.",
+                "id": "kn-report-share"
+              },
+              {
+                "description": "The question before a wider or a narrower choice.",
+                "id": "kn-report-share-confirm"
+              },
+              {
+                "description": "Answers it.",
+                "id": "kn-report-share-confirm-submit"
+              },
+              {
+                "description": "Copies the page's link.",
+                "id": "kn-report-share-copy"
+              },
+              {
+                "description": "The placeholder before the shares are read.",
+                "id": "kn-report-share-loading"
+              },
+              {
+                "description": "A choice of who can open it: data-key its key.",
+                "id": "kn-report-share-mode"
+              },
+              {
+                "description": "What a person who opens it sees.",
+                "id": "kn-report-share-note"
+              },
+              {
+                "description": "One person, profile or place: data-id its id.",
+                "id": "kn-report-share-person"
+              },
+              {
+                "description": "One match of the search: data-id its id.",
+                "id": "kn-report-share-result"
+              },
+              {
+                "description": "The search field.",
+                "id": "kn-report-share-search"
+              },
+              {
+                "description": "The parameters of a narrow page.",
+                "id": "kn-report-sheet"
+              },
+              {
+                "description": "The handle of that sheet.",
+                "id": "kn-report-sheet-bar"
+              },
+              {
+                "description": "The name of the report.",
+                "id": "kn-report-title"
+              },
+              {
+                "description": "What an answer changes for other people.",
+                "id": "kn-report-warnings"
+              }
+            ],
+            "root": "kn-report-page"
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -23010,7 +23484,8 @@
             "type": "object"
           },
           "renderers": [
-            "web"
+            "web",
+            "apple"
           ],
           "slots": [],
           "surface": "runtime",
@@ -23031,7 +23506,7 @@
             ],
             "root": "kn-tag-input"
           },
-          "version": "1.0.1"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -26685,6 +27160,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -26750,7 +27226,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -27096,6 +27573,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -27161,7 +27639,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -27435,6 +27914,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -27500,7 +27980,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -27786,6 +28267,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -27851,7 +28333,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -28202,6 +28685,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -28267,7 +28751,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -28594,6 +29079,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -28659,7 +29145,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -28951,6 +29438,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -29016,7 +29504,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -29308,6 +29797,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -29373,7 +29863,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -29649,6 +30140,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -29714,7 +30206,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -29990,6 +30483,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -30055,7 +30549,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -31019,6 +31514,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -31084,7 +31580,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -31372,6 +31869,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -31437,7 +31935,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -31733,6 +32232,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -31798,7 +32298,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -32082,6 +32583,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -32147,7 +32649,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -32558,6 +33061,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -32623,7 +33127,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -32995,6 +33500,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -33060,7 +33566,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -35593,6 +36100,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -35658,7 +36166,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -36376,6 +36885,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -36441,7 +36951,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -39310,6 +39821,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -39375,7 +39887,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -39663,6 +40176,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -39728,7 +40242,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -41516,6 +42031,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -41581,7 +42097,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -42677,6 +43194,7 @@
                         "org-node-email-domain": "ons",
                         "org-node-offboarding": "ono",
                         "pat": "pat",
+                        "report": "rpt",
                         "retention-policy": "rpo",
                         "seal-rule": "sru",
                         "snapshot-spec": "ssp",
@@ -42742,7 +43260,8 @@
                       "field-definition-set",
                       "field-definition",
                       "llm-model",
-                      "llm-call"
+                      "llm-call",
+                      "report"
                     ]
                   }
                 },
@@ -44351,6 +44870,194 @@
           "since": "p10/08",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.retention.applied"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A report was shared with a person, a profile or an org node, or a share changed (kn-dev spec p11/02 R20). The target is the reports row, with no name; details hold who and how.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "access": {
+                "enum": [
+                  "open",
+                  "edit"
+                ]
+              },
+              "grantee": {
+                "enum": [
+                  "user",
+                  "profile",
+                  "org-node"
+                ]
+              },
+              "granteeId": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              },
+              "includeBelow": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "grantee",
+              "granteeId",
+              "includeBelow",
+              "access"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report shared",
+          "lane": "ordinary",
+          "name": "report.shared",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.shared"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A share of a report was removed (kn-dev spec p11/02 R20). The target is the reports row, with no name.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "grantee": {
+                "enum": [
+                  "user",
+                  "profile",
+                  "org-node"
+                ]
+              },
+              "granteeId": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "grantee",
+              "granteeId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report share removed",
+          "lane": "ordinary",
+          "name": "report.unshared",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.unshared"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A report now belongs to the workspace, and everyone in it can open it (kn-dev spec p11/02 R14, R20). `removedShares` counts the shares that went.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "removedShares": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "removedShares"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report published",
+          "lane": "ordinary",
+          "name": "report.published",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p11/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.published"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A report has a new owner (kn-dev spec p11/02 R14, R20). `from` is null for a report that belonged to the workspace.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-kn-internal-id": true
+              },
+              "to": {
+                "format": "uuid",
+                "type": "string",
+                "x-kn-internal-id": true
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report transferred",
+          "lane": "ordinary",
+          "name": "report.transferred",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p11/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.transferred"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A report was deleted by someone who does not own it (kn-dev spec p11/02 R20): a workspace report by a publisher, or a person's when they were anonymized.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "owned": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "owned"
+            ],
+            "type": "object"
+          },
+          "displayName": "Report deleted",
+          "lane": "ordinary",
+          "name": "report.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p11/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.report.deleted"
         },
         {
           "audit": true,
@@ -47065,6 +47772,42 @@
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
+          "description": "Let chosen people, profiles and org nodes open or edit your own reports (kn-dev spec p11/02 R12). It gives away a report, never data: each reader sees it built from the records they can open.",
+          "displayName": "Share Reports",
+          "name": "SHARE_REPORTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 49
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Make a report belong to the workspace, change and delete workspace reports, and arrange report folders (kn-dev spec p11/02 R5, R10, R14)",
+          "displayName": "Publish Reports",
+          "name": "PUBLISH_REPORTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 50
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "See that every report exists, private ones too, without its content, and hand a report to another person (kn-dev spec p11/02 R14, R17). Each hand-over is audited.",
+          "displayName": "Manage Reports",
+          "name": "MANAGE_REPORTS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 51
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
           "description": "Generate PDF documents of records you can read, from the active document templates (kn-dev spec p6/12 C34)",
           "displayName": "Generate Documents",
           "name": "GENERATE_DOCUMENTS",
@@ -47498,6 +48241,18 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "PUBLISH_REPORTS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_REPORTS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "System Administrator"
         },
@@ -47598,6 +48353,10 @@
           "profileId": "Standard User"
         },
         {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "Standard User"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Standard User"
         },
@@ -47614,6 +48373,10 @@
           "profileId": "Read Only"
         },
         {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "Read Only"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Read Only"
         },
@@ -47634,6 +48397,10 @@
           "profileId": "Marketing User"
         },
         {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "Marketing User"
+        },
+        {
           "permissionName": "GENERATE_DOCUMENTS",
           "profileId": "Marketing User"
         },
@@ -47651,6 +48418,14 @@
         },
         {
           "permissionName": "CREATE_REPORTS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "Contract Manager"
+        },
+        {
+          "permissionName": "PUBLISH_REPORTS",
           "profileId": "Contract Manager"
         },
         {
@@ -47679,6 +48454,14 @@
         },
         {
           "permissionName": "CREATE_REPORTS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "SHARE_REPORTS",
+          "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "PUBLISH_REPORTS",
           "profileId": "Solution Manager"
         },
         {
@@ -48435,6 +49218,25 @@
           "title": "Home"
         },
         {
+          "area": "portal",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "chart-column",
+          "name": "core.portal.report",
+          "path": "/portal/reports/:id",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "ref": "kn.report-page"
+          },
+          "title": "Report"
+        },
+        {
           "area": "app",
           "chrome": "app",
           "enabled": true,
@@ -48461,6 +49263,39 @@
             "ref": "core.tasks.mine"
           },
           "title": "My tasks"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "chart-column",
+          "name": "core.app.reports",
+          "path": "/app/reports",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.reports.library"
+          },
+          "title": "Reports"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "chart-column",
+          "name": "core.app.report",
+          "path": "/app/reports/:id",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "ref": "kn.report-page"
+          },
+          "title": "Report"
         },
         {
           "area": "app",
@@ -51548,6 +52383,11 @@
               "icon": "inbox",
               "key": "approvals",
               "route": "core.app.approvals"
+            },
+            {
+              "icon": "chart-column",
+              "key": "reports",
+              "route": "core.app.reports"
             },
             {
               "children": [
@@ -60245,6 +61085,126 @@
           "key": "core.recovery.update",
           "locale": "en",
           "text": "Package update"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.all",
+          "locale": "en",
+          "text": "All reports"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.allFolders",
+          "locale": "en",
+          "text": "All folders"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.audience",
+          "locale": "en",
+          "text": "Who can open it"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.empty",
+          "locale": "en",
+          "text": "No reports yet"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.emptyHint",
+          "locale": "en",
+          "text": "Ask an assistant for one, or save one from the API."
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.everyone",
+          "locale": "en",
+          "text": "For everyone"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.folder",
+          "locale": "en",
+          "text": "Folder"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.lastRun",
+          "locale": "en",
+          "text": "Last run"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.mine",
+          "locale": "en",
+          "text": "My reports"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.owner",
+          "locale": "en",
+          "text": "Owner"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.private",
+          "locale": "en",
+          "text": "Only you"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.report",
+          "locale": "en",
+          "text": "Report"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.shared",
+          "locale": "en",
+          "text": "People chosen by the owner"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.sharedWithMe",
+          "locale": "en",
+          "text": "Shared with me"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.library.workspace",
+          "locale": "en",
+          "text": "Everyone"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.tab.all",
+          "locale": "en",
+          "text": "All"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.tab.everyone",
+          "locale": "en",
+          "text": "Everyone"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.tab.mine",
+          "locale": "en",
+          "text": "Mine"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.tab.sharedWithMe",
+          "locale": "en",
+          "text": "Shared with me"
+        },
+        {
+          "area": "app",
+          "key": "core.reports.title",
+          "locale": "en",
+          "text": "Reports"
         },
         {
           "area": "setup",
@@ -71494,6 +72454,551 @@
                       "kind": "component",
                       "props": {
                         "title": {
+                          "$message": "core.reports.title"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.page-header"
+                    },
+                    {
+                      "componentVersion": "2.1.0",
+                      "events": {},
+                      "id": "owners",
+                      "kind": "component",
+                      "props": {
+                        "defaultTab": "all",
+                        "label": {
+                          "$message": "core.reports.title"
+                        }
+                      },
+                      "slots": {
+                        "tabs": [
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "all",
+                            "kind": "component",
+                            "props": {
+                              "key": "all",
+                              "label": {
+                                "$message": "core.reports.tab.all"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.16.0",
+                                  "events": {},
+                                  "id": "all-list",
+                                  "kind": "component",
+                                  "props": {
+                                    "collection": "reports",
+                                    "columnLayout": [
+                                      {
+                                        "field": "displayName",
+                                        "label": {
+                                          "$message": "core.reports.library.report"
+                                        }
+                                      }
+                                    ],
+                                    "defaultSort": "displayName",
+                                    "emptyState": {
+                                      "hint": {
+                                        "$message": "core.reports.library.emptyHint"
+                                      },
+                                      "hintPermission": "CREATE_REPORTS",
+                                      "title": {
+                                        "$message": "core.reports.library.empty"
+                                      }
+                                    },
+                                    "filters": [
+                                      {
+                                        "control": "reference",
+                                        "field": "folder",
+                                        "label": {
+                                          "$message": "core.reports.library.folder"
+                                        },
+                                        "op": "eq",
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.allFolders"
+                                            },
+                                            "value": ""
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "fixedFilters": [],
+                                    "routes": {
+                                      "detail": "core.app.report",
+                                      "list": "core.app.reports"
+                                    },
+                                    "rowActions": [],
+                                    "servedColumns": [
+                                      {
+                                        "attribute": "ownerName",
+                                        "label": {
+                                          "$message": "core.reports.library.owner"
+                                        },
+                                        "type": "text"
+                                      },
+                                      {
+                                        "attribute": "visibility",
+                                        "label": {
+                                          "$message": "core.reports.library.audience"
+                                        },
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.private"
+                                            },
+                                            "value": "private"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.shared"
+                                            },
+                                            "value": "shared"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.workspace"
+                                            },
+                                            "value": "workspace"
+                                          }
+                                        ],
+                                        "type": "choice"
+                                      },
+                                      {
+                                        "attribute": "lastRunAt",
+                                        "label": {
+                                          "$message": "core.reports.library.lastRun"
+                                        },
+                                        "type": "datetime"
+                                      }
+                                    ],
+                                    "title": {
+                                      "$message": "core.reports.library.all"
+                                    }
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.tab"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "mine",
+                            "kind": "component",
+                            "props": {
+                              "key": "mine",
+                              "label": {
+                                "$message": "core.reports.tab.mine"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.16.0",
+                                  "events": {},
+                                  "id": "mine-list",
+                                  "kind": "component",
+                                  "props": {
+                                    "collection": "reports",
+                                    "columnLayout": [
+                                      {
+                                        "field": "displayName",
+                                        "label": {
+                                          "$message": "core.reports.library.report"
+                                        }
+                                      }
+                                    ],
+                                    "defaultSort": "displayName",
+                                    "emptyState": {
+                                      "hint": {
+                                        "$message": "core.reports.library.emptyHint"
+                                      },
+                                      "hintPermission": "CREATE_REPORTS",
+                                      "title": {
+                                        "$message": "core.reports.library.empty"
+                                      }
+                                    },
+                                    "filters": [
+                                      {
+                                        "control": "reference",
+                                        "field": "folder",
+                                        "label": {
+                                          "$message": "core.reports.library.folder"
+                                        },
+                                        "op": "eq",
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.allFolders"
+                                            },
+                                            "value": ""
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "fixedFilters": [
+                                      {
+                                        "field": "ownerId",
+                                        "op": "eq",
+                                        "value": {
+                                          "$user": "id"
+                                        }
+                                      }
+                                    ],
+                                    "routes": {
+                                      "detail": "core.app.report",
+                                      "list": "core.app.reports"
+                                    },
+                                    "rowActions": [],
+                                    "servedColumns": [
+                                      {
+                                        "attribute": "ownerName",
+                                        "label": {
+                                          "$message": "core.reports.library.owner"
+                                        },
+                                        "type": "text"
+                                      },
+                                      {
+                                        "attribute": "visibility",
+                                        "label": {
+                                          "$message": "core.reports.library.audience"
+                                        },
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.private"
+                                            },
+                                            "value": "private"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.shared"
+                                            },
+                                            "value": "shared"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.workspace"
+                                            },
+                                            "value": "workspace"
+                                          }
+                                        ],
+                                        "type": "choice"
+                                      },
+                                      {
+                                        "attribute": "lastRunAt",
+                                        "label": {
+                                          "$message": "core.reports.library.lastRun"
+                                        },
+                                        "type": "datetime"
+                                      }
+                                    ],
+                                    "title": {
+                                      "$message": "core.reports.library.mine"
+                                    }
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.tab"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "shared",
+                            "kind": "component",
+                            "props": {
+                              "key": "shared",
+                              "label": {
+                                "$message": "core.reports.tab.sharedWithMe"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.16.0",
+                                  "events": {},
+                                  "id": "shared-list",
+                                  "kind": "component",
+                                  "props": {
+                                    "collection": "reports",
+                                    "columnLayout": [
+                                      {
+                                        "field": "displayName",
+                                        "label": {
+                                          "$message": "core.reports.library.report"
+                                        }
+                                      }
+                                    ],
+                                    "defaultSort": "displayName",
+                                    "emptyState": {
+                                      "hint": {
+                                        "$message": "core.reports.library.emptyHint"
+                                      },
+                                      "hintPermission": "CREATE_REPORTS",
+                                      "title": {
+                                        "$message": "core.reports.library.empty"
+                                      }
+                                    },
+                                    "filters": [
+                                      {
+                                        "control": "reference",
+                                        "field": "folder",
+                                        "label": {
+                                          "$message": "core.reports.library.folder"
+                                        },
+                                        "op": "eq",
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.allFolders"
+                                            },
+                                            "value": ""
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "fixedFilters": [
+                                      {
+                                        "field": "ownerId",
+                                        "op": "neq",
+                                        "value": {
+                                          "$user": "id"
+                                        }
+                                      }
+                                    ],
+                                    "routes": {
+                                      "detail": "core.app.report",
+                                      "list": "core.app.reports"
+                                    },
+                                    "rowActions": [],
+                                    "servedColumns": [
+                                      {
+                                        "attribute": "ownerName",
+                                        "label": {
+                                          "$message": "core.reports.library.owner"
+                                        },
+                                        "type": "text"
+                                      },
+                                      {
+                                        "attribute": "visibility",
+                                        "label": {
+                                          "$message": "core.reports.library.audience"
+                                        },
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.private"
+                                            },
+                                            "value": "private"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.shared"
+                                            },
+                                            "value": "shared"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.workspace"
+                                            },
+                                            "value": "workspace"
+                                          }
+                                        ],
+                                        "type": "choice"
+                                      },
+                                      {
+                                        "attribute": "lastRunAt",
+                                        "label": {
+                                          "$message": "core.reports.library.lastRun"
+                                        },
+                                        "type": "datetime"
+                                      }
+                                    ],
+                                    "title": {
+                                      "$message": "core.reports.library.sharedWithMe"
+                                    }
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.tab"
+                          },
+                          {
+                            "componentVersion": "1.2.0",
+                            "events": {},
+                            "id": "everyone",
+                            "kind": "component",
+                            "props": {
+                              "key": "everyone",
+                              "label": {
+                                "$message": "core.reports.tab.everyone"
+                              }
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.16.0",
+                                  "events": {},
+                                  "id": "everyone-list",
+                                  "kind": "component",
+                                  "props": {
+                                    "collection": "reports",
+                                    "columnLayout": [
+                                      {
+                                        "field": "displayName",
+                                        "label": {
+                                          "$message": "core.reports.library.report"
+                                        }
+                                      }
+                                    ],
+                                    "defaultSort": "displayName",
+                                    "emptyState": {
+                                      "hint": {
+                                        "$message": "core.reports.library.emptyHint"
+                                      },
+                                      "hintPermission": "CREATE_REPORTS",
+                                      "title": {
+                                        "$message": "core.reports.library.empty"
+                                      }
+                                    },
+                                    "filters": [
+                                      {
+                                        "control": "reference",
+                                        "field": "folder",
+                                        "label": {
+                                          "$message": "core.reports.library.folder"
+                                        },
+                                        "op": "eq",
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.allFolders"
+                                            },
+                                            "value": ""
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "fixedFilters": [
+                                      {
+                                        "field": "ownerId",
+                                        "op": "isnull",
+                                        "value": true
+                                      }
+                                    ],
+                                    "routes": {
+                                      "detail": "core.app.report",
+                                      "list": "core.app.reports"
+                                    },
+                                    "rowActions": [],
+                                    "servedColumns": [
+                                      {
+                                        "attribute": "ownerName",
+                                        "label": {
+                                          "$message": "core.reports.library.owner"
+                                        },
+                                        "type": "text"
+                                      },
+                                      {
+                                        "attribute": "visibility",
+                                        "label": {
+                                          "$message": "core.reports.library.audience"
+                                        },
+                                        "options": [
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.private"
+                                            },
+                                            "value": "private"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.shared"
+                                            },
+                                            "value": "shared"
+                                          },
+                                          {
+                                            "label": {
+                                              "$message": "core.reports.library.workspace"
+                                            },
+                                            "value": "workspace"
+                                          }
+                                        ],
+                                        "type": "choice"
+                                      },
+                                      {
+                                        "attribute": "lastRunAt",
+                                        "label": {
+                                          "$message": "core.reports.library.lastRun"
+                                        },
+                                        "type": "datetime"
+                                      }
+                                    ],
+                                    "title": {
+                                      "$message": "core.reports.library.everyone"
+                                    }
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.tab"
+                          }
+                        ]
+                      },
+                      "type": "kn.tabs"
+                    }
+                  ]
+                },
+                "type": "kn.page"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The reports the caller may open, by who they belong to (kn-dev spec p11/02 R33).",
+          "displayName": "Reports",
+          "name": "core.reports.library",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.1.0",
+                "events": {},
+                "id": "page",
+                "kind": "component",
+                "props": {},
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "header",
+                      "kind": "component",
+                      "props": {
+                        "title": {
                           "$message": "core.approvals.inbox.title"
                         }
                       },
@@ -82628,6 +84133,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes report runs older than reports.runs.retention-days, and the kept result of a background run once its time is over (kn-dev spec p11/02 R28, R32). A run that waits or is under way stays.",
+          "displayName": "Report run retention",
+          "key": "core.reports.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p11/02",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
           "displayName": "Calculation run retention",
           "key": "core.calculations.retention",
@@ -83824,6 +85380,17 @@
           "jobType": "core.calculations.retention",
           "missedRuns": "once",
           "name": "calculations-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "51 * * * *",
+          "description": "Deletes report runs past reports.runs.retention-days and results past their time (kn-dev spec p11/02 R28, R32).",
+          "jobType": "core.reports.retention",
+          "missedRuns": "once",
+          "name": "reports-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -93934,6 +95501,378 @@
       ]
     },
     {
+      "agent": {
+        "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43).",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "A saved report (kn-dev spec p11/02): a definition the report engine runs as whoever reads it. A report with an owner is that person's, opened by them and by the people, profiles and org nodes they share it with; one without an owner belongs to the workspace.",
+      "displayField": "displayName",
+      "displayName": "Reports",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "Unique among its owner's reports, or among the workspace's. Left out, it is made from the title.",
+          "name": "name",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        {
+          "description": "The title.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the report answers.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "column": "folder_id",
+          "description": "The folder it is sorted into. A folder gives no access.",
+          "name": "folder",
+          "reference": {
+            "collection": "report-folders",
+            "onDelete": "clear"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden.",
+          "name": "definition",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/reporting/report.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "column": "owner_id",
+          "description": "Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it.",
+          "name": "ownerId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "idPrefix": "rpt",
+      "listOmit": [
+        "definition"
+      ],
+      "name": "reports",
+      "naturalKey": [
+        "name"
+      ],
+      "sharing": {
+        "createPermission": "CREATE_REPORTS",
+        "editable": [
+          "displayName",
+          "description",
+          "definition"
+        ],
+        "owner": "ownerId",
+        "sharePermission": "SHARE_REPORTS",
+        "shares": "report-shares"
+      },
+      "table": "report",
+      "treeScope": "root-write",
+      "writePermission": [
+        "PUBLISH_REPORTS"
+      ]
+    },
+    {
+      "agent": {
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A folder reports are sorted into (kn-dev spec p11/02 R5), at most three levels deep. It gives and takes no access.",
+      "displayField": "displayName",
+      "displayName": "Report folders",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        {
+          "description": "The folder's name on screen.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "column": "parent_id",
+          "description": "The folder it is in. A folder with folders in it cannot be deleted.",
+          "name": "parent",
+          "reference": {
+            "collection": "report-folders"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "default": 0,
+          "description": "Its place among its siblings.",
+          "name": "sortOrder",
+          "required": true,
+          "type": "INTEGER"
+        }
+      ],
+      "idPrefix": "rpf",
+      "immutableFields": [
+        "name"
+      ],
+      "name": "report-folders",
+      "naturalKey": [
+        "name"
+      ],
+      "table": "report_folder",
+      "treeScope": "root-write",
+      "writePermission": [
+        "PUBLISH_REPORTS"
+      ]
+    },
+    {
+      "agent": {
+        "read": true,
+        "write": "plan"
+      },
+      "description": "One person, profile or org node a report's owner lets open or edit it (kn-dev spec p11/02 R6). Only the owner reads and writes them. A share gives the report, never a record or a field.",
+      "displayName": "Report shares",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "report_id",
+          "description": "The report. Deleting it deletes its shares.",
+          "name": "report",
+          "reference": {
+            "collection": "reports"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "column": "user_id",
+          "description": "The person who gets it.",
+          "name": "user",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "profile_id",
+          "description": "Everyone working in an assignment with this profile gets it.",
+          "name": "profile",
+          "reference": {
+            "collection": "profiles"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "node_id",
+          "description": "Everyone but portal users working at this node gets it.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "include_below",
+          "default": false,
+          "description": "With orgNode: also everyone working below it.",
+          "name": "includeBelow",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": "open",
+          "description": "open, or edit: the title, the description and the definition.",
+          "enum": [
+            "open",
+            "edit"
+          ],
+          "name": "access",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "column": "owner_id",
+          "description": "The report's owner. The server sets it, and a transfer changes it.",
+          "name": "ownerId",
+          "reference": {
+            "collection": "users"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "idPrefix": "rps",
+      "immutableFields": [
+        "report",
+        "user",
+        "profile",
+        "orgNode"
+      ],
+      "kind": "data",
+      "name": "report-shares",
+      "naturalKey": [
+        "report",
+        "user",
+        "profile",
+        "orgNode"
+      ],
+      "personalField": "ownerId",
+      "personalRead": "self",
+      "table": "report_share",
+      "treeScope": "root-write",
+      "writePermission": [
+        "SHARE_REPORTS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A run starts with POST /api/report-runs; the platform writes its row.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One run of a saved report (kn-dev spec p11/02 R7): who, when, with which values and how it ended, never a figure. A person reads their own.",
+      "displayName": "Report runs",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "report_id",
+          "description": "The report. Deleting it deletes its runs.",
+          "name": "report",
+          "reference": {
+            "collection": "reports"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "column": "user_id",
+          "description": "Who ran it.",
+          "name": "user",
+          "reference": {
+            "collection": "users",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "live, or background.",
+          "enum": [
+            "live",
+            "background"
+          ],
+          "name": "mode",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "How far it is, or how it ended.",
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "timedOut",
+            "failed",
+            "cancelled"
+          ],
+          "name": "status",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The values it ran with, by parameter key.",
+          "name": "parameters",
+          "required": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "started_at",
+          "description": "When it began.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "duration_ms",
+          "description": "How long it took.",
+          "name": "durationMs",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "Each data set's key and how it ended.",
+          "name": "datasets",
+          "required": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "definition_hash",
+          "description": "The SHA-256 of the definition it ran.",
+          "name": "definitionHash",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "column": "result_until",
+          "description": "A background run: until when its result is kept.",
+          "name": "resultUntil",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "idPrefix": "rpr",
+      "kind": "log",
+      "name": "report-runs",
+      "personalField": "user",
+      "personalRead": "self",
+      "readOnly": true,
+      "readPermission": [
+        "API_ACCESS"
+      ],
+      "table": "report_run",
+      "treeScope": "root-write"
+    },
+    {
       "apply": "seed",
       "records": [
         {
@@ -94596,6 +96535,139 @@
           "schema": {
             "maximum": 10000,
             "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 300,
+          "description": "The seconds a report run in the background may take (kn-dev spec p11/02 R27). When they end, finished datasets are kept and the rest are `timedOut`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-background-seconds",
+          "label": "Longest background report run",
+          "schema": {
+            "maximum": 1800,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 2,
+          "description": "The background report runs one person may have queued or running (kn-dev spec p11/02 R27). One more is `429 REPORT_BUSY`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.background.max-per-user",
+          "label": "Background reports one person has waiting",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 24,
+          "description": "How long the result of a background report run is kept, encrypted, for the person who ran it (kn-dev spec p11/02 R28). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.results.retention-hours",
+          "label": "Hours a background result is kept",
+          "schema": {
+            "maximum": 168,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 90,
+          "description": "How long the log row of a report run is kept: when, how long and how it ended, never a figure (kn-dev spec p11/02 R7). A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.runs.retention-days",
+          "label": "Days a report run is kept",
+          "schema": {
+            "maximum": 730,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 200,
+          "description": "The most reports one person may own (kn-dev spec p11/02 R32). One more is `409 QUOTA_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-per-user",
+          "label": "Reports one person owns",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 50,
+          "description": "The most people, profiles and org nodes one report may be shared with (kn-dev spec p11/02 R32). One more is `409 QUOTA_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.max-shares",
+          "label": "Shares of one report",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "reports",
+          "default": 60,
+          "description": "The most searches for people, profiles and org nodes one person may make in a minute while they share a report, in each core process (kn-dev spec p11/02 R18). One more is `429 RATE_LIMIT_EXCEEDED`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "reports.grantees.max-per-minute",
+          "label": "Searches for whom to share with, per minute",
+          "schema": {
+            "maximum": 600,
+            "minimum": 5,
             "type": "integer",
             "x-kn-check": "at-most-inherited"
           }
@@ -97839,6 +99911,36 @@
             "minimum": 1,
             "type": "integer",
             "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 500,
+          "description": "The most reports that belong to the workspace (kn-dev spec p11/02 R32). The reports people own are `reports.max-per-user`. Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.reports",
+          "label": "Workspace reports",
+          "protected": true,
+          "quota": {
+            "collection": "reports",
+            "counter": "count",
+            "where": {
+              "ownerId": [
+                null
+              ]
+            }
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         {

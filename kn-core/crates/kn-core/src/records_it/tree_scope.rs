@@ -64,7 +64,12 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "notification-destinations"
             | "notification-preferences"
             | "notifications"
-            | "period-schedules" => ("root-write", None),
+            | "period-schedules"
+            // Kn-dev spec p11/02 R45: a saved report has no node; below the root only its owner writes it.
+            | "report-folders"
+            | "report-runs"
+            | "report-shares"
+            | "reports" => ("root-write", None),
             // Kn-dev spec p10/17 R43: both analytics catalogs inherit the applied node scope.
             "org-assignments"
             | "analytics-columns"

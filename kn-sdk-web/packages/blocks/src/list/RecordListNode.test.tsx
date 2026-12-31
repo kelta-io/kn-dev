@@ -204,6 +204,12 @@ describe('RecordListNode', () => {
     expect(dispatch).toHaveBeenLastCalledWith('export', { scope: 'view', format: 'csv' });
   });
 
+  it('draws an empty list with its own words and hint', () => {
+    draw(model({ rows: [], emptyText: 'No reports yet', emptyHint: 'Ask an assistant for one.' }));
+    expect(screen.getByText('No reports yet')).toBeVisible();
+    expect(screen.getByText('Ask an assistant for one.')).toBeVisible();
+  });
+
   it('draws no selection column without a selection', () => {
     const { selection: _s, bar: _b, ...bare } = model();
     draw(bare);

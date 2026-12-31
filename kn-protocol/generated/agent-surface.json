@@ -2868,6 +2868,16 @@
     {
       "area": "core/reports",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/report-registrations",
+      "operationId": "listReportRegistrations",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/report-checks",
       "operationId": "checkReport",
@@ -2882,6 +2892,32 @@
       "area": "core/reports",
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/report-drills",
+      "operationId": "drillReport",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "The records behind one figure of a report, as you.",
+      "gate": "none",
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-grantees",
+      "operationId": "listReportGrantees",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Finds who you can share a report with.",
+      "gate": {
+        "system": "SHARE_REPORTS"
+      },
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/report-previews",
       "operationId": "previewReport",
       "expose": "tool",
@@ -2891,6 +2927,93 @@
         "system": "CREATE_REPORTS"
       },
       "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs",
+      "operationId": "listReportRuns",
+      "expose": "never",
+      "reason": "platform",
+      "detail": "The generic list of report-runs: list_records reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-runs",
+      "operationId": "runReport",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Runs a saved report as you and answers its tables.",
+      "gate": "none",
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs/{id}",
+      "operationId": "getReportRun",
+      "expose": "never",
+      "reason": "platform",
+      "detail": "The generic read of report-runs: get_record reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/report-runs/{id}",
+      "operationId": "cancelReportRun",
+      "expose": "never",
+      "reason": "platform",
+      "detail": "Kn-dev spec p11/02 R44: an agent runs reports live, so it has no run to stop."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-runs/{id}/result",
+      "operationId": "getReportRunResult",
+      "expose": "never",
+      "reason": "platform",
+      "detail": "Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/report-shares",
+      "operationId": "listReportShares",
+      "expose": "never",
+      "reason": "platform",
+      "detail": "The generic list of report-shares: list_records reads it."
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-shares",
+      "operationId": "shareReport",
+      "expose": "tool",
+      "tier": "plan",
+      "detail": "Drafts sharing one of your reports; you approve it in Kelta.",
+      "gate": {
+        "system": "SHARE_REPORTS"
+      },
+      "toolset": "reports"
+    },
+    {
+      "area": "core/reports",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/report-transfers",
+      "operationId": "transferReport",
+      "expose": "tool",
+      "tier": "plan",
+      "detail": "Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta.",
+      "gate": "none"
     },
     {
       "area": "core/sandboxes",
@@ -5396,6 +5519,37 @@
       "write": "never",
       "reason": "platform",
       "detail": "The transition engine records each move; `POST /api/record-transitions` fires one."
+    },
+    {
+      "name": "report-folders",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan"
+    },
+    {
+      "name": "report-runs",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A run starts with POST /api/report-runs; the platform writes its row."
+    },
+    {
+      "name": "report-shares",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan"
+    },
+    {
+      "name": "reports",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "A person's own reports, and those they may edit; a workspace report goes through the config tools (kn-dev spec p11/02 R43)."
     },
     {
       "name": "retention-policies",

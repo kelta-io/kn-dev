@@ -1562,6 +1562,48 @@ codes:
     detail: "Too many reports are running; retry shortly"
     since: p11/01
     description: "A report run that found no place within `reports.concurrency.wait-ms`: the caller has `reports.concurrency.per-user` runs going, or the tenant `reports.concurrency.per-tenant`, in this process (kn-dev spec p11/01 R41). `Retry-After: 2`. Nothing ran."
+  - code: REPORT_USES_HIDDEN_FIELDS
+    status: 409
+    title: Conflict
+    detail: "This report uses something you do not have access to, so you cannot change that part"
+    since: p11/02
+    description: "A save of a report by a person who may edit it, where the stored definition uses a field, a collection or a metric they may not read and the save does not leave that dataset exactly as it was (kn-dev spec p11/02 R11). It names nothing."
+  - code: REPORT_IS_WORKSPACE
+    status: 409
+    title: Conflict
+    detail: "This report belongs to the workspace, so it has no list of people"
+    since: p11/02
+    description: "A share of a report that has no owner (kn-dev spec p11/02 R12): everyone in the workspace opens it already."
+  - code: REPORT_IS_PACKAGED
+    status: 409
+    title: Conflict
+    detail: "This report comes with an installed package, so it stays with the workspace"
+    since: p11/02
+    description: "`POST /api/report-transfers` with `to: self` or `to: user` on a workspace report a package owns (kn-dev spec p11/02 R14). Save a copy instead."
+  - code: REPORT_NAME_TAKEN
+    status: 409
+    title: Conflict
+    detail: "There is already a report named '<name>' there"
+    since: p11/02
+    description: "A transfer to an owner, or to the workspace, that has a report with this `name` (kn-dev spec p11/02 R14). `meta.suggestion` is a name that is free there: rename the report first."
+  - code: REPORT_RUN_NOT_ENDED
+    status: 409
+    title: Conflict
+    detail: "This report is still running"
+    since: p11/02
+    description: "`GET /api/report-runs/{id}/result` of a run that is `queued` or `running` (kn-dev spec p11/02 R28). `meta.status` is its status."
+  - code: REPORT_RUN_ENDED
+    status: 409
+    title: Conflict
+    detail: "This run has already ended"
+    since: p11/02
+    description: "`PATCH /api/report-runs/{id}` with `status: cancelled` on a run that is neither `queued` nor `running` (kn-dev spec p11/02 R27)."
+  - code: REPORT_RESULT_OUTDATED
+    status: 409
+    title: Conflict
+    detail: "Your access or the report changed since this was built. Run it again."
+    since: p11/02
+    description: "`GET /api/report-runs/{id}/result` where the access fingerprint of the caller no longer matches the one the result was built with (kn-dev spec p11/02 R28): their place, a row scope, a readable field or the definition changed. The stored result is not served."
   - code: DECISION_TEST_FAILED
     status: 422
     title: Unprocessable Entity
@@ -2771,6 +2813,15 @@ constraints:
   - code: notApplicable
     since: p8/13
     description: "A field whose `applicableWhen` is false or blank on the record about to be stored holds a value: `Field does not apply to this record`, pointer `/data/attributes/<field>` (kn-dev spec p8/13 R7). A write that sets the field to `null` in the same body passes; an encrypted field is judged by whether its column holds a value (R12). (kn-dev spec p9/03 R14) A `treeReads` value on a `treeScope: tenant` or `root` collection, pointer `/data/attributes/treeReads`: it applies to `node` collections only, and is `null` elsewhere. (kn-dev spec p9/07 R28) A setting definition's `nodeAdminEditable` that is true on a definition whose `allowedScopes` lack `org-node`, that is `protected`, or that is a quota (category `quota` or a `quota` member), and a `nodeAdminChoices` without `nodeAdminEditable` or that names no array setting of the same package allowing `org-node`: a package check problem at `/nodeAdminEditable` or `/nodeAdminChoices`. (kn-dev spec p9/11 R1) A `node-quotas` `collection` or `where` on a quota whose `meter` is not `records`, pointer `/data/attributes/collection` or `/data/attributes/where`."
+  - code: reportShareGrantee
+    since: p11/02
+    description: "(kn-dev spec p11/02) A `report-shares` row that does not name exactly one of `user`, `profile` and `orgNode` (R6), or names one the owner could not find (R13): a person who is not active, a profile from below the root, or an org node out of their reach. Pointer at the relationship, or `/data/relationships` when none or several are named."
+  - code: reportShareEveryone
+    since: p11/02
+    description: "(kn-dev spec p11/02) A `report-shares` row for the root org node with `includeBelow` (R13): that is publishing the report, which needs `PUBLISH_REPORTS`. Pointer `/data/attributes/includeBelow`."
+  - code: reportCell
+    since: p11/02
+    description: "(kn-dev spec p11/02) A `row`, `column` or `value` of `POST /api/report-drills` that the dataset does not have (R30). Pointer at the member."
   - code: reserved
     since: p1/06
     description: "A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`. (kn-dev spec p9/03 R16) A field named `orgNode`, `orgNodeId` or `org_node_id`: the system relationship `orgNode` and its column `org_node_id`. Pointer `/data/attributes/name` (`/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`)."
@@ -3633,6 +3684,9 @@ meta:
   - key: entry
     since: p4/01
     description: "The package document's tree file a `STRUCTURE`, `ROUTES` (`module-routes.json`) or `PLATFORM_CONTENT_NOT_ALLOWED` (`routes.json`, `route-policies.cedar`) problem is about (`INVALID_PACKAGE`; kn-dev spec p4/06 C2)."
+  - key: suggestion
+    since: p11/02
+    description: "A name that is free where the report would go (`REPORT_NAME_TAKEN`; kn-dev spec p11/02 R14)."
   - key: used
     since: p4/01
     description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."

@@ -128,6 +128,7 @@ mod tests {
                 read_only: false,
                 read_permission: None,
                 write_permission: write.map(|w| w.iter().map(|s| (*s).to_owned()).collect()),
+                create_permission: None,
             },
             owner: None,
             config: false,

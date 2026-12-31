@@ -72,6 +72,12 @@ test('agent-grant › an any-of list with a delegable member adds nothing new', 
   assert.deepEqual(g2.readOnlySystem, [])
 })
 
+test('agent-grant › API_ACCESS always holds and is never listed (spec p4/02 C15a)', () => {
+  const g = grant({ operations: [], collections: [col('report-runs', ['API_ACCESS'])], permissions: [{ name: 'API_ACCESS', grantable: true, readable: false }, ...permissions] })
+  assert.deepEqual(g.system, HAND_GRANTS)
+  assert.deepEqual(g.objects.map((o) => o.collection), ['report-runs'])
+})
+
 test('agent-grant › an unreachable collection is reported, not granted (bulk-jobs)', () => {
   const g = grant({ operations, collections: [col('bulk-jobs', ['BULK_RECORD_JOBS'])], permissions })
   assert.deepEqual(g.objects, [])

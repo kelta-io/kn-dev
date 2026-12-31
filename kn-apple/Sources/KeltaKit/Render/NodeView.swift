@@ -38,6 +38,29 @@ struct NodeBody: View {
 
     @ViewBuilder
     func content(_ node: NodeRecord) -> some View {
+        if let report = node.report {
+            // A block of a report (kn-dev spec p11/02 R36): what stopped it in its place, what is
+            // hidden or worth knowing under it.
+            VStack(alignment: .leading, spacing: 8) {
+                if let stopped = report["stopped"], stopped.object != nil {
+                    StoppedNotice(node: node, stopped: stopped, session: session)
+                } else {
+                    drawn(node)
+                }
+                ForEach(Array((report["lines"]?.array ?? []).enumerated()), id: \.offset) { _, line in
+                    Text(line.string ?? "")
+                        .font(.footnote)
+                        .foregroundStyle(ThemeColor(.mutedFg))
+                        .accessibilityIdentifier("\(node.testId)-line")
+                }
+            }
+        } else {
+            drawn(node)
+        }
+    }
+
+    @ViewBuilder
+    private func drawn(_ node: NodeRecord) -> some View {
         if node.status != "ready" {
             NodeStatus(node: node, session: session)
         } else if node.kind == "text" {
@@ -89,6 +112,29 @@ struct NodeStatus: View {
                 copy: session.copy
             )
         }
+    }
+}
+
+/// Why a report shows no figures for a block, and its one way on (kn-dev spec p11/02 R36).
+struct StoppedNotice: View {
+    let node: NodeRecord
+    let stopped: JSONValue
+    let session: RenderSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(stopped["text"]?.string ?? "")
+            if let action = stopped["action"]?.string {
+                Button(action) { session.dispatch(node.id, "$background") }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("\(node.testId)-stopped-action")
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(ThemeColor(.border)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("\(node.testId)-stopped")
     }
 }
 

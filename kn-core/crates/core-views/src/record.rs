@@ -1048,6 +1048,7 @@ mod tests {
             limits: Limits::default(),
             required_renderers: &[],
             existing: false,
+            report_layout: false,
         })
     }
 
@@ -1180,6 +1181,7 @@ mod tests {
                 limits: Limits::default(),
                 required_renderers: &[],
                 existing: false,
+                report_layout: false,
             })
         };
         let form = |slots: Value| node(&catalog, "f", "kn.record-form", &json!({"collection": "jobs"}), &slots);

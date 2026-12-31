@@ -1,0 +1,15 @@
+id: ui.blocks.pivot
+name: "Pivot table block: row and column keys, subtotals, totals, comparison and shading"
+area: ui
+decision: change
+decisionSource: reviewed
+why: "Kelta Next only: a report's groups have up to four row keys and two column keys, which `kn.data-table` cannot draw (specs/p11/README.md)"
+target: { repo: kn-sdk-web, phase: 11 }
+status: complete
+owns: []
+docs:
+  - "kn-dev:kn-sdk-web/CLAUDE.md"
+tests:
+  - "kn-dev:acceptance/ui-runtime/tests/report-page.spec.ts"
+notes: |
+  built: slice p11/02: `kn.pivot` 1.0.0 in kn-ui-core (`models::pivot`), `@kn/blocks` `Pivot` and the Apple renderer, the render model `kn.pivot.v1`.

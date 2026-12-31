@@ -396,6 +396,7 @@ impl UserCollection {
             personal_field: None,
             personal_read: None,
             node_field: None,
+            sharing: None,
             grants: false,
             read_through: None,
             flow_access: self.flow_access,

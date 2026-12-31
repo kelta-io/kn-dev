@@ -223,7 +223,9 @@ fn path(value: Option<&Value>) -> Option<&[Value]> {
 /// The rows of a source's result: its `data` list.
 pub(crate) fn rows_of(result: &Value) -> &[Value] {
     result
+        // A report's dataset is `{rows, total}` (kn-dev spec p11/02 R41).
         .get("data")
+        .or_else(|| result.get("rows"))
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }

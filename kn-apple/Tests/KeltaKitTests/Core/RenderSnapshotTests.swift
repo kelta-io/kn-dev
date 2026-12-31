@@ -59,6 +59,11 @@ import Testing
             size: CGSize(width: 1024, height: 4000)
         )
         for node in Self.drawn(store) where node.kind == "component" && node.dialog == nil {
+            if node.report?["stopped"]?.object != nil {
+                // A block a report stopped gives way to the reason (kn-dev spec p11/02 R36).
+                #expect(snapshot.find("\(node.testId)-stopped") != nil, "\(name): \(node.testId) shows no reason")
+                continue
+            }
             switch node.status {
             case "ready":
                 if let key = node.key, ComponentRegistry.views[key] != nil {

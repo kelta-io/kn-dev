@@ -1,0 +1,119 @@
+{
+  "name": "report-runs",
+  "displayName": "Report runs",
+  "description": "One run of a saved report (kn-dev spec p11/02 R7): who, when, with which values and how it ended, never a figure. A person reads their own.",
+  "table": "report_run",
+  "idPrefix": "rpr",
+  "kind": "log",
+  "readOnly": true,
+  "fieldGrants": false,
+  "personalField": "user",
+  "personalRead": "self",
+  "readPermission": [
+    "API_ACCESS"
+  ],
+  "treeScope": "root-write",
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A run starts with POST /api/report-runs; the platform writes its row."
+  },
+  "fields": [
+    {
+      "name": "report",
+      "type": "MASTER_DETAIL",
+      "column": "report_id",
+      "required": true,
+      "reference": {
+        "collection": "reports"
+      },
+      "systemMaintained": true,
+      "description": "The report. Deleting it deletes its runs."
+    },
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "required": true,
+      "reference": {
+        "collection": "users",
+        "onDelete": "cascade"
+      },
+      "systemMaintained": true,
+      "description": "Who ran it."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "live",
+        "background"
+      ],
+      "systemMaintained": true,
+      "description": "live, or background."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "queued",
+        "running",
+        "completed",
+        "timedOut",
+        "failed",
+        "cancelled"
+      ],
+      "systemMaintained": true,
+      "description": "How far it is, or how it ended."
+    },
+    {
+      "name": "parameters",
+      "type": "JSON",
+      "required": true,
+      "systemMaintained": true,
+      "description": "The values it ran with, by parameter key."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "column": "started_at",
+      "systemMaintained": true,
+      "description": "When it began."
+    },
+    {
+      "name": "durationMs",
+      "type": "INTEGER",
+      "column": "duration_ms",
+      "systemMaintained": true,
+      "description": "How long it took."
+    },
+    {
+      "name": "datasets",
+      "type": "JSON",
+      "required": true,
+      "systemMaintained": true,
+      "description": "Each data set's key and how it ended."
+    },
+    {
+      "name": "definitionHash",
+      "type": "STRING",
+      "column": "definition_hash",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "systemMaintained": true,
+      "description": "The SHA-256 of the definition it ran."
+    },
+    {
+      "name": "resultUntil",
+      "type": "DATETIME",
+      "column": "result_until",
+      "systemMaintained": true,
+      "description": "A background run: until when its result is kept."
+    }
+  ]
+}

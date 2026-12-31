@@ -1,4 +1,4 @@
-//! `kn-core protection` on the sealed form documents (kn-dev spec p6/17 R31): every column sealed
+//! `kn-core protection` on the sealed form documents (kn-dev spec p6/17 R31) and kept report results (p11/02 R28): every column sealed
 //! under a tenant's `documents` DEK. `status` counts the rows per key id, `rewrap` seals each row
 //! off the current key again without touching `updated_at`, and the counts guard a key's
 //! destruction ([`super::keys_in_use`]). Output holds ids and counts, never a value.
@@ -18,12 +18,13 @@ use super::vault::VaultStatusLine;
 pub const SCOPE: &str = "documents";
 
 /// Every sealed column: its table and its name, which are the slot's table and part.
-pub const COLUMNS: [(&str, &str); 5] = [
+pub const COLUMNS: [(&str, &str); 6] = [
     ("form_document", "answers"),
     ("form_review", "content"),
     ("form_review", "pdf"),
     ("form_evidence", "evidence"),
     ("document_content", "sealed"),
+    ("report_run_result", "result"),
 ];
 
 /// The binding's label.

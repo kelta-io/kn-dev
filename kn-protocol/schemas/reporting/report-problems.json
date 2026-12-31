@@ -203,6 +203,35 @@
       "severity": "error",
       "detail": "These row keys cannot be matched",
       "hint": "Match every row key once, with one of the same type and bucket"
+    },
+    {
+      "code": "REPORT_BLOCK_NOT_ALLOWED",
+      "severity": "error",
+      "detail": "\"{name}\" cannot be used in a report",
+      "hint": "Use a block that draws data: kn.stat, kn.chart, kn.data-table or kn.pivot, in kn.grid, kn.card, kn.section or kn.tabs"
+    },
+    {
+      "code": "REPORT_BLOCK_PLACEMENT",
+      "severity": "error",
+      "detail": "\"{name}\" cannot stand here",
+      "hint": "Put a kn.tab in kn.tabs, and other blocks in a layout block"
+    },
+    {
+      "code": "REPORT_BLOCK_BINDING",
+      "severity": "error",
+      "detail": "A block reads its data from a dataset of this report, and nothing else",
+      "hint": "Write {\"$source\": \"<dataset key>\", \"path\": [\"rows\"]}"
+    },
+    {
+      "code": "REPORT_BLOCK_DATA",
+      "severity": "error",
+      "detail": "\"{name}\" is not in the dataset \"{dataset}\"",
+      "hint": "Name one of its keys or values"
+    },
+    {
+      "code": "REPORT_BLOCK_INVALID",
+      "severity": "error",
+      "detail": "This block does not work: {problem}"
     }
   ]
 }

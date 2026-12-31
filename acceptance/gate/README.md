@@ -596,9 +596,10 @@ and counts it.
 ### The Phase 11 list
 
 [`p11.yaml`](p11.yaml) (spec p11/01) is ungrouped and `wholePhase: true`, as `p9.yaml` is: a `@p11-`
-case added to any suite needs an entry. Its three entries are the report engine's cases in
-`acceptance/api` (23), `acceptance/org-tree` (2) and `acceptance/platform-modules` (1), with those
-suites' own fixtures. It runs as a gate only once `distribution.yaml` reaches Phase 11; until then
+case added to any suite needs an entry. Each slice has its own entries per suite: the engine's (p11/01)
+in `acceptance/api` (23), `acceptance/org-tree` (2) and `acceptance/platform-modules` (1), and saved
+reports' (p11/02) in `acceptance/api` (24), `acceptance/org-tree` (2), `acceptance/platform-modules` (1)
+and `acceptance/ui-runtime` (11), with those suites' own fixtures. It runs as a gate only once `distribution.yaml` reaches Phase 11; until then
 `acceptance.yml` validates and counts it.
 
 ### Phase-aware stack resolution

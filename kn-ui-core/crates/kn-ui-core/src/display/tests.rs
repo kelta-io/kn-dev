@@ -55,6 +55,7 @@ fn shown(field: Value, value: Value) -> Value {
     let env = Env {
         currencies: &[],
         read_only: false,
+        compact: false,
         catalog: &catalog,
         manifest: &manifest,
         messages: None,
@@ -193,6 +194,7 @@ fn reference_carries_target_icon() {
     let env = Env {
         currencies: &[],
         read_only: false,
+        compact: false,
         catalog: &catalog,
         manifest: &manifest,
         messages: None,
@@ -354,6 +356,7 @@ fn a_number_is_numeric() {
     let env = Env {
         currencies: &[],
         read_only: false,
+        compact: false,
         catalog: &catalog,
         manifest: &manifest,
         messages: None,
@@ -420,6 +423,7 @@ fn displayed(
     let env = Env {
         currencies: &[],
         read_only: false,
+        compact: false,
         catalog: &catalog,
         manifest: &manifest,
         messages: None,
@@ -812,6 +816,7 @@ fn stat_and_chart_take_currency_default() {
         let env = Env {
             currencies: &[],
             read_only: false,
+            compact: false,
             catalog: &catalog,
             manifest: &manifest,
             messages: None,

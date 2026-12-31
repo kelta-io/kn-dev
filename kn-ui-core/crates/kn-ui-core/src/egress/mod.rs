@@ -366,9 +366,11 @@ impl Io {
         ]));
     }
 
-    /// A drawer's `routeQuery` effect (kn-dev spec p8/28 R13): `query` holds `panel` and
-    /// `panelValue` only (none: the drawer closed); `history` is `push` (open), `pop` (close) or
-    /// `replace` (one drawer for another). The host changes those two parameters and keeps the rest.
+    /// A `routeQuery` effect that names what it owns. A drawer's (kn-dev spec p8/28 R13): `query`
+    /// holds `panel` and `panelValue` only (none: the drawer closed); `history` is `push` (open),
+    /// `pop` (close) or `replace` (one drawer for another). A report page's (kn-dev spec p11/02
+    /// R34): `query` holds every `p.<key>` parameter; `history` is `parameters` (one new entry).
+    /// The host changes those parameters and keeps the rest.
     pub(crate) fn route_query_history(
         &mut self,
         session: u64,

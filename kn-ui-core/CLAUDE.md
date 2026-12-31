@@ -574,6 +574,28 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `kn.related-record.paths.json` are written with `KN_WRITE_RECORD_VALUES_FIXTURES=1`, then recorded
   with `KN_WRITE_CORE_FIXTURES=1`.
 
+- **Reports** (kn-dev spec p11/02; `report.rs`, `models/{report_page,report_share,report_drill,pivot}.rs`).
+  Open `{reportPage: {id}}` (the page's session, with `query`) or a component target
+  `kn.report-page` with `props.id`. The core reads the report, makes a view of its layout (one source
+  of kind `report` per dataset, one input per parameter) and asks `POST /api/report-runs` once for the
+  whole page; a change runs 300 ms after the last one, a later change cancels the run before it, and
+  its old answer is dropped (R34). `report::block_form` turns a dataset into the shape blocks bind
+  (R41): `rows` or `total`. Only values that differ from the report's own start are sent and put in
+  the address (`routeQuery`, history `parameters`); a value a parameter refuses is left out and named
+  in a notice (R29). A dataset that stopped (R36) puts `report.stopped` on each node that reads it,
+  and `report.lines` on the nodes with a period or an "as of"; its button sends `$background`. A 429
+  is asked again after 2, 4 and 8 seconds. Every status, action, dialog, the Share dialog and the
+  drill drawer are fields of the one `kn.report-page` model. Tests: `report_tests.rs`,
+  `models/{report_page,pivot}_tests.rs` (on `models/report_harness.rs`); fixtures
+  `render/models/kn.{pivot,report-page}*.json`, their inputs written with
+  `KN_WRITE_REPORT_FIXTURES=1 cargo test -p kn-ui-core report`, then recorded with
+  `KN_WRITE_CORE_FIXTURES=1`.
+- **A list of a platform type** (kn-dev spec p11/02 R33): `kn.record-list`'s `servedColumns` draw
+  attributes the server adds to a row (a name, a choice's words, a time) and are never sorted or
+  asked for; a `reference` filter offers the records of a collection and filters by id; `emptyState`
+  replaces the empty text (`emptyText`, `emptyHint`). Core list only, and not with `views`. Tests:
+  `models/record_list/tests/served_tests.rs`.
+
 ## Fixtures and tests
 
 - `tests/render_fixtures.rs`: every `kn-protocol/ui/conformance/render/**` file replayed, each
@@ -654,5 +676,5 @@ cp kn-sdk-web/packages/mcp-view/built/catalog.json kn-protocol/ui/mcp-view/catal
 
 `build-wasm.sh` uses the profile `ui-wasm` (opt-level `z`, fat LTO, one codegen unit) and remaps
 the cargo registry path, so no home directory reaches the module. The proof replays the render
-fixtures and checks R56's budget (4 MiB raw, 1.2 MiB brotli, 40 KiB glue). CI's `UI core WASM`
+fixtures and checks R56's budget (4.5 MiB raw, 1.2 MiB brotli, 40 KiB glue). CI's `UI core WASM`
 job fails unless the committed files equal its build.

@@ -211,7 +211,10 @@ pub(crate) fn model(
         values
             .iter()
             .map(|value| {
-                let (label, known) = label_of(controller, node, props, value);
+                let (mut label, known) = label_of(controller, node, props, value);
+                if !known && controller.local(node, "answered").is_some() {
+                    label = message(env, "blocks.reference.unavailable", &[]);
+                }
                 object([
                     ("value", Value::from(value.as_str())),
                     ("label", Value::from(label.as_str())),
@@ -340,6 +343,11 @@ pub(crate) fn answered(
         "labels" => {
             if let Some(records) = records {
                 learn(controller, io, node, &records);
+                if controller.report.is_some() {
+                    // Kn-dev spec p11/02 R29: a record the answer left out is one the reader
+                    // cannot open.
+                    controller.set_local(io, node, "answered", Value::Bool(true));
+                }
             }
         }
         "search" => {

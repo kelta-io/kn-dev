@@ -56,7 +56,7 @@ pub const MONEY_FIELD_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 63] = [
+const FILES: [(&str, &str); 64] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -327,6 +327,11 @@ const FILES: [(&str, &str); 63] = [
     (
         "ui/view.v1.schema.json",
         include_str!("../../../schemas/ui/view.v1.schema.json"),
+    ),
+    // Kn-dev spec p11/02 R1: `reports.definition`.
+    (
+        "reporting/report.v1.schema.json",
+        include_str!("../../../schemas/reporting/report.v1.schema.json"),
     ),
 ];
 
