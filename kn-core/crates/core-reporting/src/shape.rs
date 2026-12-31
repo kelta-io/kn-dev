@@ -48,7 +48,7 @@ pub(crate) enum Role {
 }
 
 impl Role {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Role::Group => "group",
             Role::Subtotal => "subtotal",
@@ -146,7 +146,7 @@ impl Heading {
     }
 
     /// The group as the answer writes it.
-    fn json(&self, slot: &Slot) -> Value {
+    pub(crate) fn json(&self, slot: &Slot) -> Value {
         if *slot == Slot::NoAccess {
             return json!({"state": "noAccess"});
         }

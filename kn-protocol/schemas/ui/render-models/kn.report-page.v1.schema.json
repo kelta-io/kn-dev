@@ -1,0 +1,912 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.report-page.v1.schema.json",
+  "title": "kn.report-page render model v1",
+  "description": "The `model` of the `kn.report-page` node a `reportPage` target opens (kn-dev spec p11/02 R34–R40): the head, the notices, the parameters and whatever dialog or drawer is open, every text already written. The slot `parameters` holds the inputs, one per entry of `parameters.items` in order, and `children` the report's own blocks. Events: `action {key}`, `notice {key}` and `dismiss {key}`, `sheet {open}`, `clear {key}`, and those of the open dialog, share dialog or drawer.",
+  "type": "object",
+  "required": [
+    "title",
+    "description",
+    "audience",
+    "built",
+    "busy",
+    "compact",
+    "actions",
+    "notices",
+    "parameters",
+    "dialog",
+    "share",
+    "drill",
+    "menuLabel"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "audience": {
+      "type": "string",
+      "description": "Who can open it."
+    },
+    "built": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "When it was built and from what; `null` before the first answer."
+    },
+    "busy": {
+      "type": "boolean",
+      "description": "A run is out. The figures shown are the last ones."
+    },
+    "compact": {
+      "type": "boolean",
+      "description": "The compact size class: the parameters are a row of chips that opens a sheet, and stats stand two across."
+    },
+    "menuLabel": {
+      "type": "string"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "place"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "enum": [
+              "refresh",
+              "share",
+              "copy",
+              "rename",
+              "move",
+              "publish",
+              "takeBack",
+              "delete"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "bar",
+              "menu"
+            ]
+          }
+        }
+      },
+      "description": "Only what this caller may do, in order."
+    },
+    "notices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "tone",
+          "text",
+          "action",
+          "dismissLabel"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The button's text; it sends `notice {key}`."
+          },
+          "dismissLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "label",
+        "open",
+        "closeLabel",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean",
+          "description": "The sheet is open (compact only)."
+        },
+        "closeLabel": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "node",
+              "label",
+              "text",
+              "clearLabel"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "node": {
+                "type": "string",
+                "description": "The input in the slot."
+              },
+              "label": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The value in words."
+              },
+              "clearLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Present when the value may be cleared: `clear {key}`."
+              }
+            }
+          }
+        }
+      }
+    },
+    "dialog": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/dialog"
+        }
+      ]
+    },
+    "share": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/share"
+        }
+      ]
+    },
+    "drill": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/drill"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      }
+    },
+    "submit": {
+      "type": "object",
+      "required": [
+        "label",
+        "danger"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "danger": {
+          "type": "boolean"
+        }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": [
+        "text",
+        "trend",
+        "tone"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The change as it is read: `+12.5%`, or the difference when there was nothing before."
+        },
+        "trend": {
+          "enum": [
+            "up",
+            "down",
+            "flat"
+          ]
+        },
+        "tone": {
+          "enum": [
+            "positive",
+            "negative",
+            "neutral"
+          ]
+        }
+      }
+    },
+    "dialog": {
+      "type": "object",
+      "description": "One question about the report. `input {value}` changes the text, `choose {value}` the choice, `submit` answers it, `close` leaves it. `error` status has nothing to submit.",
+      "required": [
+        "kind",
+        "title",
+        "text",
+        "input",
+        "choices",
+        "warnings",
+        "status",
+        "error",
+        "submit",
+        "cancel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "rename",
+            "move",
+            "publish",
+            "takeBack",
+            "delete"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "input": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "label",
+                "value",
+                "maxLength"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "maxLength": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        },
+        "choices": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "label",
+                "value",
+                "options"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the change means for others, one line each."
+        },
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "saving",
+            "error"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "submit": {
+          "$ref": "#/$defs/submit"
+        },
+        "cancel": {
+          "type": "string"
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "detail",
+        "access",
+        "accessText",
+        "busy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The share's id."
+        },
+        "name": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "description": "What it is: an email, a profile, a place with everything below it."
+        },
+        "access": {
+          "enum": [
+            "open",
+            "edit"
+          ]
+        },
+        "accessText": {
+          "type": "string"
+        },
+        "busy": {
+          "type": "boolean"
+        }
+      }
+    },
+    "share": {
+      "type": "object",
+      "required": [
+        "title",
+        "status",
+        "error",
+        "mode",
+        "modes",
+        "confirm",
+        "search",
+        "people",
+        "peopleEmpty",
+        "accessOptions",
+        "removeLabel",
+        "note",
+        "copyLabel",
+        "closeLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "error"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "private",
+            "people",
+            "everyone"
+          ]
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "label",
+              "hint"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "enum": [
+                  "private",
+                  "people",
+                  "everyone"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The choices this caller has; `mode {key}` takes one."
+        },
+        "confirm": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "What a choice would remove, asked before it is done: `submit` or `cancel`.",
+              "required": [
+                "text",
+                "warnings",
+                "submit",
+                "cancel",
+                "status"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "submit": {
+                  "$ref": "#/$defs/submit"
+                },
+                "cancel": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "loading",
+                    "ready",
+                    "saving"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "search": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "`search {text}` looks, `add {id}` adds. Present under `people`.",
+              "required": [
+                "label",
+                "text",
+                "status",
+                "message",
+                "results"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "idle",
+                    "loading",
+                    "ready",
+                    "error"
+                  ]
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name",
+                      "detail",
+                      "added"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
+                      "added": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/person"
+          },
+          "description": "`access {id, access}` changes one, `remove {id}` removes it; each saves at once."
+        },
+        "peopleEmpty": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "accessOptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "removeLabel": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string",
+          "description": "Always shown."
+        },
+        "copyLabel": {
+          "type": "string",
+          "description": "Copies the page's address without its query (the renderer's own work)."
+        },
+        "closeLabel": {
+          "type": "string"
+        }
+      }
+    },
+    "drill": {
+      "type": "object",
+      "description": "The records behind one figure (R39), in a drawer. `close` leaves it.",
+      "required": [
+        "title",
+        "status",
+        "error",
+        "figure",
+        "moved",
+        "previous",
+        "change",
+        "records",
+        "more",
+        "list",
+        "closeLabel"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The figure's whole name."
+        },
+        "status": {
+          "enum": [
+            "loading",
+            "ready",
+            "error"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "figure": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The figure the reader chose, as the page shows it.",
+              "required": [
+                "label",
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        "moved": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Said when the data changed in between: the figure now."
+        },
+        "previous": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "change": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/change"
+            }
+          ]
+        },
+        "records": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "columns",
+                "rows",
+                "empty"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "label",
+                      "numeric"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "numeric": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "cells",
+                      "link"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "cells": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "link": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "$ref": "#/$defs/link"
+                          }
+                        ],
+                        "description": "The record's own page, when this app has one."
+                      }
+                    }
+                  }
+                },
+                "empty": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "more": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "list": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The same records as a list, when a list can say them.",
+              "required": [
+                "label",
+                "link"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "link": {
+                  "$ref": "#/$defs/link"
+                }
+              }
+            }
+          ]
+        },
+        "closeLabel": {
+          "type": "string"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "description": "A route the manifest lists, as `kn.record-list.v1` `$defs/link`.",
+      "required": [
+        "route",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "query": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

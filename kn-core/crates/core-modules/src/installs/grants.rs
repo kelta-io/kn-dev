@@ -45,8 +45,8 @@ pub struct CollectionFacts {
     /// A system collection `writableBy: modules` (kn-dev spec p4/13 C2): the one kind a module's
     /// principal may write. Its writes are the consent's to give, never the admin's own.
     pub writable_by_modules: bool,
-    /// `kind: data` and `agent.write: direct` (kn-dev spec p8/04): an agent writes it as the caller, with the
-    /// caller's own gates. Only a delegated grant may use this (p8/25 R16); never a principal's.
+    /// `CollectionSpec::agent_writes_directly` (kn-dev specs p8/04, p11/02 R43): an agent writes it as
+    /// the caller, with the caller's own gates. Only a delegated grant may use this (p8/25 R16); never a principal's.
     pub agent_writes_directly: bool,
 }
 
@@ -907,6 +907,7 @@ mod tests {
                     read_only: false,
                     read_permission: None,
                     write_permission: Some(vec!["MANAGE_ROWS".into()]),
+                    create_permission: None,
                 },
                 CollectionAccess {
                     name: "invoices".into(),
@@ -914,6 +915,7 @@ mod tests {
                     read_only: false,
                     read_permission: None,
                     write_permission: None,
+                    create_permission: None,
                 },
             ],
             grants: access::Grants::default(),
@@ -981,6 +983,7 @@ mod tests {
             read_only: false,
             read_permission: None,
             write_permission: Some(vec!["NEVER_HELD".into()]),
+            create_permission: None,
         });
         let writes = grants(json!({
             "objects": [{"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]}],
@@ -993,6 +996,7 @@ mod tests {
             read_only: false,
             read_permission: None,
             write_permission: Some(vec!["NEVER_HELD".into()]),
+            create_permission: None,
         });
         let other = grants(json!({"objects": [{"collection": "tenant-modules", "actions": ["edit"]}]}));
         assert_eq!(bound(&other, &catalog, &Owned::default(), &admin).len(), 1);
@@ -1176,6 +1180,8 @@ mod tests {
                 "MANAGE_LLM_MODELS",
                 "MANAGE_MODULES",
                 "MANAGE_ORG_TREE",
+                // Kn-dev spec p11/02 R25: every member's private reports.
+                "MANAGE_REPORTS",
                 "MANAGE_SANDBOXES",
                 "MANAGE_TENANTS",
                 "MANAGE_USERS",

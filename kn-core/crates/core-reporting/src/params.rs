@@ -37,7 +37,7 @@ fn one(parameter: &Parameter, value: &Value) -> bool {
         (ParameterType::Boolean, Value::Bool(_)) => true,
         // A picklist's options are the metadata's to know; a value it lost matches nothing.
         (ParameterType::Choice, Value::String(text)) => {
-            parameter.field.is_some() || parameter.options.iter().any(|option| option == text)
+            parameter.field.is_some() || parameter.options.iter().any(|(option, _)| option == text)
         }
         _ => false,
     }
@@ -93,7 +93,7 @@ pub(crate) fn sample(parameter: &Parameter) -> Option<Value> {
         ParameterType::Choice => parameter
             .options
             .first()
-            .map_or_else(|| json!("a"), |option| json!(option)),
+            .map_or_else(|| json!("a"), |(option, _)| json!(option)),
         // An id's form is its collection's: judged when a reader chooses one.
         ParameterType::Reference => return None,
     })

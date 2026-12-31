@@ -4975,6 +4975,7 @@ mod tests {
         let env = Env {
             currencies: &[],
             read_only: false,
+            compact: false,
             catalog: &catalog,
             manifest: &manifest,
             messages: None,

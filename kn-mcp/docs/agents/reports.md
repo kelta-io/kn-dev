@@ -3,9 +3,12 @@
 A report is one or more tables worked out from the tenant's records: counted, measured, split by
 fields of the record or of a record it refers to, compared with the period before, ranked, totalled
 and put side by side. `preview_report` checks a definition, runs it as the person and answers its
-tables; it saves nothing. This page is the definition's format (`describe_report_format` answers it).
+tables; it saves nothing. This page is the definition's format (`describe_report_format` answers it),
+and at its end how to save, run and share one.
 
 ## Pick the smallest tool
+
+- The person may have it already: `list_records` on `reports` finds the reports they can open.
 
 1. A named number ("open tickets", "revenue this quarter"): prefer a metric (kn://docs/metrics). It
    is the tenant's own definition of that number.
@@ -163,6 +166,8 @@ Correct what the pointer names and run it again. The codes:
 - Conditions: `REPORT_OPERATOR_INVALID`, `REPORT_OPERATOR_PATH`, `REPORT_VALUE_INVALID`,
   `REPORT_PARAMETER_TYPE`, `REPORT_COMPARE_RANGE` (one `within`, directly in `all`).
 - Shape: `REPORT_LIMIT_ROWS`, `REPORT_TOTALS_INVALID`, `REPORT_BLEND_MEMBER`, `REPORT_BLEND_KEYS`.
+- The `layout`: `REPORT_BLOCK_NOT_ALLOWED`, `REPORT_BLOCK_PLACEMENT`, `REPORT_BLOCK_BINDING`,
+  `REPORT_BLOCK_DATA`, `REPORT_BLOCK_INVALID`. Leaving `layout` out fixes them all.
 
 A warning or a notice does not stop a run; read it in the answer's `problems`:
 
@@ -193,3 +198,31 @@ definition. When you answer with one, say whose data it is and what was hidden:
   may not read; the group with `"state": "noAccess"` holds records whose related record they cannot
   open; `RELATED_RECORDS_NOT_ALL_READABLE` in `notes` means that a filter on a related record could not
   match those. Never guess at what is behind them.
+
+## Run a saved report
+
+`run_report` runs one the person can open and answers its tables. `parameters` takes the report's own
+choices by key; the report's `page` (`get_record` on `reports`) says which there are, with their
+labels and defaults. `datasets` runs only the ones you need.
+
+## See the records behind a number
+
+`drill_report` lists them: name the `report`, or give the `definition` you ran, with the same
+`parameters`. Copy `row` (its `kind` and `keys`) and `column` from the answer you have, and name the
+`value`. It never lists more than the figure counted.
+
+## Save one
+
+Run it with `preview_report` first, then `create_record` on `reports` with `displayName`, `description`
+(what it answers, in one sentence) and `definition`. It is the person's own and private. Leave `layout`
+out unless they ask for a certain arrangement: the page then shows a chart or a table for each dataset.
+`update_record` changes one: send the whole `definition`. When it answers
+`REPORT_USES_HIDDEN_FIELDS`, the report holds something the person may not see, so only its title and
+text can be changed: offer to save a copy of what they can see. You cannot delete a report, nor change
+one that belongs to the workspace: the person does that in Kelta.
+
+## Share one
+
+`list_report_grantees` finds the person, profile or org node by name, and `draft_share_report` drafts the
+share; the person approves it in Kelta. Sharing gives away the report, never data: everyone sees it
+built from the records they can open, so say that their numbers can differ.

@@ -446,6 +446,10 @@ pub(crate) fn grants_action(
         }
     };
     if collection.access.system {
+        // Kn-dev spec p11/02 R8: the rows a person owns; `sharing::judge` decides which row.
+        if action != Action::Read && collection.access.create_permission.as_deref().is_some_and(holds) {
+            return true;
+        }
         let list = if action == Action::Read {
             &collection.access.read_permission
         } else {
@@ -471,7 +475,11 @@ fn absent_only(profile: &ProfileInput, collection: &CollectionInput, action: Act
     } else {
         &collection.access.write_permission
     };
+    // Kn-dev spec p11/02 R8: a `sharing` collection's read is narrowed to the rows a share names a
+    // portal caller in, so the absent list does not close it to them.
+    let shared = action == Action::Read && collection.access.create_permission.is_some();
     collection.access.system
+        && !shared
         && list.is_none()
         && !(collection.access.read_only && action != Action::Read)
         && !profile
@@ -521,7 +529,7 @@ fn fingerprint(
     let collections: Vec<Value> = collections
         .iter()
         .map(|c| {
-            json!({"id": c.id, "name": c.access.name,
+            let mut entry = json!({"id": c.id, "name": c.access.name,
             "system": c.access.system, "readOnly": c.access.read_only,
             "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
             "config": c.config, "closed": c.closed, "writers": c.writers,
@@ -533,7 +541,12 @@ fn fingerprint(
                     owner["custodians"] = json!(o.custodians);
                 }
                 owner
-            })})
+            })});
+            // Kn-dev spec p11/02 R8: only on a collection that has it.
+            if let Some(create) = &c.access.create_permission {
+                entry["createPermission"] = json!(create);
+            }
+            entry
         })
         .collect();
     let catalog: Vec<Value> = catalog
@@ -1451,6 +1464,7 @@ mod tests {
                 read_only,
                 read_permission: permissions.clone(),
                 write_permission: permissions,
+                create_permission: None,
             },
             owner: None,
             config: false,

@@ -40,6 +40,7 @@ fn collection(id: Uuid, owner: Option<OwnerRule>) -> CollectionInput {
             read_only: false,
             read_permission: None,
             write_permission: None,
+            create_permission: None,
         },
         owner,
         config: false,
@@ -989,13 +990,20 @@ fn read_only_never_passes_a_post_outside_the_compute_only_list() {
 #[test]
 fn compute_only_paths() {
     use axum::http::Method;
-    for path in ["/api/report-checks", "/api/report-previews"] {
+    for path in [
+        "/api/report-checks",
+        "/api/report-previews",
+        "/api/report-runs",
+        "/api/report-drills",
+    ] {
         assert!(COMPUTE_ONLY.contains(&path), "{path}");
         assert!(read_intent(&Method::POST, path), "{path}");
         assert!(!read_intent(&Method::PATCH, path), "{path}");
         assert!(!read_intent(&Method::POST, &format!("{path}/x")), "{path}/x");
     }
-    assert!(!read_intent(&Method::POST, "/api/reports"));
+    for path in ["/api/reports", "/api/report-shares", "/api/report-transfers"] {
+        assert!(!read_intent(&Method::POST, path), "{path}");
+    }
 }
 
 /// Kn-dev spec p8/06 R4: a record list's `readPermission` is a read: the read-only grant opens the

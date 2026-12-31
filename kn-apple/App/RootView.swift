@@ -468,7 +468,8 @@ struct RouteWindowScreen: View {
                 CoreScreen(
                     runtime: runtime,
                     opens: ChromeRoute(route: route.route, params: route.params, title: "").opens(session.manifest),
-                    copy: RendererCopy(server: session.messages)
+                    copy: RendererCopy(server: session.messages),
+                    link: session.webURL(route: route.route, params: route.params)
                 )
             } else if signedOut {
                 ContentUnavailableView("shell.native.window.signedOut", systemImage: "person.crop.circle.badge.exclamationmark")

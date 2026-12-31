@@ -1,12 +1,21 @@
 openapi: 3.1.0
 info:
   title: Kelta Next reports
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    The report engine (kn-dev spec p11/01): one definition (`schemas/reporting/report.v1`), checked
-    and run as the person who asks. Both operations are creation resources that are not stored:
-    there is no saved report yet. Every number counts only the records its reader could list, in
-    the root collection and in every related one.
+    Reports (kn-dev specs p11/01 and p11/02): one definition (`schemas/reporting/report.v1`),
+    checked and run as the person who asks. Every number counts only the records its reader could
+    list, in the root collection and in every related one. A saved report is a row of the system
+    collection `reports`, read and written by the generic record routes
+    (`openapi/core/records.yaml`); so are `report-folders` and `report-shares`. A caller who may
+    not open a report gets `404` for it on every route here.
+
+    A saved report served by a record route also has these computed attributes, which no request
+    may write, filter or sort by: `visibility` (`private`, `shared` or `workspace`), `ownerName`,
+    `madeByName` and `lastRunAt` (the reader's own last run). A read of one also has `page`, the
+    page as this reader may see it, and `definition`; for a reader who may not see something the
+    definition names, `definition` is `null` and `meta.definitionWithheld` is true. A list never
+    has `page` or `definition`. A write answers its warnings in `meta.warnings`.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -94,6 +103,384 @@ paths:
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-runs:
+    get:
+      operationId: listReportRuns
+      x-kn-agent: {expose: never, reason: platform, detail: "The generic list of report-runs: list_records reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of the caller''s own runs.'
+      description: |
+        The generic record list (`openapi/core/records.yaml` `listRecords`) of the collection
+        `report-runs`. It holds the caller's own runs only, whoever they are.
+      parameters:
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      - $ref: 'records.yaml#/components/parameters/pageAfter'
+      - $ref: 'records.yaml#/components/parameters/sort'
+      - $ref: 'records.yaml#/components/parameters/filterOperator'
+      - $ref: 'records.yaml#/components/parameters/filterEquals'
+      - $ref: 'records.yaml#/components/parameters/fieldsByType'
+      - $ref: 'records.yaml#/components/parameters/include'
+      responses:
+        '200': { $ref: 'records.yaml#/components/responses/List' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: runReport
+      x-kn-agent: {expose: tool, tier: read, detail: "Runs a saved report as you and answers its tables.", gate: none, toolset: reports, about: "Runs a saved report as the user and answers its tables: the figures count only records the user can open, so another person may see other numbers. Find reports with list_records on reports. parameters takes the report's own choices by key. Each dataset has its own status, and hidden counts what was left out because the user may not read it: say so when you quote a total. Ask for few datasets to keep the answer short."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Run a saved report as the caller (kn-dev spec p11/02 R26, R27).'
+      description: |
+        Needs only that the caller may open the report. `mode: live` (the default) answers `201`
+        with the run and, included, its `report-results`: the figures are in this answer only and are
+        not kept. `mode: background` answers `202` with the run queued: it has more time, runs with
+        the caller's access as it is when it starts, and its result is kept for the caller for
+        `reports.results.retention-hours`. A stored definition that no longer checks is 422
+        `REPORT_INVALID`; a required parameter with no value is 400 `REPORT_PARAMETER_REQUIRED`. Past
+        the runs allowed at once, or waiting, 429 `REPORT_BUSY` with `Retry-After`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json' }
+      responses:
+        '201':
+          description: The run, and its result included.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/response' }
+        '202':
+          description: The run, queued.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-runs/{id}:
+    get:
+      operationId: getReportRun
+      x-kn-agent: {expose: never, reason: platform, detail: "The generic read of report-runs: get_record reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One of the caller''s own runs.'
+      description: |
+        The generic record read of the collection `report-runs`. Another person's run is `404`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The run.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: cancelReportRun
+      x-kn-agent: {expose: never, reason: platform, detail: "Kn-dev spec p11/02 R44: an agent runs reports live, so it has no run to stop."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Stop one of the caller''s own background runs (R27).'
+      description: |
+        Only `status: cancelled`, while the run is `queued` or `running`; one that has ended is
+        409 `REPORT_RUN_ENDED`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/patch' }
+      responses:
+        '200':
+          description: The run.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-runs/{id}/result:
+    get:
+      operationId: getReportRunResult
+      x-kn-agent: {expose: never, reason: platform, detail: "Kn-dev spec p11/02 R44: an agent runs reports live, and a live run answers its result."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'The kept result of a background run (R28).'
+      description: |
+        For the person who ran it alone. 409 `REPORT_RUN_NOT_ENDED` while it waits or runs. 409
+        `REPORT_RESULT_OUTDATED` when their access, the place they work in or the report changed since:
+        run it again. 404 when there is none, or it is no longer kept.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200':
+          description: The result; its id is the id of the run.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-run.v1.schema.json#/$defs/resultResponse' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-drills:
+    post:
+      operationId: drillReport
+      x-kn-agent: {expose: tool, tier: read, detail: "The records behind one figure of a report, as you.", gate: none, toolset: reports, about: "Lists the records behind one figure of a report, as the user. Name the saved report, or give the definition you ran, with the same parameters. dataset, row and column come from the result you have: copy the entry of rows and columns as it is. value is the key of a value, so its own filter counts too. The list never holds more than the figure counted. more says there are further records."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: Nonpersisted read; its fresh resource id has no GET, list or retained representation.
+      summary: 'The records behind one figure (kn-dev spec p11/02 R30, R31).'
+      description: |
+        Names a saved `report`, which the caller may open, or a `definition`, which needs
+        `CREATE_REPORTS`. A row or a column that is not in the dataset is 400 `reportCell`. At most
+        `reports.max-records` records. Nothing is stored. Cache-Control is no-store.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-drill.v1.schema.json' }
+      responses:
+        '201':
+          description: The independent report-drills resource.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-drill.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-shares:
+    get:
+      operationId: listReportShares
+      x-kn-agent: {expose: never, reason: platform, detail: "The generic list of report-shares: list_records reads it."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of the shares of the caller''s own reports.'
+      description: |
+        The generic record list of the collection `report-shares`. It holds the shares of reports the
+        caller owns; someone a report is shared with does not see who else it is shared with.
+      parameters:
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      - $ref: 'records.yaml#/components/parameters/pageAfter'
+      - $ref: 'records.yaml#/components/parameters/sort'
+      - $ref: 'records.yaml#/components/parameters/filterOperator'
+      - $ref: 'records.yaml#/components/parameters/filterEquals'
+      - $ref: 'records.yaml#/components/parameters/fieldsByType'
+      - $ref: 'records.yaml#/components/parameters/include'
+      responses:
+        '200': { $ref: 'records.yaml#/components/responses/List' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: shareReport
+      x-kn-agent: {expose: tool, tier: plan, detail: "Drafts sharing one of your reports; you approve it in Kelta.", gate: {system: SHARE_REPORTS}, toolset: reports, about: "Drafts sharing one of the user's own reports with one person, one profile or one org node; the user approves it in Kelta. Find who with list_report_grantees. access open lets them read it, edit also change it. It gives away the report, never data: everyone sees it built from the records they can open."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Share a report the caller owns (kn-dev spec p11/02 R6, R12, R13).'
+      description: |
+        Needs `SHARE_REPORTS` and that the caller owns the report. Exactly one of `user`, `profile` and
+        `orgNode`, else 400 `reportShareGrantee`. A person must be active; a profile can be named from
+        the root only; an org node must be in the caller's reach; the root node is
+        400 `reportShareEveryone`, since that is publishing. A second share for the same grantee is 409
+        `UNIQUE_VIOLATION`; a workspace report is 409 `REPORT_IS_WORKSPACE`; past `reports.max-shares`,
+        409 `QUOTA_EXCEEDED`. Change `access` or remove the share with the generic record routes.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-share.v1.schema.json' }
+      responses:
+        '201':
+          description: The share.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-share.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-transfers:
+    post:
+      operationId: transferReport
+      x-kn-agent: {expose: tool, tier: plan, detail: "Kn-dev spec p11/02 R44: no toolset, so no tool: a report is given away in Kelta.", gate: none}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: Nonpersisted command; its fresh resource id has no GET, list or retained representation.
+      summary: 'Change who owns a report (kn-dev spec p11/02 R14, R15).'
+      description: |
+        `to: workspace` publishes the caller's own report: `PUBLISH_REPORTS`, at the root binding; its
+        shares are removed. `to: self` on a workspace report takes it out again: `PUBLISH_REPORTS`, at
+        the root binding, and never on a packaged one (409 `REPORT_IS_PACKAGED`). `to: user`, and
+        `to: self` on another person's report, need `MANAGE_REPORTS` at the root binding and reach every
+        report. A name the new owner already uses is 409 `REPORT_NAME_TAKEN` with a free one in
+        `meta.suggestion`: send it again with that `name`. `warnings` names each part of the definition that names a record. `dryRun`
+        answers the same and changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/reporting/report-transfer.v1.schema.json' }
+      responses:
+        '201':
+          description: The independent report-transfers resource.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-transfer.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/report-grantees:
+    get:
+      operationId: listReportGrantees
+      x-kn-agent: {expose: tool, tier: read, detail: "Finds who you can share a report with.", gate: {system: SHARE_REPORTS}, toolset: reports, about: "Finds people, profiles and org nodes a report can be shared with, by a part of their name from two characters. The id of an answer goes in the matching relationship of draft_share_report."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Find who a report can be shared with (kn-dev spec p11/02 R18).'
+      description: |
+        Active people, profiles and org nodes whose name has the text, at most 20, people first. A
+        person is found by email too. Below the root: the people in the directory of the caller's node
+        and the nodes in their reach, and no profile. Limited per person, 429 `RATE_LIMIT_EXCEEDED`.
+      parameters:
+      - name: filter[q]
+        in: query
+        required: true
+        description: Part of a name, from two characters.
+        schema: { type: string, minLength: 2, maxLength: 100 }
+      responses:
+        '200':
+          description: The grantees found.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-grantee.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/report-registrations:
+    get:
+      operationId: listReportRegistrations
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p11/02 R44: MANAGE_REPORTS is not delegation-grantable."}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      summary: 'Every report of the workspace, without its content (kn-dev spec p11/02 R17).'
+      description: |
+        Needs `MANAGE_REPORTS`. Name, owner, folder, visibility, size and last run of every report,
+        private ones too, by name. Never a definition or a parameter. To open one, take it over with
+        `transferReport`, which is audited.
+      parameters:
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+      - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: One page of registrations.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/reporting/report-registration.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
 components:
   securitySchemes:

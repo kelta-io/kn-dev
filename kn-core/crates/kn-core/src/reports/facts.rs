@@ -12,12 +12,12 @@ use core_query::aggregate::{AUTO_MAX_BUCKETS, AVG_SCALE, MONEY_ROUNDING, WEEK_ST
 use core_query::report::{Extent, Group, Groups, Pick, Records, Row, Scoped, Top};
 use core_reporting::access::{Clock, Facts, Limits, Needs};
 use core_reporting::run::Answer;
-use core_reporting::{Checked, Labels, Reads, Stopped};
+use core_reporting::{Checked, Labels, Paged, Reads, Stopped};
 use jiff::tz::TimeZone;
 use kn_settings::View;
 use serde_json::Value;
 
-use crate::metric_definitions::Session;
+use crate::metric_definitions::{Asks, Decides, Session};
 
 fn limits(view: &View) -> Limits {
     let small = |key: &str, default: u64| usize::try_from(view.u64_or(key, default)).unwrap_or(usize::MAX);
@@ -37,13 +37,47 @@ fn limits(view: &View) -> Limits {
 
 /// Checks `definition` as the caller: the checker says what it lacks, and each round reads that.
 /// A definition names its collections, so the rounds are as few as its longest path.
-pub(super) async fn check<G: Gate>(
-    session: &mut Session<'_, G>,
+pub(super) async fn check<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    view: &View,
     definition: &Value,
-    (time_zone, zone): (String, TimeZone),
+    zone: (String, TimeZone),
 ) -> Result<(Checked, Facts), ApiError> {
+    let mut facts = facts(asks, view, zone);
+    loop {
+        let checked = core_reporting::check(definition, &facts);
+        if checked.needs.is_empty() {
+            return Ok((checked, facts));
+        }
+        read(asks, &checked.needs, &mut facts).await?;
+    }
+}
+
+/// The page of `definition` as the caller gets it (kn-dev spec p11/02 R25), and the check it rests
+/// on.
+pub(super) async fn page<R: Decides>(
+    asks: &mut Asks<'_, '_, R>,
+    view: &View,
+    definition: &Value,
+    zone: (String, TimeZone),
+) -> Result<(Paged, Checked), ApiError> {
+    let mut facts = facts(asks, view, zone);
+    let (mut paged, checked) = loop {
+        let (paged, checked) = core_reporting::page(definition, &facts);
+        if checked.needs.is_empty() {
+            break (paged, checked);
+        }
+        read(asks, &checked.needs, &mut facts).await?;
+    };
+    let asked: Vec<Labels> = paged.options.iter().map(|(_, labels)| labels.clone()).collect();
+    let labels = labels(asks, &asked).await?;
+    paged.label(labels);
+    Ok((paged, checked))
+}
+
+fn facts<R: Decides>(asks: &Asks<'_, '_, R>, view: &View, (time_zone, zone): (String, TimeZone)) -> Facts {
     let wire = |collection: &str, id: uuid::Uuid| {
-        let registry = session.engine.pipeline().registry();
+        let registry = asks.engine.pipeline().registry();
         registry
             .get(collection)
             .map(|c| c.prefixes.wire(collection, &id.to_string()))
@@ -52,29 +86,22 @@ pub(super) async fn check<G: Gate>(
         now: jiff::Timestamp::now(),
         zone,
         time_zone,
-        week_start: i8::try_from(session.view.u64_or(WEEK_START, 1)).unwrap_or(1),
-        user: wire(core_model::kernel::USERS, session.user),
-        org_node: wire("org-nodes", session.tx.node()),
+        week_start: i8::try_from(view.u64_or(WEEK_START, 1)).unwrap_or(1),
+        user: wire(core_model::kernel::USERS, asks.user),
+        org_node: wire("org-nodes", asks.tx.node()),
     };
-    let mut facts = Facts {
+    Facts {
         collections: BTreeMap::new(),
         metrics: BTreeMap::new(),
         texts: BTreeMap::new(),
-        limits: limits(&session.view),
+        limits: limits(view),
         clock,
-    };
-    loop {
-        let checked = core_reporting::check(definition, &facts);
-        if checked.needs.is_empty() {
-            return Ok((checked, facts));
-        }
-        read(session, &checked.needs, &mut facts).await?;
     }
 }
 
-async fn read<G: Gate>(session: &mut Session<'_, G>, needs: &Needs, facts: &mut Facts) -> Result<(), ApiError> {
+async fn read<R: Decides>(asks: &mut Asks<'_, '_, R>, needs: &Needs, facts: &mut Facts) -> Result<(), ApiError> {
     for name in &needs.collections {
-        let decision = session.decided(name).await?;
+        let decision = asks.decided(name).await?;
         let scoped = decision.map(|decision| Scoped {
             collection: Arc::new(decision.collection.clone()),
             scope: decision.scope.clone(),
@@ -82,14 +109,10 @@ async fn read<G: Gate>(session: &mut Session<'_, G>, needs: &Needs, facts: &mut 
         facts.collections.insert(name.clone(), scoped);
     }
     for name in &needs.metrics {
-        let metric = session
-            .metrics(Some(name))
-            .await?
-            .into_iter()
-            .find(|metric| metric.active);
+        let metric = asks.metrics(Some(name)).await?.into_iter().find(|metric| metric.active);
         // R32, spec p8/09 R7: one the caller may not query reads like one that does not exist.
         let metric = match metric {
-            Some(metric) => session
+            Some(metric) => asks
                 .decided(&metric.collection)
                 .await?
                 .filter(|decision| metric.visible(&decision.collection, &decision.scope))
@@ -99,7 +122,7 @@ async fn read<G: Gate>(session: &mut Session<'_, G>, needs: &Needs, facts: &mut 
         facts.metrics.insert(name.clone(), metric);
     }
     let keys: Vec<String> = needs.texts.iter().cloned().collect();
-    let texts = session.texts(&keys).await?;
+    let texts = asks.texts(&keys).await?;
     for key in keys {
         let text = texts.get(&key).cloned().unwrap_or_else(|| key.clone());
         facts.texts.insert(key, text);
@@ -135,22 +158,21 @@ impl<G: Gate> Reads for Session<'_, G> {
     }
 
     fn labels<'a>(&'a mut self, labels: &'a [Labels]) -> Answer<'a, Vec<Vec<String>>, ApiError> {
-        Box::pin(async move {
-            let mut out = Vec::with_capacity(labels.len());
-            for asked in labels {
-                // Read before, so the collection is one the caller reads.
-                let decision = self.decided(&asked.collection).await.map_err(late)?;
-                out.push(match decision {
-                    Some(decision) => self
-                        .key_labels(&decision, &asked.field, &asked.values)
-                        .await
-                        .map_err(late)?,
-                    None => asked.values.iter().map(|_| String::new()).collect(),
-                });
-            }
-            Ok(out)
-        })
+        Box::pin(async move { self::labels(&mut self.asks(), labels).await.map_err(late) })
     }
+}
+
+/// The labels a record page prints, one list per entry.
+async fn labels<R: Decides>(asks: &mut Asks<'_, '_, R>, wanted: &[Labels]) -> Result<Vec<Vec<String>>, ApiError> {
+    let mut out = Vec::with_capacity(wanted.len());
+    for asked in wanted {
+        // Read before, so the collection is one the caller reads.
+        out.push(match asks.decided(&asked.collection).await? {
+            Some(decision) => asks.key_labels(&decision, &asked.field, &asked.values).await?,
+            None => asked.values.iter().map(|_| String::new()).collect(),
+        });
+    }
+    Ok(out)
 }
 
 /// A label's read that ran out of time ends the run as a statement's does.

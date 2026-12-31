@@ -149,6 +149,18 @@ fn run_requiring(
     limits: Limits,
     required_renderers: &[String],
 ) -> crate::Report {
+    run_layout(definition, catalog, published, area, limits, required_renderers, false)
+}
+
+fn run_layout(
+    definition: &Value,
+    catalog: &Fixture,
+    published: bool,
+    area: Area,
+    limits: Limits,
+    required_renderers: &[String],
+    report_layout: bool,
+) -> crate::Report {
     validate(&Input {
         definition,
         published,
@@ -157,6 +169,7 @@ fn run_requiring(
         limits,
         required_renderers,
         existing: false,
+        report_layout,
     })
 }
 
@@ -177,7 +190,16 @@ fn view_validate_budgets_and_pointer_corpus() {
             .as_array()
             .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .unwrap_or_else(|| vec!["web".to_owned()]);
-        let report = run_requiring(&case["definition"], &catalog, true, area, Limits::default(), &required);
+        let layout = case["report"] == json!(true);
+        let report = run_layout(
+            &case["definition"],
+            &catalog,
+            true,
+            area,
+            Limits::default(),
+            &required,
+            layout,
+        );
         assert_eq!(
             report.valid(),
             case["valid"].as_bool().unwrap(),
@@ -865,6 +887,7 @@ fn seeded_and_packaged_views_pass() {
             limits: Limits::default(),
             required_renderers: &["web".to_owned()],
             existing: false,
+            report_layout: false,
         });
         // The record field rules need the tenant's collections, which this catalog lacks:
         // `authz_it::views::seeded_views_validate_on_a_tenant` checks them (spec p2/41 R2).
@@ -1562,6 +1585,7 @@ fn metric_source_checks() {
         limits: Limits::default(),
         required_renderers: &["web".to_owned()],
         existing: false,
+        report_layout: false,
     });
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(metric_sources(&undeclared), ["open-tickets"]);
@@ -2939,6 +2963,7 @@ fn list_paths_are_checked() {
             limits: Limits::default(),
             required_renderers: &[],
             existing,
+            report_layout: false,
         })
         .diagnostics
         .into_iter()

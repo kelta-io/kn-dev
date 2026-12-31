@@ -26,6 +26,8 @@ use crate::theme;
 const ROOT: &str = "$root";
 /// The one node of a component target (R37).
 const PAGE: &str = "page";
+/// The size class that narrows a layout (R39).
+const COMPACT: &str = "compact";
 /// `ui.manifest.recheck-seconds`: its default and the ceiling a view's re-admission keeps
 /// (kn-shell `realtime/viewGate.ts`).
 const RECHECK_DEFAULT_SECONDS: f64 = 60.0;
@@ -119,6 +121,9 @@ struct Session {
     /// A `recordPage` target's collection (`record_view.rs`): its definition is read, the default
     /// record page built from it and opened as a local definition. A failed read is retryable.
     record_page: Option<String>,
+    /// A `reportPage` target's report (kn-dev spec p11/02 R34): the `reports` resource is read and
+    /// its page opened as a local definition. A failed read is retryable.
+    report_page: Option<String>,
     /// A create form's collection and component target (kn-dev spec p8/32 R4b): its definition
     /// is read before the form opens.
     create_form: Option<(String, Value)>,
@@ -156,7 +161,7 @@ impl Session {
     /// Whether a root `VIEW_UNAVAILABLE` may answer next time: a read failed (a view's, or a
     /// record page's definition read); a component's or a draft's refusal is its own.
     fn retryable(&self) -> bool {
-        !self.local || self.record_page.is_some()
+        !self.local || self.record_page.is_some() || self.report_page.is_some()
     }
 }
 
@@ -257,6 +262,7 @@ impl Shared<'_> {
             messages: held.messages.as_deref(),
             currencies: &held.currencies,
             read_only: held.read_only,
+            compact: held.compact,
             catalog: self.catalog,
             manifest: self.manifest,
             now: self.now,
@@ -487,8 +493,7 @@ impl UiCore {
                 }
             }
             Some("resize") => {
-                // No node lays out by size class yet (p2/44's layout controls are not built), so
-                // a resize moves nothing and patches nothing; the class is kept for them (R39).
+                // A report page and its pivots draw by it (kn-dev spec p11/02 R38).
                 let target = str_of(input, "session").unwrap_or_default();
                 let class = str_of(input, "sizeClass")
                     .filter(|class| matches!(*class, "compact" | "regular" | "wide"));
@@ -496,6 +501,15 @@ impl UiCore {
                     (self.sessions.iter_mut().find(|s| s.id() == target), class)
                 {
                     session.size_class = class.to_owned();
+                    let compact = class == COMPACT;
+                    if let Some(controller) = session
+                        .controller
+                        .as_mut()
+                        .filter(|controller| controller.compact != compact)
+                    {
+                        controller.compact = compact;
+                        controller.touched(&mut self.io);
+                    }
                 }
             }
             Some("context") => {
@@ -578,14 +592,31 @@ impl UiCore {
         let target = input.get("target").unwrap_or(&Value::Null);
         self.next_session += 1;
         let view = str_of(target, "view");
-        let component = target.get("component").filter(|c| c.is_object()).cloned();
+        let mut component = target.get("component").filter(|c| c.is_object()).cloned();
         let definition = target.get("definition").filter(|d| d.is_object()).cloned();
         let record_page = target
             .get("recordPage")
             .and_then(|page| str_of(page, "collection"))
             .filter(|collection| !collection.is_empty())
             .map(str::to_owned);
-        let local = component.is_some() || definition.is_some() || record_page.is_some();
+        let report_page = target
+            .get("reportPage")
+            .and_then(|page| str_of(page, "id"))
+            .or_else(|| {
+                // A route row names the page as a component (kn-dev spec p11/02 R34).
+                let component = component.as_ref()?;
+                (str_of(component, "key") == Some(crate::models::report_page::KEY))
+                    .then(|| str_of(&component["props"], "id"))?
+            })
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned);
+        if report_page.is_some() {
+            component = None;
+        }
+        let local = component.is_some()
+            || definition.is_some()
+            || record_page.is_some()
+            || report_page.is_some();
         // A definition target's area is its own, else the open's (default `app`).
         let area = str_of(target, "area").or_else(|| str_of(input, "area"));
         let session = Session {
@@ -600,6 +631,7 @@ impl UiCore {
                         .as_ref()
                         .map(|collection| format!("default.record.{collection}"))
                 })
+                .or_else(|| report_page.as_ref().map(|_| "report".to_owned()))
                 .unwrap_or_default(),
             params: target
                 .get("params")
@@ -633,6 +665,7 @@ impl UiCore {
             size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
             local,
             record_page: record_page.clone(),
+            report_page: report_page.clone(),
             create_form: None,
             prime: None,
             safe: self.context.get("safeMode") == Some(&Value::Bool(true)),
@@ -664,6 +697,8 @@ impl UiCore {
             }
         } else if record_page.is_some() {
             self.read_record_page(index);
+        } else if report_page.is_some() {
+            self.read_report_page(index);
         } else if view.is_some() {
             self.admit(index);
         }
@@ -783,11 +818,59 @@ impl UiCore {
         } else {
             "app"
         };
-        if !refusals(&definition, area, &self.served, &DEFAULT_LIMITS).is_empty() {
+        if !refusals(&definition, area, &self.served, &DEFAULT_LIMITS, false).is_empty() {
             self.sessions[index].phase = Phase::Error;
             return;
         }
-        self.mount(index, definition, DEFAULT_LIMITS, None, messages);
+        self.mount(index, definition, DEFAULT_LIMITS, None, messages, None);
+    }
+
+    /// A `reportPage` target's read (kn-dev spec p11/02 R34): `GET /api/reports/{id}`.
+    fn read_report_page(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        let Some(id) = session.report_page.as_deref() else {
+            return;
+        };
+        session.phase = Phase::Reading;
+        let path = format!("/api/reports/{}", crate::controller::encode_component(id));
+        let request = Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS);
+        let (number, generation) = (session.number, session.generation);
+        let cont = HttpCont::RecordPage {
+            session: number,
+            generation,
+        };
+        if self.io.http(number, request, cont).is_none() {
+            self.record_page_answered(number, generation, &Reply::Failed(Failure::Network));
+        }
+    }
+
+    /// The report answered: its layout and an input per parameter open as a local definition
+    /// (`report.rs`), judged as a report's own.
+    fn open_report(&mut self, index: usize, resource: &Value) {
+        let held = Held {
+            read_only: self.sessions[index].read_only,
+            ..Held::default()
+        };
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
+        };
+        let opened = crate::report::open(resource, &self.catalog, &shared.env_for(&held));
+        let admitted = opened.filter(|(definition, _)| {
+            refusals(definition, "app", &self.served, &DEFAULT_LIMITS, true).is_empty()
+        });
+        match admitted {
+            Some((definition, report)) => {
+                self.mount(index, definition, DEFAULT_LIMITS, None, None, Some(report));
+            }
+            None => self.sessions[index].phase = Phase::Error,
+        }
     }
 
     /// A `recordPage` target's read (ops/ui-ledger R23): `GET /api/collection-definitions/{name}`
@@ -842,6 +925,10 @@ impl UiCore {
             return;
         };
         let resource = &body["data"];
+        if self.sessions[index].report_page.is_some() {
+            self.open_report(index, resource);
+            return;
+        }
         let built = Some(&resource["attributes"])
             .filter(|attributes| attributes.is_object())
             .and_then(|attributes| {
@@ -1289,6 +1376,7 @@ impl UiCore {
                     view.limits,
                     Some(view.content_hash),
                     None,
+                    None,
                 );
             }
             if !watched {
@@ -1303,6 +1391,7 @@ impl UiCore {
             view.definition,
             view.limits,
             Some(view.content_hash),
+            None,
             None,
         );
         if rechecked {
@@ -1319,6 +1408,7 @@ impl UiCore {
         limits: Limits,
         content_hash: Option<String>,
         messages: Option<Arc<Map<String, Value>>>,
+        report: Option<crate::report::ReportState>,
     ) {
         let number = self.sessions[index].number;
         let shared = Shared {
@@ -1334,6 +1424,7 @@ impl UiCore {
         let held = Held {
             messages: messages.clone(),
             read_only: self.sessions[index].read_only,
+            compact: self.sessions[index].size_class == COMPACT,
             ..Held::default()
         };
         let env = shared.env_for(&held);
@@ -1372,6 +1463,11 @@ impl UiCore {
         controller.address_opened(&mut self.io);
         controller.view = session.view.clone();
         controller.messages = messages;
+        controller.compact = held.compact;
+        if report.is_some() {
+            controller.report = report;
+            crate::models::report_page::take_address(&mut controller, &mut self.io, &env);
+        }
         controller.start(&mut self.io);
         session.controller = Some(controller);
     }
@@ -1543,6 +1639,8 @@ impl UiCore {
         session.generation += 1;
         if session.record_page.is_some() {
             self.read_record_page(index);
+        } else if session.report_page.is_some() {
+            self.read_report_page(index);
         } else {
             self.admit(index);
         }
@@ -1708,6 +1806,9 @@ impl UiCore {
         let held = controller.held();
         let env = shared.env_for(&held);
         controller.address_changed(&mut self.io, &env);
+        if controller.report.is_some() {
+            crate::models::report_page::take_address(controller, &mut self.io, &env);
+        }
         for (node, props) in controller.list_nodes() {
             crate::models::record_list_views::route_changed(
                 controller,
@@ -1816,6 +1917,13 @@ impl UiCore {
                     for source in names {
                         controller.retry_source(io, &source);
                     }
+                }
+                return;
+            }
+            // Kn-dev spec p11/02 R36: a block of a report that took too long.
+            "$background" => {
+                if shaped["report"]["stopped"]["action"].is_string() {
+                    crate::models::report_page::background(controller, io, &env);
                 }
                 return;
             }
@@ -2214,7 +2322,15 @@ fn admitted_view(document: &Value, name: &str, served: &ServedCatalog) -> Option
     }
     let limits = limits_of(meta.get("effectiveLimits")?)?;
     let definition = attributes.get("definition").cloned().unwrap_or(Value::Null);
-    if !refusals(&definition, area.unwrap_or_default(), served, &limits).is_empty() {
+    if !refusals(
+        &definition,
+        area.unwrap_or_default(),
+        served,
+        &limits,
+        false,
+    )
+    .is_empty()
+    {
         return None;
     }
     Some(AdmittedView {

@@ -104,7 +104,7 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
     if let Some(display) = &spec.display_field {
         root.insert("x-kn-display-field".into(), json!(display));
     }
-    if let Some(personal) = &spec.personal_field {
+    if let Some(personal) = spec.user_field() {
         root.insert("x-kn-personal".into(), json!(personal));
     }
     if let Some(node) = &spec.node_field {
@@ -469,6 +469,7 @@ impl Ref {
             platform: map.get("scope").and_then(Value::as_str) == Some("platform"),
             on_delete: match map.get("onDelete").and_then(Value::as_str) {
                 Some("cascade") => OnDelete::Cascade,
+                Some("clear") => OnDelete::Clear,
                 _ => OnDelete::Restrict,
             },
             within_self: map.get("within").and_then(Value::as_str) == Some("self"),

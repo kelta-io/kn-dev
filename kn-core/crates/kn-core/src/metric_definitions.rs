@@ -20,8 +20,9 @@ use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_api::error::{ApiError, Context};
-use core_api::records::{Gate, context, query_params};
-use core_api::{ReadDecision, RecordsState, aggregate_read, read_decision_in};
+use core_api::extension::Reader;
+use core_api::records::{CallerReader, Gate, context, query_params};
+use core_api::{ReadDecision, RecordsState, aggregate_read};
 use core_metadata::store::{self, Tx};
 use core_metadata::ui_messages::{self, Row, UI_MESSAGES};
 use core_model::Collection;
@@ -171,10 +172,7 @@ pub(crate) struct Session<'s, G: Gate> {
     pub(crate) user: Uuid,
     pub(crate) tx: TenantTx<'s>,
     pub(crate) caller: G::Caller,
-    /// The caller's own row, read once.
-    profile: Option<Map<String, Value>>,
-    /// The decisions of [`Session::decided`].
-    decisions: BTreeMap<String, Option<Arc<ReadDecision>>>,
+    memo: Memo,
 }
 
 /// What the routes ask of a request before its work.
@@ -229,12 +227,104 @@ pub(crate) async fn begin<G: Gate>(
         user,
         tx,
         caller,
-        profile: None,
-        decisions: BTreeMap::new(),
+        memo: Memo::default(),
     }))
 }
 
-impl<G: Gate> Session<'_, G> {
+impl<'s, G: Gate> Session<'s, G> {
+    /// The metadata reads, as this caller.
+    pub(crate) fn asks(&mut self) -> Asks<'_, 's, CallerReader<'_, G>> {
+        Asks {
+            reader: CallerReader::new(self.gate, self.engine, &self.caller),
+            engine: self.engine,
+            user: self.user,
+            tx: &mut self.tx,
+            memo: &mut self.memo,
+        }
+    }
+
+    /// The `metrics` rows, every one or the one named.
+    async fn metrics(&mut self, name: Option<&str>) -> Result<Vec<Metric>, ApiError> {
+        self.asks().metrics(name).await
+    }
+
+    /// The access-stage decision for `collection`; `None` when the caller may not read it.
+    async fn decision(&mut self, collection: &str) -> Result<Option<ReadDecision>, ApiError> {
+        self.asks().decision(collection).await
+    }
+
+    async fn texts(&mut self, keys: &[String]) -> Result<BTreeMap<String, String>, ApiError> {
+        self.asks().texts(keys).await
+    }
+
+    fn clock(&self) -> Clock {
+        Clock {
+            now: jiff::Timestamp::now(),
+            week_start: i8::try_from(self.view.u64_or(WEEK_START, 1)).unwrap_or(1),
+        }
+    }
+
+    fn limits(&self) -> Limits {
+        let size = |key: &str, default: u64| usize::try_from(self.view.u64_or(key, default)).unwrap_or(usize::MAX);
+        Limits {
+            max_groups: self.view.u64_or(aggregate::MAX_GROUPS, 1000),
+            avg_scale: u32::try_from(self.view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6),
+            max_driver_dimensions: size(MAX_DRIVER_DIMENSIONS, 5),
+            drivers_top: size(DRIVERS_TOP, 5),
+        }
+    }
+}
+
+/// The metadata a metric or a report asks for, as one reader (kn-dev spec p11/01 R20): a request's
+/// own transaction, or the one a record's read or write runs in (kn-dev spec p11/02 R11, R25).
+pub(crate) struct Asks<'a, 'db, R> {
+    pub(crate) reader: R,
+    pub(crate) engine: &'a Engine,
+    pub(crate) user: Uuid,
+    pub(crate) tx: &'a mut TenantTx<'db>,
+    pub(crate) memo: &'a mut Memo,
+}
+
+/// The access stage's decisions, as [`Asks`] needs them.
+pub(crate) trait Decides: Send + Sync {
+    /// `None` when the reader may not read `collection`.
+    fn decide<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadDecision>, ApiError>>;
+}
+
+impl<G: Gate> Decides for CallerReader<'_, G> {
+    fn decide<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadDecision>, ApiError>> {
+        self.decision(tx, collection)
+    }
+}
+
+impl Decides for &dyn Reader {
+    fn decide<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadDecision>, ApiError>> {
+        self.decision(tx, collection)
+    }
+}
+
+/// What [`Asks`] read once.
+#[derive(Debug, Default)]
+pub(crate) struct Memo {
+    /// The caller's own row.
+    profile: Option<Map<String, Value>>,
+    /// The decisions of [`Asks::decided`].
+    decisions: BTreeMap<String, Option<Arc<ReadDecision>>>,
+}
+
+impl<R: Decides> Asks<'_, '_, R> {
     fn system(&self, name: &str) -> Result<Collection, ApiError> {
         self.engine
             .pipeline()
@@ -248,39 +338,35 @@ impl<G: Gate> Session<'_, G> {
     pub(crate) async fn metrics(&mut self, name: Option<&str>) -> Result<Vec<Metric>, ApiError> {
         let collection = self.system(METRICS)?;
         let rows = match name {
-            Some(name) => store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "name", &json!(name)).await?,
-            None => store::list(&mut Tx::Tenant(&mut self.tx), &collection).await?,
+            Some(name) => store::find_by(&mut Tx::Tenant(&mut *self.tx), &collection, "name", &json!(name)).await?,
+            None => store::list(&mut Tx::Tenant(&mut *self.tx), &collection).await?,
         };
         Ok(rows.iter().filter_map(Metric::from_record).collect())
     }
 
     /// The access-stage decision for `collection`; `None` when the caller may not read it.
     async fn decision(&mut self, collection: &str) -> Result<Option<ReadDecision>, ApiError> {
-        match read_decision_in(self.gate, self.engine, &mut self.tx, &self.caller, collection).await {
-            Ok(decision) => Ok(Some(decision)),
-            Err(error) if matches!(error.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) => Ok(None),
-            Err(error) => Err(error),
-        }
+        self.reader.decide(self.tx, collection).await
     }
 
     /// [`Self::decision`], asked once per collection and request.
     pub(crate) async fn decided(&mut self, collection: &str) -> Result<Option<Arc<ReadDecision>>, ApiError> {
-        if let Some(decision) = self.decisions.get(collection) {
+        if let Some(decision) = self.memo.decisions.get(collection) {
             return Ok(decision.clone());
         }
         let decision = self.decision(collection).await?.map(Arc::new);
-        self.decisions.insert(collection.to_owned(), decision.clone());
+        self.memo.decisions.insert(collection.to_owned(), decision.clone());
         Ok(decision)
     }
 
     /// A text of the caller's own `users` row (`locale`, `timezone`).
     pub(crate) async fn own(&mut self, field: &str) -> Result<Option<String>, ApiError> {
-        if self.profile.is_none() {
+        if self.memo.profile.is_none() {
             let users = self.system(core_model::kernel::USERS)?;
-            let row = store::find(&mut Tx::Tenant(&mut self.tx), &users, self.user, false).await?;
-            self.profile = Some(row.unwrap_or_default());
+            let row = store::find(&mut Tx::Tenant(&mut *self.tx), &users, self.user, false).await?;
+            self.memo.profile = Some(row.unwrap_or_default());
         }
-        let text = self.profile.as_ref().and_then(|row| row.get(field)?.as_str());
+        let text = self.memo.profile.as_ref().and_then(|row| row.get(field)?.as_str());
         Ok(text.map(str::to_owned))
     }
 
@@ -297,7 +383,7 @@ impl<G: Gate> Session<'_, G> {
         let collection = self.system(UI_MESSAGES)?;
         let mut rows = Vec::new();
         for key in keys {
-            for record in store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "key", &json!(key)).await? {
+            for record in store::find_by(&mut Tx::Tenant(&mut *self.tx), &collection, "key", &json!(key)).await? {
                 // Kn-dev spec p9/08 R11: a metric's labels are the base catalog's (messageSet null).
                 if record.get("messageSet").is_some_and(|set| !set.is_null()) {
                     continue;
@@ -332,7 +418,7 @@ impl<G: Gate> Session<'_, G> {
             return Ok(Vec::new());
         };
         let collection = self.system(GLOBAL_PICKLISTS)?;
-        let rows = store::find_by(&mut Tx::Tenant(&mut self.tx), &collection, "name", &json!(global)).await?;
+        let rows = store::find_by(&mut Tx::Tenant(&mut *self.tx), &collection, "name", &json!(global)).await?;
         Ok(rows
             .first()
             .and_then(|row| row.get("values"))
@@ -352,7 +438,7 @@ impl<G: Gate> Session<'_, G> {
         };
         let read = self
             .engine
-            .labels(&mut self.tx, &decision.collection, &decision.scope, ids, Some(&column))
+            .labels(self.tx, &decision.collection, &decision.scope, ids, Some(&column))
             .await?;
         Ok(read
             .into_iter()
@@ -424,23 +510,6 @@ impl<G: Gate> Session<'_, G> {
                 other => other.to_string(),
             })
             .collect())
-    }
-
-    fn clock(&self) -> Clock {
-        Clock {
-            now: jiff::Timestamp::now(),
-            week_start: i8::try_from(self.view.u64_or(WEEK_START, 1)).unwrap_or(1),
-        }
-    }
-
-    fn limits(&self) -> Limits {
-        let size = |key: &str, default: u64| usize::try_from(self.view.u64_or(key, default)).unwrap_or(usize::MAX);
-        Limits {
-            max_groups: self.view.u64_or(aggregate::MAX_GROUPS, 1000),
-            avg_scale: u32::try_from(self.view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6),
-            max_driver_dimensions: size(MAX_DRIVER_DIMENSIONS, 5),
-            drivers_top: size(DRIVERS_TOP, 5),
-        }
     }
 }
 
@@ -515,7 +584,7 @@ impl<G: Gate> Reads for Session<'_, G> {
         field: &'a str,
         keys: &'a [Value],
     ) -> BoxFuture<'a, Result<Vec<String>, Failure>> {
-        Box::pin(async move { Ok(self.key_labels(decision, field, keys).await?) })
+        Box::pin(async move { Ok(self.asks().key_labels(decision, field, keys).await?) })
     }
 
     fn messages<'a>(&'a mut self, keys: &'a [String]) -> BoxFuture<'a, Result<BTreeMap<String, String>, Failure>> {

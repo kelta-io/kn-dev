@@ -29,7 +29,8 @@ pub(crate) fn catalog() -> Value {
         entry(
             "kn.record-list",
             json!({"collection": {"type": "string"}, "limit": {"type": "integer"},
-            "routes": {"type": "object"}, "fixedFilters": {"type": "array"}, "columns": {"type": "array"}}),
+            "routes": {"type": "object"}, "fixedFilters": {"type": "array"}, "columns": {"type": "array"},
+            "servedColumns": {"type": "array"}, "filters": {"type": "array"}, "emptyState": {"type": "object"}}),
             json!([])
         ),
         entry(

@@ -494,6 +494,13 @@ pub(crate) fn preset(key: &str) -> Option<&'static Value> {
     preset_by_key(key)
 }
 
+/// Every preset's key, in the catalog's order.
+pub(crate) fn preset_keys() -> impl Iterator<Item = &'static str> {
+    PRESETS
+        .iter()
+        .filter_map(|preset| preset.get("key").and_then(Value::as_str))
+}
+
 fn prop_text<'a>(props: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     props
         .get(name)

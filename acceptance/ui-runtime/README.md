@@ -227,3 +227,6 @@ local run used its own (spec §9).
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
 | `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |
 | `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard`, `shell.ui-core` | @p2-45 |
+| `tests/report-page.spec.ts` | `core.reports.sharing`, `ui.blocks.pivot`, `analytics.reports` | @p11-02 |
+| `tests/report-share.spec.ts` | `core.reports.sharing` | @p11-02 |
+| `tests/reports-library.spec.ts` | `core.reports.sharing`, `analytics.reports` | @p11-02 |

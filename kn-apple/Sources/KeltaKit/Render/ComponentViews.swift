@@ -149,6 +149,10 @@ enum ComponentViews {
                             page: { session.dispatch(node.id, "page", ["number": .number(Double($0))]) },
                             retry: { session.dispatch(node.id, "retry") }, node: node.id)
         },
+        // Kn-dev spec p11/02 R34-R40: a saved report's page and its pivot (ReportViews, PivotViews).
+        "kn.pivot": entry { node, session in PivotNode(node: node, session: session) },
+        "kn.report-page": entry { node, session in ReportPageNode(node: node, session: session) },
+        "kn.tag-input": entry { node, session in TagInputNode(node: node, session: session) },
         "kn.property-list": entry { node, session in
             PropertyList(node: node, copy: session.copy)
         },
@@ -207,6 +211,9 @@ enum ComponentViews {
             // Only the selected tab's panel (p2/44 R11).
             return TabsModel.shownPanels(node)
         #endif
+        case "kn.report-page":
+            // At compact the inputs are in the sheet; a page with no parameters has none.
+            return (model?["compact"]?.bool == true ? [] : node.children("parameters")) + node.children()
         case "kn.tab":
             return model == nil || model?["selected"]?.bool == true ? node.children() : []
         case "kn.record-form":

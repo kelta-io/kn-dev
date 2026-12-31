@@ -46,8 +46,11 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.home` | `/app/home` | `shell.app-home` |
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
 | `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
+| `core.app.reports` | `/app/reports` | the app view `core.reports.library` (kn-dev spec p11/02 R33); the default app menu's item `reports` |
+| `core.app.report` | `/app/reports/:id` | `kn.report-page` |
 | `core.portal` | `/portal` | area `portal`, chrome `none`: redirect → `core.portal.home` (kn-dev spec p5/10 C15) |
 | `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page` holding a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
+| `core.portal.report` | `/portal/reports/:id` | area `portal`, chrome `app`: `kn.report-page` |
 | `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
 | `core.account.password` | `/account/password` | `shell.change-password` |
 | `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |

@@ -23,8 +23,8 @@ describe('bundled core records', () => {
     // p9/11: node-quotas; p9/12: org-node-templates; p2/47: seal-rules; p10/03: currencies; p10/01: lifecycles; p10/05: decision-tables;
     // p10/06: calculation-kinds; p10/07: snapshot-specs; p10/10: reach-relations;
     // p10/08, p10/11, p10/12, p10/13, p10/16, p10/17, p10/18: the erasure, defined-field, LLM, notification, connector,
-    // analytics and key types; p8/33: ui-view-templates.
-    expect(CORE_SCHEMA_IDS).toHaveLength(66);
+    // analytics and key types; p8/33: ui-view-templates; p11/02: reports and report-folders.
+    expect(CORE_SCHEMA_IDS).toHaveLength(68);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-record-actions'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));

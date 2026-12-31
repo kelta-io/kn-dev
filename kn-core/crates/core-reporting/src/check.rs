@@ -34,6 +34,9 @@ pub struct Checked {
     pub sound: Option<Sound>,
     /// Each dataset that could be read: its keys and values with their types (R19).
     pub datasets: Vec<Value>,
+    /// The parameters only conditions on what the caller cannot see use (kn-dev spec p11/02 R25):
+    /// their label and default say what those ask, so nobody is shown them.
+    pub withheld: BTreeSet<String>,
     /// What the facts lacked. With any, the rest is not an answer yet.
     pub needs: Needs,
 }
@@ -57,6 +60,7 @@ pub fn check(definition: &Value, facts: &Facts) -> Checked {
             )],
             sound: None,
             datasets: Vec::new(),
+            withheld: asked(definition),
             needs: Needs::default(),
         };
     }
@@ -71,22 +75,48 @@ pub fn check(definition: &Value, facts: &Facts) -> Checked {
             .collect(),
         definition: &read,
         problems,
+        seen: BTreeSet::new(),
     };
     checker.parameters();
     let datasets = checker.datasets();
+    let withheld: BTreeSet<String> = asked(definition).difference(&checker.seen).cloned().collect();
     let mut problems = checker.problems;
+    problems.extend(crate::layout::check(&read));
     problems.sort_by_key(|problem| place(definition, &problem.pointer));
     let shapes = datasets.iter().flatten().filter_map(|d| shape(d, &datasets)).collect();
     let sound = (!problems.iter().any(|p| p.severity == Severity::Error)).then(|| Sound {
-        parameters: read.parameters.clone(),
+        parameters: read
+            .parameters
+            .iter()
+            .filter(|parameter| !withheld.contains(&parameter.key))
+            .cloned()
+            .collect(),
         datasets: datasets.into_iter().flatten().collect(),
     });
     Checked {
         problems,
         sound,
         datasets: shapes,
+        withheld,
         needs: asking.needs(),
     }
+}
+
+/// The keys of the parameters the conditions of `definition` take their value from.
+fn asked(definition: &Value) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut left = vec![definition];
+    while let Some(value) = left.pop() {
+        match value {
+            Value::Object(members) => {
+                out.extend(members.get("param").and_then(Value::as_str).map(str::to_owned));
+                left.extend(members.values());
+            }
+            Value::Array(items) => left.extend(items),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Where a pointer stands: list items in order, members by name.
@@ -127,6 +157,8 @@ struct Checker<'a> {
     samples: Values,
     definition: &'a Definition,
     problems: Vec<Problem>,
+    /// The parameters a condition on a field the caller sees uses.
+    seen: BTreeSet<String>,
 }
 
 /// One dataset while it is checked.
@@ -339,6 +371,9 @@ impl Checker<'_> {
     ) -> Result<Leaf, Gone> {
         let at = |member: &str| format!("{}/{member}", condition.pointer);
         let found = self.field(table.root, &condition.field, &at("field"))?;
+        if let Operand::Param(key) = &condition.value {
+            self.seen.insert(key.clone());
+        }
         let names = [("op", condition.op.as_str()), ("name", found.label.as_str())];
         let walks = Operator::parse(&condition.op).is_some_and(Operator::is_hierarchy);
         if walks && !found.steps.is_empty() {
@@ -500,6 +535,7 @@ impl Checker<'_> {
             follows: None,
             filter: own,
             own: Vec::new(),
+            texts: Vec::new(),
             fixed: None,
             currency: None,
             table: None,
@@ -661,6 +697,7 @@ impl Checker<'_> {
                 .into_iter()
                 .map(|condition| core_query::report::Filter::Is { part: 0, condition })
                 .collect(),
+            texts: params.clone(),
             fixed: None,
             currency: None,
             table: None,
@@ -758,6 +795,7 @@ impl Checker<'_> {
             return Some(Err(Stop::Refused));
         }
         let limited = limited(&table.parts, filter.as_ref(), &values);
+        let drill = self.drill(&table, groups);
         Some(Ok(Box::new(sound::Groups {
             rows: sound::Rows {
                 root: root.clone(),
@@ -773,7 +811,119 @@ impl Checker<'_> {
             limit: groups.limit,
             totals: groups.totals,
             hidden,
+            drill,
         })))
+    }
+
+    /// The columns of the records behind a figure: the named ones, or the display field, the key
+    /// fields and the measured fields. What nobody named and the caller cannot see is not said.
+    fn drill(&mut self, table: &Table<'_>, groups: &model::Groups) -> sound::Drill {
+        let mut parts = table.parts.clone();
+        let mut hidden = Hidden::default();
+        let own: Vec<(String, String)> = match &groups.drill {
+            Some(fields) => fields.clone(),
+            None => {
+                let display = table.root.collection.spec.display_field.clone();
+                let keys = groups.rows.iter().chain(&groups.columns).map(|key| key.field.clone());
+                let measured = groups.values.iter().filter_map(|value| match &value.what {
+                    model::What::Function { field, .. } => field.clone(),
+                    _ => None,
+                });
+                let mut paths: Vec<String> = Vec::new();
+                for path in display.into_iter().chain(keys).chain(measured) {
+                    // An amount is listed whole, with its currency.
+                    let whole = [".amount", ".currency"].iter().find_map(|end| path.strip_suffix(end));
+                    let path = whole.map_or(path.clone(), str::to_owned);
+                    if !paths.contains(&path) && self.listed(table.root, &path) {
+                        paths.push(path);
+                    }
+                }
+                paths.truncate(30);
+                paths.into_iter().map(|path| (String::new(), path)).collect()
+            }
+        };
+        let mut keys = BTreeSet::new();
+        let mut fields = Vec::new();
+        for (i, (pointer, path)) in own.iter().enumerate() {
+            let named: String = path.chars().map(|c| if c == '.' { '_' } else { c }).take(36).collect();
+            let named = if named.starts_with(|c: char| c.is_ascii_lowercase()) && !keys.contains(&named) {
+                named
+            } else {
+                format!("f{i}")
+            };
+            keys.insert(named.clone());
+            fields.extend(self.list_field(
+                table.root,
+                &mut parts,
+                (&named, path, pointer),
+                (None, None),
+                &mut hidden,
+            ));
+        }
+        sound::Drill {
+            joins: parts.0,
+            fields,
+            hidden,
+        }
+    }
+
+    /// Whether the caller can have `path` as a column.
+    fn listed(&self, root: &Scoped, path: &str) -> bool {
+        access::resolve(self.asking, root, path).is_ok_and(|found| found.kind == Kind::Money || found.groupable())
+    }
+
+    /// One column of a detail list; `None` when it is hidden (counted) or wrong (said).
+    fn list_field(
+        &mut self,
+        root: &Scoped,
+        parts: &mut Parts,
+        (key, path, pointer): (&str, &str, &str),
+        (label, format): (Option<&Label>, Option<&Value>),
+        hidden: &mut Hidden,
+    ) -> Option<(Shown, Listed, Option<sound::Money>)> {
+        let asking = self.asking;
+        let found = match self.field(root, path, pointer) {
+            Ok(found) => found,
+            Err(Gone::Hidden) => {
+                hidden.values += 1;
+                return None;
+            }
+            Err(Gone::Broken) => return None,
+        };
+        let money = found.kind == Kind::Money;
+        if !(money || found.groupable()) {
+            self.report(pointer, "REPORT_FIELD_NOT_LISTABLE", &[("name", &found.label)]);
+            return None;
+        }
+        let base = base_name(&found.collection, &found.field.name).to_owned();
+        let shown = self.shown(key, label, format, &found);
+        let read = if money {
+            found.sibling(&format!("{base}.amount"))
+        } else {
+            None
+        }
+        .unwrap_or_else(|| found.clone());
+        let column = parts.column(asking, &read);
+        let fixed = found.fixed_currency();
+        let currency = (money && fixed.is_none())
+            .then(|| found.sibling(&format!("{base}.currency")))
+            .flatten()
+            .map(|code| parts.column(asking, &code));
+        let follows = parts.itself(asking, &found, column.part);
+        let written = found.definition().filter(|_| money).map(|f| sound::Money {
+            fixed,
+            table: f.currency_table(),
+        });
+        Some((
+            shown,
+            Listed {
+                column,
+                follows,
+                currency,
+                options: found.options(),
+            },
+            written,
+        ))
     }
 
     /// R11: one date range, directly in the outer `all`.
@@ -1209,48 +1359,12 @@ impl Checker<'_> {
         let mut refused = false;
         let mut fields = Vec::new();
         for field in &records.fields {
-            let pointer = format!("{}/field", field.pointer);
-            let found = match self.field(root, &field.field, &pointer) {
-                Ok(found) => found,
-                Err(Gone::Hidden) => {
-                    hidden.values += 1;
-                    continue;
-                }
-                Err(Gone::Broken) => continue,
-            };
-            let money = found.kind == Kind::Money;
-            if !(money || found.groupable()) {
-                self.report(pointer, "REPORT_FIELD_NOT_LISTABLE", &[("name", &found.label)]);
-                continue;
-            }
-            let base = base_name(&found.collection, &found.field.name).to_owned();
-            let shown = self.shown(&field.key, field.label.as_ref(), field.format.as_ref(), &found);
-            let read = if money {
-                found.sibling(&format!("{base}.amount"))
-            } else {
-                None
-            }
-            .unwrap_or_else(|| found.clone());
-            let column = table.parts.column(asking, &read);
-            let fixed = found.fixed_currency();
-            let currency = (money && fixed.is_none())
-                .then(|| found.sibling(&format!("{base}.currency")))
-                .flatten()
-                .map(|code| table.parts.column(asking, &code));
-            let follows = table.parts.itself(asking, &found, column.part);
-            let written = found.definition().filter(|_| money).map(|f| sound::Money {
-                fixed,
-                table: f.currency_table(),
-            });
-            fields.push((
-                shown,
-                Listed {
-                    column,
-                    follows,
-                    currency,
-                    options: found.options(),
-                },
-                written,
+            fields.extend(self.list_field(
+                root,
+                &mut table.parts,
+                (&field.key, &field.field, &format!("{}/field", field.pointer)),
+                (field.label.as_ref(), field.format.as_ref()),
+                &mut hidden,
             ));
         }
         let pins = table.pins.clone();

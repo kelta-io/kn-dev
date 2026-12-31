@@ -42,6 +42,8 @@ enum Reads {
     Root,
     /// An isolated legacy database row in a converter artifact; never a KN principal or claim.
     LegacySource,
+    /// No read of it: the file names another table's `profile_id`.
+    Other,
 }
 
 /// Every non-test source that names `platform_user` and `profile_id`, by path under `crates/`,
@@ -191,6 +193,26 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "core-tenancy/src/migration/identity.rs",
         Reads::Root,
         "P7.01 synthetic target readback reconciles the imported user's root profile projection and its independently written root assignment; no live admission",
+    ),
+    (
+        "kn-core/src/reports/extension.rs",
+        Reads::Other,
+        "p11/02 R6: a share's own `profile_id` is a profile it names; a person's profile is not read",
+    ),
+    (
+        "kn-core/src/reports/rules.rs",
+        Reads::Root,
+        "p11/02 R13: a share names no service principal's profile, whose one assignment is at the root; the other `profile_id` is a share's",
+    ),
+    (
+        "kn-core/src/reports/grantees.rs",
+        Reads::Root,
+        "p11/02 R18: a search finds no service principal's profile, whose one assignment is at the root",
+    ),
+    (
+        "kn-core/src/reports/transfers.rs",
+        Reads::Holders,
+        "p11/02 R14: a new owner holds CREATE_REPORTS under the profile of any of their assignments",
     ),
 ];
 
@@ -463,6 +485,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:calculations/admission", BACKGROUND),
     ("kn-core:calculations/retention", BACKGROUND),
     ("kn-core:calculations/wasm_engine", FLOW),
+    ("kn-core:reports/retention", BACKGROUND),
     ("kn-core:llm/retention", BACKGROUND),
     ("kn-core:llm", FLOW),
     ("kn-core:connectors/doors", FLOW),
@@ -650,7 +673,7 @@ fn ui_message_readers_name_the_set() {
 }
 
 /// Kn-dev spec p11/01 R20: one function judges a report's definition, and it has one caller, which
-/// both routes go through. A saved report (p11/02) joins them there.
+/// both routes and a saved report (p11/02) go through.
 #[test]
 fn one_report_checker() {
     let calls = |needle: &str| -> Vec<String> {
@@ -665,10 +688,10 @@ fn one_report_checker() {
         calls(&["core_reporting::", "check("].concat()),
         ["kn-core/src/reports/facts.rs"]
     );
-    // The check, and the preview's.
+    // The check, the preview's, and a saved report's: its save, its page, its runs and its drills.
     assert_eq!(
         calls(&["facts::", "check(&mut session"].concat()),
-        ["kn-core/src/reports.rs"; 2]
+        ["kn-core/src/reports.rs"; 3]
     );
     // Nothing else makes a checked definition.
     assert_eq!(
@@ -816,7 +839,7 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
     ("core-query/src/cursor.rs", 1, "the cursor's own stored key"),
     (
         "core-query/src/eval.rs",
-        2,
+        3,
         "an in-memory record's stored id and a filter operand already typed",
     ),
     (

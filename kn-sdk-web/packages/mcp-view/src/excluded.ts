@@ -28,6 +28,9 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   // locally.
   'kn.stage-path': 'moves a record with PATCH',
   'kn.tree': 'reparents records with PATCH',
+  'kn.report-page': 'writes reports and shares',
+  // Drawn only in a saved report's page (kn-dev spec p11/02 R41), which the View does not open.
+  'kn.pivot': "placed only in a report's layout",
   // An embedded document.
   'kn.html-document': 'content Kelta does not draw itself',
 };

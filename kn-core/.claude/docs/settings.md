@@ -347,7 +347,7 @@ one `RICH_TEXT` value's document, serialized. Seeded in `core_settings::seed` an
 default when no reader is bound; more answers `400 maxLength` at the field. A protected field's
 value is not measured (it is sealed).
 
-## The `reports.*` settings (kn-dev spec p11/01 R42)
+## The `reports.*` settings (kn-dev specs p11/01 R42, p11/02 R32)
 
 Scopes platform, tier and tenant; `x-kn-check: at-most-inherited`, so a tenant or tier only lowers
 the inherited value. Read from the caller's view at each request.
@@ -362,6 +362,13 @@ the inherited value. Read from the caller's view at each request.
 | `reports.concurrency.per-user` | 2 | 1–20 | one person's runs at once, per process |
 | `reports.concurrency.per-tenant` | 4 | 1–100 | a tenant's runs at once, per process |
 | `reports.concurrency.wait-ms` | 2000 | 0–10000 | the wait for a place before `429 REPORT_BUSY` |
+| `reports.max-background-seconds` | 300 | 1–1800 | one run in the background (p11/02 R27) |
+| `reports.background.max-per-user` | 2 | 1–20 | one person's background runs, waiting or running, before `429 REPORT_BUSY` |
+| `reports.results.retention-hours` | 24 | 1–168 | how long a background result is kept |
+| `reports.runs.retention-days` | 90 | 1–730 | how long a run's row is kept |
+| `reports.max-per-user` | 200 | 1–5000 | the reports one person owns |
+| `reports.max-shares` | 50 | 1–500 | the shares of one report |
+| `reports.grantees.max-per-minute` | 60 | 5–600 | one person's searches for whom to share with |
 
 ## The `ui.layout.collapsed` user setting (kn-dev spec ops/ui-portability R20)
 

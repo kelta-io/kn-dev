@@ -121,6 +121,18 @@ impl ReadScope {
         Some(scope)
     }
 
+    /// The scope in words, for a comparison with the same caller's scope at another time (kn-dev
+    /// spec p11/02 R28): equal marks admit the same rows by the same rules, and the same fields. The
+    /// bundle stamp is left out, since every change of anyone's authorization moves it. A mark is
+    /// hashed, never shown or parsed.
+    pub fn mark(&self) -> String {
+        let unstamped = Self {
+            stamp: None,
+            ..self.clone()
+        };
+        format!("{unstamped:?}")
+    }
+
     /// Whether every [`Condition::Reach`] of the scope is a top-level conjunct, never inside an
     /// `Any` (kn-dev spec p9/05 R19).
     pub fn reach_is_top_level(&self) -> bool {

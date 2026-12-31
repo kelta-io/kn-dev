@@ -59,6 +59,8 @@ public final class CoreRuntime {
     @ObservationIgnored private weak var effects: (any CoreEffects)?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var stores: [String: TreeStore] = [:]
+    /// Who keeps each open page's parameters (`PageParameters`), by session.
+    @ObservationIgnored private var parameters: [String: ([String: String]) -> Void] = [:]
     @ObservationIgnored private var started = false
 
     /// - Parameters:
@@ -106,24 +108,37 @@ public final class CoreRuntime {
         for task in tasks { task.cancel() }
         tasks.removeAll()
         stores.removeAll()
+        parameters.removeAll()
         started = false
     }
 
     /// Opens a view (`target` is a `ui-route-target.v1`); its first patch is on its way. `page`: the
     /// view is the screen, not a part of one, so the core frames its content (spec p8/35 R7).
-    public func open(target: JSONValue, sizeClass: String, area: String? = nil, page: Bool = false) throws -> OpenView {
+    /// `onParameters` takes a report page's chosen values each time the core writes them (kn-dev spec
+    /// p11/02 R29); the target must carry a `query`, which may be empty.
+    public func open(
+        target: JSONValue, sizeClass: String, area: String? = nil, page: Bool = false,
+        onParameters: (([String: String]) -> Void)? = nil
+    ) throws -> OpenView {
         guard started else { throw CoreRuntimeError.notStarted }
         var input: [String: JSONValue] = ["target": target, "sizeClass": .string(sizeClass)]
         if let area { input["area"] = .string(area) }
         if page { input["page"] = .bool(true) }
         let session = try core.open(open: JSONValue.object(input).text)
+        parameters[session.id()] = onParameters
         return OpenView(session: session, store: store(session.id()), deliver: { [weak self] in self?.deliverWaiting() })
+    }
+
+    /// The page's query changed other than by the core (Back, Forward): `view` reads it again.
+    public func routeQuery(_ view: OpenView, _ query: [String: JSONValue]) throws {
+        try send(["kind": "routeQuery", "session": .string(view.id), "query": .object(query)])
     }
 
     /// Closes a view: its reads are cancelled, its watch ends, and its store is let go.
     public func close(_ view: OpenView) {
         try? view.session.close()
         stores[view.id] = nil
+        parameters[view.id] = nil
     }
 
     /// A `manifest`, `context`, `messages` or `realtime` input.
@@ -205,9 +220,13 @@ public final class CoreRuntime {
             effects.realtimeSend(effect["frame"] ?? .null)
         case "signedOut":
             effects.signedOut()
+        case "routeQuery" where effect["history"]?.string == "parameters":
+            guard let session = effect["session"]?.string else { return }
+            parameters[session]?((effect["query"]?.object ?? [:]).compactMapValues(\.string))
         default:
-            // `inert` and `recordAction` reach no host view before the records slice (PR 2), and
-            // `routeQuery` (kn-dev spec p8/34 R2) has no address bar here: a list keeps its state.
+            // `inert` and `recordAction` reach no host view before the records slice (PR 2), and a
+            // list's or a drawer's `routeQuery` (kn-dev spec p8/34 R2) has no address bar here: it
+            // keeps its state.
             break
         }
     }

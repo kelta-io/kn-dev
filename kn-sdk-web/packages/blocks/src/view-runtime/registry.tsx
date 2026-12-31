@@ -87,6 +87,9 @@ const LazySignatureInput = lazy(async () => ({
 }));
 // `kn.map` too (kn-dev spec p2/45 R45).
 const LazyMap = lazy(async () => ({ default: (await import('../map/Map.tsx')).MapNode }));
+// A report's page and its pivot too (kn-dev spec p11/02 R39): most pages show neither.
+const LazyPivot = lazy(async () => ({ default: (await import('../report/Pivot.tsx')).PivotNode }));
+const LazyReportPage = lazy(async () => ({ default: (await import('../report/ReportPage.tsx')).ReportPageNode }));
 
 /** Where a table part may stand. Anything else in a table gets the cells it needs (`Fit`). */
 export type TableRole = 'section' | 'row' | 'cell';
@@ -303,6 +306,20 @@ const IMPLEMENTATIONS: Readonly<
   'kn.favorites': { Component: FavoritesNode as never },
   'kn.media-review': { Component: MediaReview },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
+  'kn.pivot': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-pivot-loading`} />}>
+        <LazyPivot {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
+  'kn.report-page': {
+    Component: (node) => (
+      <Suspense fallback={<Skeleton className="h-32 w-full" data-testid={`${node.testId}-report-loading`} />}>
+        <LazyReportPage {...(node as ViewComponentProps<never>)} />
+      </Suspense>
+    ),
+  },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {
     Component: (node) => (

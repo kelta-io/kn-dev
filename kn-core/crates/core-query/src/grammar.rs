@@ -301,6 +301,10 @@ pub enum Condition {
         /// The bound node.
         node: Uuid,
     },
+    /// The row of a `sharing` collection is the caller's, or a share names them, or it has no
+    /// owner (kn-dev spec p11/02 R8). The access stage's only. An image decides the owner's half;
+    /// a share is never on it, so the rest is undecidable there and the caller re-reads.
+    Shared(Shared),
     /// The row's stored uuid `column` is `id` (kn-dev spec p9/07 R14: a caller's own
     /// assignments, visible at every node). The access stage's only.
     Column {
@@ -309,6 +313,23 @@ pub enum Condition {
         /// The value.
         id: Uuid,
     },
+}
+
+/// Who asks for a row of a `sharing` collection (kn-dev spec p11/02 R8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shared {
+    /// The tenant.
+    pub tenant: Uuid,
+    /// The user.
+    pub user: Uuid,
+    /// The profile of the assignment they work in.
+    pub profile: Option<Uuid>,
+    /// The node they are bound to; `None` for a caller an org node share never reaches.
+    pub node: Option<Uuid>,
+    /// Whether a row with no owner is theirs to open.
+    pub ownerless: bool,
+    /// The owner's column and the shares'.
+    pub sharing: std::sync::Arc<core_model::Sharing>,
 }
 
 /// A non-root binding's reach as a row condition (kn-dev spec p9/03 R20, spike 00 A1, A2).

@@ -8,7 +8,7 @@
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
  * collections: 519aee505be8677122b15c009b6ac0ac8d5cd8c227d100310a43563311184701
- * components: bc4972f4b73854944bf4eb07c599b08637a5f0d635e081c4a6a402e97074b268
+ * components: 3384e0821e7d60179bad3ac7a324f62c5abf16370f96e03a22a30a6921604962
  * connected-apps: 6ac3f65cbeae8c44a6df885d9bbf4edd0bf8035b82ea47b1777b754648a2e656
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
@@ -49,6 +49,8 @@
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
  * profiles: 493d43ca895d638f055f0142b6504e096a6ccea3962caf03ad525b10385b3182
  * reach-relations: fc17361073d73e9d32f59a8a757c532e6e1c2b4aba60913886b95a99033749b6
+ * report-folders: 3f751041d8512c8a1723ce9243a0157cb0d84f524dd69e81c56e6ee849229148
+ * reports: bf5deb908a2260df8a097e1bf1b2d2bd65c9a91e5cb17aee6a27cda89dbd360a
  * retention-policies: 76919e38ac8dfd7c56e5dfef48b648253008c7b399933b7f02c58f4bb66b9e19
  * scheduled-jobs: b8e3a54e58fe9be5155f4ba40f1f60e006bc6edf15a56d149bcd92ddee1d9d33
  * seal-rules: 0bfbf8d644414f4f0dfd248dfbe52e0f31b5ded9d553fbd7cb8368fdc423f2ca
@@ -64,10 +66,10 @@
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: c7b6c1cde23e9ee9f61890cb498e257c1384e89d57c7e1b68c710fd46d34b962
  * ui-view-templates: d8fe5c2ac15c179cf0f9d4a6b86e57a4f5b6aecffaff95499f0b2ec02dc6cd2e
- * ui-views: d428be46f86ee8d2b91c7843f434bf9250c2db01b943cc92009c2f0647cc5f7d
+ * ui-views: 2eed85f0697c9c4b60b23e9a38a4339f35c554bf9ab969923f042d6f86ef430a
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
-import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
+import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ReportDefinition, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
 
 export interface ActivitySourcesAttributes {
   /**
@@ -9477,6 +9479,239 @@ export interface ReachRelationsUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface ReportFoldersAttributes {
+  /**
+   * name
+   * The natural key. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * The folder's name on screen.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly displayName: string;
+  /**
+   * sortOrder
+   * Its place among its siblings.
+   * @default 0
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+  readonly sortOrder: number | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ReportFoldersRelationships {
+  /**
+   * parent
+   * The folder it is in. A folder with folders in it cannot be deleted.
+   */
+  readonly parent: ToOne<"report-folders">;
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type ReportFoldersRecord = ResourceObject<"report-folders", ReportFoldersAttributes, ReportFoldersRelationships>;
+
+export interface ReportFoldersCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * The folder's name on screen.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName: string;
+  /**
+   * sortOrder
+   * Its place among its siblings.
+   * @default 0
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+    readonly sortOrder?: number | null;
+  };
+  readonly relationships?: {
+  /**
+   * parent
+   * The folder it is in. A folder with folders in it cannot be deleted.
+   */
+    readonly parent?: Identifier<"report-folders"> | null;
+  };
+}
+
+export interface ReportFoldersUpdate {
+  readonly attributes?: {
+  /**
+   * displayName
+   * The folder's name on screen.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName?: string;
+  /**
+   * sortOrder
+   * Its place among its siblings.
+   * @default 0
+   * @minimum -2147483648
+   * @maximum 2147483647
+   */
+    readonly sortOrder?: number | null;
+  };
+  readonly relationships?: {
+  /**
+   * parent
+   * The folder it is in. A folder with folders in it cannot be deleted.
+   */
+    readonly parent?: Identifier<"report-folders"> | null;
+  };
+}
+
+export interface ReportsAttributes {
+  /**
+   * name
+   * Unique among its owner's reports, or among the workspace's. Left out, it is made from the title.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly name: string | null;
+  /**
+   * displayName
+   * The title.
+   * @minLength 1
+   * @maxLength 255
+   */
+  readonly displayName: string;
+  /**
+   * description
+   * What the report answers.
+   * @maxLength 2000
+   */
+  readonly description: string | null;
+  /**
+   * definition
+   * The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden.
+   */
+  readonly definition: NonNullable<ReportDefinition>;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ReportsRelationships {
+  /**
+   * folder
+   * The folder it is sorted into. A folder gives no access.
+   */
+  readonly folder: ToOne<"report-folders">;
+  /**
+   * ownerId
+   * Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it.
+   */
+  readonly ownerId: ToOne<"users">;
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type ReportsRecord = ResourceObject<"reports", ReportsAttributes, ReportsRelationships>;
+
+export interface ReportsCreate {
+  readonly attributes: {
+  /**
+   * name
+   * Unique among its owner's reports, or among the workspace's. Left out, it is made from the title.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly name?: string | null;
+  /**
+   * displayName
+   * The title.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly displayName: string;
+  /**
+   * description
+   * What the report answers.
+   * @maxLength 2000
+   */
+    readonly description?: string | null;
+  /**
+   * definition
+   * The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden.
+   */
+    readonly definition: NonNullable<ReportDefinition>;
+  };
+  readonly relationships?: {
+  /**
+   * folder
+   * The folder it is sorted into. A folder gives no access.
+   */
+    readonly folder?: Identifier<"report-folders"> | null;
+  /**
+   * ownerId
+   * Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it.
+   */
+    readonly ownerId?: Identifier<"users"> | null;
+  };
+}
+
+export interface ReportsUpdate {
+  readonly attributes?: {
+  /**
+   * name
+   * Unique among its owner's reports, or among the workspace's. Left out, it is made from the title.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly name?: string | null;
+  /**
+   * displayName
+   * The title.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly displayName?: string;
+  /**
+   * description
+   * What the report answers.
+   * @maxLength 2000
+   */
+    readonly description?: string | null;
+  /**
+   * definition
+   * The report (kn-protocol report.v1). Served by id only, and only to a caller from whom nothing in it is hidden.
+   */
+    readonly definition?: NonNullable<ReportDefinition>;
+  };
+  readonly relationships?: {
+  /**
+   * folder
+   * The folder it is sorted into. A folder gives no access.
+   */
+    readonly folder?: Identifier<"report-folders"> | null;
+  /**
+   * ownerId
+   * Whose report it is; empty on a workspace report. The server sets it, and a transfer changes it.
+   */
+    readonly ownerId?: Identifier<"users"> | null;
+  };
+}
+
 export interface RetentionPoliciesAttributes {
   /**
    * name
@@ -12443,6 +12678,8 @@ declare module '@kn/sdk' {
     "profile-system-permissions": { record: ProfileSystemPermissionsRecord; create: ProfileSystemPermissionsCreate; update: ProfileSystemPermissionsUpdate };
     "profiles": { record: ProfilesRecord; create: ProfilesCreate; update: ProfilesUpdate };
     "reach-relations": { record: ReachRelationsRecord; create: ReachRelationsCreate; update: ReachRelationsUpdate };
+    "report-folders": { record: ReportFoldersRecord; create: ReportFoldersCreate; update: ReportFoldersUpdate };
+    "reports": { record: ReportsRecord; create: ReportsCreate; update: ReportsUpdate };
     "retention-policies": { record: RetentionPoliciesRecord; create: RetentionPoliciesCreate; update: RetentionPoliciesUpdate };
     "scheduled-jobs": { record: ScheduledJobsRecord; create: ScheduledJobsCreate; update: ScheduledJobsUpdate };
     "seal-rules": { record: SealRulesRecord; create: SealRulesCreate; update: SealRulesUpdate };
@@ -12463,4 +12700,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/channel-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/form-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-prompts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-channels.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/analytics-schemas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/channel-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-reasons.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/erasure-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/form-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-models.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-prompts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-protocols.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/llm-recordings.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/notification-channels.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/report-folders.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reports.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/retention-policies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-record-actions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-view-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

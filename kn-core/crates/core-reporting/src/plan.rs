@@ -45,6 +45,19 @@ pub(crate) struct Table {
     /// The comparison ran.
     pub compared: bool,
     pub currencies: BTreeMap<String, u8>,
+    /// What its groups were read with; `None` for a blend, whose members have their own.
+    pub source: Option<Box<Source>>,
+}
+
+/// What names the records of a cell (kn-dev spec p11/02 R30): the groups as they were read.
+#[derive(Clone, Debug)]
+pub(crate) struct Source {
+    pub relation: Relation,
+    pub keys: Vec<SqlKey>,
+    /// Per key, the start and end of each bucket.
+    pub spans: Vec<BTreeMap<u64, (Point, Point)>>,
+    /// The outermost groups a limit kept.
+    pub chosen: Option<Vec<Pick>>,
 }
 
 impl Table {
@@ -242,7 +255,7 @@ fn names(cuts: &Cuts, zone: &TimeZone) -> BTreeMap<Slot, Name> {
 }
 
 /// One measure of a value.
-fn measure(plain: &Plain, bind: Bind<'_>) -> Measure {
+pub(crate) fn measure(plain: &Plain, bind: Bind<'_>) -> Measure {
     let mut filters = plain.own.clone();
     filters.extend(bound(plain.filter.as_ref(), bind));
     Measure {
@@ -868,6 +881,19 @@ pub(crate) async fn groups<R: Reads>(
         grid.keep_outer(&outer);
         chosen = Some(outer.iter().map(pick).collect());
     }
+    let source = Source {
+        relation: now.clone(),
+        keys: sql_keys(&cuts),
+        spans: cuts
+            .iter()
+            .map(|cuts| {
+                cuts.iter()
+                    .flat_map(|cuts| cuts.places.iter().copied().zip(cuts.spans.iter().copied()))
+                    .collect()
+            })
+            .collect(),
+        chosen: chosen.clone(),
+    };
     let other = more && limit.is_some_and(|limit| limit.other);
     if other {
         let rest = BTreeSet::from([(0, m), (0, 0)]);
@@ -908,10 +934,12 @@ pub(crate) async fn groups<R: Reads>(
         covers_all: more && !other && groups.totals.rows,
         compared: has_before,
         currencies,
+        source: Some(Box::new(source)),
     })))
 }
 
-fn pick(slot: &Slot) -> Pick {
+/// The group's name in a statement.
+pub(crate) fn pick(slot: &Slot) -> Pick {
     match slot {
         Slot::Place(place) => Pick::Raw(place.to_string()),
         Slot::Raw(raw) => Pick::Raw(raw.clone()),
@@ -1017,103 +1045,139 @@ pub(crate) async fn records<R: Reads>(
         in_max: facts.limits.in_max,
         compare: None,
     };
-    let most = records
-        .limit
-        .unwrap_or(facts.limits.max_records)
-        .min(facts.limits.max_records);
-    let statement = Rows {
+    let detail = Detail {
         relation: relation(&records.rows, bind, facts),
-        fields: records
-            .fields
-            .iter()
-            .map(|(_, listed, _)| listed.clone())
-            .collect::<Vec<Listed>>(),
+        within: Vec::new(),
+        fields: &records.fields,
         order: records.order.clone(),
-        limit: most.saturating_add(1),
-    };
-    let mut rows = reads.records(&statement).await?;
-    let more = rows.len() as u64 > most;
-    rows.truncate(usize::try_from(most).unwrap_or(usize::MAX));
-
-    // Each cell as `Ok(value)`, `Err` for a record the caller cannot open.
-    let mut cells: Vec<Vec<Result<Name, ()>>> = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let mut out = Vec::with_capacity(row.cells.len());
-        for ((atom, code), (_, _, money)) in row.cells.iter().zip(&records.fields) {
-            out.push(match atom {
-                Atom::NoAccess => Err(()),
-                Atom::Value { value, .. } => Ok(Name {
-                    value: match money {
-                        Some(money) => {
-                            amount(value, code.as_ref().or(money.fixed.as_ref()), money).unwrap_or(Value::Null)
-                        }
-                        None => value.clone(),
-                    },
-                    ..Name::default()
-                }),
-            });
-        }
-        cells.push(out);
-    }
-    let mut wanted = Vec::new();
-    let mut places = Vec::new();
-    for (i, (shown, _, _)) in records.fields.iter().enumerate() {
-        let Some((collection, field)) = shown.source.as_ref().filter(|_| asks(shown.kind)) else {
-            continue;
-        };
-        let mut values: Vec<Value> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for name in cells.iter().filter_map(|row| row[i].as_ref().ok()) {
-            if !name.value.is_null() && seen.insert(name.value.to_string()) {
-                values.push(name.value.clone());
-            }
-        }
-        if !values.is_empty() {
-            places.push((i, values.clone()));
-            wanted.push(Labels {
-                collection: collection.clone(),
-                field: field.clone(),
-                values,
-            });
-        }
-    }
-    if !wanted.is_empty() {
-        for ((i, values), labels) in places.into_iter().zip(reads.labels(&wanted).await?) {
-            let labels: HashMap<String, String> = values.iter().map(Value::to_string).zip(labels).collect();
-            for name in cells.iter_mut().filter_map(|row| row[i].as_mut().ok()) {
-                name.label = labels.get(&name.value.to_string()).cloned();
-            }
-        }
-    }
-    let rows = rows
-        .iter()
-        .zip(cells)
-        .map(|(row, cells)| {
-            let cells: Vec<Value> = cells
-                .into_iter()
-                .map(|cell| match cell {
-                    Err(()) => json!({"state": "noAccess"}),
-                    Ok(name) => match name.label {
-                        Some(label) => json!({"value": name.value, "label": label}),
-                        None => json!({"value": name.value}),
-                    },
-                })
-                .collect();
-            json!({"id": row.id, "cells": cells})
-        })
-        .collect();
-    let fields = records
-        .fields
-        .iter()
-        .map(|(shown, _, _): &(Shown, _, _)| check::column(shown, None))
-        .collect();
-    Ok(Outcome::List(List {
-        fields,
-        rows,
-        more,
+        limit: records.limit,
         hidden: records.hidden,
         limited: records.rows.limited,
-    }))
+    };
+    detail.read(facts, reads).await.map(Outcome::List)
+}
+
+/// A detail list to read: a `records` dataset, or the records of a cell.
+pub(crate) struct Detail<'a> {
+    pub relation: Relation,
+    pub within: Vec<(SqlKey, Outer)>,
+    pub fields: &'a [(Shown, Listed, Option<crate::sound::Money>)],
+    pub order: Vec<(usize, bool)>,
+    pub limit: Option<u64>,
+    pub hidden: Hidden,
+    pub limited: bool,
+}
+
+impl Detail<'_> {
+    /// The list with no row: a cell that is no longer there.
+    pub(crate) fn empty(&self) -> List {
+        self.list(Vec::new(), false)
+    }
+
+    fn list(&self, rows: Vec<Value>, more: bool) -> List {
+        List {
+            fields: self
+                .fields
+                .iter()
+                .map(|(shown, _, _)| check::column(shown, None))
+                .collect(),
+            rows,
+            more,
+            hidden: self.hidden,
+            limited: self.limited,
+        }
+    }
+
+    /// Reads the list.
+    pub(crate) async fn read<R: Reads>(self, facts: &Facts, reads: &mut R) -> Result<List, Stopped<R::Error>> {
+        let most = self
+            .limit
+            .unwrap_or(facts.limits.max_records)
+            .min(facts.limits.max_records);
+        let statement = Rows {
+            relation: self.relation.clone(),
+            within: self.within.clone(),
+            fields: self
+                .fields
+                .iter()
+                .map(|(_, listed, _)| listed.clone())
+                .collect::<Vec<Listed>>(),
+            order: self.order.clone(),
+            limit: most.saturating_add(1),
+        };
+        let mut rows = reads.records(&statement).await?;
+        let more = rows.len() as u64 > most;
+        rows.truncate(usize::try_from(most).unwrap_or(usize::MAX));
+
+        // Each cell as `Ok(value)`, `Err` for a record the caller cannot open.
+        let mut cells: Vec<Vec<Result<Name, ()>>> = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let mut out = Vec::with_capacity(row.cells.len());
+            for ((atom, code), (_, _, money)) in row.cells.iter().zip(self.fields) {
+                out.push(match atom {
+                    Atom::NoAccess => Err(()),
+                    Atom::Value { value, .. } => Ok(Name {
+                        value: match money {
+                            Some(money) => {
+                                amount(value, code.as_ref().or(money.fixed.as_ref()), money).unwrap_or(Value::Null)
+                            }
+                            None => value.clone(),
+                        },
+                        ..Name::default()
+                    }),
+                });
+            }
+            cells.push(out);
+        }
+        let mut wanted = Vec::new();
+        let mut places = Vec::new();
+        for (i, (shown, _, _)) in self.fields.iter().enumerate() {
+            let Some((collection, field)) = shown.source.as_ref().filter(|_| asks(shown.kind)) else {
+                continue;
+            };
+            let mut values: Vec<Value> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for name in cells.iter().filter_map(|row| row[i].as_ref().ok()) {
+                if !name.value.is_null() && seen.insert(name.value.to_string()) {
+                    values.push(name.value.clone());
+                }
+            }
+            if !values.is_empty() {
+                places.push((i, values.clone()));
+                wanted.push(Labels {
+                    collection: collection.clone(),
+                    field: field.clone(),
+                    values,
+                });
+            }
+        }
+        if !wanted.is_empty() {
+            for ((i, values), labels) in places.into_iter().zip(reads.labels(&wanted).await?) {
+                let labels: HashMap<String, String> = values.iter().map(Value::to_string).zip(labels).collect();
+                for name in cells.iter_mut().filter_map(|row| row[i].as_mut().ok()) {
+                    name.label = labels.get(&name.value.to_string()).cloned();
+                }
+            }
+        }
+        let rows = rows
+            .iter()
+            .zip(cells)
+            .map(|(row, cells)| {
+                let cells: Vec<Value> = cells
+                    .into_iter()
+                    .map(|cell| match cell {
+                        Err(()) => json!({"state": "noAccess"}),
+                        Ok(name) => match name.label {
+                            Some(label) => json!({"value": name.value, "label": label}),
+                            None => json!({"value": name.value}),
+                        },
+                    })
+                    .collect();
+                json!({"id": row.id, "cells": cells})
+            })
+            .collect();
+        Ok(self.list(rows, more))
+    }
 }
 
 /// A stored amount as `{amount, currency}`.

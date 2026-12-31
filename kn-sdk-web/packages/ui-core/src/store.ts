@@ -33,6 +33,14 @@ export interface NodeRecord {
       readonly values: Readonly<Record<string, string>>;
     };
   };
+  /**
+   * A block on a report's page (kn-dev spec p11/02 R36): what its data says about itself (`lines`),
+   * and, when it has no answer, why and the button that asks for one (sent as `$background`).
+   */
+  readonly report?: {
+    readonly lines: readonly string[];
+    readonly stopped: null | { readonly text: string; readonly action: string | null };
+  };
   readonly dialog?: {
     readonly title: string | null;
     readonly presentation?: 'dialog' | 'drawer';

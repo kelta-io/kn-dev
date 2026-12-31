@@ -106,6 +106,11 @@ pub(crate) fn reference_of(
     })
 }
 
+/// Whether the caller holds the system permission `name`, by the manifest.
+pub(crate) fn holds_permission(env: &Env<'_>, name: &str) -> bool {
+    env.manifest["principal"]["permissions"]["systemPermissions"][name] == Value::Bool(true)
+}
+
 /// The route of one record (`recordRouteFor`): a `view` route the caller may open whose literal
 /// `collection` parameter is that collection and whose path takes `:id`, else a
 /// `kn.record-detail` route whose `collection` is that collection by name, else one that binds

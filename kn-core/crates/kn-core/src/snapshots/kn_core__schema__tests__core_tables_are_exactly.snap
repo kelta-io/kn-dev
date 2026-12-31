@@ -228,6 +228,11 @@ record_entry
 record_tombstone
 record_transition
 record_version
+report
+report_folder
+report_run
+report_run_result
+report_share
 retention_policy
 sandbox
 sandbox_initial_invitation

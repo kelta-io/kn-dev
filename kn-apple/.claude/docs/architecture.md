@@ -118,6 +118,10 @@ params}` (the row's `params` as props; their `$route` bindings resolve in the co
 row `{view, params}`, a `redirect` its target's. p2/46 R37 also names a `{route, params}`
 target, which kn-ui-core does not read yet; when it does, the chrome can hand it the name.
 
+A `kn.report-page` target always carries `query`, `{}` counts, so the core treats the page as one
+with an address (kn-dev spec p11/02 R29). The app has no address bar: `PageParameters` is that
+address and its history, kept by the chrome for as long as it holds the page.
+
 ## The watch (spec p8/02 §2.W, p8/03 §2.H)
 
 The watch app `KeltaWatch` links the same KeltaKit and `KnUiCore.xcframework` (its watchOS slices:

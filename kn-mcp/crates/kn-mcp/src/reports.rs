@@ -18,6 +18,8 @@ pub const DESCRIBE_REPORT_FORMAT: &str = "describe_report_format";
 pub const PREVIEW: &str = "previewReport";
 /// That operation's tool.
 pub const PREVIEW_REPORT: &str = "preview_report";
+/// The tool that runs a saved report (kn-dev spec p11/02 R44).
+pub const RUN_REPORT: &str = "run_report";
 /// The format: `kn://docs/reports`.
 pub const FORMAT: &str = include_str!("../../../docs/agents/reports.md");
 

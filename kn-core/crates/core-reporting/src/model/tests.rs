@@ -12,8 +12,8 @@ fn found(definition: &Value) -> Vec<String> {
 #[test]
 fn closed_schema() {
     let mut definition = one(&json!({}));
-    definition["layout"] = json!([]);
-    assert_eq!(found(&definition), ["REPORT_MEMBER_UNKNOWN /layout"]);
+    definition["colour"] = json!([]);
+    assert_eq!(found(&definition), ["REPORT_MEMBER_UNKNOWN /colour"]);
     for (dataset, problem) in [
         (json!({"colour": 1}), "REPORT_MEMBER_UNKNOWN /datasets/0/colour"),
         (

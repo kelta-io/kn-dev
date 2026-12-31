@@ -409,7 +409,7 @@ fn shipped_templates_fill_and_admit() {
             assert!(definition.is_object(), "{}: {result}", row["name"]);
             assert!(!markers(definition), "{definition}");
             assert_eq!(
-                refusals(definition, "app", &served, &DEFAULT_LIMITS),
+                refusals(definition, "app", &served, &DEFAULT_LIMITS, false),
                 Vec::<(&str, String)>::new(),
                 "{}: {definition}",
                 row["name"]

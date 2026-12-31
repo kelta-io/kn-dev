@@ -26,6 +26,8 @@ pub(crate) const REVIEW_CONTENT: (&str, &str) = ("form_review", "content");
 pub(crate) const REVIEW_PDF: (&str, &str) = ("form_review", "pdf");
 /// `form_evidence.evidence`.
 pub(crate) const EVIDENCE: (&str, &str) = ("form_evidence", "evidence");
+/// `report_run_result.result` (kn-dev spec p11/02 R28).
+pub(crate) const REPORT_RESULT: (&str, &str) = ("report_run_result", "result");
 /// `document_content.sealed`.
 pub(crate) const DOCUMENT: (&str, &str) = ("document_content", "sealed");
 
@@ -34,7 +36,7 @@ pub(crate) fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         codes::KEY_UNAVAILABLE,
-        "the key that protects this form is not available",
+        "the key that protects this content is not available",
     )
     .with_retry_after(5)
 }
@@ -55,7 +57,12 @@ impl std::fmt::Debug for Sealer {
 impl Sealer {
     /// The sealer of `tenant`.
     pub(crate) fn new(documents: &Documents, tenant: TenantId) -> Result<Self, ApiError> {
-        let keys = documents.records.engine().field_keys().ok_or_else(unavailable)?;
+        Self::of(documents.records.engine(), tenant)
+    }
+
+    /// The sealer of `tenant` over `engine`'s keys.
+    pub(crate) fn of(engine: &core_query::Engine, tenant: TenantId) -> Result<Self, ApiError> {
+        let keys = engine.field_keys().ok_or_else(unavailable)?;
         Ok(Self {
             keys: Arc::clone(keys),
             tenant: tenant.as_uuid(),

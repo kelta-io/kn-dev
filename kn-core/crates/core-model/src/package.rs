@@ -879,6 +879,23 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/metrics.json",
         include_str!("../../../metadata/system/collections/metrics.json"),
     ),
+    // Kn-dev spec p11/02 A: saved reports, their folders, shares and runs.
+    (
+        "collections/reports.json",
+        include_str!("../../../metadata/system/collections/reports.json"),
+    ),
+    (
+        "collections/report-folders.json",
+        include_str!("../../../metadata/system/collections/report-folders.json"),
+    ),
+    (
+        "collections/report-shares.json",
+        include_str!("../../../metadata/system/collections/report-shares.json"),
+    ),
+    (
+        "collections/report-runs.json",
+        include_str!("../../../metadata/system/collections/report-runs.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

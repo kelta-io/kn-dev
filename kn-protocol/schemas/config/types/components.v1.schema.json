@@ -1278,7 +1278,8 @@
             "onDelete": {
               "enum": [
                 "restrict",
-                "cascade"
+                "cascade",
+                "clear"
               ]
             },
             "scope": {

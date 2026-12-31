@@ -72,6 +72,46 @@ test('a request takes the definition as an object', () => {
   }
 })
 
+// Kn-dev spec p11/02: the requests of the saved reports' routes take what they say and no more.
+test('a run, a drill, a share and a transfer fit their contracts', () => {
+  for (const name of ['report-page', 'report-run', 'report-drill', 'report-share', 'report-transfer', 'report-grantee', 'report-registration'])
+    ajv.addSchema(read(`reporting/${name}.v1.schema.json`))
+  const request = (name) => ajv.getSchema(`https://schemas.kelta.io/kn-protocol/schemas/reporting/${name}.v1.schema.json`)
+  const of = (type, attributes, named) => ({
+    data: {
+      type,
+      attributes,
+      relationships: Object.fromEntries(Object.entries(named).map(([name, kind]) => [name, { data: { type: kind, id: 'x' } }])),
+    },
+  })
+  const report = { report: 'reports' }
+  const cases = [
+    ['report-run', of('report-runs', {}, report), true],
+    ['report-run', of('report-runs', { mode: 'background', parameters: { since: '2026-01-01' } }, report), true],
+    ['report-run', of('report-runs', { mode: 'later' }, report), false],
+    ['report-run', of('report-runs', {}, {}), false],
+    ['report-drill', of('report-drills', { dataset: 'a', row: { kind: 'total', keys: [] } }, report), true],
+    ['report-drill', of('report-drills', { row: { kind: 'total', keys: [] } }, report), false],
+    ['report-share', of('report-shares', { access: 'edit' }, { ...report, user: 'users' }), true],
+    ['report-share', of('report-shares', { access: 'own' }, { ...report, user: 'users' }), false],
+    ['report-share', of('report-shares', {}, { user: 'users' }), false],
+    ['report-transfer', of('report-transfers', { to: 'workspace', dryRun: true }, report), true],
+    ['report-transfer', of('report-transfers', { to: 'self', name: 'won-deals-2' }, report), true],
+    ['report-transfer', of('report-transfers', { to: 'self', name: 'Won deals' }, report), false],
+    ['report-transfer', of('report-transfers', { to: 'everyone' }, report), false],
+  ]
+  for (const [name, body, fits] of cases) {
+    const valid = request(name)
+    assert.equal(valid(body), fits, `${name} ${JSON.stringify(body)}: ${JSON.stringify(valid.errors)}`)
+  }
+})
+
+// R17: the administrators' list holds nothing of what is in a report.
+test('a registration has no content', () => {
+  const text = JSON.stringify(read('reporting/report-registration.v1.schema.json').properties)
+  for (const name of ['"definition"', '"description":{"type"', '"parameters"', '"page"']) assert.ok(!text.includes(name), name)
+})
+
 const conformance = new URL('../schemas/reporting/conformance/', import.meta.url)
 for (const file of readdirSync(conformance).filter((name) => name.endsWith('.json')).sort()) {
   test(`conformance ${file}`, () => {
