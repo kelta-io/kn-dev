@@ -725,6 +725,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",
             "core-authz/src/runtime.rs",
+            // P6/15: policy fingerprints and durable generations; the Guest parent and
+            // media records flow exclusively through their normal record authorization gate.
+            "core-authz/src/runtime/public_media.rs",
             // Kn-dev spec p10/01 R28: the subject of one transition row, read to decide the row's
             // read as its record's; nothing is served.
             "core-authz/src/transition_scope.rs",
