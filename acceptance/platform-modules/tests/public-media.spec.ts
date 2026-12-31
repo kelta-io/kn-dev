@@ -273,21 +273,25 @@ function content(request: APIRequestContext, id: string, client = anonymous) {
   });
 }
 
-/** A pending edge snapshot/admission refresh may close a Guest route. Only the documented
- * pre-admission 503 is retried, and any unexpected admitted request still fails immediately. */
+/** Only an explicit, documented edge pre-admission refusal may retry. A forwarded module failure,
+ * transport failure or any completed admission remains the case's actual result. */
+async function afterGuestConvergence(send: () => Promise<ApiResult>): Promise<ApiResult> {
+  return until(send, response => {
+    const errors = errorsOf(response);
+    return !(response.status === 503 && response.headers['retry-after'] === '1' && errors.length === 1
+      && ['SERVICE_UNAVAILABLE', 'RATE_LIMIT_UNAVAILABLE'].includes(errors[0].code ?? ''));
+  }, 30_000);
+}
+
 async function expectRefusedAfterConvergence(send: () => Promise<ApiResult>): Promise<void> {
-  const settled = await until(async () => {
+  const settled = await afterGuestConvergence(async () => {
     const response = await send();
     if (response.status === 201) {
       pending(response); // register any unexpectedly issued capability before failing
       throw new Error('Closed public media admitted an upload');
     }
     return response;
-  }, response => {
-    const errors = errorsOf(response);
-    return !(response.status === 503 && response.headers['retry-after'] === '1' && errors.length === 1
-      && ['SERVICE_UNAVAILABLE', 'RATE_LIMIT_UNAVAILABLE'].includes(errors[0].code ?? ''));
-  }, 30_000);
+  });
   expect(settled.status, `closed media response: ${settled.status}, ${errorsOf(settled).map(error => error.code).join(', ')}`).toBe(404);
 }
 
@@ -516,9 +520,13 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       await policy(request, f, { guestReadEnabled: true, guestIntakeEnabled: true });
       const ready = await until(() => list(request, f), r => r.status === 200, 30_000);
       expect(ready.status).toBe(200);
-      const outcomes = await Promise.all([intake(request, f), intake(request, f)]);
-      // Register any successful capability, even when the test fails unexpectedly.
-      const successes = outcomes.filter(r => r.status === 201).map(pending);
+      const attempt = async () => {
+        const result = await afterGuestConvergence(() => intake(request, f));
+        // Register each capability before the other concurrent request can fail.
+        return { status: result.status, accepted: result.status === 201 ? pending(result) : null };
+      };
+      const outcomes = await Promise.all([attempt(), attempt()]);
+      const successes = outcomes.flatMap(result => result.accepted === null ? [] : [result.accepted]);
       expect(outcomes.map(r => r.status).sort()).toEqual([201, 429]);
       expect(await mediaCount(request, f)).toBe(0);
       expect(successes).toHaveLength(1);
@@ -529,8 +537,10 @@ test.describe('P6.15 public media', forSlice('p6/15'), () => {
       published(await call(request, admin, 'POST', `${UPLOADS}/${accepted.id}/approvals`, {
         data: { type: 'public-media-approvals', attributes: { decision: 'approve' } },
       }));
-      // The pending slot was released but both attempts were charged.
-      expect((await intake(request, f)).status).toBe(429);
+      // The pending slot was released but both admitted attempts were charged.
+      const limited = await afterGuestConvergence(() => intake(request, f));
+      if (limited.status === 201) pending(limited);
+      expect(limited.status).toBe(429);
     } finally {
       await cleanup(request, f);
     }
