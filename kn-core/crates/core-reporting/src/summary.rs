@@ -266,7 +266,7 @@ pub struct Told<'a> {
 /// The variables of the packaged prompt `core-report-summary`. Each is JSON, so no label can pass
 /// for a part of the prompt.
 pub fn variables(told: Told<'_>, facts: &[Fact]) -> Value {
-    let quoted = |value: Value| Value::String(value.to_string());
+    let quoted = |value: Value| Value::String(crate::ask::ordered(value));
     let facts: Vec<Value> = facts.iter().map(Fact::sent).collect();
     json!({
         "report": quoted(json!(told.title)),

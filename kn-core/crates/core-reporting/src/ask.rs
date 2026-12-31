@@ -416,12 +416,20 @@ pub struct Question<'a> {
     pub instructions: &'a str,
 }
 
+/// `value` as JSON with its names in order. A build that keeps the order of insertion (the feature
+/// `preserve_order` of `serde_json`, which other crates turn on) sends the model the same text as
+/// one that does not, so what was scored (R45) is what is sent.
+pub(crate) fn ordered(mut value: Value) -> String {
+    value.sort_all_objects();
+    value.to_string()
+}
+
 /// The variables of the packaged prompts. Each is JSON, so no text of a person or a workspace can
 /// pass for a part of the prompt.
 pub fn variables(question: Question<'_>, sources: &[Value], sent: &Sent, facts: &Facts) -> Value {
     let clock = &facts.clock;
     let now = clock.now.to_zoned(clock.zone.clone());
-    let quoted = |value: Value| Value::String(value.to_string());
+    let quoted = |value: Value| Value::String(ordered(value));
     let starts = jiff::civil::Weekday::from_monday_one_offset(clock.week_start).unwrap_or(jiff::civil::Weekday::Monday);
     let starts = format!("{starts:?}").to_lowercase();
     json!({

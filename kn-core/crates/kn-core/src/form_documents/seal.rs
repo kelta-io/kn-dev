@@ -97,6 +97,22 @@ impl Sealer {
             .map_err(|_| unavailable())
     }
 
+    /// `plain` sealed for `column` of `row`, the key made ready with it. Never call it with a
+    /// transaction open. A workspace's first key is announced to every pod, its maker included,
+    /// which then drops it: a seal that finds it gone makes it ready again.
+    pub(crate) async fn sealed(&self, column: (&str, &str), row: Uuid, plain: &[u8]) -> Result<Vec<u8>, ApiError> {
+        const TRIES: usize = 3;
+        let mut sealed = Err(unavailable());
+        for _ in 0..TRIES {
+            self.ready().await?;
+            sealed = self.seal(column, row, plain);
+            if sealed.is_ok() {
+                break;
+            }
+        }
+        sealed
+    }
+
     /// The plaintext of `envelope`, read from `column` of `row`. Never call it with a transaction
     /// open: the key may have to be fetched.
     pub(crate) async fn open(&self, column: (&str, &str), row: Uuid, envelope: &[u8]) -> Result<Plain, ApiError> {

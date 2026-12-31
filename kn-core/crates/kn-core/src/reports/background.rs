@@ -193,8 +193,9 @@ impl RunHandler {
         let fingerprint = fingerprint(&mut ready, assignment).await?;
         let Finished { ran, hash, .. } = finish(ready, &run.parameters, asked.datasets.as_deref(), ends, None).await?;
         let sealer = Sealer::of(records.engine(), tenant)?;
-        sealer.ready().await?;
-        let sealed = sealer.seal(REPORT_RESULT, run.id, ran.result.to_string().as_bytes())?;
+        let sealed = sealer
+            .sealed(REPORT_RESULT, run.id, ran.result.to_string().as_bytes())
+            .await?;
         Ok(Done {
             status: status_of(ran.timed_out),
             datasets: ended(&ran.result),

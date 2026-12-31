@@ -169,8 +169,7 @@ impl SummaryHandler {
             End::Failed(reason) => ("failed", reason.code(), None),
             End::Waits(after) => ("queued", "", Some(after)),
         };
-        sealer.ready().await.map_err(failed)?;
-        let sealed = sealed(&sealer, claimed.id, &content).map_err(failed)?;
+        let sealed = sealed(&sealer, claimed.id, &content).await.map_err(failed)?;
         let mut tx = self.begin(job).await?;
         let stored = sqlx::query(
             "UPDATE report_summary SET status = $3, content = $4 \

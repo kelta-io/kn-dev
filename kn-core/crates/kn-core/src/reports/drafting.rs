@@ -281,9 +281,9 @@ impl DraftHandler {
         };
         content.picked = content.picked.filter(|_| wait.is_some());
         let sealer = Sealer::of(self.records.engine(), job.tenant.id()).map_err(failed)?;
-        sealer.ready().await.map_err(failed)?;
         let sealed = sealer
-            .seal(REPORT_DRAFT, claimed.id, &serde_json::to_vec(&content)?)
+            .sealed(REPORT_DRAFT, claimed.id, &serde_json::to_vec(&content)?)
+            .await
             .map_err(failed)?;
         let mut tx = self.begin(job).await?;
         // One that was stopped meanwhile keeps nothing of the answer.

@@ -493,12 +493,8 @@ async fn add_row<'s>(
     let gate = state.gate();
     let id = Uuid::now_v7();
     let sealer = Sealer::of(state.engine(), gate.scope(identity).id())?;
-    sealer.ready().await?;
-    let sealed = sealer.seal(
-        REPORT_DRAFT,
-        id,
-        &serde_json::to_vec(content).map_err(|e| ApiError::internal(&e))?,
-    )?;
+    let plain = serde_json::to_vec(content).map_err(|e| ApiError::internal(&e))?;
+    let sealed = sealer.sealed(REPORT_DRAFT, id, &plain).await?;
     let mut tx = write(state, identity).await?;
     gate.lock_caller(identity, &mut tx).await?;
     let caller = gate.caller(identity, &mut tx).await?;

@@ -154,7 +154,6 @@ pub(super) async fn ask(
 ) -> Result<Option<Uuid>, ApiError> {
     let settings = Ai::of(view);
     let sealer = Sealer::of(state.engine(), state.gate().scope(identity).id())?;
-    sealer.ready().await?;
     let kept: Vec<(Uuid, Vec<u8>)> = {
         let mut tx = write(state, identity).await?;
         sqlx::query_as(
@@ -182,7 +181,7 @@ pub(super) async fn ask(
         spent: 0,
         parts: None,
     };
-    let sealed = sealed(&sealer, id, &content)?;
+    let sealed = sealed(&sealer, id, &content).await?;
     let mut tx = write(state, identity).await?;
     if ai::over_limit(&mut tx, user, &settings).await?.is_some() {
         return Ok(None);
@@ -213,9 +212,9 @@ pub(super) async fn unsealed(sealer: &Sealer, id: Uuid, sealed: &[u8]) -> Result
     serde_json::from_slice(plain.expose()).map_err(|error| ApiError::internal(&error))
 }
 
-pub(super) fn sealed(sealer: &Sealer, id: Uuid, content: &Content) -> Result<Vec<u8>, ApiError> {
+pub(super) async fn sealed(sealer: &Sealer, id: Uuid, content: &Content) -> Result<Vec<u8>, ApiError> {
     let bytes = serde_json::to_vec(content).map_err(|error| ApiError::internal(&error))?;
-    sealer.seal(REPORT_SUMMARY, id, &bytes)
+    sealer.sealed(REPORT_SUMMARY, id, &bytes).await
 }
 
 fn no_summary() -> ApiError {
