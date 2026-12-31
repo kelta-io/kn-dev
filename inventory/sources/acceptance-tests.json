@@ -2438,7 +2438,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-agent.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 271,
+    "line": 272,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
@@ -2448,7 +2448,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-approve.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 266,
+    "line": 267,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.operation-plans"
@@ -2458,7 +2458,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 268,
+    "line": 269,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.admin-commands",
@@ -2470,7 +2470,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 270,
+    "line": 271,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -2492,7 +2492,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 269,
+    "line": 270,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -2513,7 +2513,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-admin.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 265,
+    "line": 266,
     "suite": "acceptance/platform-modules",
     "rows": [
       "identity.delegated-read",
@@ -2537,7 +2537,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 267,
+    "line": 268,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.admin-flow-tools",
@@ -2550,7 +2550,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts › P8.09 metrics through the config tools",
     "file": "acceptance/platform-modules/README.md",
-    "line": 264,
+    "line": 265,
     "suite": "acceptance/platform-modules",
     "rows": [
       "core.query.metrics"
@@ -2595,7 +2595,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-operations.spec.ts › P11.01 kn-mcp reports toolset",
     "file": "acceptance/platform-modules/README.md",
-    "line": 255,
+    "line": 264,
     "suite": "acceptance/platform-modules",
     "rows": [
       "core.query.reports",
@@ -2762,7 +2762,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 274,
+    "line": 275,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -2772,7 +2772,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 273,
+    "line": 274,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -2782,7 +2782,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/token-snippet.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 272,
+    "line": 273,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
