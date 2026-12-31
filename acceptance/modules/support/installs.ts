@@ -16,7 +16,7 @@
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { call, isRecord, resourceOf, show, until, whileBusy, type ApiResult, type Client, type Resource } from './api';
+import { call, errorsOf, isRecord, resourceOf, show, sleep, until, whileBusy, type ApiResult, type Client, type Resource } from './api';
 import { assertionOf, jwksUrl, moduleIssuer, verifyCall, type JsonWebKey } from './module-call';
 import type { FixtureHandler, FixtureResponse, FixtureSpace, ModuleFixture, RecordedRequest } from './module-fixture.mjs';
 import { fetchVersion, publishModule, storedOf, VERSIONS, type Json, type ModuleOptions, type Published, type TreeFile } from './modules';
@@ -349,7 +349,19 @@ export function publishWithBaseUrl(fixture: ModuleFixture, space: FixtureSpace, 
 
 /** Fetches `published` into tenant A's store (spec p4/01 C16); returns the stored version's id. */
 export async function storeVersion(request: APIRequestContext, client: Client, published: Published): Promise<string> {
-  return storedOf(await fetchVersion(request, client, published.url)).id;
+  // The content-addressed fetch is idempotent (p4/01 R10). Edge may refuse admission
+  // while the principal snapshot converges, including a 503 without Retry-After.
+  // Retry that refusal only during fixture setup and still require a fresh 201.
+  const deadline = Date.now() + 30_000;
+  let result = await fetchVersion(request, client, published.url);
+  while (result.status === 503 && Date.now() < deadline) {
+    const errors = errorsOf(result);
+    if (errors.length !== 1 || errors[0].code !== 'SERVICE_UNAVAILABLE') break;
+    const seconds = Number(result.headers['retry-after']);
+    await sleep(Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250);
+    result = await fetchVersion(request, client, published.url);
+  }
+  return storedOf(result).id;
 }
 
 /** Installs a module whose base URL is `options.space`, by URL, with consent to `options.grants`; waits until it is active. */
